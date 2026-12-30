@@ -14,7 +14,9 @@ fn run_new_creates_the_branch_and_reports_it() {
         "{}",
         o.out
     );
-    assert_eq!(o.out.lines().count(), 1);
+    let reviews: Vec<&str> = o.out.lines().skip(1).collect();
+    assert_eq!(reviews.len(), 1, "{}", o.out);
+    assert!(reviews[0].starts_with("Reviews: none. "), "{}", o.out);
     assert!(
         o.err
             .starts_with("horch ledger: created run branch fleet/r1 from main.\n"),

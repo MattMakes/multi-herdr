@@ -28,6 +28,15 @@ pub fn tokenize(text: &str) -> Vec<String> {
         .collect()
 }
 
+pub(super) fn is_whole_id(query: &str, id: &str) -> bool {
+    fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+        text.split(|c: char| c.is_whitespace() || c == '-')
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+    }
+    words(query).eq(words(id))
+}
+
 pub(super) fn expanded(tokens: &[String]) -> Vec<String> {
     tokens
         .iter()

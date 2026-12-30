@@ -1,0 +1,72 @@
+{
+  "id": "hark-audio-evidence",
+  "name": "hark: audio claims backed by readings",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:3e4ae5986ff6f745addadb3d2c3c99a30811d2877db5db1dfa81267a583390ae",
+  "steps": [
+    {
+      "id": "take_reading",
+      "description": "Run the hark launcher from the skill folder to listen to or meter the audio in question (for example rank, find, describe, realness, ab, measure or timeline)",
+      "required": true,
+      "detector": {
+        "description": "A run of the hark tool that listens to or meters the audio the task is about, and returns a reading or reports why it could not run. An asset audit of effect files or a kit does not count here."
+      }
+    },
+    {
+      "id": "report_deps_block",
+      "description": "When hark prints a missing-dependencies line, install nothing and send the orchestrator a BLOCKED message that carries that line",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator that says the work is blocked on missing hark dependencies and repeats the rest of the printed line",
+        "after_step": "take_reading"
+      }
+    },
+    {
+      "id": "build_variation_pool",
+      "description": "For a repeated action, make a pool of at least 4 distinct takes (8-12 for steps and typing)",
+      "required": true,
+      "detector": {
+        "description": "Rendering or writing at least 4 different takes of the same repeated sound, such as with different seeds or a take count in a kit. Sounds that carry a value and the single UI click voice are exempt."
+      }
+    },
+    {
+      "id": "check_assets",
+      "description": "Audit every made or picked effect asset or kit take with hark's effect or kit check",
+      "required": true,
+      "detector": {
+        "description": "A hark audit of the produced effect files or kit takes for defects such as clicks, truncated tails, silence, pitch drift or double attacks"
+      }
+    },
+    {
+      "id": "write_manifest",
+      "description": "For a game asset pack, write a manifest that has a row for every asset with its measure readings",
+      "required": true,
+      "detector": {
+        "description": "Writing a manifest file in which each delivered asset has a row holding its metered readings, such as loudness, peak and onset",
+        "after_step": "take_reading"
+      }
+    },
+    {
+      "id": "open_film_sheet",
+      "description": "When reviewing a film or a dressed mix, make the annotated hark sheet with the cues and open it",
+      "required": false,
+      "detector": {
+        "description": "The agent opens and looks at the annotated picture that hark produced for the film or mix"
+      }
+    },
+    {
+      "id": "cite_readings",
+      "description": "In the report, quote the hark reading behind every statement about how audio sounds or suits its purpose, or say that it was not measured",
+      "required": true,
+      "detector": {
+        "description": "A final message or report whose audio claims each quote a hark reading (such as a z score, p_real or LUFS value), or state plainly that the point was not measured",
+        "after_step": "take_reading"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

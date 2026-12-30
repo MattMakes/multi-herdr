@@ -1,6 +1,6 @@
 # Motion blur, parallel render and revision gates
 
-Detail for `SKILL.md` Steps 1 and 5. Every command runs from the video project
+Detail for `SKILL.md` Steps 1 and 4. Every command runs from the video project
 directory.
 
 ## Subframe motion blur
@@ -72,7 +72,7 @@ node "<skill-dir>/scripts/render_frames.mjs" --scope-check timeline.json \
 
 `video-critic`, `video-editor` and `video-animator` below are teammates of the horch roster (`horch teammates` lists them), not skills.
 
-Before the hand-off to `video-critic`, watch your own master and write
+Before the publish pack and the hand-off to `video-critic`, watch your own master and write
 `qa/self-notes.md`. Write at least 3 notes that a demanding director would
 give. Each note is 1 list item that starts with a film time:
 

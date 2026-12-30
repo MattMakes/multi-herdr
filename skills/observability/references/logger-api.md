@@ -72,7 +72,11 @@ logger.log("Balance \(balance, privacy: .private)")               // hide a numb
 
 - `.private(mask: .hash)` prints a consistent hash per value: you can tell
   that two log lines concern the same user without learning who it is. Use it
-  for identifiers you need to correlate.
+  for identifiers you need to correlate, such as a user or account id. Such an
+  id is user data, also when it is only a number or a code: never `.public`.
+- The annotation covers the whole interpolated value. A prebuilt `String` that
+  holds an account id and is logged `.public` publishes the id. Interpolate the
+  id by itself, with its own annotation.
 - Annotate deliberately in both directions: mark genuinely harmless
   diagnostic values `.public` so production logs stay readable, and leave
   anything user-derived private. Blanket-`.public` "because <private> is

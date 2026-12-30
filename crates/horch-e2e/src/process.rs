@@ -88,18 +88,31 @@ pub fn commands_with_environment() -> std::collections::HashMap<u32, String> {
 
 #[cfg(unix)]
 pub fn signal_groups(groups: &[u32], signal: &str) {
+    send(
+        groups.iter().filter_map(|g| above_init(*g)).map(|g| -g),
+        signal,
+    );
+}
+
+#[cfg(unix)]
+pub fn signal_processes(pids: &[u32], signal: &str) {
+    send(pids.iter().filter_map(|p| above_init(*p)), signal);
+}
+
+#[cfg(unix)]
+fn above_init(id: u32) -> Option<libc::pid_t> {
+    libc::pid_t::try_from(id).ok().filter(|id| *id > 1)
+}
+
+#[cfg(unix)]
+fn send(targets: impl Iterator<Item = libc::pid_t>, signal: &str) {
     let signal = match signal {
         "KILL" => libc::SIGKILL,
         _ => libc::SIGTERM,
     };
-    for group in groups {
-        let Ok(group) = libc::pid_t::try_from(*group) else {
-            continue;
-        };
-        if group > 1 {
-            // SAFETY: plain syscall; a group that has ended answers ESRCH.
-            unsafe { libc::kill(-group, signal) };
-        }
+    for target in targets {
+        // SAFETY: plain syscall; a target that has ended answers ESRCH.
+        unsafe { libc::kill(target, signal) };
     }
 }
 

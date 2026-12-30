@@ -15,6 +15,10 @@ triggers:
     when: "a check fails and the cause is not clear"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "root cause"
+    when: "the cause is not proven"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "a failure is intermittent"
     when: "the failure appears in some runs and not in others"
     depth: 0

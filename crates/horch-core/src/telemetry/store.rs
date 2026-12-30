@@ -172,7 +172,8 @@ pub struct Table {
 }
 
 impl Table {
-    pub fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
+    #[cfg(test)]
+    pub(crate) fn from_events<'a>(events: impl IntoIterator<Item = &'a Event>) -> Table {
         let mut t = Table::default();
         for e in events {
             t.push(e);

@@ -3,18 +3,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use crate::clock::civil::{DateTime, Utc};
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
-use super::land::{about, is_landed, no_commits_since_claim, remote_has};
-use super::{cleaned_worktree, Ctx, Outcome, WorktreeRow};
+use super::land::{about, has_nothing_to_land, is_landed, remote_has};
+use super::{archive_beside, cleaned_worktree, Ctx, Outcome, WorktreeRow};
 use crate::clock;
-use crate::messaging::broker::{self, Request};
+use crate::messaging::broker::{Broker, Request};
 use crate::taskledger::evidence::{self, Evidence, EvidenceError, NewRunFile};
 use crate::taskledger::git::{dir_bytes, Git};
 use crate::taskledger::model::{Actor, EventKind, RunFileKind, WorktreeStatus};
 use crate::taskledger::sql_words::word;
-use crate::taskledger::store::Store;
+use crate::taskledger::store::{optional, Store};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::worktree_ops;
 
@@ -55,17 +55,8 @@ impl Removal<'_> {
     }
 
     fn unlanded(&self) -> Result<Option<String>> {
-        let missing = self
-            .git
-            .commits_missing_from(self.root, &self.wt.branch, self.run_branch)?;
-        Ok((!missing.is_empty()).then(|| {
-            format!(
-                "{} commits on {} are not on {}",
-                missing.len(),
-                self.wt.branch,
-                self.run_branch
-            )
-        }))
+        let branch = &self.wt.branch;
+        missing_commits(self.git, self.root, branch, branch, self.run_branch)
     }
 
     fn unpushed(&self) -> Result<Option<String>> {
@@ -117,19 +108,29 @@ pub fn remove(
     remote: Option<&str>,
 ) -> Result<Outcome> {
     let root = PathBuf::from(&wt.repo_root);
-    if let Some(why) = unsafe_to_remove(git, &root, wt, run_branch, remote)? {
-        return Ok(Outcome::fail(
-            "kept",
-            None,
-            &format!("the worktree stays: {why}"),
-        ));
+    match unsafe_to_remove(git, &root, wt, run_branch, remote) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            return Ok(Outcome::fail(
+                "kept",
+                None,
+                &format!("the worktree stays: {why}"),
+            ));
+        }
+        Err(e) => return cleanup_failed(store, wt, &format!("{e:#}")),
     }
     let dir = PathBuf::from(&wt.path);
     let bytes = dir_bytes(&dir) as i64;
-    match delete_worktree(git, &root, wt, &dir, run_branch)? {
-        None => removed(store, wt, bytes),
-        Some(why) => cleanup_failed(store, wt, &why),
+    match delete_worktree(git, &root, wt, &dir, run_branch) {
+        Ok(Deleted::Gone { leftover }) => removed(store, wt, bytes, leftover),
+        Ok(Deleted::Failed(why)) => cleanup_failed(store, wt, &why),
+        Err(e) => cleanup_failed(store, wt, &format!("{e:#}")),
     }
+}
+
+enum Deleted {
+    Gone { leftover: Option<String> },
+    Failed(String),
 }
 
 fn delete_worktree(
@@ -138,28 +139,54 @@ fn delete_worktree(
     wt: &WorktreeRow,
     dir: &Path,
     run_branch: &str,
-) -> Result<Option<String>> {
+) -> Result<Deleted> {
     if dir.exists() {
         let out = git.remove_worktree(root, &wt.path)?;
         if !out.ok {
-            return Ok(Some(format!("git worktree remove: {}", out.stderr)));
+            let why = format!("git worktree remove: {}", out.stderr);
+            return Ok(Deleted::Failed(why));
         }
     } else if let Some(why) = worktree_ops::remove_stale_entry(git, root, &wt.path)? {
-        return Ok(Some(why));
+        return Ok(Deleted::Failed(why));
     }
-    if git.branch_exists(root, &wt.branch) {
-        let _ = git.try_run(
-            root,
-            &["branch", "--set-upstream-to", run_branch, &wt.branch],
-        );
-        let out = git.try_run(root, &["branch", "-d", &wt.branch])?;
-        if !out.ok {
-            return Ok(Some(format!("git branch -d: {}", out.stderr)));
-        }
+    if dir.exists() {
+        return Ok(Deleted::Failed(format!("{} still exists", dir.display())));
     }
-    Ok(dir
-        .exists()
-        .then(|| format!("{} still exists", dir.display())))
+    Ok(match delete_landed_branch(git, root, wt, run_branch) {
+        Ok(leftover) => Deleted::Gone { leftover },
+        Err(e) => Deleted::Failed(format!("{e:#}")),
+    })
+}
+
+fn delete_landed_branch(
+    git: &Git,
+    root: &Path,
+    wt: &WorktreeRow,
+    run_branch: &str,
+) -> Result<Option<String>> {
+    let Some(tip) = worktree_ops::branch_tip(git, root, &wt.branch)? else {
+        return Ok(None);
+    };
+    if let Some(why) = missing_commits(git, root, &wt.branch, &tip.commit, run_branch)? {
+        bail!("{why}; the branch stays");
+    }
+    worktree_ops::delete_branch(git, root, &wt.branch, &tip.commit)
+}
+
+fn missing_commits(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+    tip: &str,
+    run_branch: &str,
+) -> Result<Option<String>> {
+    let missing = git.commits_missing_from(root, tip, run_branch)?;
+    Ok((!missing.is_empty()).then(|| {
+        format!(
+            "{} commits on {branch} are not on {run_branch}",
+            missing.len()
+        )
+    }))
 }
 
 fn about_worktree(wt: &WorktreeRow) -> About<'_> {
@@ -199,7 +226,13 @@ fn records_a_new_failure(conn: &Connection, worktree_id: &str, why: &str) -> Res
     Ok(changed > 0)
 }
 
-fn removed(store: &Store, wt: &WorktreeRow, bytes: i64) -> Result<Outcome> {
+fn removed(
+    store: &Store,
+    wt: &WorktreeRow,
+    bytes: i64,
+    leftover: Option<String>,
+) -> Result<Outcome> {
+    let leftover = leftover.map(|l| format!("; {l}")).unwrap_or_default();
     store.conn().execute(
         &format!(
             "UPDATE worktrees SET status = {cleaned}, cleaned_at = ?2, bytes_on_disk = ?3, reason = NULL
@@ -213,12 +246,12 @@ fn removed(store: &Store, wt: &WorktreeRow, bytes: i64) -> Result<Outcome> {
         &about_worktree(wt),
         Actor::Horch,
         EventKind::Cleaned,
-        &format!("Removed {} ({} bytes freed).", wt.path, bytes),
+        &format!("Removed {} ({} bytes freed){leftover}.", wt.path, bytes),
     )?;
     Ok(Outcome::pass(
         &format!("{bytes} bytes freed"),
         None,
-        &format!("{} is gone", wt.path),
+        &format!("{} is gone{leftover}", wt.path),
     ))
 }
 
@@ -233,8 +266,8 @@ pub fn cleanup(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         });
     };
     archive_ignored_outputs(store, cx, &wt)?;
-    if let Some(socket) = &cx.tools.broker {
-        return cleanup_by_broker(&cx.tools.git, &wt, socket);
+    if let Some(broker) = &cx.tools.broker {
+        return cleanup_by_broker(cx, &wt, broker);
     }
     let run_branch = cx
         .run
@@ -258,7 +291,7 @@ fn archive_ignored_outputs(store: &mut Store, cx: &Ctx<'_>, wt: &WorktreeRow) ->
     let mut copies = Vec::new();
     let mut not_kept = Vec::new();
     for file in ignored_outputs(&cx.tools.git, dir)? {
-        match archive_output(cx, dir, &file)? {
+        match archive_output(store.conn(), cx, dir, &file)? {
             Some(copy) => copies.push((dir.join(file), copy)),
             None => not_kept.push(file),
         }
@@ -278,18 +311,44 @@ fn ignored_outputs(git: &Git, dir: &Path) -> Result<Vec<String>> {
     Ok(files)
 }
 
-fn archive_output(cx: &Ctx<'_>, dir: &Path, file: &str) -> Result<Option<Evidence>> {
+fn archive_output(
+    conn: &Connection,
+    cx: &Ctx<'_>,
+    dir: &Path,
+    file: &str,
+) -> Result<Option<Evidence>> {
     let source = dir.join(file);
     if std::fs::symlink_metadata(&source).is_ok_and(|m| !m.is_file()) {
         return Ok(None);
     }
-    let copy = Path::new(&cx.task.task_id).join("artifacts").join(file);
-    match evidence::archive_file(&cx.tools.evidence_root, &copy, &source) {
+    let root = &cx.tools.evidence_root;
+    let archived = match copy_of_this_file(conn, cx, &source)? {
+        Some(copy) => evidence::archive_file(root, &copy, &source),
+        None => archive_beside(root, cx.task, Path::new(file), &source),
+    };
+    match archived {
         Ok(copy) => Ok(Some(copy)),
         Err(EvidenceError::TooLarge { .. }) => Ok(None),
         Err(e) => Err(e)
             .with_context(|| format!("the worktree stays: archiving {} failed", source.display())),
     }
+}
+
+fn copy_of_this_file(conn: &Connection, cx: &Ctx<'_>, source: &Path) -> Result<Option<PathBuf>> {
+    let recorded: Option<String> = optional(conn.query_row(
+        "SELECT evidence_path FROM run_files
+         WHERE task_id = ?1 AND worker_id = ?2 AND original_path = ?3 AND evidence_path IS NOT NULL
+         ORDER BY rowid DESC LIMIT 1",
+        params![
+            cx.task.task_id,
+            cx.worker.worker_id,
+            source.to_string_lossy()
+        ],
+        |r| r.get(0),
+    ))?;
+    let copy = recorded.map(PathBuf::from);
+    let inside = copy.and_then(|p| Some(p.strip_prefix(&cx.tools.evidence_root).ok()?.into()));
+    Ok(inside)
 }
 
 fn record_output(conn: &Connection, cx: &Ctx<'_>, original: &Path, copy: &Evidence) -> Result<()> {
@@ -329,17 +388,19 @@ fn tell_not_kept(conn: &Connection, cx: &Ctx<'_>, files: &[String]) -> Result<()
     util::event(conn, &about(cx), Actor::Horch, EventKind::Progress, &text)
 }
 
-fn cleanup_by_broker(git: &Git, wt: &WorktreeRow, socket: &Path) -> Result<Outcome> {
-    let request = removal_request(git, wt)?;
-    Ok(match broker::send(socket, &request) {
+fn cleanup_by_broker(cx: &Ctx<'_>, wt: &WorktreeRow, broker: &Broker) -> Result<Outcome> {
+    let request = removal_request(&cx.tools.git, wt, cx.run.run_branch.as_deref())?;
+    Ok(match broker.send(&request) {
         Ok(_) => Outcome::pass("removed", None, &format!("{} is gone", wt.path)),
         Err(e) => Outcome::fail("kept", None, &format!("the worktree stays: {e:#}")),
     })
 }
 
-fn removal_request(git: &Git, wt: &WorktreeRow) -> Result<Request> {
-    let name = Path::new(&wt.path).file_name().and_then(|n| n.to_str());
-    if wt.group_name.is_some() || is_landed(wt) || !no_commits_since_claim(git, wt)? {
+fn removal_request(git: &Git, wt: &WorktreeRow, run_branch: Option<&str>) -> Result<Request> {
+    let dir = Path::new(&wt.path);
+    let name = dir.file_name().and_then(|n| n.to_str());
+    let is_droppable = !dir.exists() || has_nothing_to_land(git, wt, run_branch)?;
+    if wt.group_name.is_some() || is_landed(wt) || !is_droppable {
         return Ok(Request::WorktreeRemove {});
     }
     Ok(Request::WorktreeDrop {

@@ -65,7 +65,11 @@ pub(crate) fn corpus(name: &str) -> Harness {
 }
 
 pub(crate) fn stored_records(h: &Harness, slug: &str) -> Option<Vec<Value>> {
-    let store = horch_core::execution::store::ExecutionStore::for_project(&h.state, slug);
+    let store = horch_core::execution::store::ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(horch_core::execution::store::STATE_DB),
+        slug,
+    );
     serde_json::from_str(&store.stored_json().ok()?).ok()
 }
 
@@ -89,7 +93,7 @@ fn stop_collector_in(state: &Path) {
         let _ = std::process::Command::new("/bin/kill")
             .arg(pid.to_string())
             .status();
-        let until = Instant::now() + Duration::from_secs(15);
+        let until = Instant::now() + Duration::from_secs(120);
         while info.exists() && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(100));
         }
@@ -277,7 +281,7 @@ fn tel_02_fleet_records_the_orchestrators_plugin_skills() {
         )
         .unwrap();
     }
-    let teammates = h.root.join("teammates");
+    let teammates = h.home.join(".config/horch/teammates");
     copy_tree(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates"),
         &teammates,

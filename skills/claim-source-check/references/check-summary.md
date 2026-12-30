@@ -42,6 +42,9 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
 ## Notice queries
 - [2] Crossref: no notice returned. OpenAlex: is_retracted false.
 
+## Removed statements
+- "<title of table 2>": its caption calls the data illustrative. TODO: experiment needed - <measurement>.
+
 ## Claims
 | Claim | Where | Sources | Result |
 |---|---|---|---|
@@ -70,7 +73,7 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
   is 1 of the 4 of step 3 of the skill. When you checked no link, keep the rows
   and write `unchecked: caller limit`.
 - When a caller forbids Crossref or OpenAlex, the retraction check that was
-  skipped is an open point of the report. Name it under `Checks not done`.
+  skipped is an open point. Name it under `Checks not done`, not in the document.
 - For each paper, name the indexes you asked and what each one returned. Do not
   shorten this to "all papers are fine".
 - Keep `broken` and `unchecked` apart. The first is a result about the link. The
@@ -79,5 +82,7 @@ Sources kept: 9. Claims removed: 2. Claims softened: 1. Checks not done: 3.
   `Links, identity and notices: skipped for all sources, caller limit.` Add
   which limit to widen if the caller wants the check.
 - Mention missing notes, a failed save and each replaced `References` heading.
-- The document explains each removed claim. Here, give the count and the short row
+- `Removed statements` stands here only when the document is published as it is,
+  with the `TODO` markers. Else the document explains each removed claim.
+- For each removed claim, give the count and the short row
   under `Claims`, plus any detail that the caller needs to decide something.

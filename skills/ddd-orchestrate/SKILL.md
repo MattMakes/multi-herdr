@@ -5,6 +5,9 @@ description: Use when the operator asks the orchestrator for a Domain-Driven Des
 
 # DDD orchestration
 
+For a new design, first run `horch workflow list`, unless this run already has a workflow. When
+`wf-ddd-design` fits, take it in place of this skill and tell the operator its id.
+
 You run a DDD run: a task ledger run that takes 1 `ddd/` workspace through 10 steps. Step workers
 write the design. You resolve the workspace, plan tasks with `ddd plan`, write tickets, stop at the
 2 DDD gates, and hand off. You write no design content yourself.

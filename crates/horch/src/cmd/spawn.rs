@@ -21,16 +21,20 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SkillsOverlay};
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::util::{event as ledger_event, About};
+use horch_core::taskledger::workers::Worker;
 use horch_core::telemetry::invocations::{
     self, Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
 use horch_core::workspace::arrange;
 use horch_core::workspace::model::Direction;
+use horch_core::workspace::paneshell::shell_word;
 use horch_core::workspace::PaneHost;
 
 pub const SPAWN_WAIT: Duration = Duration::from_secs(15);
 
 const SPAWN_POLL: Duration = Duration::from_millis(100);
+
+const LEDGER_WAIT: Duration = Duration::from_secs(5 * 60);
 
 pub struct SpawnArgs {
     pub teammate: Option<String>,
@@ -104,13 +108,9 @@ fn refuse_task_text(teammate: Option<&str>, task: &str) -> String {
         "horch spawn takes no task text: a worker claims its task from the task ledger. \
          Queue the task with:\n  horch ledger task {} --persona {}\n\
          It prints the horch spawn command that starts a worker for it.",
-        shell_quote(task),
-        teammate.unwrap_or("<persona>")
+        shell_word(task),
+        teammate.map_or("<persona>".into(), shell_word)
     )
-}
-
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 #[derive(Debug)]
@@ -330,21 +330,27 @@ pub(super) fn record_invocation(ctx: &RuntimeContext, mut row: Invocation, start
 
 pub fn spawn(ctx: &RuntimeContext, args: SpawnArgs) -> Result<String> {
     let started = Instant::now();
+    let ctx = &resolved(ctx);
+    let seat = seat(ctx);
+    let mut attempt = Attempt::start(ctx, &args, !matches!(seat, Ok(None)), started);
+    let result = seat
+        .and_then(|seat| seat.map_or(Ok(None), |seat| caller(ctx, &seat)))
+        .and_then(|caller| spawn_as(ctx, args, caller, &mut attempt));
+    if let Some(attempt) = attempt {
+        attempt.record(ctx, &result);
+    }
+    result
+}
+
+fn resolved(ctx: &RuntimeContext) -> RuntimeContext {
     let mut resolved = ctx.clone();
+    resolved.settings.ledger_wait = Some(LEDGER_WAIT);
     if resolved.herdr.pane.is_none() {
         if let Some(ws) = &resolved.herdr.workspace {
             resolved.herdr.backend = PaneHost::for_workspace(&resolved, ws.as_str()).backend();
         }
     }
-    let ctx = &resolved;
-    let seat = seat(ctx);
-    let caller = seat.as_ref().map(|s| caller(ctx, s)).transpose();
-    let mut attempt = Attempt::start(ctx, &args, seat.is_some(), started);
-    let result = caller.and_then(|caller| spawn_as(ctx, args, caller.flatten(), &mut attempt));
-    if let Some(attempt) = attempt {
-        attempt.record(ctx, &result);
-    }
-    result
+    resolved
 }
 
 fn spawn_as(
@@ -628,22 +634,28 @@ struct Caller {
     teammate: Teammate,
     teammates_dir: Option<String>,
     worker_id: Option<String>,
-    agent: Option<Agent>,
+    agent: Option<Recorded>,
+    parent: Option<Recorded>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Agent {
+struct Recorded {
     pid: u32,
     started: Option<u64>,
 }
 
-fn recorded_agent(ctx: &RuntimeContext, worker_id: &str) -> Option<Agent> {
+impl Recorded {
+    fn of(pid: Option<i64>, started: Option<i64>) -> Option<Self> {
+        Some(Recorded {
+            pid: u32::try_from(pid?).ok()?,
+            started: started.and_then(|s| u64::try_from(s).ok()),
+        })
+    }
+}
+
+fn recorded_worker(ctx: &RuntimeContext, worker_id: &str) -> Option<Worker> {
     let store = horch_core::taskledger::open(ctx).ok()?;
-    let w = horch_core::taskledger::workers::find(store.conn(), worker_id).ok()??;
-    Some(Agent {
-        pid: u32::try_from(w.agent_pid?).ok()?,
-        started: w.agent_started.and_then(|s| u64::try_from(s).ok()),
-    })
+    horch_core::taskledger::workers::find(store.conn(), worker_id).ok()?
 }
 
 struct Procs<'a> {
@@ -666,8 +678,8 @@ impl Procs<'static> {
 
 const MAX_TREE_DEPTH: usize = 64;
 
-fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
-    let Some(Agent {
+fn runs_in(agent: Option<Recorded>, procs: &Procs) -> bool {
+    let Some(Recorded {
         pid: agent,
         started: Some(started),
     }) = agent
@@ -690,71 +702,110 @@ fn runs_in(agent: Option<Agent>, procs: &Procs) -> bool {
     false
 }
 
+fn is_child_of(parent: Option<Recorded>, procs: &Procs) -> bool {
+    let Some(Recorded {
+        pid,
+        started: Some(started),
+    }) = parent
+    else {
+        return false;
+    };
+    (procs.parent)(procs.me) == Some(pid) && (procs.same)(pid, started)
+}
+
 struct Seat {
     role: String,
     mailbox: Mailbox,
+    record: Option<Record>,
+    is_live_worker: bool,
 }
 
-fn seat(ctx: &RuntimeContext) -> Option<Seat> {
+fn seat(ctx: &RuntimeContext) -> Result<Option<Seat>> {
+    let Some((pane, workspace)) = own_pane(ctx) else {
+        return Ok(None);
+    };
+    let mailbox = Mailbox::in_context(ctx, &workspace);
+    let records = mailbox.records().map_err(|e| {
+        SpawnRefused::new(format!(
+            "horch spawn refused: the session records tell which worker this pane is, and they \
+             cannot be read ({e:#})"
+        ))
+    })?;
+    let record = records
+        .iter()
+        .rfind(|r| r.pane_id.as_ref() == Some(&pane))
+        .cloned();
+    let registered = || mailbox.roles().into_iter().find(|(_, p)| *p == pane);
+    let Some(role) = record
+        .as_ref()
+        .map(|r| r.role.clone())
+        .or_else(|| registered().map(|(role, _)| role))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Seat {
+        is_live_worker: records
+            .iter()
+            .any(|r| r.role == role && !r.is_orchestrator() && r.execution_status().is_live()),
+        role,
+        mailbox,
+        record,
+    }))
+}
+
+fn own_pane(ctx: &RuntimeContext) -> Option<(String, String)> {
     let pane = ctx.herdr.pane.as_ref()?;
     let (pane_id, workspace) = match PaneHost::of(ctx).pane_get(pane.as_str()) {
         Ok(info) => (info.pane_id, info.workspace_id),
         Err(_) => (pane.as_str().to_string(), None),
     };
     let workspace = workspace.or_else(|| ctx.herdr.workspace.as_ref().map(|w| w.to_string()))?;
-    let mailbox = Mailbox::in_context(ctx, &workspace);
-    let (role, _) = mailbox.roles().into_iter().find(|(_, p)| *p == pane_id)?;
-    Some(Seat { role, mailbox })
+    Some((pane_id, workspace))
 }
 
 fn caller(ctx: &RuntimeContext, seat: &Seat) -> Result<Option<Caller>> {
+    if !runs_as_worker(seat) {
+        return Ok(None);
+    }
     let role = seat.role.clone();
-    let brief = match seat.mailbox.read_brief(&role) {
-        Ok(brief) => brief,
-        Err(_) if !runs_as_worker(ctx, seat)? => return Ok(None),
-        Err(e) => bail!(SpawnRefused::new(format!(
-            "horch spawn refused: {role} is a worker pane, and its brief cannot be read, so \
-             its spawn_only and sandbox limits are unknown ({e:#}). Ask the orchestrator to \
-             spawn the worker you need."
-        ))),
-    };
+    let brief = seat
+        .record
+        .as_ref()
+        .with_context(|| format!("no session record of {role} names this pane"))
+        .and_then(|record| seat.mailbox.recorded_brief(record))
+        .map_err(|e| {
+            SpawnRefused::new(format!(
+                "horch spawn refused: {role} is a worker pane, and its brief cannot be read, so \
+                 its spawn_only and sandbox limits are unknown ({e:#}). Ask the orchestrator to \
+                 spawn the worker you need."
+            ))
+        })?;
     let teammate = match brief.resolved {
         Some(teammate) => teammate,
         None => roster_entry(ctx, &role, &brief.teammate, brief.teammates_dir.as_deref())?,
     };
-    let agent = brief
+    let worker = brief
         .worker_id
         .as_deref()
-        .and_then(|w| recorded_agent(ctx, w));
+        .and_then(|w| recorded_worker(ctx, w));
+    let served = worker.as_ref().filter(|_| ctx.broker_parent.is_some());
     Ok(Some(Caller {
         role,
         teammate,
         teammates_dir: brief.teammates_dir,
         worker_id: brief.worker_id,
-        agent,
+        agent: worker
+            .as_ref()
+            .and_then(|w| Recorded::of(w.agent_pid, w.agent_started)),
+        parent: served.and_then(|w| Recorded::of(w.supervisor_pid, w.supervisor_started)),
     }))
 }
 
-fn runs_as_worker(ctx: &RuntimeContext, seat: &Seat) -> Result<bool> {
-    if seat.role == "orchestrator" {
-        return Ok(false);
+fn runs_as_worker(seat: &Seat) -> bool {
+    match &seat.record {
+        Some(record) => !record.is_orchestrator(),
+        None => seat.is_live_worker || seat.mailbox.has_brief(&seat.role),
     }
-    if seat.mailbox.has_brief(&seat.role) {
-        return Ok(true);
-    }
-    let workspace = seat.mailbox.workspace_id();
-    let live = ExecutionStore::open_in(ctx)
-        .and_then(|store| store.live())
-        .with_context(|| {
-            format!(
-                "horch spawn refused: {} has no brief, and the execution store that tells a \
-                 worker pane from another pane cannot be read",
-                seat.role
-            )
-        })?;
-    Ok(live
-        .iter()
-        .any(|r| r.role == seat.role && r.workspace_id.as_deref() == Some(workspace)))
 }
 
 fn roster_entry(
@@ -818,15 +869,17 @@ fn spawn_only_check(
             "horch spawn refused: {who} may spawn only [{only}], and '{name}' matches none"
         )));
     }
-    if has_task_text(args) && !runs_in(c.agent, procs) {
+    let runs_for_the_pane = || runs_in(c.agent, procs) || is_child_of(c.parent, procs);
+    if has_task_text(args) && !runs_for_the_pane() {
         let refusal = refuse_task_text(args.teammate.as_deref(), &args.task);
         if c.worker_id.is_some() {
             bail!(SpawnRefused::task_text(refusal));
         }
+        let persona = shell_word(&c.teammate.name);
         bail!(SpawnRefused::task_text(format!(
             "{refusal}\n{} is in no ledger run, so it sends no brief. Queue its work with \
-             horch ledger task \"<title>\" --persona {}, then spawn {}.",
-            c.role, c.teammate.name, c.teammate.name
+             horch ledger task \"<title>\" --persona {persona}, then spawn {persona}.",
+            c.role
         )));
     }
     Ok(Some(c.role.clone()))
@@ -835,6 +888,9 @@ fn spawn_only_check(
 fn resume_record(req: &SpawnRequest, sc: &SpawnContext) -> Result<Option<Record>> {
     if let Some(key) = req.resume.as_deref() {
         sc.store.end_if_pane_closed(key, &sc.herdr)?;
+        if let Some(refused) = sc.store.old_file_refusal(key)? {
+            return Err(SpawnError::Plan(refused).into());
+        }
     }
     let existing = req.resume.as_deref().and_then(|key| sc.store.get(key).ok());
     refuse_competition_record(existing.as_ref())?;
@@ -848,7 +904,7 @@ fn plan_request(
     existing: Option<&Record>,
     attempt: &mut Option<Attempt>,
 ) -> Result<ExecutionPlan> {
-    let gated = gate_inputs(ctx, req, &sc.roster)?;
+    let mut gated = gate_inputs(ctx, req, &sc.roster)?;
     if let Some(a) = attempt {
         a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
     }
@@ -860,16 +916,17 @@ fn plan_request(
     let inputs = PlanInputs {
         roster: &sc.roster,
         skills: &skills,
-        gate: gated.as_ref().map(|(view, balance)| GateInputs {
-            view,
-            balance: *balance,
-        }),
+        gate: None,
         existing,
         now: horch_core::clock::now(),
         ids: &ids,
         project: &sc.project,
     };
-    let plan = plan(req, &inputs)?;
+    let planned = plan_on_a_harness_that_starts(ctx, req, inputs, &mut gated);
+    if let Some(a) = attempt {
+        a.describe(&sc.roster, gated.as_ref().map(|(view, _)| view));
+    }
+    let plan = planned?;
     if ctx.herdr.backend == horch_core::runtime::Backend::Hc {
         if let Some(why) = horch_core::harness::launch::refusal_on_hc(plan.launch.teammate.agent) {
             bail!(SpawnRefused::new(why));
@@ -918,14 +975,16 @@ fn launch(
     }
     let out = spawned?;
     if let Some(l) = ledger {
-        l.save_brief(ctx, &sc.mailbox, out.plan.execution.role.as_str());
+        match sc.store.get(id.as_str()) {
+            Ok(record) => l.save_brief(ctx, &sc.mailbox, &record),
+            Err(e) => eprintln!("horch spawn: the task ledger did not save the brief: {e:#}"),
+        }
     }
     sweep_state(ctx, sandboxed);
     let launch = &out.plan.launch;
     if let Some(l) = ledger {
         l.spawned(
             out.plan.execution.role.as_str(),
-            &out.pane,
             launch.teammate.agent.as_str(),
             &launch.model,
             out.plan.execution.effort.as_deref(),
@@ -1012,6 +1071,36 @@ fn gate_inputs(
     let now = horch_core::clock::now();
     let view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
     Ok(Some((view, policy.balance_mode)))
+}
+
+fn plan_on_a_harness_that_starts(
+    ctx: &RuntimeContext,
+    req: &SpawnRequest,
+    inputs: PlanInputs<'_>,
+    gated: &mut Option<(QuotaView, BalanceMode)>,
+) -> Result<ExecutionPlan> {
+    loop {
+        let gate = gated.as_ref().map(|(view, balance)| GateInputs {
+            view,
+            balance: *balance,
+        });
+        let plan = plan(req, &PlanInputs { gate, ..inputs })?;
+        let Some((view, _)) = gated else {
+            return Ok(plan);
+        };
+        let harness = plan.launch.teammate.agent;
+        let harnesses = &mut view.file.harnesses;
+        let known_broken = harnesses
+            .get(harness.as_str())
+            .is_some_and(|health| health.error.is_some());
+        if known_broken {
+            return Ok(plan);
+        }
+        let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) else {
+            return Ok(plan);
+        };
+        harnesses.entry(harness.to_string()).or_default().error = Some(why);
+    }
 }
 
 fn read_skills(
@@ -1293,15 +1382,43 @@ mod tests {
             teammates_dir: Some("/repo/teammates".into()),
             worker_id: None,
             agent: None,
+            parent: None,
         }
     }
 
-    const AGENT: Agent = Agent {
+    const AGENT: Recorded = Recorded {
         pid: 40,
         started: Some(7),
     };
 
-    fn tree_check(me: u32, agent: Option<Agent>) -> bool {
+    #[test]
+    fn a_brief_is_sent_for_a_pane_only_by_the_child_of_its_recorded_parent() {
+        let mut a = args(Some("intake-writer"), None);
+        a.task = "Read and follow /x/brief.md exactly.".into();
+        let mut caller = importer_in_run();
+        caller.agent = None;
+        let sends = |caller: &Caller, me: u32| {
+            let procs = Procs {
+                me,
+                parent: &|pid| (pid > 40).then(|| pid - 1),
+                same: &|pid, started| (pid, started) == (40, 7),
+                same_fallback: &|_, _| false,
+            };
+            spawn_only_check(Some(caller), &a, Some("/repo/teammates"), &procs).is_ok()
+        };
+        assert!(!sends(&caller, 41), "no recorded parent");
+
+        caller.parent = Some(AGENT);
+        assert!(sends(&caller, 41), "the child of the parent");
+        assert!(!sends(&caller, 42), "a grandchild");
+        assert!(!sends(&caller, 40), "the parent itself");
+        for started in [Some(8), None] {
+            caller.parent = Some(Recorded { pid: 40, started });
+            assert!(!sends(&caller, 41), "{started:?}");
+        }
+    }
+
+    fn tree_check(me: u32, agent: Option<Recorded>) -> bool {
         let parent = |pid: u32| match pid {
             40 | 90 => Some(1),
             41 => Some(40),
@@ -1381,7 +1498,7 @@ mod tests {
                 .unwrap();
         }
         mailbox.register_role("skill-importer-1", "t3j").unwrap();
-        mailbox
+        let digest = mailbox
             .write_brief(&horch_core::messaging::brief::Brief {
                 schema: 1,
                 role: "skill-importer-1".into(),
@@ -1407,8 +1524,9 @@ mod tests {
                 backend: horch_core::runtime::Backend::Hc,
             })
             .unwrap();
-        let c = seat(&ctx)
-            .and_then(|s| caller(&ctx, &s).unwrap())
+        record_worker(&ctx, "skill-importer-1", ("sp1", "t3j"), digest);
+        let c = pane_caller(&ctx)
+            .unwrap()
             .expect("the hc pane resolves its caller");
         assert_eq!(c.role, "skill-importer-1");
         assert_eq!(c.worker_id.as_deref(), Some("w-ctl"));
@@ -1624,9 +1742,9 @@ mod tests {
     }
 
     struct WorkerSeat {
-        _tmp: tempfile::TempDir,
+        tmp: tempfile::TempDir,
         ctx: RuntimeContext,
-        seat: Seat,
+        mailbox: Mailbox,
     }
 
     fn worker_seat(role: &str) -> WorkerSeat {
@@ -1639,7 +1757,13 @@ mod tests {
                 "HORCH_STATE_DIR",
                 &tmp.path().join("state").to_string_lossy(),
             )
-            .with("HORCH_PROJECT_DIR", &project.to_string_lossy());
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with(
+                "HORCH_HERDR_BIN",
+                &tmp.path().join("no-herdr").to_string_lossy(),
+            )
+            .with("HERDR_PANE_ID", "p1")
+            .with("HORCH_WORKSPACE_ID", "w1");
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let mailbox = Mailbox::in_context(&ctx, "w1");
         std::fs::create_dir_all(mailbox.dir()).unwrap();
@@ -1650,15 +1774,7 @@ mod tests {
                 .unwrap();
         }
         mailbox.register_role(role, "p1").unwrap();
-        let seat = Seat {
-            role: role.into(),
-            mailbox,
-        };
-        WorkerSeat {
-            _tmp: tmp,
-            ctx,
-            seat,
-        }
+        WorkerSeat { tmp, ctx, mailbox }
     }
 
     fn importer_brief(resolved: Option<Teammate>) -> horch_core::messaging::brief::Brief {
@@ -1688,6 +1804,108 @@ mod tests {
         }
     }
 
+    fn spawned_worker(role: &str, teammate: Teammate) -> WorkerSeat {
+        let w = worker_seat(role);
+        let mut brief = importer_brief(Some(teammate));
+        brief.role = role.into();
+        record_spawn(&w, &brief);
+        w
+    }
+
+    fn record_spawn(w: &WorkerSeat, brief: &horch_core::messaging::brief::Brief) {
+        let digest = w.mailbox.write_brief(brief).unwrap();
+        record_worker(&w.ctx, &brief.role, ("w1", "p1"), digest);
+    }
+
+    fn record_worker(
+        ctx: &RuntimeContext,
+        role: &str,
+        (workspace, pane): (&str, &str),
+        brief: horch_core::digest::Digest,
+    ) {
+        let mut record = Record {
+            record_id: "r1".into(),
+            role: role.into(),
+            workspace_id: Some(workspace.into()),
+            pane_id: Some(pane.into()),
+            brief: Some(brief),
+            ..Record::default()
+        };
+        record.set_state(ExecutionStatus::Running);
+        ExecutionStore::open_in(ctx)
+            .unwrap()
+            .update(|records| {
+                records.retain(|r| r.record_id != record.record_id);
+                records.push(record);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    fn importer_teammate() -> Teammate {
+        Roster::builtin()
+            .unwrap()
+            .require("skill-importer")
+            .unwrap()
+            .clone()
+    }
+
+    fn pane_caller(ctx: &RuntimeContext) -> Result<Option<Caller>> {
+        seat(ctx)?.map_or(Ok(None), |seat| caller(ctx, &seat))
+    }
+
+    #[test]
+    fn a_worker_whose_brief_changed_after_its_spawn_may_not_spawn() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
+        assert_eq!(c.teammate.spawn_only, importer_teammate().spawn_only);
+
+        let later = importer_brief(Some(Teammate::default()));
+        w.mailbox.write_brief(&later).unwrap();
+        let err = refusal(pane_caller(&w.ctx));
+        assert!(
+            err.contains("is not the one that horch spawn wrote for this pane"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_worker_keeps_its_limits_when_its_registration_changes() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        let limited = || sandboxed(pane_caller(&w.ctx).unwrap().as_ref());
+        std::fs::remove_file(w.mailbox.dir().join("skill-importer-1.id")).unwrap();
+        assert!(limited(), "no file");
+        w.mailbox.register_role("orchestrator", "p1").unwrap();
+        assert!(limited(), "another role");
+    }
+
+    #[test]
+    fn a_worker_that_ended_keeps_its_limits_while_its_pane_is_open() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        ExecutionStore::open_in(&w.ctx)
+            .unwrap()
+            .end_live("r1", ExecutionStatus::Done)
+            .unwrap();
+        assert!(sandboxed(pane_caller(&w.ctx).unwrap().as_ref()));
+        w.mailbox.unregister("skill-importer-1");
+        refusal(pane_caller(&w.ctx));
+    }
+
+    #[test]
+    fn a_worker_whose_record_has_no_digest_may_not_spawn() {
+        let w = spawned_worker("skill-importer-1", importer_teammate());
+        ExecutionStore::open_in(&w.ctx)
+            .unwrap()
+            .update(|records| {
+                records.iter_mut().for_each(|r| r.brief = None);
+                Ok(())
+            })
+            .unwrap();
+        let err = refusal(pane_caller(&w.ctx));
+        assert!(err.contains("has no digest of its brief"), "{err}");
+        assert!(err.contains("Ask the orchestrator"), "{err}");
+    }
+
     fn unlimited(c: Option<&Caller>) -> bool {
         matches!(
             spawn_only_check(c, &args(Some("opus"), None), None, &outside_tree()),
@@ -1709,7 +1927,7 @@ mod tests {
             workspace_id: Some(workspace.into()),
             ..Record::default()
         };
-        record.set_state(horch_core::execution::ExecutionStatus::Running);
+        record.set_state(ExecutionStatus::Running);
         ExecutionStore::open_in(ctx)
             .unwrap()
             .update(|records| {
@@ -1722,9 +1940,9 @@ mod tests {
     #[test]
     fn mut_08_a_worker_pane_whose_brief_cannot_be_read_is_refused() {
         let w = worker_seat("skill-importer-1");
-        let path = w.seat.mailbox.dir().join("skill-importer-1.brief.json");
+        let path = w.mailbox.dir().join("skill-importer-1.brief.json");
         std::fs::write(&path, "{ not a brief").unwrap();
-        let err = refusal(caller(&w.ctx, &w.seat));
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with(
                 "horch spawn refused: skill-importer-1 is a worker pane, and its brief cannot \
@@ -1738,18 +1956,18 @@ mod tests {
     fn mut_08_a_worker_pane_whose_brief_is_gone_is_refused() {
         let w = worker_seat("skill-importer-1");
         assert_eq!(
-            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            pane_caller(&w.ctx).unwrap().map(|c| c.role),
             None,
             "a pane that horch register named, with no spawn behind it"
         );
         live_record(&w.ctx, "skill-importer-1", "worker", "w2");
         assert_eq!(
-            caller(&w.ctx, &w.seat).unwrap().map(|c| c.role),
+            pane_caller(&w.ctx).unwrap().map(|c| c.role),
             None,
             "a worker of that name in another workspace"
         );
         live_record(&w.ctx, "skill-importer-1", "worker", "w1");
-        let err = refusal(caller(&w.ctx, &w.seat));
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with("horch spawn refused: skill-importer-1 is a worker pane"),
             "{err}"
@@ -1766,12 +1984,12 @@ mod tests {
             .clone();
         assert!(!roster_entry.spawn_only.is_empty() && roster_entry.sandbox.is_some());
 
-        w.seat.mailbox.write_brief(&importer_brief(None)).unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        record_spawn(&w, &importer_brief(None));
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
         assert_eq!(c.teammate, roster_entry);
         assert!(!unlimited(Some(&c)) && sandboxed(Some(&c)));
 
-        let dir = w._tmp.path().join("brief-roster");
+        let dir = w.tmp.path().join("brief-roster");
         std::fs::create_dir_all(&dir).unwrap();
         let text = std::fs::read_to_string(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates/skill-importer.md"),
@@ -1781,14 +1999,14 @@ mod tests {
         std::fs::write(dir.join("skill-importer.md"), text).unwrap();
         let mut brief = importer_brief(None);
         brief.teammates_dir = Some(dir.to_string_lossy().into_owned());
-        w.seat.mailbox.write_brief(&brief).unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap().expect("a caller");
+        record_spawn(&w, &brief);
+        let c = pane_caller(&w.ctx).unwrap().expect("a caller");
         assert_eq!(c.teammate.spawn_only[0], "opus", "the roster of the brief");
 
         let mut ghost = importer_brief(None);
         ghost.teammate = "ghost".into();
-        w.seat.mailbox.write_brief(&ghost).unwrap();
-        let err = refusal(caller(&w.ctx, &w.seat));
+        record_spawn(&w, &ghost);
+        let err = refusal(pane_caller(&w.ctx));
         assert!(
             err.starts_with(
                 "horch spawn refused: the brief of skill-importer-1 has no resolved teammate, \
@@ -1797,11 +2015,8 @@ mod tests {
             "{err}"
         );
 
-        w.seat
-            .mailbox
-            .write_brief(&importer_brief(Some(roster_entry)))
-            .unwrap();
-        let c = caller(&w.ctx, &w.seat).unwrap();
+        record_spawn(&w, &importer_brief(Some(roster_entry)));
+        let c = pane_caller(&w.ctx).unwrap();
         assert!(
             !unlimited(c.as_ref()),
             "a resolved teammate keeps its limits"
@@ -1812,7 +2027,7 @@ mod tests {
     fn mut_08_the_orchestrator_pane_has_no_brief_and_no_limits() {
         let w = worker_seat("orchestrator");
         live_record(&w.ctx, "orchestrator", "orchestrator", "w1");
-        let c = caller(&w.ctx, &w.seat).unwrap();
+        let c = pane_caller(&w.ctx).unwrap();
         assert!(c.is_none() && unlimited(c.as_ref()));
     }
 
@@ -1867,6 +2082,21 @@ mod tests {
         assert_eq!(got.as_deref(), Some("skill-importer-1"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_queue_the_work_of_a_controller_quotes_the_teammate() {
+        let mut caller = importer(&["intake-*"]);
+        caller.teammate.name = "a $(b) `c` d'e".into();
+        let mut a = args(Some("intake-writer"), None);
+        a.task = "Read the brief.".into();
+        let err = spawn_only_check(Some(&caller), &a, Some("/repo/teammates"), &in_tree())
+            .unwrap_err()
+            .to_string();
+        let word = "'a $(b) `c` d'\\''e'";
+        let command = format!("--persona {word}, then spawn {word}.");
+        assert!(err.ends_with(&command), "{err}");
+    }
+
     #[test]
     fn trf_43_a_controller_outside_every_run_cannot_send_a_brief() {
         let mut a = args(Some("intake-writer"), None);
@@ -1893,12 +2123,12 @@ mod tests {
         assert!(tree_check(40, Some(AGENT)), "the agent itself");
         assert!(!tree_check(91, Some(AGENT)), "another process tree");
         assert!(!tree_check(99, Some(AGENT)), "an unreadable parent");
-        let reused = Agent {
+        let reused = Recorded {
             pid: 40,
             started: Some(8),
         };
         assert!(!tree_check(42, Some(reused)), "the pid names a new process");
-        let unknown = Agent {
+        let unknown = Recorded {
             pid: 40,
             started: None,
         };
@@ -1949,7 +2179,7 @@ mod tests {
             }
         }
         let passed = runs_in(
-            Some(Agent {
+            Some(Recorded {
                 pid: agent,
                 started: Some(started),
             }),
@@ -1983,27 +2213,26 @@ mod tests {
                     println!("workspace={workspace:?}");
                     if let Some(workspace) = workspace {
                         let mailbox = Mailbox::in_context(&ctx, &workspace);
-                        let roles = mailbox.roles();
-                        println!("roles={roles:?}");
-                        let role = roles.into_iter().find(|(_, p)| *p == info.pane_id);
-                        println!("role={role:?}");
-                        if let Some((role, _)) = role {
-                            match mailbox.read_brief(&role) {
-                                Ok(b) => println!(
-                                    "brief: worker_id={:?} resolved={:?} teammates_dir={:?}",
-                                    b.worker_id,
-                                    b.resolved.as_ref().map(|t| t.name.clone()),
-                                    b.teammates_dir
-                                ),
-                                Err(e) => println!("read_brief: {e:#}"),
-                            }
+                        println!("roles={:?}", mailbox.roles());
+                    }
+                    if let Some(seat) = seat(&ctx).unwrap() {
+                        println!("role={:?}", seat.role);
+                        match seat.record.as_ref().map(|r| seat.mailbox.recorded_brief(r)) {
+                            Some(Ok(b)) => println!(
+                                "brief: worker_id={:?} resolved={:?} teammates_dir={:?}",
+                                b.worker_id,
+                                b.resolved.as_ref().map(|t| t.name.clone()),
+                                b.teammates_dir
+                            ),
+                            Some(Err(e)) => println!("recorded_brief: {e:#}"),
+                            None => println!("no session record names this pane"),
                         }
                     }
                 }
                 Err(e) => println!("pane_get: {e:#}"),
             }
         }
-        let caller = seat(&ctx).and_then(|s| caller(&ctx, &s).unwrap());
+        let caller = pane_caller(&ctx).unwrap();
         println!(
             "caller: role={:?} worker_id={:?} agent={:?}",
             caller.as_ref().map(|c| c.role.clone()),
@@ -2036,7 +2265,7 @@ mod tests {
         let parent = horch_core::procid::parent(me).expect("this process has a parent");
         assert_ne!(parent, me);
         let started = horch_core::procid::start_time(parent);
-        let agent = Agent {
+        let agent = Recorded {
             pid: parent,
             started,
         };
@@ -2045,7 +2274,7 @@ mod tests {
             .arg("5")
             .spawn()
             .unwrap();
-        let other = Agent {
+        let other = Recorded {
             pid: child.id(),
             started: horch_core::procid::start_time(child.id()),
         };
@@ -2355,18 +2584,20 @@ esac
                 "pools": {"claude": pool(claude), "codex": pool(codex)}});
             std::fs::write(path("quota.json"), quota.to_string()).unwrap();
             std::fs::create_dir(path("repo")).unwrap();
-            let env = MapEnv::new(dir.path().join("repo"))
-                .with_exe("/opt/horch/bin/horch")
-                .with("HOME", &path("home"))
-                .with("HORCH_STATE_DIR", &path("state"))
-                .with("HORCH_DATA_DIR", &path("data"))
-                .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
-                .with("HORCH_PROJECT_DIR", &path("repo"))
-                .with("HORCH_QUOTA_FILE", &path("quota.json"))
-                .with("HORCH_HERDR_BIN", &path("herdr"))
-                .with("HORCH_CODEX_BIN", &path("no-codex"))
-                .with("HORCH_WORKSPACE_ID", "w1")
-                .with("HORCH_SPAWN_WAIT_MS", "0");
+            let env = MapEnv {
+                exe: Some("/opt/horch/bin/horch".into()),
+                ..MapEnv::new(dir.path().join("repo"))
+                    .with("HOME", &path("home"))
+                    .with("HORCH_STATE_DIR", &path("state"))
+                    .with("HORCH_DATA_DIR", &path("data"))
+                    .with("HORCH_LEDGER_DB", &path("ledger.sqlite3"))
+                    .with("HORCH_PROJECT_DIR", &path("repo"))
+                    .with("HORCH_QUOTA_FILE", &path("quota.json"))
+                    .with("HORCH_HERDR_BIN", &path("herdr"))
+                    .with("HORCH_CODEX_BIN", &path("no-codex"))
+                    .with("HORCH_WORKSPACE_ID", "w1")
+                    .with("HORCH_SPAWN_WAIT_MS", "0")
+            };
             let w = World { dir, env };
             w.herdr(HERDR);
             w
@@ -2608,6 +2839,22 @@ esac
     }
 
     #[test]
+    fn a_resume_of_a_record_that_only_an_old_file_has_names_the_way_out() {
+        let w = World::new(0.1, 0.1);
+        let store = ExecutionStore::open_in(&w.ctx()).unwrap();
+        let old = ExecutionStore::render_json(&[old_record("rec-old")]).unwrap();
+        std::fs::create_dir_all(store.path().parent().unwrap()).unwrap();
+        std::fs::write(store.path(), old).unwrap();
+        let refused = w.spawn(resume("rec-old")).unwrap_err().to_string();
+        assert!(refused.contains("only the old session file"), "{refused}");
+        assert!(refused.contains("horch ledger import"), "{refused}");
+        assert!(
+            w.records().iter().all(|r| r.role == "opus-9"),
+            "no session started"
+        );
+    }
+
+    #[test]
     fn a_resumed_session_records_the_resume_mode() {
         let w = World::new(0.1, 0.1);
         w.add_record(old_record("rec-1"));
@@ -2698,6 +2945,18 @@ esac
         assert!(wait("120000") < grace, "{:?}", wait("120000"));
         assert_eq!(wait("1500"), Duration::from_millis(1500));
         assert_eq!(wait("0"), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_spawn_waits_some_minutes_for_a_locked_ledger() {
+        let w = World::new(0.1, 0.1);
+        let ctx = resolved(&RuntimeContext::from_env(&w.env).unwrap());
+        let ledger = horch_core::taskledger::open(&ctx).unwrap();
+        let millis: u64 = ledger
+            .conn()
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        assert!(millis >= 180_000, "{millis} ms");
     }
 
     fn world_whose_worker_fails_with(error: &str) -> World {
@@ -2904,8 +3163,9 @@ esac
             teammates_dir: None,
             worker_id: None,
             agent: None,
+            parent: None,
         };
-        let seated = seat(&ctx).is_some();
+        let seated = seat(&ctx).unwrap().is_some();
         let mut attempt = Attempt::start(&ctx, &args(Some("opus")), seated, Instant::now());
         let result = spawn_as(&ctx, args(Some("opus")), Some(caller), &mut attempt);
         attempt.unwrap().record(&ctx, &result);

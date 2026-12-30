@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use horch_marketplace::git::{GitOutput, GitRunner};
 
+use super::store::assert_no_open_write;
 use crate::digest::sha256_bytes;
 use crate::fsx::{DirLock, DirLockGuard};
 use crate::messaging::file_safe;
@@ -52,6 +53,15 @@ const REPOSITORY_CONFIG: [&str; 2] = ["core.attributesFile=/dev/null", "maintena
 
 const USER_KEYS: &str = r"^((user|author|committer)\.(name|email)|core\.excludesfile)$";
 
+const SUBMODULE_PATHS: [&str; 6] = [
+    "config",
+    "-z",
+    "--file",
+    ".gitmodules",
+    "--get-regexp",
+    r"^submodule\..*\.path$",
+];
+
 const PUSH_CONFIG: [&str; 4] = [
     "protocol.ext.allow=never",
     "protocol.file.allow=always",
@@ -67,6 +77,10 @@ const PUSH: [&str; 6] = [
     "--recurse-submodules=no",
     "--",
 ];
+
+const FETCH: [&str; 4] = ["fetch", "--no-recurse-submodules", "--no-auto-gc", "--"];
+
+const LS_REMOTE: [&str; 2] = ["ls-remote", "--"];
 
 const POINTER_LIMIT: u64 = 4096;
 
@@ -140,10 +154,10 @@ pub(crate) fn limit_of(args: &[&str]) -> Duration {
     {
         return limit;
     }
-    if args.first() == Some(&"push") {
-        return network::bound(args);
+    match args.first() {
+        Some(&("push" | "fetch" | "ls-remote")) => network::bound(args),
+        _ => LOCAL_LIMIT,
     }
-    LOCAL_LIMIT
 }
 
 pub type Stop = Arc<AtomicBool>;
@@ -242,6 +256,7 @@ fn terminate_group(child: &Child) {
 fn terminate_group(_child: &Child) {}
 
 fn bounded(mut cmd: Command, args: &[&str], stop: &AtomicBool) -> Result<Out> {
+    assert_no_open_write("git");
     let limit = limit_of(args);
     let name = || format!("git {}", args.join(" "));
     if stop.load(Ordering::SeqCst) {
@@ -327,7 +342,7 @@ struct Place {
     work_tree: PathBuf,
 }
 
-fn read_pointer(path: &Path) -> Result<String> {
+pub(crate) fn read_pointer(path: &Path) -> Result<String> {
     let meta =
         std::fs::symlink_metadata(path).with_context(|| format!("reading {}", path.display()))?;
     if !meta.is_file() {
@@ -339,6 +354,23 @@ fn read_pointer(path: &Path) -> Result<String> {
         .read_to_string(&mut text)
         .with_context(|| format!("reading {}", path.display()))?;
     Ok(text.trim_end().to_string())
+}
+
+pub fn git_folder(root: &Path) -> Result<PathBuf> {
+    let real = root
+        .canonicalize()
+        .with_context(|| format!("resolving {}", root.display()))?;
+    let dot = real.join(".git");
+    if std::fs::symlink_metadata(&dot).is_ok_and(|m| m.is_dir()) {
+        return Ok(dot);
+    }
+    let text = read_pointer(&dot)?;
+    let named = text
+        .strip_prefix("gitdir: ")
+        .and_then(|target| real.join(target).canonicalize().ok());
+    named
+        .filter(|folder| folder.is_dir() && !folder.join("commondir").exists())
+        .with_context(|| format!("{} is not a main checkout", root.display()))
 }
 
 fn names_dot_git_of(pointer: &Path, work_tree: &Path) -> bool {
@@ -357,36 +389,69 @@ fn config_pairs(listed: &str) -> Vec<String> {
         .collect()
 }
 
+pub fn submodule_git_folder(bin: &Path, root: &Path) -> Result<Option<PathBuf>> {
+    let around = root.ancestors().skip(1);
+    let Some(outer) = around.into_iter().find(|dir| dir.join(".git").exists()) else {
+        return Ok(None);
+    };
+    if !outer.join(".gitmodules").is_file() {
+        return Ok(None);
+    }
+    let Ok(outer_folder) = git_folder(outer) else {
+        return Ok(None);
+    };
+    let is_certain = outer_folder == outer.join(".git")
+        || submodule_git_folder(bin, outer)?.as_ref() == Some(&outer_folder);
+    if !is_certain {
+        return Ok(None);
+    }
+    let Some(name) = submodule_name(bin, outer, root)? else {
+        return Ok(None);
+    };
+    let modules = outer_folder.join("modules");
+    let folder = modules.join(name).canonicalize().ok();
+    Ok(folder.filter(|folder| folder.starts_with(&modules)))
+}
+
+fn submodule_name(bin: &Path, outer: &Path, root: &Path) -> Result<Option<String>> {
+    let listed = Git::new(bin).try_run(outer, &SUBMODULE_PATHS)?;
+    if !listed.ok && !listed.stderr.is_empty() {
+        bail!("git config failed: {}", listed.stderr);
+    }
+    let mut entries = listed.stdout.split('\0');
+    Ok(entries.find_map(|entry| {
+        let (key, path) = entry.split_once('\n')?;
+        let name = key.strip_prefix("submodule.")?.strip_suffix(".path")?;
+        (outer.join(path) == root).then(|| name.to_string())
+    }))
+}
+
 impl Hardened {
     fn new(
         bin: &Path,
         root: &Path,
+        common: PathBuf,
         hooks: &Path,
         env: &dyn EnvSource,
         stop: Stop,
     ) -> Result<Hardened> {
-        let mut made = Hardened::with_the_repository_only(root, hooks, env)?;
+        let mut made = Hardened::with_the_repository_only(root, common, hooks, env)?;
         made.stop = stop;
+        made.require_own_work_tree(bin)?;
         made.carried = made.user_values(bin)?;
         Ok(made)
     }
 
     fn with_the_repository_only(
         root: &Path,
+        common: PathBuf,
         hooks: &Path,
         env: &dyn EnvSource,
     ) -> Result<Hardened> {
-        let real = root
-            .canonicalize()
-            .with_context(|| format!("resolving {}", root.display()))?;
-        let common = real.join(".git");
-        if !std::fs::symlink_metadata(&common).is_ok_and(|m| m.is_dir()) {
-            bail!("{} is not a main checkout", root.display());
-        }
         crate::fsx::ensure_private_dir(hooks)?;
         Ok(Hardened {
             given_root: root.to_path_buf(),
-            root: real,
+            root: root.canonicalize()?,
             common,
             hooks: hooks.to_path_buf(),
             env: HARDENED_ENV
@@ -399,13 +464,39 @@ impl Hardened {
         })
     }
 
-    fn user_values(&self, bin: &Path) -> Result<Vec<String>> {
-        let main = Place {
+    fn main(&self) -> Place {
+        Place {
             git_dir: self.common.clone(),
             work_tree: self.root.clone(),
-        };
+        }
+    }
+
+    fn require_own_work_tree(&self, bin: &Path) -> Result<()> {
+        if self.common == self.root.join(".git") {
+            return Ok(());
+        }
+        let args = ["config", "--get", "core.worktree"];
+        let named = self.spawn(self.command(bin, &self.main())?, &args)?;
+        if !named.ok && !named.stderr.is_empty() {
+            bail!("git config failed: {}", named.stderr);
+        }
+        if named.ok {
+            let work_tree = self.common.join(&named.stdout).canonicalize().ok();
+            if work_tree.as_ref() != Some(&self.root) {
+                bail!("{} names another work tree", self.common.display());
+            }
+        } else if submodule_git_folder(bin, &self.root)?.is_some() {
+            bail!(
+                "{} is the git folder of a submodule and names no work tree",
+                self.common.display()
+            );
+        }
+        Ok(())
+    }
+
+    fn user_values(&self, bin: &Path) -> Result<Vec<String>> {
         let args = ["config", "-z", "--get-regexp", USER_KEYS];
-        let listed = self.spawn(self.user_command(bin, &main)?, &args)?;
+        let listed = self.spawn(self.user_command(bin, &self.main())?, &args)?;
         if !listed.ok && !listed.stderr.is_empty() {
             bail!("git config failed: {}", listed.stderr);
         }
@@ -499,13 +590,27 @@ impl Hardened {
         Ok(cmd)
     }
 
+    fn require_own_common_folder(&self) -> Result<()> {
+        let named = self.common.join("commondir");
+        if std::fs::symlink_metadata(&named).is_ok() {
+            bail!(
+                "{} names another git folder. Only a linked worktree has this file, so horch runs \
+                 no git here until the operator removes it",
+                named.display()
+            );
+        }
+        Ok(())
+    }
+
     fn user_command(&self, bin: &Path, place: &Place) -> Result<Command> {
         self.require_empty_hooks()?;
+        self.require_own_common_folder()?;
         let mut cmd = Command::new(bin);
         cmd.current_dir(&place.work_tree)
             .env_clear()
             .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .envs(HARDENED_FIXED_ENV);
+            .envs(HARDENED_FIXED_ENV)
+            .env("GIT_COMMON_DIR", &self.common);
         cmd.arg(joined("--git-dir=", &place.git_dir))
             .arg(joined("--work-tree=", &place.work_tree))
             .arg("-c")
@@ -540,15 +645,43 @@ impl Hardened {
     }
 
     fn push(&self, bin: &Path, dir: &Path, remote: &str, branch: &str) -> Result<Out> {
+        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.with_remote(bin, dir, &["--push"], remote, &PUSH, &refs)
+    }
+
+    fn read_remote(&self, bin: &Path, dir: &Path, args: &[&str]) -> Result<Out> {
+        let command: &[&str] = match args.first() {
+            Some(&"fetch") => &FETCH,
+            Some(&"ls-remote") => &LS_REMOTE,
+            _ => &[],
+        };
+        match args {
+            [_, remote, rf] if !command.is_empty() => {
+                self.with_remote(bin, dir, &[], remote, command, rf)
+            }
+            _ => Ok(Out::refused(format!(
+                "the hardened runner does not run git {}",
+                args.join(" ")
+            ))),
+        }
+    }
+
+    fn with_remote(
+        &self,
+        bin: &Path,
+        dir: &Path,
+        direction: &[&str],
+        remote: &str,
+        command: &[&str],
+        refs: &str,
+    ) -> Result<Out> {
         let place = self.place(dir)?;
         if remote.is_empty() || remote.starts_with('-') {
             return Ok(Out::refused(format!("{remote:?} is not a remote name")));
         }
         let mut cmd = self.user_command(bin, &place)?;
-        let named = self.spawn(
-            self.user_command(bin, &place)?,
-            &["remote", "get-url", "--push", remote],
-        )?;
+        let get_url = [&["remote", "get-url"], direction, &[remote]].concat();
+        let named = self.spawn(self.user_command(bin, &place)?, &get_url)?;
         if !named.ok {
             return Ok(named);
         }
@@ -562,10 +695,7 @@ impl Hardened {
         for config in PUSH_CONFIG {
             cmd.arg("-c").arg(config);
         }
-        let refs = format!("refs/heads/{branch}:refs/heads/{branch}");
-        let mut args = PUSH.to_vec();
-        args.extend([remote, &refs]);
-        self.spawn(cmd, &args)
+        self.spawn(cmd, &[command, &[remote, refs]].concat())
     }
 
     fn undo_submodules(&self, bin: &Path, dir: &Path) -> Result<()> {
@@ -727,6 +857,10 @@ impl Git {
         }
     }
 
+    pub(super) fn runner(&self) -> &GitRunner {
+        &self.runner
+    }
+
     pub fn hardened(
         bin: impl Into<PathBuf>,
         root: &Path,
@@ -734,9 +868,35 @@ impl Git {
         env: &dyn EnvSource,
         stop: Stop,
     ) -> Result<Git> {
+        let folder = git_folder(root)?;
+        if folder.parent() != Some(root.canonicalize()?.as_path()) {
+            bail!("{} is not a main checkout", root.display());
+        }
+        Git::hardened_in(bin, root, &folder, hooks, env, stop)
+    }
+
+    pub fn hardened_in(
+        bin: impl Into<PathBuf>,
+        root: &Path,
+        recorded: &Path,
+        hooks: &Path,
+        env: &dyn EnvSource,
+        stop: Stop,
+    ) -> Result<Git> {
+        let common = git_folder(root)?;
+        if common != recorded {
+            bail!(
+                "{} does not use the recorded git folder {}",
+                root.display(),
+                recorded.display()
+            );
+        }
         let runner = GitRunner::new(bin);
-        let hardened = Some(Hardened::new(runner.bin(), root, hooks, env, stop)?);
-        Ok(Git { runner, hardened })
+        let hardened = Hardened::new(runner.bin(), root, common, hooks, env, stop)?;
+        Ok(Git {
+            runner,
+            hardened: Some(hardened),
+        })
     }
 
     pub fn with_outside(mut self, folder: &Path) -> Result<Git> {
@@ -760,6 +920,7 @@ impl Git {
     }
 
     pub fn try_run(&self, dir: &Path, args: &[&str]) -> Result<Out> {
+        assert_no_open_write("git");
         debug_assert!(
             !args
                 .iter()
@@ -780,10 +941,9 @@ impl Git {
     }
 
     pub fn try_network(&self, dir: &Path, args: &[&str]) -> Result<Out> {
-        if self.hardened.is_some() {
-            return Ok(Out::refused(
-                "the hardened runner runs no network git command".into(),
-            ));
+        assert_no_open_write("git over the network");
+        if let Some(h) = &self.hardened {
+            return h.read_remote(self.runner.bin(), dir, args);
         }
         network_out(network::output(self.runner.bin(), dir, args))
     }
@@ -944,21 +1104,41 @@ impl Git {
     }
 
     pub fn main_root(&self, dir: &Path) -> Option<PathBuf> {
-        let common = self
-            .try_run(
-                dir,
-                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            )
-            .ok()
-            .filter(|o| o.ok)?
-            .stdout;
-        let common = PathBuf::from(common.trim());
+        let common = self.repository_path(dir, "--git-common-dir")?;
         let root = if common.file_name().is_some_and(|n| n == ".git") {
             common.parent()?.to_path_buf()
         } else {
-            common
+            self.main_root_away_from_its_git_dir(&common, dir)?
         };
         Some(root.canonicalize().unwrap_or(root))
+    }
+
+    fn main_root_away_from_its_git_dir(&self, common: &Path, dir: &Path) -> Option<PathBuf> {
+        let work_tree = |dir: &Path| self.repository_path(dir, "--show-toplevel");
+        if let Some(submodule) = work_tree(common) {
+            return Some(submodule);
+        }
+        if self.is_bare(common) {
+            return Some(common.to_path_buf());
+        }
+        let holder_of_fleet_worktree = dir
+            .ancestors()
+            .filter(|folder| folder.file_name().is_some_and(|n| n == ".worktrees"))
+            .filter_map(Path::parent)
+            .find(|folder| self.repository_path(folder, "--git-dir").as_deref() == Some(common));
+        work_tree(holder_of_fleet_worktree.unwrap_or(dir))
+    }
+
+    fn repository_path(&self, dir: &Path, which: &str) -> Option<PathBuf> {
+        self.try_run(dir, &["rev-parse", "--path-format=absolute", which])
+            .ok()
+            .filter(|o| o.ok && !o.stdout.trim().is_empty())
+            .map(|o| PathBuf::from(o.stdout.trim()))
+    }
+
+    fn is_bare(&self, git_dir: &Path) -> bool {
+        self.try_run(git_dir, &["rev-parse", "--is-bare-repository"])
+            .is_ok_and(|o| o.ok && o.stdout.trim() == "true")
     }
 
     pub fn current_branch(&self, dir: &Path) -> Option<String> {
@@ -1058,6 +1238,7 @@ pub fn dir_bytes(path: &Path) -> u64 {
             meta.len()
         }
     }
+    assert_no_open_write("the walk of a folder");
     walk(path)
 }
 
@@ -1616,13 +1797,59 @@ mod tests {
     }
 
     #[test]
-    fn no_network_command_runs() {
+    fn a_network_command_other_than_a_read_of_1_ref_is_refused() {
         let w = world();
+        for args in [
+            &["fetch", "origin"][..],
+            &["push", "origin", "feat"],
+            &["fetch", "--all", "origin", "feat"],
+        ] {
+            let out = w.hard.try_network(&w.root, args).unwrap();
 
-        let out = w.hard.try_network(&w.root, &["fetch", "origin"]).unwrap();
+            assert!(!out.ok);
+            assert!(out.stderr.contains("does not run"), "{}", out.stderr);
+        }
+    }
 
-        assert!(!out.ok);
-        assert!(out.stderr.contains("no network"), "{}", out.stderr);
+    #[test]
+    fn a_ref_of_a_named_remote_is_read_and_no_hook_runs() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        add_remote(&w, "origin", &remote.to_string_lossy());
+        assert!(w.hard.push_branch(&w.root, "origin", "feat").unwrap().ok);
+        let tracking = "refs/remotes/origin/feat";
+        w.plain
+            .run(&w.root, &["update-ref", "-d", tracking])
+            .unwrap();
+        let marker = w.top.join("marker");
+        let hooks = w.root.join(".git/hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        script(&hooks.join("reference-transaction"), &marker);
+
+        let read = |args: &[&str]| w.hard.try_network(&w.root, args).unwrap();
+        let listed = read(&["ls-remote", "origin", "refs/heads/feat"]);
+        let fetched = read(&["fetch", "origin", "feat"]);
+
+        let head = w.plain.rev(&w.root, "feat").unwrap();
+        assert_eq!(listed.stdout, format!("{head}\trefs/heads/feat"));
+        assert!(fetched.ok, "{}", fetched.stderr);
+        assert_eq!(w.hard.rev(&w.root, tracking).unwrap(), head);
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_read_goes_only_to_a_remote_that_the_repository_names() {
+        let w = world();
+        let remote = bare(&w, "remote.git");
+        let marker = w.top.join("marker");
+        let program = format!("--upload-pack=touch {}", marker.display());
+        for name in [&remote.to_string_lossy(), "", "absent", program.as_str()] {
+            for command in ["fetch", "ls-remote"] {
+                let out = w.hard.try_network(&w.root, &[command, name, "feat"]);
+                assert!(!out.unwrap().ok, "{command} {name}");
+            }
+        }
+        assert!(!marker.exists());
     }
 
     fn bare(w: &World, name: &str) -> PathBuf {
@@ -1776,5 +2003,221 @@ mod tests {
         assert_eq!(hard.current_branch(&wt).as_deref(), Some("feat"));
         let author = hard.run(&wt, &["log", "-1", "--format=%an"]).unwrap();
         assert_eq!(author, "t");
+    }
+
+    fn add_worktree(git: &Git, checkout: &Path, path: &Path) {
+        let path = path.to_str().unwrap();
+        let args = ["worktree", "add", "-q", "--detach", path];
+        git.run(checkout, &args).unwrap();
+    }
+
+    fn submodule(w: &World) -> PathBuf {
+        let outer = w.top.join("outer");
+        std::fs::create_dir(&outer).unwrap();
+        w.plain.run(&outer, &["init", "-q"]).unwrap();
+        let from = w.root.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        let args = ["-c", allow, "submodule", "add", "-q", from, "app"];
+        w.plain.run(&outer, &args).unwrap();
+        outer.join("app")
+    }
+
+    fn separate_git_dir(w: &World) -> PathBuf {
+        let store = format!("--separate-git-dir={}", w.top.join("store.git").display());
+        let args = ["clone", "-q", &store, "repo", "separate"];
+        w.plain.run(&w.top, &args).unwrap();
+        w.top.join("separate")
+    }
+
+    #[test]
+    fn the_main_root_of_a_linked_worktree_is_the_main_checkout() {
+        let w = world();
+        assert_eq!(w.plain.main_root(&w.wt), Some(w.root));
+    }
+
+    #[test]
+    fn the_main_root_of_a_submodule_is_its_work_tree() {
+        let w = world();
+        let app = submodule(&w);
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &app, &linked);
+        assert_eq!(w.plain.main_root(&app), Some(app.clone()));
+        assert_eq!(w.plain.main_root(&linked), Some(app));
+    }
+
+    #[test]
+    fn the_main_root_with_a_separate_git_dir_is_the_checkout() {
+        let w = world();
+        let checkout = separate_git_dir(&w);
+        let fleet = checkout.join(".worktrees").join("T1-y");
+        add_worktree(&w.plain, &checkout, &fleet);
+        assert_eq!(w.plain.main_root(&checkout), Some(checkout.clone()));
+        assert_eq!(w.plain.main_root(&fleet), Some(checkout));
+    }
+
+    #[test]
+    fn an_outside_worktree_of_a_separate_git_dir_is_its_own_main_root() {
+        let w = world();
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &separate_git_dir(&w), &linked);
+        assert_eq!(w.plain.main_root(&linked), Some(linked));
+    }
+
+    #[test]
+    fn the_main_root_of_a_bare_repository_is_its_folder() {
+        let w = world();
+        let args = ["clone", "-q", "--bare", "repo", "bare.git"];
+        w.plain.run(&w.top, &args).unwrap();
+        let bare = w.top.join("bare.git");
+        let linked = w.top.join("linked");
+        add_worktree(&w.plain, &bare, &linked);
+        assert_eq!(w.plain.main_root(&bare), Some(bare.clone()));
+        assert_eq!(w.plain.main_root(&linked), Some(bare));
+    }
+
+    const POINTER_LAYOUTS: [fn(&World) -> PathBuf; 2] = [submodule, separate_git_dir];
+
+    fn hardened_in(w: &World, root: &Path, recorded: &Path) -> Result<Git> {
+        let hooks = w.top.join("hooks");
+        Git::hardened_in("git", root, recorded, &hooks, &env(), Stop::default())
+    }
+
+    fn point_at(work_tree: &Path, folder: &Path) {
+        let pointer = format!("gitdir: {}\n", folder.display());
+        std::fs::write(work_tree.join(".git"), pointer).unwrap();
+    }
+
+    fn nested_submodule(w: &World, app: &Path) -> PathBuf {
+        let from = w.root.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        let args = ["-c", allow, "submodule", "add", "-q", from, "lib"];
+        w.plain.run(app, &args).unwrap();
+        app.join("lib")
+    }
+
+    #[test]
+    fn a_pointer_without_a_recorded_git_folder_is_refused() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let made = hardened(&layout(&w), &w.top, &env());
+
+            let why = made.err().unwrap().to_string();
+            assert!(why.contains("is not a main checkout"), "{why}");
+        }
+    }
+
+    #[test]
+    fn a_linked_worktree_is_not_a_main_checkout_with_a_recorded_git_folder() {
+        let w = world();
+        let own = w.root.join(".git").join("worktrees").join("T1-x");
+
+        let made = hardened_in(&w, &w.wt, &own);
+
+        let why = made.err().unwrap().to_string();
+        assert!(why.contains("is not a main checkout"), "{why}");
+    }
+
+    #[test]
+    fn a_checkout_with_its_recorded_git_folder_and_its_linked_worktree_are_open() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let checkout = layout(&w);
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let git = hardened_in(&w, &checkout, &git_folder(&checkout).unwrap()).unwrap();
+
+            for dir in [&checkout, &linked] {
+                let top = git.run(dir, &["rev-parse", "--show-toplevel"]).unwrap();
+                assert_eq!(Path::new(&top), dir);
+            }
+        }
+    }
+
+    #[test]
+    fn a_checkout_and_its_linked_worktree_use_only_the_recorded_git_folder() {
+        let w = world();
+        for checkout in [submodule(&w), separate_git_dir(&w), w.root.clone()] {
+            set_identity(&w.plain, &checkout);
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let folder = git_folder(&checkout).unwrap();
+            let git = hardened_in(&w, &checkout, &folder).unwrap();
+            std::fs::write(checkout.join("new.txt"), "new\n").unwrap();
+            git.commit_paths(&checkout, "m", &["new.txt".to_string()])
+                .unwrap();
+            let hard = git.hardened.as_ref().unwrap();
+            for dir in [&checkout, &linked] {
+                let place = hard.place(dir).unwrap();
+                let command = hard.command(Path::new("git"), &place).unwrap();
+                let named = command.get_envs().find(|(key, _)| *key == "GIT_COMMON_DIR");
+                assert_eq!(named.unwrap().1, Some(folder.as_os_str()));
+            }
+
+            std::fs::write(folder.join("commondir"), ".\n").unwrap();
+            for dir in [&checkout, &linked] {
+                let why = refusal(&git, dir);
+                assert!(why.contains("names another git folder"), "{why}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_forged_pointer_in_a_checkout_or_in_its_linked_worktree_is_refused() {
+        let w = world();
+        for layout in POINTER_LAYOUTS {
+            let checkout = layout(&w);
+            let linked = checkout.join(".worktrees").join("T1-y");
+            add_worktree(&w.plain, &checkout, &linked);
+            let recorded = git_folder(&checkout).unwrap();
+            let git = hardened_in(&w, &checkout, &recorded).unwrap();
+
+            point_at(&linked, &w.root.join(".git"));
+            let why = refusal(&git, &linked);
+            assert!(why.contains("does not point at"), "{why}");
+
+            point_at(&checkout, &w.root.join(".git"));
+            let made = hardened_in(&w, &checkout, &recorded);
+            let why = made.err().unwrap().to_string();
+            assert!(why.contains("the recorded git folder"), "{why}");
+        }
+    }
+
+    #[test]
+    fn the_super_project_names_the_git_folder_of_a_submodule_and_of_a_nested_one() {
+        let w = world();
+        let app = submodule(&w);
+        let lib = nested_submodule(&w, &app);
+        let named = |root: &Path| submodule_git_folder(Path::new("git"), root).unwrap();
+
+        let modules = w.top.join("outer").join(".git").join("modules");
+        assert_eq!(named(&app), Some(modules.join("app")));
+        assert_eq!(named(&lib), Some(modules.join("app/modules/lib")));
+        assert_eq!(named(&separate_git_dir(&w)), None);
+    }
+
+    #[test]
+    fn a_submodule_name_that_leaves_the_folder_of_the_submodules_names_no_git_folder() {
+        let w = world();
+        let app = submodule(&w);
+        let listed = "[submodule \"../../../repo/.git\"]\n\tpath = app\n";
+        std::fs::write(w.top.join("outer").join(".gitmodules"), listed).unwrap();
+
+        let named = submodule_git_folder(Path::new("git"), &app).unwrap();
+
+        assert_eq!(named, None);
+    }
+
+    #[test]
+    fn a_super_project_whose_own_pointer_changed_names_no_git_folder() {
+        let w = world();
+        let app = submodule(&w);
+        let lib = nested_submodule(&w, &app);
+        let forged = w.top.join("forged.git");
+        std::fs::create_dir_all(forged.join("modules").join("lib")).unwrap();
+        point_at(&app, &forged);
+
+        let named = submodule_git_folder(Path::new("git"), &lib).unwrap();
+
+        assert_eq!(named, None);
     }
 }

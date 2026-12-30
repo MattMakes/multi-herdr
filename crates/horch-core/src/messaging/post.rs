@@ -14,6 +14,7 @@ use crate::taskledger::model::{Actor, EventKind, RunFileKind};
 use crate::taskledger::orchestrator_heartbeat::is_heartbeat;
 use crate::taskledger::util;
 use crate::taskledger::workers::{self, MessageEnds, MessageEvent, Subject};
+use crate::workspace::paneshell::shell_word;
 use crate::workspace::PaneHost;
 
 const HORCH: &str = "horch";
@@ -193,7 +194,10 @@ fn open_question(ctx: &RuntimeContext, workspace: &str, role: &str, key: &str) -
 
 fn check_answer_role(asker: &str, role: &str, short: &str) -> Result<()> {
     if asker != role {
-        bail!("question #{short} is from {asker}, not {role}; run: horch tell {asker} --answers {short} \"<answer>\"");
+        bail!(
+            "question #{short} is from {asker}, not {role}; run (write a ' in the answer as '\\''): horch tell {} --answers {short} '<answer>'",
+            shell_word(asker)
+        );
     }
     Ok(())
 }
@@ -293,7 +297,7 @@ impl Outgoing<'_> {
         let gone = self.target.is_none()
             && ledger_role_ended(self.ctx, self.mailbox.workspace_id(), &self.role);
         let pushed = self.deliver(&mail)?;
-        self.mark_pushed(&pushed);
+        self.record_push(&pushed);
         self.start_courier_after();
         if self.durable {
             return Ok(self.durable_status(pushed));
@@ -325,13 +329,17 @@ impl Outgoing<'_> {
         Ok(push_line(&tell, self.target.as_deref(), self.line.clone()))
     }
 
-    fn mark_pushed(&self, pushed: &Result<()>) {
-        let (Ok(()), Some(id)) = (pushed, &self.queued) else {
+    fn record_push(&self, pushed: &Result<()>) {
+        let Some(id) = &self.queued else {
             return;
         };
         let state_root = &self.ctx.paths.state_root;
         let queued = Mail::for_role(state_root, self.mailbox.workspace_id(), &self.role);
-        if let Err(error) = queued.mark_pushed(id) {
+        let recorded = match pushed {
+            Ok(()) => queued.mark_pushed(id),
+            Err(_) => queued.mark_missed(id),
+        };
+        if let Err(error) = recorded {
             eprintln!("horch tell: recording the push failed ({error:#})");
         }
     }
@@ -733,6 +741,14 @@ mod tests {
     use super::*;
     use crate::runtime::MapEnv;
 
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_answer_another_role_quotes_the_role() {
+        let refused = check_answer_role("a $(b) `c` d'e", "opus-1", "12ab").unwrap_err();
+        let command = "horch tell 'a $(b) `c` d'\\''e' --answers 12ab '<answer>'";
+        assert!(refused.to_string().ends_with(command), "{refused}");
+    }
+
     fn run_with_orchestrator(dir: &Path) -> RuntimeContext {
         use crate::taskledger::runs::{self, NewRun};
         let state = dir.join("state");
@@ -746,20 +762,21 @@ mod tests {
             .unwrap()
             .immediate(|tx| runs::create(tx, dir, &new))
             .unwrap();
-        RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/usr/bin/true")
+        RuntimeContext::from_env(&MapEnv {
+            exe: Some("/usr/bin/true".into()),
+            ..MapEnv::new("/")
                 .with("HORCH_STATE_DIR", &state.to_string_lossy())
                 .with("HORCH_LEDGER_DB", &db.to_string_lossy())
                 .with("HORCH_WORKSPACE_ID", "w1")
-                .with("HORCH_HERDR_BIN", "/usr/bin/false"),
-        )
+                .with("HORCH_HERDR_BIN", "/usr/bin/false")
+        })
         .unwrap()
     }
 
     fn without_a_courier(dir: &Path) -> RuntimeContext {
-        RuntimeContext::from_env(
-            &MapEnv::new("/")
+        RuntimeContext::from_env(&MapEnv {
+            exe: Some("/nonexistent/horch".into()),
+            ..MapEnv::new("/")
                 .with("HOME", &dir.to_string_lossy())
                 .with("HORCH_STATE_DIR", &dir.to_string_lossy())
                 .with(
@@ -768,8 +785,7 @@ mod tests {
                 )
                 .with("HORCH_WORKSPACE_ID", "w1")
                 .with("HORCH_HERDR_BIN", "/usr/bin/false")
-                .with_exe("/nonexistent/horch"),
-        )
+        })
         .unwrap()
     }
 
@@ -902,7 +918,7 @@ mod tests {
     fn a_line_to_an_unregistered_role_names_the_known_roles() {
         let tmp = tempfile::tempdir().unwrap();
         let ctx = without_a_courier(tmp.path());
-        let herdr = PaneHost::herdr_bin(&ctx.bins.harness.herdr);
+        let herdr = PaneHost::of(&ctx);
         let mailbox = Mailbox::under(&ctx.paths.state_root, "w1");
         let tell = |role, sender| {
             not_registered(&Tell {

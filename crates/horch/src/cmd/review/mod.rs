@@ -47,7 +47,7 @@ pub struct ReviewArgs {
     /// The review target. Default: from the path of FILE.
     #[arg(long, value_name = "spec|map", value_parser = parse_target)]
     target: Option<ReviewTarget>,
-    /// Print the page address and do not open a browser.
+    /// Print the link that opens the page for writing 1 time, and do not open a browser.
     #[arg(long)]
     no_open: bool,
     /// The local port of the page. Default: a free port.
@@ -160,12 +160,13 @@ fn serve(ctx: &RuntimeContext, args: &ReviewArgs) -> Result<ExitCode> {
     };
     let outlets = outlets(ctx, &doc);
     let running = server::start(doc, &ctx.paths.state_root, args.port.unwrap_or(0), outlets)?;
-    let url = running.url();
-    println!("{url}");
+    let link = running.write_link();
+    let shown = if args.no_open { link } else { &running.url() };
+    println!("{shown}");
     std::io::Write::flush(&mut std::io::stdout())?;
     if !args.no_open {
-        if let Err(error) = super::telemetry::open_in_browser(ctx, &url) {
-            eprintln!("horch review: the browser did not open ({error:#}); open {url}");
+        if let Err(error) = super::telemetry::open_in_browser(ctx, link) {
+            eprintln!("horch review: the browser did not open ({error:#}); open {link}");
         }
     }
     running.wait();
@@ -319,15 +320,17 @@ mod tests {
             let root = home.path().canonicalize().unwrap().join("repo");
             std::fs::create_dir_all(root.join("docs/specs")).unwrap();
             let ledger = home.path().join("ledger.sqlite3");
-            let mut env = MapEnv::new(&root)
-                .with_exe("/usr/bin/true")
-                .with("HORCH_HERDR_BIN", "/usr/bin/false")
-                .with("HOME", home.path().to_str().unwrap())
-                .with(
-                    "HORCH_STATE_DIR",
-                    home.path().join("state").to_str().unwrap(),
-                )
-                .with("HORCH_LEDGER_DB", ledger.to_str().unwrap());
+            let mut env = MapEnv {
+                exe: Some("/usr/bin/true".into()),
+                ..MapEnv::new(&root)
+                    .with("HORCH_HERDR_BIN", "/usr/bin/false")
+                    .with("HOME", home.path().to_str().unwrap())
+                    .with(
+                        "HORCH_STATE_DIR",
+                        home.path().join("state").to_str().unwrap(),
+                    )
+                    .with("HORCH_LEDGER_DB", ledger.to_str().unwrap())
+            };
             if let Some(workspace) = workspace {
                 env = env.with("HORCH_WORKSPACE_ID", workspace);
             }

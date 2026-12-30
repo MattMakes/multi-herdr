@@ -4,10 +4,14 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::Args;
-use horch_core::messaging::broker::{self, Identity, LedgerExecutor, Reply, Request};
+use horch_core::messaging::broker::{
+    self, Identity, LedgerExecutor, NoAnswer, Reply, Request, SentFile,
+};
 use horch_core::runtime::{ProcessEnv, RuntimeContext};
 
-use super::taskledger::{evidence_root, print_created, worker_id, LedgerCommand, WorktreeCommand};
+use super::taskledger::{
+    evidence_root, print_created, words_and_files, worker_id, LedgerCommand, WorktreeCommand,
+};
 use crate::output;
 
 #[derive(Args)]
@@ -42,6 +46,53 @@ pub fn run(ctx: &RuntimeContext, command: &LedgerCommand) -> Result<Option<ExitC
         _ => return Ok(None),
     }
     Ok(Some(ExitCode::SUCCESS))
+}
+
+pub fn run_in_the_parent(
+    socket: &Path,
+    args: Vec<String>,
+    command: Option<&LedgerCommand>,
+) -> Result<Option<ExitCode>> {
+    let can_close = closes_the_pane(&args);
+    let (args, paths) = command
+        .and_then(words_and_files)
+        .unwrap_or((args, Vec::new()));
+    let files = paths.iter().map(|path| sent_file(path));
+    let files = files.collect::<Result<Vec<_>>>()?;
+    let reply = match broker::send(socket, &Request::Horch { args, files }) {
+        Err(e) if can_close && e.downcast_ref() == Some(&NoAnswer::Ended) => {
+            eprintln!("horch: the worker is closing this pane");
+            return Ok(Some(ExitCode::SUCCESS));
+        }
+        Err(e) if e.downcast_ref() == Some(&NoAnswer::OlderParent) => return Ok(None),
+        reply => reply?,
+    };
+    output::print(&reply.stdout.unwrap_or_default());
+    eprint!("{}", reply.stderr.unwrap_or_default());
+    let code = reply.code.context("the broker reply has no exit code")?;
+    Ok(Some(ExitCode::from(u8::try_from(code).unwrap_or(1))))
+}
+
+fn closes_the_pane(args: &[String]) -> bool {
+    let words: Vec<&str> = args.iter().take(2).map(String::as_str).collect();
+    matches!(words[..], ["done", ..] | ["ledger", "done" | "handoff"])
+}
+
+fn sent_file(path: &Path) -> Result<SentFile> {
+    let reading = || format!("reading {}", path.display());
+    let bytes = std::fs::metadata(path).with_context(reading)?.len();
+    if bytes > broker::MAX_FILE as u64 {
+        bail!(
+            "{} has {bytes} bytes, and the limit is {} bytes",
+            path.display(),
+            broker::MAX_FILE
+        );
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Ok(SentFile {
+        name: name.into_owned(),
+        text: std::fs::read_to_string(path).with_context(reading)?,
+    })
 }
 
 fn print_field(name: &str, value: Option<String>) -> Result<()> {

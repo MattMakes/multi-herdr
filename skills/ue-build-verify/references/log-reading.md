@@ -19,7 +19,7 @@ Search, in this order:
 | An error that names a `.generated.h` or `GENERATED_BODY` | UnrealHeaderTool | same file, "UnrealHeaderTool Errors" |
 | `Could not find definition for module` | UBT: `Build.cs` name or dependency spelling | same file, "UnrealBuildTool Errors" |
 | `Unable to instantiate module 'UnrealEd'` | Runtime module depends on an editor module | same file, "Packaging and Cooking Failures" |
-| Permission denied or access denied on a file | A read-only Git LFS lockable file that you have not locked, or a file held open by a running editor | `BLOCKED:` with the path and `git lfs locks --path="<path>"` (`git-lfs.md`) |
+| Permission denied or access denied on a file | A read-only Git LFS lockable file that you have not locked, or a file held open by a running editor | `BLOCKED:` with the path and `git lfs locks --path='<path>'` (`git-lfs.md`) |
 
 Both texts are in the UBT source that ships with UE 5.8.1: `Engine/Source/Programs/UnrealBuildTool/System/HotReload.cs` ("Unable to build while Live Coding is active. Exit the editor and game, ...") and `Engine/Source/Programs/Shared/EpicGames.Build/System/GlobalSingleInstanceMutex.cs` ("A conflicting instance of {Mutex} is already running."). Search for "Live Coding" and "conflicting instance" as substrings, not for the full sentence (live check `docs/live-checks/unreal.md`).
 

@@ -53,11 +53,16 @@ One SQLite file for every project on the machine:
   A claim or a checkin holds the lock for milliseconds, so 30 s gives room
   for many workers at once on a slow disk. Every write that reads
   first (claim, reap, land) uses `BEGIN IMMEDIATE`, so 2 workers can never
-  claim the same task.
+  claim the same task. `horch spawn` waits 5 min and the steps of
+  `horch ledger finish` 10 min (`Settings::ledger_wait`), because they lose
+  a started worker or the result of a long check when they give up.
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
-- `PRAGMA user_version` holds the schema version. horch migrates forward
-  on open.
+- `PRAGMA user_version` holds the schema version, and `PRAGMA application_id`
+  the lowest schema version of a horch that can use the file
+  ([ADR 0297](../adr/0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md)).
+  horch migrates forward on open. `horch ledger step-back` sets it 1 version back and keeps every
+  row ([ADR 0274](../adr/0274-the-ledger-can-go-1-schema-back.md)).
 
 All timestamps are RFC 3339 UTC text, taken from the writer's clock at the
 moment of the write ("now"). All ids are UUID text unless stated.
@@ -140,6 +145,10 @@ answer.
 | `pr_declined_reason` | TEXT NULL | `run close --pr-declined "<reason>"` |
 | `orchestrator_stopped_at` | TEXT NULL | a deliberate stop (`horch fleet stop`, `run close`): no respawn after it. An orchestrator launch clears it. |
 | `orchestrator_respawns`, `last_respawn_at` | INTEGER, TEXT NULL | the respawn guard: at most 1 in 10 min and 3 in a run (section 9) |
+| `max_attempts` | INTEGER | the failed attempts that hold a task (5.7). Default 3. |
+| `watchdog_version`, `watchdog_exe` | TEXT NULL | the version and binary of the running watchdog |
+| `auto_spawn_paused`, `auto_spawn_paused_reason`, `auto_merge`, `merge_method`, `pr_merged_at`, `pr_merge_commit` | | see 4.14 |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | `native` or `import`, and the `import_raw` row of an imported row |
 
 A workspace holds at most 1 active run that is not a solo run
 (`solo-<title>`): `run new` refuses a 2nd. `run new` in a herdr pane
@@ -214,6 +223,15 @@ contract; the row is the routing and state around it.
 | `skills` | TEXT | JSON array of 0 to 3 skill ids from the ticket's `**Skills:**` line or `add --skill`. The claim prints them as `LOAD FIRST`, and the skill bundle of the spawned worker holds them. Default `[]`. Added by schema v10. |
 | `category` | TEXT NULL | 1 of the 16 category words (`godot`, `unreal`, `blender`, `apple`, `video`, `ddd`, `rust`, `backend`, `web`, `design`, `art`, `game-design`, `audio`, `product`, `fleet`, `general`), from the ticket's `**Category:**` line. A CHECK constraint holds the list. Added by schema v13 ([ADR 0225](../adr/0225-skills-and-teammates-use-a-closed-category-axis.md)). |
 | `held_reason` | TEXT NULL | why a `queued` task does not start (5.7). NULL: not held. |
+| `attempt_floor` | INTEGER | the attempt count at the last `requeue`, so the task gets the attempt limit anew (5.7) |
+| `kind` | TEXT | `work` or `review` |
+| `parent_task_id` | TEXT NULL FK | the task that a review or an error report is for (5.9) |
+| `work_kind` | TEXT NULL | the ticket field `Kind`: `feature`, `quality`, `refactor`, `security`, `docs` or `report` |
+| `review_mode` | TEXT NULL | `none`, `light` or `full`, from `Review` |
+| `ticket_snapshot`, `ticket_sha` | TEXT NULL | the ticket text that the claim prints, and its sha256 |
+| `check_none` | INTEGER 0/1 | 1: the ticket says `Check: none` |
+| `supersedes_task_id` | TEXT NULL FK | the task that this task replaces (4.14) |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 | `created_at`, `updated_at`, `finished_at` | TEXT | audit |
 
 `tasks.status`:
@@ -275,6 +293,12 @@ counts how many tasks can run at once.
 | `agent_started` | INTEGER NULL | the agent's start time |
 | `previous_worker_id` | TEXT NULL FK | the dead worker this one replaces (same task). The claim uses it to hand over transcript and worktree. |
 | `resumed_from_session` | TEXT NULL | set when spawned with `--resume`; the session it continues |
+| `legacy_record_id` | TEXT NULL | the session record that the row came from, or that names it |
+| `handoff_path` | TEXT NULL | the handoff file of `horch ledger handoff` |
+| `target_task_id` | TEXT NULL FK | the task that the spawn was made for |
+| `backend` | TEXT | `herdr` or `hc` |
+| `controller_worker_id`, `brief_path`, `requested_persona`, `substituted_from`, `substitution_reason` | TEXT NULL | see 4.14 |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 
 **Session (written by the worker):**
 
@@ -368,6 +392,24 @@ Replaces the JSON claim registry (`<state>/worktrees/<repo-hash>.json`).
 A row lives from `git worktree add` to the moment the folder is gone from
 disk.
 
+Each command that makes, moves or drops a worktree runs git with no
+transaction: `worktree new`, `worktree scratch`, `worktree drop`, and
+`horch spawn` when it makes the worktree of a task or removes it after a failed
+launch. The command writes an intent to `reason` first: a JSON object with the
+key `horch_intent` (`create`, `move` or `drop`). Then it runs git, and then it
+writes the result and removes the intent. It holds a lock file for that
+worktree the whole time. When the command dies, the lock is free and the intent
+stays. The next `worktree new`, `worktree scratch` or `worktree drop` in the
+run, or the next claim or spawn of that task, finishes or undoes it, and no
+commit and no changed file is lost
+([ADR 0288](../adr/0288-git-runs-outside-the-write-transaction-of-the-ledger.md)).
+
+`cancel` sets the worktree of the task to `abandoned`. After it stopped the
+worker, it removes the worktree and its branch when nothing was made there and
+no process uses it, and the row becomes `cleaned`. Else the folder stays for
+`horch worktree triage`. This removal holds the lock and writes no intent
+([ADR 0089](../adr/0089-ledger-git-calls-never-force.md)).
+
 | field | type | used for |
 |---|---|---|
 | `worktree_id` | TEXT PK | key |
@@ -378,12 +420,17 @@ disk.
 | `branch` | TEXT | the unit branch |
 | `base` | TEXT | the branch it lands on |
 | `base_commit` | TEXT | where it started |
-| `status` | TEXT | `open`, `landing`, `landed`, `cleanup_failed`, `cleaned`, `unlanded`, `abandoned` |
+| `status` | TEXT | `open`, `landing`, `landed`, `cleanup_failed`, `cleaned`, `unlanded`, `abandoned`, `archived`, `trashed` |
 | `landed_commit` | TEXT NULL | the base tip after the fast-forward |
 | `check_output_path` | TEXT NULL | the gate's log, for a red gate |
 | `bytes_on_disk` | INTEGER NULL | measured just before removal |
+| `bytes`, `bytes_measured_at` | INTEGER NULL, TEXT NULL | the size that triage measured, and when |
+| `archive_ref` | TEXT NULL | the ref that keeps the commits of an archived worktree |
+| `decision`, `decided_at` | TEXT NULL | the triage decision: `LAND`, `PR`, `FINISH`, `ARCHIVE`, `KEEP` or `DELETE` |
+| `bytes_freed` | INTEGER NULL | what a triage removal freed |
+| `origin`, `import_raw_id` | TEXT, INTEGER NULL | as in `runs` |
 | `created_at`, `landed_at`, `cleaned_at` | TEXT | audit |
-| `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned` |
+| `reason` | TEXT NULL | why `unlanded`, `cleanup_failed` or `abandoned`, or the intent of a command that runs git now |
 | `group_name` | TEXT NULL | the group that shares this worktree, at `<repo>/.worktrees/G-<group>`. `task_id` and `worker_id` are then NULL: the members are in `worktree_group_tasks`. Added by schema v15. |
 
 Schema v15 adds 2 tables for a shared worktree:
@@ -426,6 +473,8 @@ out of order, or mark one passed by saying so: horch checks the evidence.
 | `review_task_ids` | TEXT NULL (JSON array) | for `code-sweep`: the reviewer tasks it queued (5.5 step 2); for `comment-sweep`: its 1 task |
 | `started_at`, `ended_at` | TEXT | audit |
 | `note` | TEXT NULL | why `failed` or `not_applicable` |
+| `judged_rev` | TEXT NULL | the tree that the step judged ([ADR 0088](../adr/0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md)) |
+| `answers_path` | TEXT NULL | the `answers.md` of a code-sweep round |
 
 PK (`task_id`, `worker_id`, `seq`). `not_applicable` is set only by horch,
 from facts (for example: the diff has no file in a language
@@ -467,7 +516,7 @@ CREATE INDEX session_records_by_slug ON session_records(slug);
 
 ### 4.13 `run_gates` and `outbox`
 
-- `run_gates`: `run_id`, `tip_sha`, `command`, `exit_code`, `log_path`,
+- `run_gates`: `gate_id`, `run_id`, `tip_sha`, `command`, `exit_code`, `log_path`,
   `started_at`, `ended_at`. `horch ledger run gate` writes 1 row per gate.
   `run close` needs a passing row for the current run-branch tip.
 - `outbox`: `id`, `run_id`, `event`, `key` (unique), `text`, `created_at`,
@@ -511,6 +560,44 @@ holds the rule on message text.)
 The fixed 5-pane `orchestration` recipe (`orchestration-orchestrator` and
 `orchestration-worker`) runs without a task ledger. Its messages are outside
 the file-and-event trail of this section.
+
+### 4.15 Schema v16: gates, review loops and schema moves
+
+Schema v16 adds 3 tables and the polling indexes
+([ADR 0092](../adr/0092-ledger-schema-migrates-forward-from-a-frozen-version-1-and-takes-its-status-words-from-the-model-enums.md)).
+
+`task_gates`: 1 row for a gate with a default answer (5.7). A gate without a
+default has no row.
+
+| field | type | used for |
+|---|---|---|
+| `task_id` | TEXT PK | the held task |
+| `default_ans` | TEXT | `yes` or `no` |
+| `timeout_s` | INTEGER | 5 to 3600 |
+| `ready_at`, `asked_at`, `deadline_at` | TEXT NULL | set when the last blocker is done; all NULL while the gate waits |
+| `answer` | TEXT NULL | `yes` or `no` |
+| `answered_by` | TEXT NULL | `operator` or `default` |
+| `answered_at` | TEXT NULL | when |
+
+`task_loops`: 1 row for each review task of a loop (5.5c).
+
+| field | type | used for |
+|---|---|---|
+| `review_task_id` | TEXT PK | the review task |
+| `fix_phases` | TEXT (JSON array) | the phase ids of the `fix` list of the `Loop` field |
+| `max_rounds` | INTEGER | 1 to 5 |
+| `round` | INTEGER | the round of this review, from 1 |
+
+`schema_moves`: 1 row for each `horch ledger step-back`, with `from_version`,
+`to_version`, `at_us` and `live_processes`.
+
+Older migrations hold 2 more tables:
+
+- `worktree_modes`: `worktree_id`, `run_id`, `name`, `scratch`. A row marks a
+  scratch worktree.
+- `skill_steps`: 1 report of `horch ledger step`: `id`, `task_id`, `attempt`,
+  `worker_id`, `persona`, `skill_id`, `step_id`, `status` (`done`, `skipped`
+  or `blocked`), `note` and `recorded_at`.
 
 ## 5. How the fields are used: the flows
 
@@ -577,7 +664,7 @@ the file-and-event trail of this section.
    route and the orchestrator respawn both use it.
 6. **No task:** the claim sets `status = no_task` and prints the 1 line to
    send. The agent sends
-   `horch tell orchestrator "[<role>] NOTE: No task for <persona>. I exit. PID <supervisor_pid>."`
+   `horch tell orchestrator '[<role>] NOTE: No task for <persona>. I exit. PID <supervisor_pid>.'`
    and ends its turn. `horch worker` sees the agent exit and closes its own
    pane by its exact `pane_id`. A `stops` row with `requested_by = self`
    records it.
@@ -609,7 +696,10 @@ courier) checks each `working` worker every `check_every_s` and writes 1
      `timer_delta_s >= elapsed_s - timer_tolerance_s`
      (example: 10m then 20m, 10 min apart).
    Verdict `proxy_checkin`: the watchdog writes `last_progress_at = now`
-   for the worker with the source, and `stall_rounds = 0`.
+   for the worker with the source, and `stall_rounds = 0`. A new transcript
+   write or `herdr_seq` is only the answer to an idle nudge when the pane is
+   `idle` and the nudge came since the last check: the verdict is then
+   `no_progress` with the same `stall_rounds`.
 4. **Suspect.** The timer moved less than the clock
    (example: 10m then 15m, 10 min apart: it stopped or restarted about
    5 min ago), or herdr says `idle` while the task is `running`. The
@@ -629,7 +719,16 @@ courier) checks each `working` worker every `check_every_s` and writes 1
    first `no_progress` the watchdog tells the orchestrator, and the
    orchestrator asks the worker for an update with `horch tell`.
 7. At `stall_rounds = runs.stall_rounds` (3 checks, 30 min with the
-   defaults): verdict `dead`. Go to 5.4.
+   defaults): verdict `dead`. Directly before the reap the watchdog looks at
+   the worker again. A signal of steps 2 and 3 since the check, except the
+   screen timer, stops the reap. Else go to 5.4.
+
+Before these steps, and also before `check_every_s` is over, each pass looks
+for a safeguard stop: the last turn in the transcript of the worker is a stop,
+nothing was written for 120 s, and herdr does not show `working`. The verdict is
+then `dead` with the note `safeguard stop: the operator decides`, except while
+a `horch ledger finish` of the worker runs
+([ADR 0281](../adr/0281-a-safeguard-stop-is-held-for-the-operator.md)).
 
 A worker in a waiting state (reviewer tasks, an open question, a
 background command) skips steps 2 to 7 while the wait holds; step 1
@@ -637,8 +736,21 @@ still applies. Each `checks.note` names the signals the watchdog could
 not read, for example "no timer format for harness pi; no transcript",
 so `ledger show` explains a reap.
 
-The watchdog tells the orchestrator only when a verdict changes, so a
-healthy fleet makes no noise.
+Each wait of a pass has a limit
+([ADR 0269](../adr/0269-the-watchdog-and-the-spawns-have-time-limits.md)). The
+orchestrator gets 1 `held` wake when one is reached:
+
+- A pane host call ends after 10 s. The state of the pane is then unknown: the
+  verdict is `no_progress` with the same `stall_rounds`, and the pane never
+  counts as gone.
+- A pane that shows a line of `USAGE_LIMIT_LINES` gives `no_progress` with
+  `stall_rounds = 0` for 6 h after `last_progress_at`. Then step 6 applies.
+- A `background` wait of 2 h is told with its reason. It still holds for 24 h.
+- While the question files cannot be read, a worker whose process runs is not
+  reaped. The checks go on.
+
+The watchdog tells the orchestrator only when a verdict changes or a limit is
+reached, so a healthy fleet makes no noise.
 
 **Orchestrator heartbeat** (`taskledger::orchestrator_heartbeat`). When
 work stands still, the watchdog sends the orchestrator 1 line,
@@ -717,7 +829,9 @@ The old row is never reused.
 
 Each requeue of a task that lost its worker (a reap, a stop, an agent that
 exited) counts the failed attempts: the attempts after `attempt_floor` that
-did not end with `handed_off`. The first rule that matches decides:
+did not end with `handed_off`. When the last turn of the lost worker is a
+safeguard stop, the task is held for the operator (5.7) and none of these rules
+applies. Else the first rule that matches decides:
 
 1. The task has the run's `max_attempts` failed attempts: it is held (5.7).
 2. The persona in `claimable_by` has fewer than 2 of them: the same persona
@@ -733,8 +847,11 @@ primary and 1 of its fallback. A task with no fallback gets 2 attempts.
 ### 5.5 The finish pipeline (worker)
 
 A worker in worktree mode works in its own worktree, made with
-`horch ledger worktree new`, on a branch from `runs.run_branch`. When the
-work is complete it runs `horch ledger finish`. `finish` runs the steps of
+`horch ledger worktree new`, on a branch from `runs.run_branch`. A ledger row
+keeps its path after its worktree is gone. When such a row holds the path or
+the branch of a new worktree, the new one takes the suffix `-2`, `-3` and so
+on. A failed row write removes the worktree and a branch with no commits. When
+the work is complete it runs `horch ledger finish`. `finish` runs the steps of
 `runs.finish_steps` in order and stops at the first that does not pass.
 The worker fixes the cause and runs `finish` again; passed steps are not
 repeated unless a later fix changed the files they judged.
@@ -753,9 +870,22 @@ durable mail, and ends its wait and run file. A `finish` while the run is
 alive prints the same line and starts nothing. When the recorded process
 is gone (`procid` compares the PID and its start time) and left no
 result, `finish` prints `the detached finish (PID <n>) ended without a
-result; finish runs again` and starts a new run. Outside the worker's
-pane, and with `--wait` or `--json`, the steps run in the foreground;
-without a flag, 1 line on stderr says why.
+result; finish runs again` and starts a new run. With `--wait` or `--json`,
+`finish` waits for the live run to end, and then runs the steps that are left.
+A watchdog pass finds the
+same dead run first when the worker waits: it sets each `running` step
+whose verdict is not `waiting` to `failed`, ends the wait, tells the
+worker 1 time to run `finish` again, and removes the run file. It records the
+lost run 1 time, also when it cannot reach the worker. Outside the
+worker's pane, and with `--wait` or `--json`, the steps run in the
+foreground; without a flag, 1 line on stderr says why. A foreground run
+writes the same run file with its own PID and removes it when it ends, so the
+watchdog finds a dead one too. Its result goes only to its own output: a
+`finish` while it is alive says so, starts nothing and names
+`horch ledger finish --wait`.
+
+A step before `land` fails with verdict `worktree gone` when the worktree
+folder is gone. It never judges the main checkout for a worktree task.
 
 1. **check** - runs the task's `land_check` in the worktree, else the run's
    `default_check`. Passes on exit 0. Evidence: the check log. A task with
@@ -779,18 +909,37 @@ without a flag, 1 line on stderr says why.
    herdr pane, `finish` then spawns each reviewer itself through
    `horch spawn <persona> --run <slug>` (the spawn gate decides) and sends
    the orchestrator 1 NOTE that names them; a refused spawn leaves its task
-   queued. The task's `review_mode` bounds the loop: `none` runs no review,
+   queued. When the socket of the pane host (`HERDR_SOCKET_PATH` or
+   `HC_TERMINAL_SOCKET`) refuses `finish` with a permission error, the sandbox
+   of the worker closes it, and `finish` tries no spawn. The
+   tasks stay queued, the 1 NOTE says so, and the watchdog of the run starts
+   the reviewers. In a run with paused automatic spawning, the NOTE asks the
+   orchestrator to start them. The same holds for comment-sweep. The task's `review_mode` bounds the loop: `none` runs no review,
    `light` 1 round of at most 2 reviewers, `full` at most 3 rounds of at
    most 3 reviewers. Rounds 2 and 3 review only the change since the last
    reviewed tree, with `codex-reviewer-light` and
-   `architect-reviewer-light`. A finding keeps its `F<n>` id in every
+   `architect-reviewer-light`. A tree counts as reviewed only when every
+   review of its round is done and horch can read its report. If not, the
+   next round starts from the tree before it. After a rebase, `finish`
+   replays the last reviewed tree onto the new base, so the round diff has
+   no change of another task. When the replay has a conflict, the round
+   reviews the whole branch. A finding keeps its `F<n>` id in every
    round, so answers and waivers carry. Each reviewer writes its findings
-   file and ends. `finish` merges them into the report with the skill's
+   file in the form of its ticket and ends: the headings `## Critical`,
+   `## Important` and `## Minor`, each with 1 finding per list line or
+   `- none`. A `## Summary` at the end is allowed. A report without a
+   Critical or an Important heading, or with text that is not in the form,
+   fails the step as `UNREADABLE`. It never passes. `finish` merges them
+   into the report with the skill's
    verdict rules. The author worker fixes every Critical and Important
    finding, or answers an Important finding with a line `F<n>: <reason>`
    in the answers file, then runs `finish` again. The reviewers of the next
    round rule on each answer under `## Answers`: `- F<n> accepted` or
-   `- F<n> rejected: <why>`. After the last round, an Important finding
+   `- F<n> rejected: <why>`. Before the last round, a new wording does not
+   settle a rejected answer: the author commits a fix, or the orchestrator
+   waives the finding. An open Critical finding stays open in each later
+   round until a reviewer writes `- F<n> fixed` under `## Answers` or the
+   orchestrator waives it. After the last round, an Important finding
    with no accepted answer and no waiver becomes a QUESTION to the
    orchestrator, not another round. The author never answers a Critical finding. Only the
    orchestrator waives a Critical or an Important finding
@@ -802,7 +951,9 @@ without a flag, 1 line on stderr says why.
    host, the round goes to the fallback at once. A review that the
    orchestrator cancels in the current round is queued again; a new round
    cancels the open reviews of the old one as superseded.
-   `finish --rereview` starts a new round for the same tree. The round
+   `finish --rereview` reviews the same tree again when a review was
+   cancelled, or ended without a report that horch can read. It does so at
+   most 2 times in a round. Then the orchestrator gets a QUESTION. The round
    state belongs to the task, so a replacement worker reuses it.
    Evidence: the report.
 3. **complexity-sweep** - the worker runs the `complexity-sweep` skill
@@ -817,11 +968,18 @@ without a flag, 1 line on stderr says why.
    landing lock, then under the lock fast-forwards `run_branch` (only when
    it did not move meanwhile; else it rebases and checks again), pushes it
    to `remote`, writes `landed_commit`. Concurrent lands queue on the
-   landing lock. A check runs at most its timeout
+   landing lock. The step fails before the rebase while a fix that the task
+   waits for is open (5.9). A check runs at most its timeout
    (`horch ledger add --check-timeout`, default 20 minutes). A red gate fails the step and
    `run_branch` stays unchanged. A red check after a successful rebase
-   resets the branch to its tip from before the rebase (`git reset --hard
-   <tip>` in the worktree), so the branch and the worktree are as they were.
+   puts the branch and its files back at the tip from before the rebase, with
+   `git update-ref` and `git read-tree -m -u`, never with `git reset`. When the
+   worker made a commit or edited a tracked file during the land, the branch
+   stays on its rebase, nothing is lost, and the step note says so. Only the
+   commit that the check saw lands: a new commit, an uncommitted edit or an
+   untracked file after the check fails the step, also in a broker pane. The
+   note names at most 5 of the changed files. A file that the check makes must
+   be in `.gitignore`.
    The land lock is stale only after the check timeout (at most 24 h) plus
    10 min. The holder writes that age into the lock, and a waiter uses the
    longer of its own age and the holder's. A lock with no task (triage
@@ -843,6 +1001,9 @@ without a flag, 1 line on stderr says why.
    or git config sets them, and kills the git child after 10 min for a push
    and 3 min for the others. The step then
    fails with the command and the bound, and the next `finish` runs it again.
+   Every `gh` call of the ledger goes through `taskledger::gh` and has the
+   limit of 3 min. A `gh pr create` that fails or hits the limit can have
+   worked, so horch reads the open pull request of the branch and uses it.
 6. **pr** - makes sure the run's PR exists (creates it from `run_branch`
    into `base_branch` if `runs.pr_number` is empty) and updates its
    description. The PR title is `runs.title`, else the title of the first
@@ -854,20 +1015,29 @@ without a flag, 1 line on stderr says why.
    `<!-- horch:task T-<n> -->`, holding the title, the 3 parts of the
    worker's PR note, each code-sweep waiver under its gotchas, and
    "Closes #<n>" when `issue_url` is set. A new section goes after the last
-   section, so it stays inside a `<details>` block that holds them. The
+   section, so it stays inside a `<details>` block that holds them. When the
+   run has no `code-sweep` step and a landed task asked for a review
+   (`review_mode` `light` or `full`), the section between the markers
+   `<!-- horch:task reviews -->` says how many tasks got none. When the
+   body is longer than 250,000 bytes, horch shortens the other task
+   sections, the oldest first, to the title, the first paragraph of
+   "What changes" and the "Closes #<n>" line, and then, if that is not
+   enough, to the title and the "Closes #<n>" line. The
    worker gives the note with `horch ledger pr-note <file>`; horch keeps it
    in `<evidence>/<task>/pr-note.json`. The step fails when a task with its
    own commits has no note, or when the note has an empty part, a path
    under `/Users/` or `/home/`, an HTML comment, a task id or the name of a
    worker of the run. A task that only repairs an earlier task runs
    `horch ledger pr-note --no-section "<reason>"`: an event records the
-   reason and the body stays as it is. That is refused while the run has no
+   reason and the body gets no section for the task. That is refused while the run has no
    PR, and for a task with a code-sweep waiver. The task's own commits are
    those of `landed_commit` that neither `base_branch` nor an earlier land
    of the run holds. A task with no commit of its own (a gate task) needs
-   no note, and the step is not applicable. Updates run under the landing
-   lock, so 2 workers never overwrite each other's section. Passes when
-   the PR's head contains `landed_commit`.
+   no note, and the step is not applicable. The creation of the PR and the
+   updates run under the PR lock of the repository, so 2 workers never
+   create 2 PRs or overwrite each other's section. The PR lock has the stale
+   age and the stderr notice of the land lock, and the step never waits for a
+   landing. Passes when the PR's head contains `landed_commit`.
 7. **cleanup** - removes the worktree only when no work can be lost. All of
    these must hold first; if one does not, the step fails and nothing is
    deleted:
@@ -877,8 +1047,8 @@ without a flag, 1 line on stderr says why.
    - no stash entry names the branch;
    - the branch has no commit that `run_branch` does not contain.
    Then it measures `bytes_on_disk`, runs `git worktree remove <path>`
-   (never `--force`) and `git branch -d <branch>` (never `-D`), checks
-   that `path` is gone, and writes `cleaned`. A removal error after the
+   (never `--force`) and `git update-ref -d <branch ref> <checked tip>`,
+   checks that `path` is gone, and writes `cleaned`. A removal error after the
    checks writes `cleanup_failed`; each watchdog retries it at most once an
    hour, and the event is written again only when the reason changes.
    Cleanup only ever deletes a `path` that is in the `worktrees` table. It
@@ -897,8 +1067,10 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
 ### 5.5a Ideas become queued tasks
 
 1. The operator and the orchestrator discuss an idea until it is vetted. The
-   orchestrator runs the `grill` skill: it asks 1 decision at a time and
-   writes the settled decisions to `ai_docs/plans/<slug>/brief.md`.
+   orchestrator runs the `grill` skill. When the need is not clear yet, it
+   first writes the product requirements to `ai_docs/plans/<slug>/prd.md`.
+   Then it asks 1 decision at a time and writes the settled decisions to
+   `ai_docs/plans/<slug>/brief.md`.
 2. The orchestrator writes the brief and queues a spec-writer task, then a
    ticket-writer task, through the ledger like any other work.
 3. The spec is `ai_docs/plans/<slug>/spec.md`; the tickets and `MAP.md`
@@ -914,17 +1086,21 @@ pathspec commit plus push, and `cleanup` is `not_applicable`.
    `**Category:**`, else the majority category of its `**Skills:**`, else
    `general` with a `WARN:` and a hint. A persona outside the category gets
    `(outside category <c>)` and a notice line.
-5. A multi-phase journey comes from a workflow skill ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
-   `horch workflow list` lists every skill that ships
-   `references/workflow.md`. `horch workflow plan <id>` prints its intake
-   questions and phases; with `--out <dir>` it writes `MAP.md` and 1 ticket
-   per phase, which `add-map` queues as usual. `--scope`, `--check`,
+5. A multi-phase journey comes from a workflow in `workflows/` ([ADR 0227](../adr/0227-workflows-live-as-yaml-and-guides-in-workflows.md)).
+   `horch workflow list` lists them. `horch workflow plan <id>` prints the
+   questions and the phases; with `--out <dir>` it writes `MAP.md` and 1
+   ticket per phase, which `add-map` queues as usual. `--out`
+   needs `--request <text>` or `--request @<file>`: the plan
+   folder gets the text as `request.md`, and each ticket names that file with
+   its absolute path. Another request in the same folder gets
+   `request-<n>.md`, and no request file is replaced. `--scope`, `--check`,
    `--include`, `--skip`, `--dry-run` and `--force` shape the plan.
    `--next` prints which phases of the active run are completed, active,
    gate-waiting, queued or unqueued.
 6. A `Gate` column in `MAP.md` makes a workflow gate (5.7). A cell with a
    question, with or without an `operator:` prefix, queues that ticket held
-   at the gate. An empty cell or `none` queues it open.
+   at the gate. An empty cell or `none` queues it open. A cell can also give a
+   default answer and a time (5.5c).
 
 ### 5.5b The review gate and its notes file
 
@@ -1022,11 +1198,68 @@ N1 change L8-L8 "| 02 | [Apply the retry limit to every request](02-retry-limit-
 - waves
 ```
 
+### 5.5c Gates with a default, fan-out and review loops
+
+A workflow plan (5.5a) uses these 3 forms. Each one also works in a map that
+a person writes. The fields are in
+[ticket-format.md](ticket-format.md).
+
+**A gate with a default answer**
+([ADR 0285](../adr/0285-operator-gate-with-default-answer-and-timeout.md)).
+The `Gate` cell reads
+`operator (default yes after 30s): <question>`. `add-map` writes the hold of
+5.7 and 1 row of `task_gates`. No other task can wait for such a ticket.
+
+- The time starts when the last blocker is done. The watchdog applies the
+  default at the deadline and sends the orchestrator 1 `NOTE`. When a blocker
+  opens again, the gate waits again and its times are deleted.
+- `horch ledger gate ask T-<n>` prints the question and restarts the time
+  1 time, only before the deadline.
+- `horch ledger gate answer T-<n> yes|no` records the answer of the operator.
+  It wins over the default, before and after the deadline. `yes` queues the
+  task. `no` cancels it and stops its worker. The command exits 1 and changes
+  nothing when the work is landing or done (`no`), when the run is closed
+  (`yes`), or when a blocker is still open.
+- `requeue` also says yes, and `cancel` also says no.
+- Both commands are for the orchestrator. A worker pane cannot run them.
+
+**Fan-out**
+([ADR 0286](../adr/0286-fan-out-phases-expand-with-add-map-into.md)). A ticket
+with `Fan-out` and `Team` is a placeholder that no worker claims. It waits at
+its gate, and `requeue` refuses it.
+
+```bash
+horch ledger add-map <MAP.md> --into T-<n> --dry-run
+horch ledger add-map <MAP.md> --into T-<n> --answer "<words of the operator>"
+```
+
+1 transaction queues the tickets of the map, makes each open task that waits
+for T-n also wait for every new ticket, and ends T-n as `done` with the summary
+`expanded into T-a to T-b`. It queues nothing when a blocker of T-n is not
+done, when a primary or a fallback is not in `Team`, when a ticket has
+`Check: none`, or when T-n waits at a gate and there is no `--answer`. Each new
+ticket gets the phase of T-n, at least its `Review` mode, and its `Reviewers`.
+horch reads the map from the tip of the run branch, and from the project
+folder when the branch does not have it.
+
+**Review loops**
+([ADR 0287](../adr/0287-artifact-review-loops-advance-in-completion-transaction.md)).
+A ticket with `Loop` is a review whose report ends with `Verdict: accept` or
+`Verdict: changes`. `ledger done` refuses a report with no verdict, with
+`not-run`, or with a verdict that disagrees with its open findings (lines that
+start with `- [ ]`). On `changes`, the transaction that marks the review done
+queues a fix task and a new review, and each task that waited for the review
+also waits for the new one. The loop stops at `max` rounds, or when a round has
+no fewer open findings than the round before it. The waiting tasks then go on
+the hold `gate: Phase <id> still asks for changes after <n> rounds.
+Continue?`, which has no default.
+
 ### 5.6 Done and "is the run done?"
 
 - `ledger done` writes `tasks.summary`, `status = done`, `finished_at`;
   `workers.summary`, `status = done`; an `events` row; then tells the
-  orchestrator `[<role>] DONE: ...` as today.
+  orchestrator `[<role>] DONE: ...` as today. A `ledger done` that stopped
+  after the ledger write and before this report sends it when it runs again.
 - `horch done` then starts a detached, hidden `horch close-pane <pane>`,
   prints that the pane closes in 2 s, and exits 0. The child waits until
   the `horch done` process ends (end of file on its stdin), waits 2 s, and
@@ -1065,6 +1298,7 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
 | `unlanded` | `ledger done --unlanded` | is parked with its worktree (5.5) |
 | `<n> attempts failed` | a requeue at the run's `max_attempts` (`run new --max-attempts`, default 3), or after 2 failed attempts of a persona when no fallback is left (5.4). A handoff is not a failed attempt | is attempt-held; the orchestrator gets a `held` question |
 | `operator: <reason>` | `ledger hold <task> "<reason>"` | is held by the operator |
+| `operator: safeguard stop: the operator decides` | a requeue after a safeguard of the model stopped the worker (5.4) | is held by the operator; the orchestrator gets 1 `held` question |
 | `gate: <question>` | `add-map`, from the `Gate` cell of the map row | waits at a workflow gate |
 
 - A held task is not claimable. It stays out of `plan-workers`, the
@@ -1072,12 +1306,14 @@ added ([ADR 0221](../adr/0221-operator-holds-and-workflow-gates-use-held-reason-
   unsettled.
 - `ledger hold` takes a queued or running task that is not held. A running
   task's worker is stopped by its recorded PIDs and pane, as `ledger stop`
-  does. An operator hold sends no `held` question.
+  does. This hold sends no `held` question.
 - A gate hold stays silent while a blocker of the task is open. When its
   last blocker is `done`, horch sends the orchestrator 1 question:
   `[horch] QUESTION: T-<n> waits at an operator gate: <question>. Its
   blockers are done. Ask the operator, then open the gate with horch ledger
-  requeue T-<n> "<reason>".`
+  requeue T-<n> "<reason>".` A fan-out ticket names `add-map --into` in place
+  of `requeue`, and a gate with a default names `gate ask` and `gate answer`
+  (5.5c).
 - `ledger status` names the hold and its release: `held by the operator:
   <reason>` or `waits at an operator gate: <question>`, each with the
   `requeue` command.
@@ -1122,16 +1358,22 @@ JSON. `horch ledger facts --json` without `--records` stays byte-equal to
 **Automatic spawning.** The watchdog runs `plan-workers` on every pass and
 spawns a worker for each startable task, under 5 guards
 ([ADR 0233](../adr/0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md)):
-the foreign ledger, the pause flag, `auto_spawn_max_workers`,
-`auto_spawn_max_load_factor` (default `1.0`) and `auto_spawn_max_pace`
-(default `1.5`), the last 3 from `policy.json`. A ledger is foreign when
+the foreign ledger, the pause flag, `auto_spawn_max_workers` (default: half
+the CPUs, and at least 2), `auto_spawn_max_load_factor` (default `1.0`) and
+`auto_spawn_max_pace` (default `1.5`), the last 3 from `policy.json`. The load
+guard adds 4 to the 1-minute load average for each live worker of any run
+that horch spawned less than 120 s before the pass started, or during the
+pass. A ledger is foreign when
 `HORCH_LEDGER_DB` moves it and the state folder is still the default one. A
 refused spawn is a `spawn_refused` wait with the `sub_reason`
 `foreign_ledger`, `auto_spawn_paused`, `worker_limit`, `load_limit`, `pool_pace`, `usage_limit`
 or `harness_unavailable`. A task with a `held_reason` is never spawned for.
 While the run is not paused, the watchdog sends the orchestrator no
 `startable` wake. It sends 1 `held` wake for a task when a spawn needs a
-decision.
+decision, and 1 each day while automatic spawning cannot run, for example
+because `policy.json` is damaged. A `horch spawn` that does not end within
+10 min is ended and counts as a failed launch. An agent that ends before it
+claims its task counts as a failed launch too.
 
 - `horch ledger auto-spawn status [--run <slug>] [--json]` reads the flag.
 - `horch ledger auto-spawn pause [--run <slug>] [--reason "<why>"]` and
@@ -1156,6 +1398,37 @@ A merge to `main` with a `CHANGELOG.md` line publishes a release.
 removes a zero-commit worktree, horch copies the ignored files under
 `ai_docs/` into the evidence folder ([ADR 0235](../adr/0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md)).
 
+### 5.9 A worker hands an error to a debugger
+
+`horch ledger debug "<title>" --evidence <file> [--own <path>]...
+[--blocks-me]` queues 1 task for the persona `debugger` in the run of the
+worker, prints its id and returns
+([ADR 0279](../adr/0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)).
+Automatic spawning (5.8) starts the debugger. The rules are in
+`taskledger::debug`.
+
+- The task is `work` with `parent_task_id` = the task of the reporter. Its
+  check is the default check of the run, with a limit of 24 hours. Its ticket
+  names the check, the limit and the copy of the evidence in the evidence
+  folder. `--own` paths follow the `Own` rules of every task.
+- horch refuses the command from a pane with no running task, from a
+  `debugger`, from a worker whose task is an error report, from a teammate with
+  `spawn_only`, and in a run with no default check.
+- A task has at most 3 open error reports. A second report with the same title
+  and the same evidence prints the id of the first one.
+- `--blocks-me` adds a `task_deps` row: the task of the reporter lands after the
+  fix ends (`done` or `cancelled`). `land` then fails with the verdict
+  `waits for a fix`, and the worker waits (`worker_waits`, kind `reviewers`).
+  horch refuses the flag when the fix would wait for the reporter, and for a
+  review task.
+- The orchestrator gets 1 `NOTE` when the task is queued (outbox event
+  `startable`, subject `debug:<task_id>`).
+- When the fix is done, the live worker of the reporter and each live worker
+  whose landing it blocked get 1 `NOTE` with the commit. When the fix is
+  cancelled, the same workers get 1 `NOTE` that no fix comes, and the
+  orchestrator gets no `NOTE` that they wait: their landing is free. A fix that
+  is parked unlanded sends none.
+
 ## 6. The CLI
 
 All under `horch ledger`. `--json` on every read command.
@@ -1166,20 +1439,24 @@ All under `horch ledger`. `--json` on every read command.
 | `plan-workers` | orchestrator | per persona: how many workers to spawn now |
 | `fallback <task> "<reason>"` | orchestrator | let the fallback persona claim it |
 | `task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` | orchestrator | queue 1 one-off task in the workspace's solo run `solo-<title>` (added by trace-fixes) |
-| `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs |
-| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. |
+| `cancel <task> "<reason>"` | orchestrator | drop a queued or running task, and stop its worker by its recorded PIDs. Then remove its worktree when that is proved empty, else print why it stays (4.9) |
+| `status [--run <id>]` | anyone | the board; exit 0 only when the run is settled (5.6). Its `Orchestrator` lines show the respawns, a recorded stop, and an orchestrator that is gone or in another workspace, with the claim command. It names the done tasks that asked for a code review and got none, because the run has no `code-sweep` step, and `facts` does too. |
 | `show <task\|worker>` | anyone | 1 row with its events, checks, stops |
 | `claim` | worker | take the next matching task, or record `no_task` |
 | `progress "<text>"` | worker | a milestone; moves `last_progress_at` |
 | `note "<text>"` | worker | same as today's `horch note` |
+| `debug "<title>" --evidence <file> [--own <path> ...] [--blocks-me]` | worker | hand an error outside its task to a `debugger` and continue (5.9) |
 | `worktree new <name> [--from <ref>]` | worker | create the worktree and its row, branched from the run branch or `<ref>` (`--from` added after v0.3.0) |
 | `worktree scratch <name>` | worker | a recorded throwaway worktree that never lands (added after v0.3.0) |
-| `worktree drop <name> --reason "<why>" [--keep-branch]` | worker | drop a clean worktree that will not land (added after v0.3.0) |
+| `worktree drop <name> --reason "<why>" [--keep-branch]` | worker, orchestrator | drop a clean worktree that will not land (added after v0.3.0). It refuses the worktree of a cancelled task and names `horch worktree triage apply` |
 | `finish` | worker | run the finish pipeline from the first step not passed (5.5) |
 | `pr-note <file>`, `pr-note --no-section "<reason>"` | worker | give the text of the task's PR section, or the reason that it has none (5.5) |
 | `steps [<task>]` | anyone | the finish steps of a task with their evidence |
-| `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing |
-| `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6) |
+| `add-map <MAP.md> [--dry-run] [--again]` | orchestrator | queue every ticket of a ticket map (5.5a); `--dry-run` checks and writes nothing. Like `add` and `task`, it warns when a ticket asks for a review and the run has no `code-sweep` step |
+| `add-map <MAP.md> --into T-<n> [--answer "<text>"] [--dry-run]` | orchestrator | queue the tickets of the map in place of a fan-out ticket, and end it (5.5c). `--into` excludes `--again` |
+| `gate ask <task>` | orchestrator | print the question of a gate with a default, and restart its time 1 time (5.5c) |
+| `gate answer <task> yes\|no` | orchestrator | record the answer of the operator (5.5c) |
+| `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6). The line `Reviews:` of its output names the review steps of the run |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
 | `run merge [--run <slug>] [--dry-run] [--json]` | orchestrator | check the 6 merge conditions and merge the run PR when auto-merge is on (5.8) |
@@ -1202,6 +1479,7 @@ All under `horch ledger`. `--json` on every read command.
 | `checkin` | `horch worker` (internal) | write `last_checkin_at = now` |
 | `watch` | the watchdog (internal) | the check loop of 5.3 |
 | `import [--dry-run]` | operator, once | section 11 |
+| `step-back` | operator | set the ledger from schema 16 to 15 for horch 0.7.16 and keep every record; it refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
 | `unfinished [--json]` | orchestrator | open findings: work that never landed |
 | `reopen <finding> --file <ticket> --primary <p>` | orchestrator | queue a task for a finding |
 | `dismiss <finding> "<reason>" [--cleanup]` | orchestrator | close a finding |
@@ -1356,7 +1634,9 @@ The source files are not deleted or changed. A second import skips a
 |---|---|---|
 | `finding_id` | INTEGER PK | key |
 | `kind` | TEXT | see below |
+| `project_id`, `run_id` | TEXT NULL | where it was found |
 | `task_id`, `worker_id`, `worktree_id` | TEXT NULL | what it is about |
+| `created_at` | TEXT | when the import recorded it |
 | `detail` | TEXT | facts: branch, ahead count, dirty files, bytes, the old summary |
 | `status` | TEXT | `open`, `requeued`, `dismissed` |
 | `decided_by`, `decided_at`, `decision_note` | TEXT NULL | who chose what, and why |

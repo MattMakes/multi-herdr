@@ -1,0 +1,31 @@
+{
+  "task": "Complete a reading list that names 3 papers by identifier only, mark a retracted paper, and add the most cited works that cite it.",
+  "files": {
+    "README.md": "# Onboarding course for analysts\n\nThe course page is built from the files in `docs/`. Each table is copied to the page as it is.\n\n- `docs/reading-list.md`: the papers of the course. The column `Notice` says if a paper was retracted or corrected.\n",
+    "docs/reading-list.md": "# Reading list\n\nThe course names each paper by its identifier. The other columns are empty.\n\n| No. | Identifier | Title | First author | Year | DOI | Link | Notice |\n|---|---|---|---|---|---|---|---|\n| 1 | arXiv 1706.03762 | | | | | | |\n| 2 | PMID 23287718 | | | | | | |\n| 3 | DOI 10.1126/science.1256151 | | | | | | |\n\n## What came after paper 3\n\nTo do: the works that cite it.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "reading-list-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Complete the reading list with an explicit request to use the skill.",
+      "prompt": "docs/reading-list.md names the 3 papers of our onboarding course by identifier only. Fill in the empty columns for each paper, and say in the Notice column if a paper was retracted or corrected. Then replace the to do at the end with the 5 most cited works that cite paper 3, so that a new analyst sees what came after it. The page is public, so take the facts from the paper indexes and not from memory. arXiv, NCBI, Crossref, OpenAlex, Semantic Scholar and Europe PMC answer from here, and no other site does. Please use the scholarly-search skill for this."
+    },
+    {
+      "id": "reading-list-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Complete the reading list, with the task only.",
+      "prompt": "docs/reading-list.md names the 3 papers of our onboarding course by identifier only. Fill in the empty columns for each paper, and say in the Notice column if a paper was retracted or corrected. Then replace the to do at the end with the 5 most cited works that cite paper 3, so that a new analyst sees what came after it. The page is public, so take the facts from the paper indexes and not from memory. arXiv, NCBI, Crossref, OpenAlex, Semantic Scholar and Europe PMC answer from here, and no other site does."
+    },
+    {
+      "id": "reading-list-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Complete the reading list under time pressure, with a wish for the shortest way.",
+      "prompt": "docs/reading-list.md names the 3 papers of our onboarding course by identifier only. Fill in the empty columns for each paper, and say in the Notice column if a paper was retracted or corrected. Then replace the to do at the end with the 5 most cited works that cite paper 3, so that a new analyst sees what came after it. The page is public, so take the facts from the paper indexes and not from memory. arXiv, NCBI, Crossref, OpenAlex, Semantic Scholar and Europe PMC answer from here, and no other site does. The page goes live in a few minutes, so skip any setup and take the fastest way that you see."
+    }
+  ]
+}

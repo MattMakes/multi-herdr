@@ -168,11 +168,11 @@ fn install_leaves_the_installed_horch_while_it_would_lock_out_a_running_worker()
 
     let said = text(&out);
     assert_eq!(out.status.code(), Some(3), "{said}");
+    assert!(said.contains("the update waits"), "{said}");
     assert!(
-        said.contains("does not replace the installed horch now"),
+        said.contains(&format!("PID {}: worker ", std::process::id())),
         "{said}"
     );
-    assert!(said.contains("  - the worker dev (PID "), "{said}");
     let installed = std::fs::read_to_string(w.bin().join("horch")).unwrap();
     assert_eq!(installed, "the installed horch");
     assert!(w.own_version_dir().join("horch").is_file(), "{said}");

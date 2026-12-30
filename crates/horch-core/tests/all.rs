@@ -8,6 +8,8 @@ mod browser_guard;
 mod browser_supervisor;
 #[path = "cms_comment_sweep.rs"]
 mod cms_comment_sweep;
+#[path = "command_templates.rs"]
+mod command_templates;
 #[path = "common/mod.rs"]
 mod common;
 #[path = "compaction.rs"]
@@ -22,14 +24,14 @@ mod context_readers;
 mod context_roster;
 #[path = "ddd_fleet.rs"]
 mod ddd_fleet;
+#[path = "event_storm.rs"]
+mod event_storm;
 #[path = "execution_plan.rs"]
 mod execution_plan;
 #[path = "execution_store.rs"]
 mod execution_store;
 #[path = "fleet_contracts.rs"]
 mod fleet_contracts;
-#[path = "git_network_bound.rs"]
-mod git_network_bound;
 #[path = "godot_rust_support.rs"]
 mod godot_rust_support;
 #[path = "godot_wave.rs"]
@@ -42,6 +44,10 @@ mod harness;
 mod harness_defaults;
 #[path = "heartbeat_transcript.rs"]
 mod heartbeat_transcript;
+#[path = "hook_builtins.rs"]
+mod hook_builtins;
+#[path = "hooks.rs"]
+mod hooks;
 #[path = "i308_support/mod.rs"]
 mod i308_support;
 #[path = "i308_triage_apply.rs"]
@@ -52,6 +58,8 @@ mod i308_triage_facts;
 mod i308_triage_reply;
 #[path = "intake_roster.rs"]
 mod intake_roster;
+#[path = "ledger_contention.rs"]
+mod ledger_contention;
 #[path = "messaging.rs"]
 mod messaging;
 #[path = "nfr.rs"]
@@ -98,6 +106,8 @@ mod routing;
 mod run_board;
 #[path = "skill_graph/mod.rs"]
 mod skill_graph;
+#[path = "skills_bundle_files.rs"]
+mod skills_bundle_files;
 #[path = "skill_search_rank.rs"]
 mod skill_search_rank;
 #[path = "skills_catalog.rs"]
@@ -106,12 +116,18 @@ mod skills_catalog;
 mod start_together_rank;
 #[path = "status_parked_disk.rs"]
 mod status_parked_disk;
+#[path = "taskledger_debug.rs"]
+mod taskledger_debug;
 #[path = "taskledger_queue.rs"]
 mod taskledger_queue;
+#[path = "taskledger_safeguard.rs"]
+mod taskledger_safeguard;
 #[path = "telemetry_collect.rs"]
 mod telemetry_collect;
 #[path = "telemetry_executions.rs"]
 mod telemetry_executions;
+#[path = "telemetry_idle_cost.rs"]
+mod telemetry_idle_cost;
 #[path = "telemetry_invocations.rs"]
 mod telemetry_invocations;
 #[path = "telemetry_query_agents.rs"]
@@ -162,8 +178,12 @@ mod w4_145_build_script_pins;
 mod w5_status_words_scan;
 #[path = "common/warm.rs"]
 mod warm;
+#[path = "workflow_coverage.rs"]
+mod workflow_coverage;
 #[path = "workflow_gates.rs"]
 mod workflow_gates;
+#[path = "workflow_yaml.rs"]
+mod workflow_yaml;
 
 #[test]
 fn every_test_file_is_built() {

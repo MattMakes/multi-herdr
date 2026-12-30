@@ -1,6 +1,7 @@
 import { contextSize, cumulativeCost, turnTokens } from '../charts.js';
 import { colorClass, dateTime, duration, emptyState, esc, integer, money, projectNames, tipAttrs, title } from '../format.js';
 import { badge } from '../tables.js';
+import { taskDive } from '../views/agents.js';
 
 const DASH = '—';
 const NO_INVOCATION = 'No invocation row recorded (predates invocation logging)';
@@ -14,12 +15,22 @@ const text = value => esc(value || DASH);
 const joined = parts => parts.filter(Boolean).join(' · ');
 
 const viaText = s => joined([s.via, s.substitution_reason]);
-const taskText = (s, task) => joined([task?.task_id ?? s.task_id, task?.title]);
+const taskText = data => joined([taskIdOf(data), data.task?.title]);
 const spawnState = invocation => invocation?.pool_state ? badge(invocation.pool_state) : DASH;
 const unpricedTip = s => s.unpriced_events > 0 ? tipAttrs(`${integer(s.unpriced_events)} unpriced events are not in this cost`) : '';
 const costHtml = s => `<span ${unpricedTip(s)}>${esc(money(s.cost_usd, s.unpriced_events))}</span>`;
 
 const field = name => ({ session }) => text(session[name]);
+
+const runOf = ({ session, task }) => session.run ?? task?.run;
+const taskRunOf = ({ session, task }) => task?.run ?? session.run;
+const taskIdOf = ({ session, task }) => task?.task_id ?? session.task_id;
+const runLink = (attrs, label) => `<button class="text-button fact-link" data-action="open-run" ${attrs}>${esc(label)}</button>`;
+const runAttr = run => `data-run="${esc(run)}"`;
+const runHtml = data => runOf(data) ? runLink(runAttr(runOf(data)), runOf(data)) : DASH;
+const taskLink = (data, label) => runLink(`${runAttr(taskRunOf(data))} data-task="${esc(taskIdOf(data))}"`, label);
+const isLinkedTask = data => Boolean(taskRunOf(data) && taskIdOf(data));
+const taskHtml = data => isLinkedTask(data) ? taskLink(data, taskText(data)) : text(taskText(data));
 
 const FACTS = [
   ['Teammate', field('teammate')],
@@ -29,9 +40,9 @@ const FACTS = [
   ['Effort', field('effort')],
   ['Phase', field('phase')],
   ['Project', ({ session }, ctx) => text(projectText(ctx, session.project))],
-  ['Run', field('run')],
+  ['Run', runHtml],
   ['Plan', field('plan')],
-  ['Task', ({ session, task }) => text(taskText(session, task))],
+  ['Task', taskHtml],
   ['Pool', field('pool')],
   ['Pool state at spawn', ({ invocation }) => spawnState(invocation)]
 ];
@@ -108,4 +119,6 @@ function parts(data, ctx) {
 
 const render = (data, ctx) => parts(data, ctx).join('');
 
-export default { load, render };
+const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, dive: taskDive(element.dataset) });
+
+export default { load, render, actions: { 'open-run': openRun } };

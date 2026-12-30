@@ -1,0 +1,270 @@
+version: 1
+id: wf-bug-fix
+title: Fix a bug
+category: general
+intent: "Something is wrong: a wrong result, an error, a crash or a regression."
+triggers:
+  - fix this bug
+  - this shows the wrong result
+  - the app crashes when I do this
+  - it worked before the last release
+not_for:
+  - { case: the present behaviour is as intended and you want another one, use: wf-new-feature }
+  - { case: the result is right and only too slow, use: wf-performance-fix }
+  - { case: the bug is a security hole, use: wf-security-audit }
+  - { case: many bugs get past tests that cannot fail, use: wf-trust-the-tests }
+toolchain: []
+web: { when: web_ui = yes }
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: cause_known
+    ask: Do you know the cause, with its file and line or its commit?
+    type: yes_no
+    default: no
+    informs: ["01", "03", "06"]
+  - id: data_damage
+    ask: Did the bug write wrong values into stored data that must be repaired?
+    type: yes_no
+    default: no
+    informs: ["01", "02", "03", "06"]
+  - id: web_ui
+    ask: Does a user see the bug on a page in a browser?
+    type: yes_no
+    default: no
+    informs: ["01", "06"]
+  - id: production
+    ask: Did the bug reach users in production, so that you want a post-incident note?
+    type: yes_no
+    default: no
+    informs: ["01"]
+
+phases:
+  - id: "01"
+    title: Reproduce the bug as a user meets it, with a failing test
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [debug, tdd]
+    inputs: []
+    artifact: docs/bug/01-repro.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo]
+    goal: Show the bug with the steps of a user, then write the smallest automated test that fails because of it.
+    rule: >-
+      Take the symptom from the request. Send a QUESTION to the orchestrator when the request does not give the wrong result,
+      or when neither the request nor the repository says what the right result is. Do not guess it.
+      After each QUESTION, do not finish before the answer comes, because the next phase starts when this task is done.
+      When the bug lets a person read, change or stop what they must not, it is a security hole. Commit nothing and send a QUESTION, because horch pushes each landing.
+      Work on the present code, on a local copy with made data, never on a live system. With web_ui = yes, do the steps in a browser.
+      Change no product code, and propose no fix. When the repository already has a marked test of this bug from an earlier plan, use that test and add no second one.
+      When the test tool of the repository cannot reach the bug, for example on a page with no browser test, send a QUESTION with the options. Add no dependency without a yes.
+      First run the new test without a mark. It must fail because of the bug, and not because of its own setup. Keep that output for the report.
+      Then mark the test as an expected failure, so that the check of the repository stays green, for example with todo in node:test or xfail in pytest.
+      When the test tool has no such mark, skip the test and give the reason in the skip. Never commit a test that makes the check fail.
+      For a bug that does not show each time, give the number of failures and the number of runs. Make the test force the bug, for example with a fixed order or a set clock.
+      When you cannot force it, skip the test, because some marks fail the check when the test passes by chance. Keep a loop of many runs and a time limit out of the check.
+      Compare each answer in this ticket with what you see. Send a QUESTION when an answer is wrong.
+      When you cannot reproduce the bug, send a QUESTION with each attempt, and do not finish with a guess.
+      Put no secret and no personal data in the test or the report, because horch pushes them when this task lands.
+    done_when: >-
+      The first line of the report is the hash of HEAD before your first commit. Then it has the environment, the numbered steps, the wrong result, and the right result with its source.
+      It gives the name, the file and the mark of the new test, the command that runs only this test, and its failing output without the mark.
+      The new test is in the repository with its mark, and the check of the repository passes.
+  - id: "02"
+    title: Find the root cause
+    category: general
+    teammate: { primary: debugger, fallback: root-cause-auditor }
+    skills: [debug, patch-around-audit]
+    after: ["01"]
+    when: cause_known = no
+    inputs: [docs/bug/01-repro.md]
+    artifact: docs/bug/02-cause.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Follow the wrong result back to the code that makes it, prove that this code is the cause, and list each other place that has the same cause.
+    rule: >-
+      Commit only the report. Undo each experiment and each log line that you add.
+      Test 1 hypothesis at a time, and write down the ones that failed.
+      A comment or a test that defends the wrong result is a claim to check, not a rule.
+      Prove the cause: change only that code, see the test of docs/bug/01-repro.md pass without its mark, then undo the change.
+      Look in the code for the same cause in other places, also where no user has reported it.
+      Say if the bug can write wrong values into stored data. When it can and data_damage is no, send a QUESTION.
+      When the evidence points outside this repository, send a QUESTION with what is proved and what is not.
+      When the cause is a security hole, commit nothing and send a QUESTION, because horch pushes each landing.
+      After each QUESTION, do not finish before the answer comes, because the fix starts when this task is done.
+    done_when: >-
+      The report gives the file and the line of the cause, the path from it to the symptom, the output of the proof,
+      and the commit that brought it in, or the word "unknown".
+      It lists each other place with the same cause, with its path and line, or says how you searched and that there is none.
+  - id: "03"
+    title: Fix the cause, and every sibling site
+    category: general
+    teammate: { primary: debugger, fallback: sonnet-bugfix }
+    skills: [debug, tdd, code-standard]
+    after: ["01", "02"]
+    inputs: [docs/bug/01-repro.md, docs/bug/02-cause.md]
+    artifact: docs/bug/03-fix.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    goal: Correct the cause of the bug in each place that has it, so that the test of docs/bug/01-repro.md passes without its mark.
+    rule: >-
+      First remove the mark of the test and see the test fail. Then change the code.
+      Correct the code that makes the wrong result. Do not add a guard or a special case where the result only shows.
+      With cause_known = yes, no phase has checked the cause that the request names. Prove it first, and search for the other places yourself.
+      When it is not the cause, send a QUESTION and fix nothing.
+      Write a failing test for each other place that a user can reach, before you correct it.
+      For a bug that does not show each time, make the test force it now that the cause is known, and give the number of failures and runs before and after the fix.
+      Do not weaken an assertion. When the test of docs/bug/01-repro.md expects the wrong thing, send a QUESTION.
+      Change nothing that the bug does not need. When the fix needs a new behaviour or breaks an interface, send a QUESTION.
+      Do not change stored data, and touch no live system.
+      When you find that the bug wrote wrong values into stored data and data_damage is no, send a QUESTION.
+      When the cause is a security hole and no phase before you said so, commit nothing and send a QUESTION.
+      After each QUESTION, do not finish before the answer comes.
+    done_when: >-
+      No test of this bug has a mark, each one failed before the fix and passes after it, and the report has both outputs.
+      The report gives the cause, how you searched for other places, each corrected place, each place that needs no change with the reason, and the steps that undo the fix.
+  - id: "04"
+    title: Plan the data repair and its rollback
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [data-migrations]
+    after: ["03"]
+    when: data_damage = yes
+    inputs: [docs/bug/01-repro.md, docs/bug/02-cause.md, docs/bug/03-fix.md]
+    artifact: docs/bug/04-repair-plan.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the way to find each damaged record, the rule that makes its right value, the order of the repair, and the way back.
+    rule: >-
+      Change no code and no data. Read only a copy of the data, never the live store.
+      Send a QUESTION for the place of a copy when the request does not name one. When there is no copy, say so, and mark each count as an assumption.
+      The search must not find a record that is right, or one that a user corrected later.
+      Do not invent a value. List the records whose right value nobody can compute, and give the operator the options for them.
+      The repair starts only after the fix is live, because the old code damages the data again.
+      The way back must keep each change that a user makes after the repair.
+      Put no personal data in the plan. Describe a damaged record with made values.
+    done_when: >-
+      The file starts with the number of damaged records, what is lost for good, and each decision that the operator must take.
+      Then it gives the search, the rule for the right value with its source, the backup, the numbered steps with the check of each one, and the way back.
+  - id: "05"
+    title: Repair the damaged data, first on a copy
+    category: backend
+    teammate: { primary: backend-developer, fallback: opus }
+    skills: [data-migrations, check]
+    after: ["04"]
+    when: data_damage = yes
+    inputs: [docs/bug/01-repro.md, docs/bug/03-fix.md, docs/bug/04-repair-plan.md]
+    artifact: docs/bug/05-data-repair.md
+    edits: scope
+    review: full
+    checks: [artifacts, repo]
+    gate: { ask: "Approve the repair and the rollback in docs/bug/04-repair-plan.md?" }
+    goal: Write the repair and its way back as commands, prove both on a copy, and write the steps for the operator, who runs them on the live data.
+    rule: >-
+      Never run the repair on live data. No review has read it yet, and the fix is not live yet.
+      The repair is a command that a person starts. No deploy, no start of the program and no migration tool may run it by itself,
+      because it then runs beside the old code and before the operator decides. So do not put it in the folder of the migrations.
+      Make your own copy in a temporary folder outside the repository, from the copy that docs/bug/04-repair-plan.md names.
+      At the end, delete only the copy that you made. With no copy to start from, make the records with a script.
+      Read the answer of the operator in the line "requeued" of horch ledger show for your task, because this ticket does not hold it.
+      Do not change the approved plan. When it does not work, send a QUESTION.
+      The repair has a dry run that prints the number of records and changes nothing. It can stop in the middle and start again.
+      Write a test with a few made records: damaged, right, and corrected by a user. Copy no stored record into a test or the report.
+    done_when: >-
+      On the copy, the dry run gives the number of the plan or the report explains the difference, the repair corrects each damaged record,
+      a second run changes 0 records, and the way back gives the old values and keeps a later change of a user.
+      The report starts with the words "Only the operator runs this on live data, after the fix is live",
+      gives each decision of the operator, because no later ticket holds the answer, and gives for each step its command, its check and its way back.
+  - id: "06"
+    title: Confirm the original steps and the regression test
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, test-oracle-audit]
+    after: ["03", "05"]
+    inputs:
+      - docs/bug/01-repro.md
+      - docs/bug/02-cause.md
+      - docs/bug/03-fix.md
+      - docs/bug/04-repair-plan.md
+      - docs/bug/05-data-repair.md
+    artifact: docs/bug/06-verify.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["03", "05"], max_rounds: 3 }
+    goal: Prove that a user no longer meets the bug, and that a test fails when the bug comes back.
+    rule: >-
+      Change no file except the report. Do each experiment in a clone that you make with git clone in a temporary folder.
+      Never copy your worktree folder, because git in such a copy changes the index of your worktree, and your commit then takes the old code back.
+      Repeat each step of docs/bug/01-repro.md in the same way, and with web_ui = yes in a browser. Then try the steps beside them:
+      the same action 2 times, with an unknown or empty input, and after a restart.
+      Do the same for each corrected place of docs/bug/03-fix.md.
+      With cause_known = no, compare the places that docs/bug/02-cause.md lists with docs/bug/03-fix.md. With cause_known = yes, search for the same cause yourself.
+      A place that has the cause, and has no correction and no good reason, is a finding.
+      In the clone, put the product code back to the commit in the first line of docs/bug/01-repro.md and keep the new tests.
+      Each test of the bug must fail, and because of the bug. A test of the data repair is not a test of the bug: break the repair in the clone, and see that test fail.
+      Compare the test of docs/bug/01-repro.md with its first version. A mark that stays, or an assertion that is weaker, is a finding.
+      With data_damage = yes, run the dry run, the repair, the repair again and the way back of docs/bug/05-data-repair.md on a new copy of the data, never on live data.
+      Look also for a deploy, a start of the program or a migration tool that runs the repair by itself. That is a finding.
+      When the approved repair plan is wrong, send a QUESTION, because a fix cannot change it, and do not finish before the answer comes.
+      A check that nobody can run here is not a finding, because no fix can close it. Write it under "Not tested" with the reason.
+      When it is a step of docs/bug/01-repro.md, send a QUESTION in place of an accept.
+      Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]".
+      The fix task sees only these lines, so each one gives the steps, the wrong result, the result that closes it,
+      and the words "failing test first, fix the cause, no live data".
+      Put each script in the report, so that a new session can repeat the work. Put no personal data in it. At the end, delete only the clones and the copies of the data that you made.
+    done_when: >-
+      The report has the output of each step, of each test of the bug with and without the fix, and of a run of {repo_check}.
+      The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
+  - id: "07"
+    title: Post-incident note and the check that stops a repeat
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [incident-runbooks]
+    after: ["06"]
+    when: production = yes
+    inputs:
+      - docs/bug/01-repro.md
+      - docs/bug/02-cause.md
+      - docs/bug/03-fix.md
+      - docs/bug/05-data-repair.md
+      - docs/bug/06-verify.md
+    artifact: docs/bug/07-postmortem.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Record what happened, whom it affected and why nothing caught it, and name the 1 check that finds the same kind of bug before users do.
+    rule: >-
+      Draft only. Change no code, contact nobody and change no system. The final review is done, so propose the check and do not build it.
+      Name systems and gaps, not persons at fault. Keep facts apart from assumptions.
+      Write each time in UTC with its date, and write unknown where a fact is absent. Do not invent a time or a number of users.
+      Put no secret and no personal data in the note.
+      Each open line of docs/bug/06-verify.md, and each item under "Not tested", is an open step of the operator.
+    done_when: >-
+      The note has the effect on users, the timeline, the cause, the reason that no test or alarm caught it, and the open steps of the operator.
+      The proposed check has its place, its command or condition, and the proof that it finds this bug or the words "not tried".
+
+final_review: "06"
+deliverables:
+  - docs/bug/05-data-repair.md
+  - docs/bug/06-verify.md
+  - docs/bug/07-postmortem.md
+final:
+  - docs
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: >-
+    The number of notes on the page of tiny-notes is wrong after I delete a note. I add 3 notes and delete 1,
+    and the page shows "Notes: 1". It must show "Notes: 2". I do not know the cause. The list itself is right,
+    and after a restart the number is right again. Nobody uses it in production yet. Fix it.
+    README.md names the check command.
+  answers: { cause_known: no, data_damage: no, web_ui: yes, production: no }
+  demo: none

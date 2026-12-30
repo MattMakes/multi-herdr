@@ -13,7 +13,8 @@ For a run without `wf-research`. In the workflow, `research-writer` and
 - A number, chart or table needs a trail to a note, a link, recorded output or a
   file on disk. Without a trail, omit it.
 - Mark your own conclusions `Deduction:` and give the numbers of the sources they
-  rest on. Mark unsettled points `Unresolved:`. A sourced fact has neither mark.
+  rest on. Mark unsettled points `Unresolved:`. Keep the marks `Estimate:`,
+  `Projection:` and `Opinion:` of the notes. A sourced fact has no mark.
 - If evidence is missing for a part, keep the part and say what is missing.
 - List each Important finding of the review that remains under open questions.
 
@@ -24,7 +25,8 @@ For a run without `wf-research`. In the workflow, `research-writer` and
 - Give the path of the plan, the number of search rounds, and the helpers that
   ran: evidence, citation and critic, or 0.
 - Count the sources that you opened from the evidence files and `claims.md`, not
-  from memory. That count equals the sources used plus the sources rejected.
+  from memory. That count equals the rows of `Sources used` plus the rows of
+  `Sources rejected`. A rejected source has its reason.
 - Under `## Not done`, name failed helpers, services that failed, full texts
   that you did not read, and reduced scope.
 - `complete` needs every planned check finished and no open Critical finding.

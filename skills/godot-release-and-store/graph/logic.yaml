@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-release-and-store
-source_digest: "sha256:0302a4a04bfd2324f03d0e4881a80222f8b2365c775c8690c766ab2ccaa8df9a"
+source_digest: "sha256:052f69b5950c88f608f8c3df083b8ef906e3fca43498b1eb1a4971f71de00d6b"
 kind: procedure
 category: godot
 intent: >-

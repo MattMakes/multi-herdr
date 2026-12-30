@@ -28,8 +28,13 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
 **Skills:** `<skill-id>`           (optional, 1 to 3 ids)
 **Own:** `<path>`, `<dir/>` (<reason>)   (omit only for report tickets)
 **Breaks down:** `<path>`          (optional)
-**Worktree:** <group-name>|isolated|shared   (optional)
+**Worktree:** <group-name>|isolated|shared|none   (optional, none only with Kind: report)
 **Do not touch:** `<path>`         (optional)
+**Phase:** `<workflow id>/<phase id>`        (optional, for example `wf-new-feature/06`)
+**Reviewers:** `<teammate>`, `<teammate>`    (optional)
+**Fan-out:** `<path of the MAP.md>`          (optional, only with Team)
+**Team:** `<teammate>`, `<teammate>`         (optional, only with Fan-out)
+**Loop:** fix `<phase id>`, `<phase id>` · max <1 to 5> · report `<path>.md`   (optional, the report part too)
 ```
 
 - `horch-ticket` is the format version. The parser refuses a version it does not know, instead of
@@ -44,7 +49,11 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   When no skill has a category, the task is `general`, and `add-map` prints a `WARN` line with
   the category of the top search skill. `horch ledger show --json` shows it as `task.category`.
 - `Review`: `none` has no code review. `light` is 1 round with at most 2 reviewers. `full` is at
-  most 3 rounds with at most 3 reviewers per round.
+  most 3 rounds with at most 3 reviewers per round. The `code-sweep` finish step runs the review,
+  so `light` and `full` need a run that has it: `horch ledger run new <slug> --verify full`. The
+  default profile `light` and the profile `minimal` do not have it, and there the ticket gets no
+  code review. `horch ledger add`, `add-map`, `add-map --dry-run` and `task` then print a warning
+  that names the tasks.
 - `Check`: the command that proves the ticket. horch runs it before it lands the work. When the
   line is absent, the ticket inherits the run's default check. Write `**Check:** none` to run no
   check.
@@ -63,6 +72,13 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   In a project with a `changelog.d/` folder, a ticket with an operator-visible change owns its own
   `changelog.d/<slug>.md` and never `CHANGELOG.md`
   ([ADR 0239](../adr/0239-release-notes-use-changelog-fragments-joined-at-release.md)).
+
+  2 tickets with the same path in `Own` never run at the same time. In this repository, a ticket
+  that adds a test file therefore does not list `crates/<crate>/tests/all.rs` for its 1 `#[path]`
+  and `mod` pair. It names the pair in its steps and has `**Worktree:** isolated`. In an isolated
+  worktree, horch lands a file outside `Own` and reports it as `outside Own`. In a shared worktree
+  it refuses the commit. `.gitattributes` sets `merge=union` for `tests/all.rs`, so git keeps the
+  pairs of both tickets. A ticket that changes `all.rs` in another way lists it.
 - `Breaks down`: the god files that the ticket splits, separated by commas. Each one is a file, not a
   folder, is not in `ai_docs/`, and is covered by `Own`. The ticket runs alone in its own worktree
   and lands before the tickets it blocks.
@@ -70,12 +86,33 @@ Unknown fields are an error under `add-map --dry-run`. Values in backticks are l
   ([ADR 0240](../adr/0240-disjoint-tasks-share-a-worktree-with-isolated-index-commits-and-group-close.md)).
   - `<group-name>` shares 1 worktree with the other tickets of that name. The name has 1 to 40
     characters from `a-z`, `0-9` and `-`, and does not start with `-`. `add-map` refuses the group
-    when a member has `Breaks down`, `Parallel: no`, `Kind: report` or no `Own`, when the `Own` paths
-    of 2 members overlap, or when the members differ in wave or blockers.
+    when a member has `Breaks down`, `Parallel: no`, `Kind: report`, `Fan-out` or no `Own`, when the
+    `Own` paths of 2 members overlap, or when the members differ in wave or blockers.
   - `isolated` gives the ticket its own worktree.
   - `shared` uses the main checkout, 1 task at a time, for large assets.
+  - `none` gives a ticket with `Kind: report` no worktree. Its `Check` runs in the main checkout,
+    and that checkout can have uncommitted changes. `add-map` refuses `none` on any other ticket.
   - Without the line, `add-map` groups the tickets that can share a worktree (section 3.2).
 - `Do not touch`: optional paths the worker must not edit.
+- `Phase`, `Reviewers`, `Fan-out`, `Team` and `Loop` belong to a workflow. A ticket has at most 1
+  line of each. horch reads them only in the field block of a ticket with a `horch-ticket` line.
+  `add-map` stores `Phase` in `tasks.phase`. The other 4 values stay in the stored ticket text.
+  - `Phase`: the workflow id (`wf-`, then `a-z`, `0-9` and `-`), a `/` and the 2 digits of the
+    phase.
+  - `Reviewers`: the teammates that review the code first. Each one is in the roster. `add-map`,
+    `add`, `task` and `refresh` refuse a teammate that runs in a `sandbox` and cannot use `Write`:
+    it has no way to deliver its findings.
+  - `Fan-out`: the map whose tickets replace this ticket. `horch ledger requeue` refuses such a
+    ticket and names `horch ledger add-map <map> --into T-<n>`.
+  - `Team`: the teammates that the tickets of the `Fan-out` map can name. Each one is in the roster.
+    Each ticket of that map needs a check, so `add-map --into` refuses `Check: none`. A ticket that
+    waits at a gate also needs `--answer` ([task-ledger.md](task-ledger.md) section 5.5c).
+  - `Loop`: the phases that fix the findings of this review, and the highest number of review rounds.
+    The optional last part names the report with the verdict, a `.md` path inside the project.
+    `horch workflow plan` writes it when the report is in `ai_docs/`, because `Own` cannot name that
+    path. `horch ledger done` reads the first `.md` file of `--output`, else this report, else the
+    first `.md` file in `Own`. It looks in the worktree of the task, in the copy that the cleanup
+    kept, on the run branch, and in the main checkout, in this order.
 
 ### 1.2 Body
 
@@ -141,6 +178,16 @@ The first lines of a ticket that splits a god file:
 `ai_docs/plans/<slug>/tickets/MAP.md` schedules the tickets.
 
 - A `Spec:` line names the spec path.
+- An optional `Private:` line above the table lists, in backticks, the files that must stay out of the
+  remote repository. When the run has a remote and git does not ignore 1 of them, `add-map` and
+  `add-map --dry-run` refuse the map. A rule in a `.gitignore` counts only when the run branch has
+  it too, because each worktree comes from that branch. The 2 ways out are a run that
+  `horch ledger run new <slug> --no-push` makes, and a new plan with the answer `private=no`.
+  - `horch workflow plan --out` writes the line when the workflow has a question with the id `private`
+    and its answer is `yes`. The line has the outputs and the `Own` paths of each ticket, and `./` when
+    a ticket changes the product. An answer `no` writes no line.
+  - A line with no path in backticks is an error. A map without the line has no such check.
+  - A dry run compares the map with the run that it finds. With no run, only `add-map` can refuse.
 - The first table has 1 row per ticket and the columns `#`, `Title`, `Blocked by` and `Wave`. The
   title links the ticket file by its name relative to the map.
 - `Blocked by` holds ticket keys of the same map (`01`, `1`) or `T-<n>` tasks already in the run.
@@ -153,6 +200,12 @@ The first lines of a ticket that splits a god file:
   `horch ledger requeue T-<n> "<reason>"` opens the gate after the operator approves. An empty
   cell or `none` is no gate. `horch workflow plan --out` writes this column
   (`docs/specs/task-ledger.md` section 5.7).
+- A `Gate` cell can give a default answer and a time:
+  `operator (default yes after 30s): Create a demo video of the changes?`. The default is `yes` or
+  `no`, and the time is `5s` to `3600s`. A cell needs both or neither. `add-map` refuses each other
+  text in parentheses after `operator`, and a default on a ticket that another ticket waits for.
+  `horch ledger gate answer T-<n> yes|no` answers such a gate
+  (`docs/specs/task-ledger.md` section 5.5c).
 - Wave 1 is every ticket with no blockers. Wave N is every ticket whose blockers are all in
   earlier waves.
 - Below the table: `## Waves`, `## Critical path` and `## Open questions`, then the optional
@@ -267,7 +320,7 @@ land once. These 8 conditions keep a ticket out of a group:
    `cargo test --workspace` or `HORCH_BLESS=1`.
 4. It has `Parallel: no`.
 5. Its `Own` overlaps the `Own` of a member.
-6. It has `Kind: report` or no `Own`.
+6. It has `Kind: report`, `Fan-out` or no `Own`.
 7. It causes a large rebuild that stalls its siblings: `Cargo.toml`, `Cargo.lock`, `build.rs`, a
    macro crate or core shared types.
 8. It is short and unblocks an urgent ticket outside the group, which would wait for the group to

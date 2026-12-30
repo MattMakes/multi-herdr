@@ -87,11 +87,12 @@ fn fetch_commit(git: &GitRunner, staging: &Path, url: &str, commit: &str) -> Res
 }
 
 fn checkout(git: &GitRunner, repo: &Path, treeish: &str, tree: &Path) -> Result<()> {
-    fs::create_dir_all(tree).map_err(|e| MarketplaceError::io(tree.display().to_string(), e))?;
-    let work_tree = format!("--work-tree={}", tree.display());
+    let raw = tree.with_file_name("checkout");
+    fs::create_dir_all(&raw).map_err(|e| MarketplaceError::io(raw.display().to_string(), e))?;
+    let work_tree = format!("--work-tree={}", raw.display());
     git.run(repo, &["read-tree", treeish])?;
     git.run(repo, &[&work_tree, "checkout-index", "--all", "--force"])?;
-    Ok(())
+    fsx::copy_tree(&raw, tree)
 }
 
 fn check_listing(git: &GitRunner, repo: &Path, treeish: &str) -> Result<()> {
@@ -214,9 +215,7 @@ mod tests {
 
     fn tree_of(entries: &[(&str, &str, &str)]) -> (tempfile::TempDir, GitRunner, String) {
         let tmp = tempfile::tempdir().unwrap();
-        let config = tmp.path().join("gitconfig");
-        fs::write(&config, "").unwrap();
-        let git = GitRunner::new("git").with_env("GIT_CONFIG_GLOBAL", &config);
+        let git = GitRunner::new(crate::fixture_git::fixture_git(tmp.path()));
         let repo = tmp.path().join("repo");
         fs::create_dir(&repo).unwrap();
         git.run(&repo, &["init", "--quiet"]).unwrap();
@@ -240,6 +239,54 @@ mod tests {
     fn listing(entries: &[(&str, &str, &str)]) -> Result<()> {
         let (tmp, git, tree) = tree_of(entries);
         check_listing(&git, &tmp.path().join("repo"), &tree)
+    }
+
+    const CACHED: [(&str, &str, &str); 3] = [
+        ("100644", "a", "scripts/a.py"),
+        ("100644", "b", "scripts/a.pyc"),
+        ("100644", "c", "scripts/__pycache__/a.cpython-314.pyc"),
+    ];
+
+    fn scripts_of(tree: &Path) -> Vec<std::ffi::OsString> {
+        fs::read_dir(tree.join("scripts"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect()
+    }
+
+    #[test]
+    fn a_git_source_leaves_the_python_cache_out_of_the_tree() {
+        let (tmp, git, treeish) = tree_of(&CACHED);
+        let tree = tmp.path().join("tree");
+        checkout(&git, &tmp.path().join("repo"), &treeish, &tree).unwrap();
+        assert_eq!(scripts_of(&tree), ["a.py"]);
+    }
+
+    #[test]
+    fn a_git_source_refuses_bytecode_that_has_no_source() {
+        let (tmp, git, treeish) = tree_of(&[("100644", "b", "scripts/only.pyc")]);
+        let tree = tmp.path().join("tree");
+        let err = checkout(&git, &tmp.path().join("repo"), &treeish, &tree).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("only.pyc' is Python bytecode with no .py source"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn a_local_source_leaves_the_python_cache_out_of_the_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("skill");
+        fs::create_dir_all(from.join("scripts/__pycache__")).unwrap();
+        for (_, text, path) in CACHED {
+            fs::write(from.join(path), text).unwrap();
+        }
+        let staging = tmp.path().join("staging");
+        fs::create_dir(&staging).unwrap();
+        let local = resolved(ResolvedOrigin::Local(from));
+        let tree = fetch(&GitRunner::new("git"), &local, &staging).unwrap();
+        assert_eq!(scripts_of(&tree), ["a.py"]);
     }
 
     #[test]

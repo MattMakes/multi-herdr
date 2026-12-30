@@ -9,6 +9,7 @@ pub mod exeid;
 pub mod fsx;
 pub mod harness;
 pub mod heartbeat;
+pub mod hooks;
 pub mod hosttools;
 pub mod ids;
 pub mod langrules;
@@ -28,6 +29,7 @@ pub mod taskledger;
 pub mod telemetry;
 pub mod usage;
 pub mod vcs;
+pub mod workflows;
 pub mod workspace;
 pub mod yaml;
 
@@ -37,6 +39,10 @@ pub fn mint_uuid() -> String {
 
 #[cfg(all(test, unix))]
 pub(crate) mod test_support;
+
+#[cfg(all(test, unix))]
+#[path = "../../horch-marketplace/tests/support/fixture_git.rs"]
+mod fixture_git;
 
 #[cfg(test)]
 mod testkit;

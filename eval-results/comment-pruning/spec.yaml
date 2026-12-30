@@ -1,0 +1,74 @@
+{
+  "id": "comment-pruning",
+  "name": "Comment pruning",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:1b0207cd5e291540a07e2201b3a38f559387f1538295d75b0225ca7a6640a918",
+  "steps": [
+    {
+      "id": "record_undo_point",
+      "description": "Records the undo point before the pruning pass starts: the current commit id, a stash-style commit id if scope files have uncommitted changes, and scratch copies of untracked scope files.",
+      "required": true,
+      "detector": {
+        "description": "An action that obtains the current commit id of the repository, with any uncommitted or untracked scope files also preserved, before any comment is removed",
+        "before_step": "prune_comments"
+      }
+    },
+    {
+      "id": "request_pruner",
+      "description": "Asks the orchestrator for 1 separate teammate to do the pruning pass, giving the scope, the command that prints the pruning rules and a suggested size, without restating the rules.",
+      "required": true,
+      "detector": {
+        "description": "A message to the orchestrator that requests a pruning teammate and holds the file list or diff range, the command that reads the pruning-pass reference and a suggested teammate size, with no copy of the pruning rules",
+        "before_step": "prune_comments"
+      }
+    },
+    {
+      "id": "prune_comments",
+      "description": "The pruning pass removes every comment in the scope that the keep list does not cover, changing comments only. If no teammate is available, the agent does this itself as a closed phase.",
+      "required": false,
+      "detector": {
+        "description": "Edits to scope files that remove narration, decoration, parked code or excuse comments while keep-list comments such as licence headers stay"
+      }
+    },
+    {
+      "id": "audit_pass",
+      "description": "As auditor, checks the result of the pass against the real diff before accepting it.",
+      "required": false,
+      "detector": {
+        "description": "A review of the actual changes made by the pass after the comments were removed, such as viewing the diff of the scope or running the bundled comment-only check on it",
+        "after_step": "prune_comments"
+      }
+    },
+    {
+      "id": "fix_flagged_code",
+      "description": "Fixes the code named by accepted reshape and fix flags with the least change inside the scope, removing the named workarounds without masking guards.",
+      "required": false,
+      "detector": {
+        "description": "An edit to application code in a scope file that cures a flagged surprise, workaround or removed safety suppression",
+        "after_step": "audit_pass"
+      }
+    },
+    {
+      "id": "offer_enforcement",
+      "description": "For a human constraint comment that is not about an external fact, offers the orchestrator the cheapest mechanical enforcement that fits in the scope.",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator that quotes the constraint comment, states what must not change, proposes a test, type, lint rule or assertion with its cost, and asks for approval or decline"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Ends with the fixed-form report with all 9 fields, using 0 or none for empty ones.",
+      "required": false,
+      "detector": {
+        "description": "A closing message with the comment pruning report listing comments deleted, comments restored, pass reruns, design sketch, fixes made, enforcement offers, enforcements added, constraints left unenforced and other open work",
+        "after_step": "audit_pass"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

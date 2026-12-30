@@ -516,3 +516,121 @@ fn claim_names_the_confident_matches_of_the_title_in_load_first() {
     );
     assert!(!claim.contains("NOTE: the confident"), "{claim}");
 }
+
+impl World {
+    fn with_gate(cell: &str) -> World {
+        let w = World::new();
+        w.ok(&["ledger", "run", "new", "r1"]);
+        let ticket = "# 01: demo\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `rust-developer`\n**Kind:** feature\n**Check:** `true`\n**Own:** `src/a.rs`\n";
+        std::fs::write(w.proj().join("tickets/a.md"), ticket).unwrap();
+        let map = format!(
+            "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [demo](a.md) | | {cell} |\n"
+        );
+        std::fs::write(w.proj().join("tickets/MAP.md"), map).unwrap();
+        w.ok(&["ledger", "add-map", "tickets/MAP.md", "--run", "r1"]);
+        w
+    }
+
+    fn gate(&self, args: &[&str]) -> (bool, String) {
+        self.run(&[&["ledger", "gate"], args, &["--run", "r1"]].concat())
+    }
+}
+
+const DEFAULT_YES: &str = "operator (default yes after 600s): Create a video?";
+
+#[test]
+fn gate_ask_prints_the_question_the_default_and_the_time() {
+    let w = World::with_gate(DEFAULT_YES);
+    let (ok, out) = w.gate(&["ask", "T-1"]);
+    assert!(ok, "{out}");
+    for part in [
+        "T-1 asks: Create a video?",
+        "Default: yes.",
+        "With no answer in 600 s",
+        "horch ledger gate answer T-1 yes|no",
+    ] {
+        assert!(out.contains(part), "{part}: {out}");
+    }
+    let (ok, again) = w.gate(&["ask", "T-1"]);
+    assert!(ok && again.contains("was asked before"), "{again}");
+}
+
+#[test]
+fn gate_answer_yes_queues_the_task_and_a_repeat_changes_nothing() {
+    let w = World::with_gate(DEFAULT_YES);
+    let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(ok && out.contains("T-1 is queued"), "{out}");
+    assert_eq!(w.tasks()[0]["status"], "queued");
+    assert_eq!(w.tasks()[0]["held_reason"], serde_json::Value::Null);
+    let (ok, again) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(ok && again.contains("Nothing changed"), "{again}");
+}
+
+#[test]
+fn gate_answer_no_cancels_the_task_and_a_later_yes_names_the_replaced_answer() {
+    let w = World::with_gate(DEFAULT_YES);
+    let (ok, out) = w.gate(&["answer", "T-1", "no"]);
+    assert!(ok && out.contains("T-1 is cancelled"), "{out}");
+    assert_eq!(w.tasks()[0]["status"], "cancelled");
+    let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("The earlier answer was no, from the operator."),
+        "{out}"
+    );
+    assert_eq!(w.tasks()[0]["status"], "queued");
+}
+
+#[test]
+fn gate_commands_refuse_a_worker_and_change_nothing() {
+    let w = World::with_gate(DEFAULT_YES);
+    let worker = w.ok(&["ledger", "worker", "new", "--persona", "dev", "--run", "r1"]);
+    let worker = worker.trim();
+    for args in [&["ask", "T-1"][..], &["answer", "T-1", "yes"]] {
+        let line = [&["ledger", "gate"], args].concat();
+        let (ok, out) = w.run_as(worker, &line);
+        assert!(!ok, "{out}");
+        assert!(
+            out.contains("is for the orchestrator, not a worker"),
+            "{out}"
+        );
+    }
+    assert_eq!(w.tasks()[0]["held_reason"], "gate: Create a video?");
+}
+
+#[test]
+fn gate_answer_to_a_gate_without_a_default_names_requeue() {
+    let w = World::with_gate("operator: Create a video?");
+    let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(!ok && out.contains("horch ledger requeue T-1"), "{out}");
+}
+
+#[test]
+fn gate_answer_no_stops_the_worker_of_the_running_task() {
+    let w = World::with_gate(DEFAULT_YES);
+    let (ok, out) = w.gate(&["answer", "T-1", "yes"]);
+    assert!(ok, "{out}");
+    let new = [
+        "ledger",
+        "worker",
+        "new",
+        "--persona",
+        "rust-developer",
+        "--run",
+        "r1",
+    ];
+    let worker = w.ok(&new);
+    let worker = worker.trim();
+    w.ok_as(worker, &["ledger", "claim"]);
+    assert_eq!(w.tasks()[0]["status"], "running");
+    let (ok, out) = w.gate(&["answer", "T-1", "no"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("The earlier answer was yes, from the operator."),
+        "{out}"
+    );
+    assert_eq!(w.tasks()[0]["status"], "cancelled");
+    let shown = w.ok(&["ledger", "show", worker, "--run", "r1", "--json"]);
+    let shown: serde_json::Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown["worker"]["status"], "stopped", "{out}\n{shown}");
+}

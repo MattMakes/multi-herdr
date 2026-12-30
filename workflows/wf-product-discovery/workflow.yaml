@@ -1,0 +1,312 @@
+version: 1
+id: wf-product-discovery
+title: Decide what to build
+category: product
+intent: Decide what to build, for whom and at what price, before any code.
+triggers:
+  - is this idea worth building
+  - find out who would pay for this
+  - help me plan customer interviews for an idea
+  - decide what to build before we write code
+  - should we go on with this product, change it or stop
+not_for:
+  - { case: the run must also build the app after the idea is tested, use: wf-create-app }
+  - { case: the requirements are settled and only the web app is absent, use: wf-web-app }
+  - { case: the product exists and you already know which capability to add, use: wf-new-feature }
+  - { case: people use the app but find it awkward, use: wf-improve-app }
+  - { case: the question needs a cited report and no decision about a product, use: wf-research }
+toolchain: []
+web: false
+hooks:
+  pre_finish:
+    - {use: keep-landed-work}
+  post_check:
+    - {use: check-ran-tests}
+
+questions:
+  - id: stage
+    ask: Is this an idea with no users yet, or a live product that people already use?
+    type: choice
+    options: [idea, live]
+    default: idea
+    informs: ["01", "02", "03", "05", "06", "07", "08", "10"]
+  - id: users_reachable
+    ask: Can you talk to 2 or more people who have the problem? You hold the interviews yourself. No worker contacts a person.
+    type: yes_no
+    default: yes
+    informs: ["01", "05", "07", "08", "09"]
+  - id: network_product
+    ask: Does the product become useful to 1 person only when other people use it too, as a marketplace or a chat app does?
+    type: yes_no
+    default: no
+    informs: ["01", "03", "05", "07", "08", "09"]
+
+checks:
+  decision_written: 'test "$(grep -Ecx "Decision: (go|change|stop)" docs/discovery/10-decision.md)" -eq 1'
+  deck_written: 'grep -qx "Decision: stop" docs/discovery/10-decision.md || test -s docs/discovery/10-deck.html'
+
+phases:
+  - id: "01"
+    title: Job, alternatives and riskiest assumption
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-jobs-to-be-done, book-lean-startup, brainstorm]
+    inputs: []
+    artifact: docs/discovery/01-job.md
+    edits: artifact
+    checks: [artifacts]
+    goal: State the job that a person wants done, what this person does today, and the assumptions that must be true for the product to work.
+    rule: >-
+      Take facts only from the request, the files that it names, and the project when stage is live. Mark every other statement as an assumption.
+      Look for a PRD: a requirements document that the request names, or prd.md in the folder of this ticket. A brief.md there is no PRD, but it can name one.
+      When one exists, do not write it again and do not change it. Treat its claims without a source as assumptions to test.
+      When a PRD that the request or the brief names does not open, send a QUESTION: with its path. Do not write "PRD: none".
+      The reports of an earlier run of this workflow are facts of that run. Its 08-requirements.md is not a PRD.
+      When the request does not say who has the problem, ask the orchestrator 1 time, with your best guess as the recommended answer.
+      Tell the orchestrator with a NOTE when a fact contradicts an answer to a question of this workflow.
+      Copy no name, address or contact data of a person from a mail or a list into the file.
+      When the run has a remote, horch pushes each report as soon as it lands. When that remote is public, or you cannot find out,
+      ask the orchestrator before horch ledger finish if the strategy and the price can be public.
+      Write only the file of this ticket. Choose no feature and no technology.
+    done_when: >-
+      The first line is "PRD: <absolute path>" or "PRD: none".
+      The file has 1 job statement with its circumstance, progress and outcome and no product name, the alternatives of today with "do nothing" as 1 of them,
+      and the assumptions A1, A2 and so on in order of danger. Each assumption has the evidence so far and the result that would prove it false.
+      The riskiest assumption is A1.
+  - id: "02"
+    title: Market and prior art with sources
+    category: product
+    teammate: { primary: researcher, fallback: opus }
+    skills: [book-jobs-to-be-done, book-blue-ocean-strategy]
+    inputs: []
+    artifact: docs/discovery/02-market.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Find what people use and pay for today to solve the problem of the request, and where those products leave people unserved.
+    rule: >-
+      This ticket permits web searches and the reading of public pages. Put no private fact of the request and no name of an unannounced product into a search.
+      Sign up for nothing, contact nobody and pay for nothing.
+      Phase 01 runs at the same time, so take the problem and the people from the request. When the request does not name them, choose the most likely ones and mark them as your assumption.
+      When stage is live, compare the present product with the others too.
+      Look at other kinds of solution as well, such as a spreadsheet, a notebook or a paid person.
+      Write unknown when you find no source. Never estimate the size of a market without a source and the calculation.
+    done_when: >-
+      The file starts with the problem and the people that you searched for.
+      It has a table of the alternatives with their price, their buyers and their gaps, the prior attempts that failed with the reason when it is public,
+      and a list of sources. Each number, price and quote has a source with its address and the date on which you read it.
+  - id: "03"
+    title: Interview script
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-mom-test, book-continuous-discovery]
+    after: ["01", "02"]
+    when: users_reachable = yes
+    inputs: [docs/discovery/01-job.md, docs/discovery/02-market.md]
+    artifact: docs/discovery/03-script.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Write the script that lets the operator test the most dangerous assumptions in interviews of 30 minutes or less.
+    rule: >-
+      The operator holds the interviews. Contact nobody and play no customer.
+      Ask about the last time that the problem happened, what the person did and what it cost. Never pitch the idea, and never ask "would you use" or "would you pay".
+      When stage is live, also ask people who started to use the product or left it a short time ago what happened before that.
+      When network_product is yes, write questions for each side of the network, and ask for 1 or more interviews from each side.
+      The notes go into docs/discovery/notes/ of the main checkout, with 1 text or Markdown file for each interview and names such as interview-1.md.
+      The notes stay out of git with the line docs/discovery*/notes/ in the file that git rev-parse --git-path info/exclude prints, and hold no name, address or contact data of the person.
+      End your done summary with the absolute path of that notes folder, the line for the exclude file, the number of interviews that you recommend, and the command that shows the script on the run branch.
+    done_when: >-
+      The file says whom to interview and whom not, and how to ask them for the interview.
+      It has the questions in order, each with the assumption id that it tests, an end that asks for a real commitment, and an empty form for the notes.
+      The form has the date, the role of the person, their own words, what they did, what they paid and the commitment.
+  - id: "04"
+    title: What the interviews prove
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-continuous-discovery, book-mom-test]
+    after: ["03"]
+    when: users_reachable = yes
+    inputs: [docs/discovery/01-job.md, docs/discovery/03-script.md]
+    artifact: docs/discovery/04-evidence.md
+    edits: artifact
+    checks: [artifacts]
+    gate: { ask: "Are the notes of at least 2 real interviews in the folder notes, next to docs/discovery/03-script.md?" }
+    goal: Decide for each assumption if the interviews support it, contradict it or say nothing about it.
+    rule: >-
+      Read each file in docs/discovery/notes/ of the main checkout, which is the folder that the variable HORCH_PROJECT_DIR names. The notes are not in your worktree, because they are not in git.
+      Do not change, move or commit a note. When there are fewer than 2, send a QUESTION: to the orchestrator and end your turn.
+      Never invent an interview, a quote or a person.
+      Count what a person did or paid as evidence. Count a compliment, a promise or an opinion about the future as no evidence.
+      When a note says that its person is invented or simulated, analyse it, and say at the top of the file that it proves nothing about real buyers.
+      Name each person by role and interview number only, and cut names, employers and places from a quote, because horch pushes this file.
+      2 to 4 interviews show single stories and not a pattern. Say so.
+    done_when: >-
+      The file has the sections "## Interviews", "## Assumptions" and "## Not proved".
+      Interviews lists the path of each note, such as docs/discovery/notes/interview-1.md.
+      Assumptions has each assumption id with supported, contradicted or no evidence, a quote or an act, and the path of its note.
+      Not proved names what the operator must still find out.
+  - id: "05"
+    title: Positioning, segment and strategy
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-obviously-awesome, book-crossing-the-chasm, book-good-strategy-bad-strategy]
+    after: ["02", "04"]
+    inputs: [docs/discovery/01-job.md, docs/discovery/02-market.md, docs/discovery/04-evidence.md]
+    artifact: docs/discovery/05-strategy.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Choose the 1 group of buyers to win first, how the product differs for them, and the few acts that follow from it.
+    rule: >-
+      Choose 1 segment and name the ones that you reject, with the reason.
+      Phases 01 and 02 ran at the same time. When they differ about the problem, the people or the alternatives, say which one is right and why.
+      When stage is live, start from the people who use and pay for the product now, and say if the segment keeps them.
+      When network_product is yes, name the buyers and the other side that they need.
+      Give each claim its source: an assumption id, an interview note or a row of docs/discovery/02-market.md. Mark a claim with no source as an assumption.
+      When users_reachable is no, no person confirmed the job, so call the segment a hypothesis.
+      A goal or a wish is not a strategy.
+    done_when: >-
+      The file has the segment with its size or the word unknown, the real alternatives of this segment, the difference that matters to it,
+      a diagnosis, 1 guiding policy, 3 to 5 acts that support each other, and a list of what the product will not do.
+  - id: "06"
+    title: How the first users arrive
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-cold-start-problem]
+    after: ["05"]
+    when: network_product = yes
+    inputs: [docs/discovery/05-strategy.md]
+    artifact: docs/discovery/06-cold-start.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Describe the smallest group in which the product works, and how the first group of this kind forms.
+    rule: >-
+      Name the side of the network that is harder to win, and start with it.
+      When stage is live, start from the groups that use the product now: which of them stay alive without help, and which group comes next.
+      Plan no fake user, no fake activity and no message to a person who did not agree to it.
+    done_when: >-
+      The file has the smallest group that works with its number of people, the harder side and what brings it before the other side is there,
+      the first place to start, and the number that shows that the group stays alive without help.
+  - id: "07"
+    title: Price, metrics and kill criteria
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [book-monetizing-innovation, book-lean-analytics]
+    after: ["05", "06"]
+    inputs: [docs/discovery/01-job.md, docs/discovery/02-market.md, docs/discovery/04-evidence.md, docs/discovery/05-strategy.md, docs/discovery/06-cold-start.md]
+    artifact: docs/discovery/07-numbers.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the price to test, the 1 metric that matters now, and the results that must make the operator stop.
+    rule: >-
+      Base the price on what people pay or lose today, never on the cost of the build. Call it a hypothesis until a person paid.
+      When stage is live, take the present numbers from the project or ask for them. When there are none, write "no baseline". Give totals only, and no data of 1 customer.
+      When network_product is yes, give the metric for 1 group of the network and not for all users together.
+      Write the kill criteria now, before anyone defends the plan. Do not soften one because the evidence is thin.
+    done_when: >-
+      The file has the price hypothesis with what is charged for, its evidence and the test that would prove it,
+      1 metric with its formula, its start value or "no baseline", its target and a second metric that guards it,
+      and 3 or more kill criteria K1, K2 and so on. Each one has a number, a time limit, the source of the number and the decision that follows.
+  - id: "08"
+    title: Requirements of the first version
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [product-requirements, book-inspired-product, book-37signals-way]
+    after: ["07"]
+    inputs: [docs/discovery/01-job.md, docs/discovery/04-evidence.md, docs/discovery/05-strategy.md, docs/discovery/06-cold-start.md, docs/discovery/07-numbers.md]
+    artifact: docs/discovery/08-requirements.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Write the requirements of the smallest version that tests the most dangerous assumption with real users. When stage is live, this is the next version of the product.
+    rule: >-
+      Read the first line of docs/discovery/01-job.md. When it names a PRD, that PRD is your input: copy its statements unchanged, add only what is absent, and mark each addition "(added)".
+      Never edit the PRD. When it does not open, send a QUESTION: with its path. Do not write the requirements without it.
+      A statement of the PRD wins over the other rules of this ticket, also when it is too large or names a technology. When the evidence or one of these rules contradicts it, keep the statement,
+      and put the conflict with your recommendation, for example a smaller scope, into "Conflicts and decisions".
+      Give each must-have its reason: an assumption id, an interview note, a decision of the operator or the PRD.
+      When A1 has no evidence, the first slice is the cheapest test of A1.
+      Set a limit on the time that the first version is worth, and cut the scope to fit it.
+      Name no architecture, library, table or file path of the build.
+    done_when: >-
+      The file has the sections of the skill product-requirements: Problem, Goal and proposed solution, Users and today's workaround, Scope, Acceptance criteria, First slice,
+      Success signals, Conflicts and decisions, Risks, and Assumptions, each as a heading with ##.
+      Each must-have has 1 or more acceptance criteria with an observable result.
+      The success signals use the metric and the kill criteria of docs/discovery/07-numbers.md.
+  - id: "09"
+    title: Adversarial review of the evidence
+    category: product
+    teammate: { primary: opus-architect, fallback: opus }
+    skills: [book-good-strategy-bad-strategy, decision-options]
+    after: ["08"]
+    inputs:
+      - docs/discovery/01-job.md
+      - docs/discovery/02-market.md
+      - docs/discovery/04-evidence.md
+      - docs/discovery/05-strategy.md
+      - docs/discovery/06-cold-start.md
+      - docs/discovery/07-numbers.md
+      - docs/discovery/08-requirements.md
+    artifact: docs/discovery/09-review.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["08"], max_rounds: 3 }
+    goal: Try to prove that the requirements claim more than the evidence shows, and write the strongest case for go, for change and for stop.
+    rule: >-
+      Write the report to the path of this ticket and not to ai_docs/. Change no other file.
+      Follow each must-have back to its source, and open 3 or more of the cited pages or files, the claim that matters most first.
+      The first section is "## Findings". Write 1 line that starts with "- [ ]" for each fault that a change of docs/discovery/08-requirements.md closes:
+      a claim without evidence that is not marked as an assumption, a must-have without a reason, a criterion that nobody can check, or a changed statement of the PRD.
+      The fix worker gets only these lines, so each line names the place, the fault and the correction.
+      When the correction touches a statement of the PRD, the line gives the path of the PRD and says: keep the statement unchanged, and write the conflict into "Conflicts and decisions".
+      Put a fault of an earlier file into "## Risks for the decision" without a checkbox, because the fix cannot change that file. The operator reads it at the gate of phase 10.
+      Weak evidence is a risk and not a finding when the requirements say that it is weak.
+      In the first round, check every row of each table and every acceptance criterion before you write the findings.
+      In a later round, your ticket has the section "Earlier round". Check each open line of the earlier report first, and keep each one that is not closed as an open line.
+      Run git log -p docs/discovery/08-requirements.md to see what each fix changed. In a later round, write a new line with "- [ ]" only for a fault that a fix added,
+      or for a fault that can change the result go, change or stop, such as a fault that makes a kill criterion or its test give the wrong answer.
+      Put each other new fault into "## Risks for the decision" without a checkbox.
+      The verdict judges if the requirements are honest and complete. It does not say that the product is worth building.
+      Use the skill decision-options for the 3 cases only. Do not wait for a choice.
+    done_when: >-
+      The report has the findings, the risks for the decision, "## Checked" with each page or file that you opened, the claim and the result, and "## Go, change or stop" with the strongest case for each one, the evidence for it and your recommendation.
+      The last line is "Verdict: accept" with no open line, or "Verdict: changes" with 1 or more.
+  - id: "10"
+    title: Go, change or stop
+    category: product
+    teammate: { primary: product-lead, fallback: opus }
+    skills: [decision-options, slide-deck]
+    after: ["09"]
+    inputs: [docs/discovery/01-job.md, docs/discovery/04-evidence.md, docs/discovery/05-strategy.md, docs/discovery/07-numbers.md, docs/discovery/08-requirements.md, docs/discovery/09-review.md]
+    artifact: docs/discovery/10-decision.md
+    edits: artifact
+    checks: [artifacts, decision_written, deck_written]
+    gate: { ask: "Go, change or stop? Read docs/discovery/08-requirements.md and docs/discovery/09-review.md." }
+    goal: Record the decision of the operator, its reasons and what happens next.
+    rule: >-
+      The operator decided at the gate of this phase. Read the answer with horch ledger show and the task id that the claim printed: it follows "queued again by the operator".
+      When the answer does not say go, change or stop, send a QUESTION: with your recommendation, and wait for the answer. Never choose for the operator.
+      Record the decision also when the evidence points the other way, and say where the 2 differ.
+      Use the option table of decision-options, but do not ask for a new choice.
+      For go, take the next workflow from horch workflow list. When stage is live, the product exists, so name none that builds a new product.
+      For go or change, this ticket permits you to write docs/discovery/10-deck.html too: 1 offline deck of 5 to 8 slides for the people who must agree to the decision or pay for it.
+      Show no fact in the deck that the reports do not prove, and mark each assumption as one. Upload and send nothing.
+    done_when: >-
+      1 line of the file is exactly "Decision: go", "Decision: change" or "Decision: stop".
+      The file has the sections "## Reasons", "## Options", "## Risks" and "## Next steps". Risks names the assumptions that nobody tested and each open line of the review.
+      For go, Next steps names the first slice, the kill criteria with their dates or the event that starts the time, and the workflow that builds it.
+      For change, it names what changes and the next test. For stop, it names what would open the question again.
+      For go or change, the deck exists and has no outside address.
+
+final_review: "09"
+deliverables:
+  - docs/discovery/08-requirements.md
+  - docs/discovery/10-decision.md
+final:
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: green-discovery
+  request: >-
+    I have an idea for a tool for allotment gardeners. They forget what they planted in each bed, and when to sow and harvest.
+    I do not know if this is worth building, who would pay for it or how much. Nobody uses it yet, and 1 gardener can use it alone.
+    Help me decide before we write any code. I can interview 2 gardeners when you give me the questions.
+  answers: { stage: idea, users_reachable: yes, network_product: no }

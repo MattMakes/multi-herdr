@@ -50,7 +50,7 @@ element and list the functions that ran.
 ## Use
 
 The controller or the operator runs the command on a web task, after
-`recreate acquire <origin> --web --allow-origin ORIGIN`. Use it to scope a
+`recreate acquire '<origin>' --web --allow-origin 'ORIGIN'`. Use it to scope a
 unit: it names the scripts, and through a source map the original files and
 functions, behind 1 visible control.
 

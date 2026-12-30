@@ -531,3 +531,68 @@ fn a_pool_that_only_the_quota_file_names_is_known() {
     file.pools.insert("extra".into(), PoolReading::default());
     assert_eq!(request.check(&file, at(NOW)).unwrap().pool(), "extra");
 }
+
+fn damaged_quota(root: &Path) -> PathBuf {
+    let path = root.join("telemetry/quota.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{\"schema\": 1,").unwrap();
+    path
+}
+
+fn files_set_aside(root: &Path) -> Vec<String> {
+    let files = std::fs::read_dir(root.join("telemetry")).unwrap();
+    files
+        .map(|f| f.unwrap().path())
+        .filter(|p| p.to_string_lossy().contains("quota.damaged-"))
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_damaged_quota_file_stops_no_spawn_and_is_set_aside() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = damaged_quota(root);
+
+    for _ in 0..2 {
+        snapshot::obtain(root, at(NOW), &Policy::default(), true, &env(root, None)).unwrap();
+    }
+
+    assert_eq!(files_set_aside(root), ["{\"schema\": 1,"]);
+    QuotaFile::read(&path).unwrap();
+}
+
+#[test]
+fn a_quota_refresh_sets_a_damaged_file_aside() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = damaged_quota(root);
+
+    snapshot::refresh(root, at(NOW), &Policy::default(), &env(root, None)).unwrap();
+
+    assert_eq!(files_set_aside(root), ["{\"schema\": 1,"]);
+    QuotaFile::read(&path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_quota_file_that_cannot_be_read_is_not_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let path = damaged_quota(root);
+    let mode = |mode| {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o000);
+
+    let spawn = snapshot::obtain(root, at(NOW), &Policy::default(), true, &env(root, None));
+    let refresh = snapshot::refresh(root, at(NOW), &Policy::default(), &env(root, None));
+
+    mode(0o600);
+    spawn.unwrap();
+    let error = format!("{:#}", refresh.unwrap_err());
+    assert!(error.contains(&path.display().to_string()), "{error}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"schema\": 1,");
+    assert!(files_set_aside(root).is_empty());
+}

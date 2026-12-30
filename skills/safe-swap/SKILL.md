@@ -48,7 +48,7 @@ Do not use it:
 
    A change often uses more than 1 mode: restructure first (b) so the change fits, then add (a). Check: each step of your plan names its mode.
 
-3. **Work in steps.** Each step is 1 structure commit or 1 behavior commit. After each step: build, run the tests, read the whole diff, commit. Check: the diff of a structure commit moves or renames code and changes no output; the diff of a behavior commit adds or changes behavior and moves nothing. If a diff mixes both, split it before you commit.
+3. **Work in steps.** Each step is 1 structure commit or 1 behavior commit. Before each commit, build, run the tests, then print the whole diff with `git diff` and read it: a `--stat` list does not show if it mixes 2 kinds. Commit the step alone, before you start the next one. Check: the diff of a structure commit moves or renames code and changes no output; the diff of a behavior commit adds or changes behavior and moves nothing. If a diff mixes both, split it before you commit.
 
 4. **Mode a.** Choose with the table at the end of `references/sprout-and-wrap.md`:
    - Sprout method or class when the new work runs in the middle of the old logic.
@@ -58,17 +58,33 @@ Do not use it:
 
 5. **Mode b.** Extract with a trusted tool first. Without a tool, use tests; without tests, use the no-test techniques of `references/long-method.md` (extract small, low-coupling pieces, sensing variables). Extract to the current type first and move later. Extract small pieces and be ready to redo one. Find responsibilities with the read-only heuristics of `references/large-class.md` before you extract a class. Check: after each extraction, the 3-error checklist of `references/long-method.md` passes and all tests pass.
 
-6. **Mode c (Addition).** Put an abstraction in place under the tests. Move callers to it. Build the new implementation behind it with `tdd`. Run the same characterization tests on both. Run old and new side by side and compare. Add 1 switch, old by default. Keep the old path as the rollback. Then cut over and delete the old path. Check: each step builds and passes the tests with the switch in both positions.
+6. **Mode c (Addition).** Do these in order, with the commits of step 3:
+   1. Put an abstraction in place under the tests and move callers to it. For 1 function, its signature is the abstraction: go to 2.
+   2. Write the test of the new implementation: the cases of the characterization tests, called on its new name. Run it and see it fail, because that code does not exist yet.
+   3. Write the new implementation beside the old one until that test passes (`tdd`). Leave the old one in use.
+   4. Compare old and new (step 7).
+   5. Cut over with 1 switch, old by default, and keep the old path as the rollback. For 1 function with no deployment, the switch is the commit that makes the old name call the new code.
+   6. Delete the old path (step 10).
+
+   Check: each step builds and passes the tests, with the switch in both positions if there is one.
 
 7. **Equivalence (Addition).** Before the switch goes on, run a differential run of old against new on recorded, test and generated inputs (`references/differential-runs.md`). Compare return values, errors, side effects and their order, and output that a user or a parser reads. Check speed, memory and resources when the swap can change them. Check: each difference is triaged as a new bug, an old bug a caller depends on, an old bug to decide, or noise.
 
-8. **Done rule.** Run the characterization tests. Run `git diff <start commit> -- <characterization test files>`. If the tests sit in the same file as the code (a Rust `#[cfg(test)]` module), confirm that no hunk of `git diff <start commit> -- <file>` falls inside the test module. Check: the tests pass and the test diff is empty. A test edit that only follows a rename or a new signature, with each assertion and expected value the same, is allowed: list it in the swap log. A changed assertion or expected value means the behavior changed: stop, revert that change, and ask for a decision. Then delete the old path, the switch, sensing variables, prefixed names and temporary tests, and prove no caller is left (`references/cutover-and-cleanup.md`).
+8. **Done rule.** Run the characterization tests. Run `git diff <start commit> -- '<characterization test file>'...`. If the tests sit in the same file as the code (a Rust `#[cfg(test)]` module), confirm that no hunk of `git diff <start commit> -- '<file>'` falls inside the test module. Check: the tests pass and the test diff is empty. A test edit that only follows a rename or a new signature, with each assertion and expected value the same, is allowed: list it in the swap log. A changed assertion or expected value means the behavior changed: stop, revert that change, and ask for a decision.
 
 9. **Stored data and public API (Addition).** If the swap changes a stored format or a wire format, use expand, migrate, contract. If external callers depend on the API, add the new form, deprecate the old one, and remove it only in a major version. See `references/replace-implementation.md`.
 
+10. **Remove code.** Before you delete, search the whole tree, with tests and config, for each name that will go, and keep the output as the no-caller proof (`references/cutover-and-cleanup.md`). Then delete the old path, the switch, sensing variables, prefixed names and temporary tests, or the dead code that the task names. Code with a caller outside the repository is not dead. In 2 cases, decide yourself and do not leave the item for somebody else:
+   - **Only tests call it.** It is dead. Delete it together with each test that tests nothing else, and list those tests in the swap log: this is not a changed assertion of step 8. Keep it only when the project documents it as a test seam, or it is in the public interface of a library.
+   - **A suppression hides it** (`allow(dead_code)`, an ignore entry of a linter). Delete the suppression together with the dead code. This applies the lint policy and does not change it. An item that only some builds use (a platform, a feature) gets its real condition instead. An item with a user that the tool cannot see keeps a suppression on that item only, with the reason.
+
+   Check: each deleted item has its no-caller proof, and the build and all remaining tests pass. If you still doubt that an item is dead, keep it and name it in the swap log with the reason.
+
+11. **Write `swap-log.md`** from the template below, next to `impact-map.md` or in the pull request description. A small swap gets the same log with fewer rows. Check: it names the start commit, and each commit since then has a row.
+
 ## Output
 
-Write `swap-log.md` next to `impact-map.md`, or in the pull request description:
+The swap log:
 
 ```text
 # Swap log: <change>
@@ -97,8 +113,6 @@ Stop when all hold:
 4. Each temporary item is deleted with a no-caller proof, or listed as debt with a reason.
 5. Each commit is structure only or behavior only.
 
-If a characterization test must change, stop at once. That is a behavior change, and it needs a decision.
-
 ## Hand-offs
 
 - `change-impact-map`: before this skill, and again when the change grows past the map.
@@ -112,13 +126,9 @@ If a characterization test must change, stop at once. That is a behavior change,
 ## Common failures
 
 - Add code now and plan the tests for later. The tests do not come.
-- Sprout or wrap, then call the feature tested. The call site is not.
-- A commit that moves code and changes behavior. Neither part can be reviewed.
 - Reordering statements or renaming by hand during a tool-only pass. No tool checks it.
 - An extracted chunk that reads a field with the same name as a local it should take as a parameter.
 - A decorator that does not forward a default trait method or an inherited method. The inner behavior is skipped.
-- Change an expected value in a characterization test to make it pass. That hides a behavior change.
-- A switch read in many places, or a switch that is never removed.
 - Delete an old function after a build passes, with callers by string, reflection or config still present.
 - Fix an old bug inside a swap. Callers that depend on it break, and the swap is no longer a swap.
 

@@ -1,10 +1,15 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::digest::{sha256_bytes, Digest};
 use crate::runtime::RuntimeContext;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 use anyhow::{bail, Context, Result};
 
+use crate::execution::legacy::Record;
+use crate::execution::records;
+use crate::execution::store::session_db;
 use crate::messaging::brief::Brief;
 use crate::messaging::private;
 
@@ -27,6 +32,7 @@ pub struct Mailbox {
     dir: PathBuf,
     legacy_dir: Option<PathBuf>,
     workspace_id: String,
+    session_db: Option<PathBuf>,
 }
 
 impl Mailbox {
@@ -35,10 +41,11 @@ impl Mailbox {
             dir: Self::dir_in(state_root.as_ref(), workspace_id),
             legacy_dir: None,
             workspace_id: workspace_id.to_string(),
+            session_db: None,
         }
     }
 
-    fn dir_in(root: &Path, workspace_id: &str) -> PathBuf {
+    pub(crate) fn dir_in(root: &Path, workspace_id: &str) -> PathBuf {
         root.join(format!("herdr-orchestration-{workspace_id}"))
     }
 
@@ -48,7 +55,34 @@ impl Mailbox {
     }
 
     pub fn in_context(ctx: &RuntimeContext, workspace_id: &str) -> Self {
-        Self::under(&ctx.paths.state_root, workspace_id).with_legacy_root(&ctx.paths.temp_root)
+        Self::under(&ctx.paths.state_root, workspace_id)
+            .with_legacy_root(&ctx.paths.temp_root)
+            .with_records(ctx)
+    }
+
+    fn with_records(mut self, ctx: &RuntimeContext) -> Self {
+        self.session_db = Some(session_db(&ctx.paths));
+        self
+    }
+
+    pub fn records(&self) -> Result<Vec<Record>> {
+        match &self.session_db {
+            Some(db) => records::of_workspace(db, &self.workspace_id),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    fn recorded_panes(&self) -> HashMap<String, String> {
+        let records = self.records().unwrap_or_else(|e| {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| eprintln!("horch: the panes come from the registry only: {e:#}"));
+            Vec::new()
+        });
+        records
+            .into_iter()
+            .filter(|r| r.execution_status().is_live())
+            .filter_map(|r| Some((r.role, r.pane_id?)))
+            .collect()
     }
 
     fn resolve(
@@ -82,6 +116,7 @@ impl Mailbox {
             ctx.herdr.workspace.as_ref().map(|w| w.as_str()),
             ctx.herdr.pane.as_ref().map(|p| p.as_str()),
         )
+        .map(|mailbox| mailbox.with_records(ctx))
     }
 
     pub fn workspace_id(&self) -> &str {
@@ -103,21 +138,21 @@ impl Mailbox {
     }
 
     fn settle(&self) {
+        if let Err(e) = self.adopt_legacy() {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| eprintln!("horch: {e:#}"));
+        }
+    }
+
+    fn adopt_legacy(&self) -> Result<()> {
         let Some(legacy) = &self.legacy_dir else {
-            return;
+            return Ok(());
         };
         if self.dir.join(LEGACY_COPIED).exists() || !legacy.exists() {
-            return;
+            return Ok(());
         }
-        if let Err(e) = self.copy_legacy(legacy) {
-            static WARNED: std::sync::Once = std::sync::Once::new();
-            WARNED.call_once(|| {
-                eprintln!(
-                    "horch: the old registry {} is not used: {e:#}",
-                    legacy.display()
-                );
-            });
-        }
+        self.copy_legacy(legacy)
+            .with_context(|| format!("the old registry {} is not used", legacy.display()))
     }
 
     fn copy_legacy(&self, legacy: &Path) -> Result<()> {
@@ -220,6 +255,7 @@ impl Mailbox {
             &ctx.paths.temp_root,
             pane.as_deref(),
         )?;
+        let mailbox = mailbox.with_records(ctx);
         ctx.herdr.workspace = Some(crate::ids::WorkspaceId::new(mailbox.workspace_id())?);
         Ok((mailbox, pane_id))
     }
@@ -240,8 +276,8 @@ impl Mailbox {
             return None;
         }
         let raw = std::fs::read_to_string(path).ok()?;
-        let trimmed = raw.trim().to_string();
-        (!trimmed.is_empty()).then_some(trimmed)
+        let registered = Some(raw.trim().to_string()).filter(|pane| !pane.is_empty())?;
+        self.recorded_panes().remove(role).or(Some(registered))
     }
 
     pub fn registered_at(&self, role: &str) -> Option<std::time::SystemTime> {
@@ -256,27 +292,53 @@ impl Mailbox {
         if !self.trusted() {
             return Vec::new();
         }
-        let mut out = Self::roles_in(&self.dir);
-        out.sort();
-        out
+        self.registrations_in_dir()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(role, pane)| Some((role, pane?)))
+            .collect()
     }
 
-    fn roles_in(dir: &Path) -> Vec<(String, String)> {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return Vec::new();
+    pub fn registrations(&self) -> Result<Vec<(String, Option<String>)>> {
+        self.adopt_legacy()
+            .or_else(|e| if self.dir.is_dir() { Ok(()) } else { Err(e) })?;
+        private::check(&self.dir)?;
+        self.registrations_in_dir()
+            .with_context(|| format!("reading the registry {}", self.dir.display()))
+    }
+
+    fn registrations_in_dir(&self) -> std::io::Result<Vec<(String, Option<String>)>> {
+        let mut recorded = self.recorded_panes();
+        let mut roles = Self::registered_in(&self.dir)?;
+        for (role, pane) in &mut roles {
+            *pane = recorded.remove(role).or(pane.take());
+        }
+        Ok(roles)
+    }
+
+    fn registered_in(dir: &Path) -> std::io::Result<Vec<(String, Option<String>)>> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
         };
-        entries
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let path = e.path();
-                if path.extension()? != "id" {
-                    return None;
-                }
-                let role = path.file_stem()?.to_str()?.to_string();
-                let pane = std::fs::read_to_string(&path).ok()?.trim().to_string();
-                (!pane.is_empty()).then_some((role, pane))
-            })
-            .collect()
+        let mut out = Vec::new();
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_none_or(|e| e != "id") {
+                continue;
+            }
+            let Some(role) = path.file_stem().and_then(|stem| stem.to_str()) else {
+                continue;
+            };
+            let pane = match std::fs::read_to_string(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                read => read.ok().map(|pane| pane.trim().to_string()),
+            };
+            out.push((role.to_string(), pane.filter(|pane| !pane.is_empty())));
+        }
+        out.sort();
+        Ok(out)
     }
 
     pub fn role_states(&self, ws: &dyn WorkspaceClient) -> Vec<RoleEntry> {
@@ -301,27 +363,59 @@ impl Mailbox {
         self.roles().into_iter().map(|(r, p)| (p, r)).collect()
     }
 
-    pub fn write_brief(&self, brief: &Brief) -> Result<()> {
+    pub fn write_brief(&self, brief: &Brief) -> Result<Digest> {
         self.ensure_dir()?;
         let path = self.dir.join(Self::brief_file(&brief.role));
         let json = serde_json::to_string_pretty(brief)?;
-        private::write(&path, json.as_bytes()).context("writing the brief")
+        private::write(&path, json.as_bytes()).context("writing the brief")?;
+        Ok(sha256_bytes(json.as_bytes()))
     }
 
     pub fn has_brief(&self, role: &str) -> bool {
         self.brief_read_path(role).exists()
     }
 
-    pub fn read_brief(&self, role: &str) -> Result<Brief> {
+    pub fn read_spawned_brief(&self, role: &str, digest: &Digest) -> Result<Brief> {
+        self.brief_with(role, digest)?.with_context(|| {
+            format!(
+                "the brief of {role} is not the one that horch spawn wrote for this pane, so the \
+                 worker does not start; spawn the worker again"
+            )
+        })
+    }
+
+    pub fn recorded_brief(&self, record: &Record) -> Result<Brief> {
+        let role = &record.role;
+        let digest = record
+            .brief
+            .with_context(|| format!("the session record of {role} has no digest of its brief"))?;
+        self.brief_with(role, &digest)?.with_context(|| {
+            format!("the brief of {role} is not the one that horch spawn wrote for this pane")
+        })
+    }
+
+    fn brief_with(&self, role: &str, digest: &Digest) -> Result<Option<Brief>> {
+        let raw = self.brief_text(role)?;
+        if sha256_bytes(raw.as_bytes()) != *digest {
+            return Ok(None);
+        }
+        self.parse_brief(role, &raw).map(Some)
+    }
+
+    fn brief_text(&self, role: &str) -> Result<String> {
         let path = self.brief_read_path(role);
         private::check(&self.dir)?;
-        let raw = std::fs::read_to_string(&path).with_context(|| {
+        std::fs::read_to_string(&path).with_context(|| {
             format!(
                 "no brief at {} (spawn this worker with `horch spawn`)",
                 path.display()
             )
-        })?;
-        Brief::from_json(&raw).with_context(|| format!("parsing brief {}", path.display()))
+        })
+    }
+
+    fn parse_brief(&self, role: &str, raw: &str) -> Result<Brief> {
+        Brief::from_json(raw)
+            .with_context(|| format!("parsing brief {}", self.brief_read_path(role).display()))
     }
 
     pub fn role_taken(&self, role: &str) -> bool {
@@ -422,6 +516,7 @@ fn copy_plain_files(from: &Path, to: &Path, replace: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::execution::store::ExecutionStore;
     use crate::execution::SessionMode;
     use crate::harness::HarnessKind;
     use crate::runtime::BinOverrides;
@@ -459,11 +554,30 @@ mod tests {
         let mb = Mailbox::under(tmp.path(), "w1");
         let mut b = brief("sonnet-1");
         b.claude_bin = Some("claude".into());
-        mb.write_brief(&b).unwrap();
+        let digest = mb.write_brief(&b).unwrap();
 
-        let back = mb.read_brief("sonnet-1").unwrap();
+        let back = mb.read_spawned_brief("sonnet-1", &digest).unwrap();
         assert_eq!(back.claude_bin.as_deref(), Some("claude"));
         assert_eq!(back.codex_bin, None);
+    }
+
+    #[test]
+    fn a_spawned_brief_is_read_only_with_the_digest_of_its_spawn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mb = Mailbox::under(tmp.path(), "w1");
+        let spawned = mb.write_brief(&brief("sonnet-1")).unwrap();
+        let read = mb.read_spawned_brief("sonnet-1", &spawned).unwrap();
+        assert_eq!(read.task, "do the thing");
+
+        let mut later = brief("sonnet-1");
+        later.workdir = Some("/tmp/other".into());
+        mb.write_brief(&later).unwrap();
+        let err = mb.read_spawned_brief("sonnet-1", &spawned).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "the brief of sonnet-1 is not the one that horch spawn wrote for this pane, so the \
+             worker does not start; spawn the worker again"
+        );
     }
 
     #[test]
@@ -471,15 +585,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let mb = Mailbox::under(tmp.path(), "w1");
         std::fs::create_dir_all(mb.dir()).unwrap();
-        std::fs::write(
-            mb.dir().join("old.brief.json"),
-            r#"{"role":"old","teammate":"sonnet","agent":"claude","model":"sonnet",
+        let raw = r#"{"role":"old","teammate":"sonnet","agent":"claude","model":"sonnet",
                 "record_id":"r1","session_id":"s1","resume":false,
-                "task":"t","project_dir":"/tmp/proj"}"#,
-        )
-        .unwrap();
+                "task":"t","project_dir":"/tmp/proj"}"#;
+        std::fs::write(mb.dir().join("old.brief.json"), raw).unwrap();
 
-        let back = mb.read_brief("old").unwrap();
+        let digest = sha256_bytes(raw.as_bytes());
+        let back = mb.read_spawned_brief("old", &digest).unwrap();
         assert_eq!(back.claude_bin, None);
         assert_eq!(back.role, "old");
     }
@@ -533,17 +645,16 @@ mod tests {
         std::fs::write(legacy.join("sonnet-1.id"), "w1-2").unwrap();
         let mut b = brief("sonnet-1");
         b.task = "old task".into();
-        std::fs::write(
-            legacy.join("sonnet-1.brief.json"),
-            serde_json::to_string(&b).unwrap(),
-        )
-        .unwrap();
+        let raw = serde_json::to_string(&b).unwrap();
+        std::fs::write(legacy.join("sonnet-1.brief.json"), &raw).unwrap();
 
         assert!(mb.exists());
         assert_eq!(mb.pane_for("sonnet-1").as_deref(), Some("w1-2"));
         assert!(mb.registered_at("sonnet-1").is_some());
         assert_eq!(mb.roles().len(), 2);
-        assert_eq!(mb.read_brief("sonnet-1").unwrap().task, "old task");
+        let digest = sha256_bytes(raw.as_bytes());
+        let back = mb.read_spawned_brief("sonnet-1", &digest).unwrap();
+        assert_eq!(back.task, "old task");
         assert!(mb.role_taken("sonnet-1"));
 
         mb.unregister("sonnet-1");
@@ -633,13 +744,39 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (mb, legacy) = legacy_mailbox(state.path(), temp.path());
         std::fs::write(legacy.join("orchestrator.id"), "planted").unwrap();
+        let raw = serde_json::to_string(&brief("orchestrator")).unwrap();
+        std::fs::write(legacy.join("orchestrator.brief.json"), &raw).unwrap();
         std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o777)).unwrap();
 
         assert_eq!(mb.pane_for("orchestrator"), None);
         assert!(mb.roles().is_empty());
         assert!(!mb.exists());
         assert!(!mb.dir().exists(), "nothing was copied");
-        assert!(mb.read_brief("orchestrator").is_err());
+        let digest = sha256_bytes(raw.as_bytes());
+        assert!(mb.read_spawned_brief("orchestrator", &digest).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn registrations_are_unknown_only_while_a_refused_old_registry_is_the_only_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let state = tempfile::tempdir().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (mb, legacy) = legacy_mailbox(state.path(), temp.path());
+        std::fs::write(legacy.join("sonnet-1.id"), "w1-2").unwrap();
+        std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(mb.registrations().is_err());
+
+        std::fs::create_dir_all(mb.dir()).unwrap();
+        std::fs::write(mb.dir().join("sonnet-2.id"), "w1-3").unwrap();
+        std::fs::write(mb.dir().join("half.id"), "  ").unwrap();
+        assert_eq!(
+            mb.registrations().unwrap(),
+            [
+                ("half".to_string(), None),
+                ("sonnet-2".to_string(), Some("w1-3".to_string())),
+            ]
+        );
     }
 
     #[cfg(unix)]
@@ -648,11 +785,14 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let state = tempfile::tempdir().unwrap();
         let mb = Mailbox::under(state.path(), "w1");
-        mb.write_brief(&brief("sonnet-1")).unwrap();
+        let digest = mb.write_brief(&brief("sonnet-1")).unwrap();
         std::fs::write(mb.dir().join("orchestrator.id"), "w1-1").unwrap();
         std::fs::set_permissions(mb.dir(), std::fs::Permissions::from_mode(0o777)).unwrap();
 
-        let err = format!("{:#}", mb.read_brief("sonnet-1").unwrap_err());
+        let err = format!(
+            "{:#}",
+            mb.read_spawned_brief("sonnet-1", &digest).unwrap_err()
+        );
         assert!(err.contains(&mb.dir().display().to_string()), "{err}");
         assert!(err.contains("writable by other users"), "{err}");
         assert_eq!(mb.pane_for("orchestrator"), None);
@@ -864,9 +1004,9 @@ mod tests {
         let mut b = brief("sonnet-1");
         b.task = "fix \"quotes\", $VARS, `backticks`\nand newlines\\".into();
         b.project_dir = r"C:\Users\a b\proj".into();
-        mb.write_brief(&b).unwrap();
+        let digest = mb.write_brief(&b).unwrap();
 
-        let back = mb.read_brief("sonnet-1").unwrap();
+        let back = mb.read_spawned_brief("sonnet-1", &digest).unwrap();
         assert_eq!(back.task, b.task);
         assert_eq!(back.project_dir, b.project_dir);
         assert_eq!(back.teammate, "sonnet");
@@ -892,5 +1032,62 @@ mod tests {
         assert_eq!(mb.next_seq("sonnet").unwrap(), 2);
         assert_eq!(mb.next_seq("opus").unwrap(), 1);
         assert_eq!(mb.next_seq("sonnet").unwrap(), 3);
+    }
+
+    fn recorded(role: &str, kind: &str, pane: Option<&str>) -> Record {
+        Record {
+            record_id: format!("r-{role}"),
+            role: role.into(),
+            kind: kind.into(),
+            workspace_id: Some("w1".into()),
+            pane_id: pane.map(Into::into),
+            ..Record::default()
+        }
+    }
+
+    fn context_with(records: Vec<Record>) -> (tempfile::TempDir, RuntimeContext) {
+        let tmp = tempfile::tempdir().unwrap();
+        let env = crate::runtime::MapEnv::new(tmp.path()).with(
+            "HORCH_STATE_DIR",
+            &tmp.path().join("state").to_string_lossy(),
+        );
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        for record in records {
+            store.start(record).unwrap();
+        }
+        (tmp, ctx)
+    }
+
+    #[test]
+    fn the_pane_of_a_role_is_the_one_in_its_live_session_record() {
+        let (_tmp, ctx) = context_with(vec![
+            recorded("sonnet-1", "worker", Some("p2")),
+            recorded("opus-1", "worker", None),
+        ]);
+        let mb = Mailbox::in_context(&ctx, "w1");
+        mb.ensure_dir().unwrap();
+        for role in ["sonnet-1", "opus-1", "by-hand"] {
+            mb.register_role(role, "p9").unwrap();
+        }
+        let role = |name: &str, pane: &str| (name.to_string(), pane.to_string());
+        let want = [
+            role("by-hand", "p9"),
+            role("opus-1", "p9"),
+            role("sonnet-1", "p2"),
+        ];
+        assert_eq!(mb.roles(), want);
+        assert_eq!(mb.pane_for("sonnet-1").as_deref(), Some("p2"));
+        assert_eq!(mb.pane_for("opus-1").as_deref(), Some("p9"));
+        assert_eq!(
+            mb.registrations().unwrap(),
+            want.map(|(role, pane)| (role, Some(pane)))
+        );
+
+        let store = ExecutionStore::open_in(&ctx).unwrap();
+        store.finish("r-sonnet-1", "ended").unwrap();
+        assert_eq!(mb.pane_for("sonnet-1").as_deref(), Some("p9"), "ended");
+        mb.unregister("opus-1");
+        assert_eq!(mb.pane_for("opus-1"), None, "not registered");
     }
 }

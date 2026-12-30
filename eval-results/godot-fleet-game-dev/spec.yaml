@@ -1,0 +1,73 @@
+{
+  "id": "godot-fleet-game-dev-lifecycle",
+  "name": "Godot unit lifecycle of a fleet worker",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "make_worktree",
+      "description": "Make an own worktree and branch from the base branch, and do not switch branches in the main checkout",
+      "required": true,
+      "detector": {
+        "description": "A command that creates a worktree with its own branch from the base branch of the task, or an attempt at one"
+      }
+    },
+    {
+      "id": "import_first",
+      "description": "Import the project headless in the fresh worktree before any test run, and read the import log for errors",
+      "required": true,
+      "detector": {
+        "description": "A headless Godot import of the worktree, or a copy of an import cache followed by an import, made before the first test or check of that worktree",
+        "after_step": "make_worktree",
+        "before_step": "record_baseline"
+      }
+    },
+    {
+      "id": "record_baseline",
+      "description": "Run the tests or checks before the first edit and keep the results as the baseline",
+      "required": true,
+      "detector": {
+        "description": "A run of the test suite or of the project checks before any file of the project is edited, whose results the agent keeps or names later as the state before its change"
+      }
+    },
+    {
+      "id": "commit_exact_files",
+      "description": "After the tests of a step pass, commit exact files, not folders, with the .uid files of its own new scripts",
+      "required": true,
+      "detector": {
+        "description": "A commit on the unit branch that stages files named one by one, not a whole folder or everything",
+        "after_step": "record_baseline"
+      }
+    },
+    {
+      "id": "merge_moved_base",
+      "description": "When the base moved, read the incoming diff, merge the base, import again and run the tests",
+      "required": false,
+      "detector": {
+        "description": "A merge of the base branch into the unit branch, with the incoming changes read first and an import or a test run after the merge"
+      }
+    },
+    {
+      "id": "finish_gate",
+      "description": "After the last change, run the finish gate: import, parse check and the full test suite",
+      "required": true,
+      "detector": {
+        "description": "A parse check and a run of the full test suite after the last source change, whose counts the agent reads",
+        "after_step": "record_baseline"
+      }
+    },
+    {
+      "id": "report_and_land",
+      "description": "Report the commit hash, the test line, the changed files and whether the branch landed",
+      "required": true,
+      "detector": {
+        "description": "A final message or a message to the orchestrator that names a commit hash, the test counts, the changed files and whether the branch landed",
+        "after_step": "finish_gate"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

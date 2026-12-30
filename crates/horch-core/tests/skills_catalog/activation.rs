@@ -138,7 +138,7 @@ fn skl_03_policy_mapping() {
         .iter()
         .all(|r| r.policy == InvocationPolicy::Available));
     assert_eq!(
-        plan.activated_ids(),
+        crate::common::activated_ids(&plan),
         ["check", "debug", "execute", "handoff", "tdd", "trace"],
         "activated is sorted by id"
     );
@@ -152,7 +152,7 @@ fn skl_03_policy_mapping() {
         ..t.clone()
     };
     let plan = plan_for(&unphased, &catalog).unwrap();
-    assert_eq!(plan.activated_ids(), ["tdd", "trace"]);
+    assert_eq!(crate::common::activated_ids(&plan), ["tdd", "trace"]);
 
     let json = serde_json::to_string(&plan).unwrap();
     assert!(json.contains(r#""policy":"explicit""#), "{json}");
@@ -192,7 +192,7 @@ fn skl_07_plugin_skills_separate() {
     let tdd = plan.available.iter().find(|r| r.id.as_str() == "tdd");
     assert_eq!(tdd.unwrap().policy, InvocationPolicy::Available);
     assert_eq!(
-        plan.activated_ids(),
+        crate::common::activated_ids(&plan),
         ["create-plan", "handoff", "pre-flight"]
     );
     let without = Teammate {
@@ -260,7 +260,7 @@ fn skl_07_named_plugin_skills_enter_the_plan_as_plugin_refs() {
     assert_eq!(review.policy, InvocationPolicy::Explicit);
     assert_eq!(review.source, "plugin:code@inline");
     assert_eq!(
-        plan.activated_ids(),
+        crate::common::activated_ids(&plan),
         [
             "code:review",
             "code:tdd",
@@ -491,7 +491,7 @@ fn available_skills_are_materialized_and_named_without_description() {
         ..Teammate::default()
     };
     let plan = plan_for(&only, &catalog).unwrap();
-    assert_eq!(plan.activated_ids(), ["trace"]);
+    assert_eq!(crate::common::activated_ids(&plan), ["trace"]);
     let text = briefing::render(
         &plan,
         &catalog,
@@ -607,7 +607,10 @@ fn fu_a21_a_gating_edge_outside_the_catalog_prints_a_missing_dependency_line() {
     };
     let resolved = resolve(&SkillCatalog::bundled().unwrap(), &t).unwrap();
     let plan = resolved.plan(&t).unwrap();
-    assert_eq!(plan.activated_ids(), ["needy", "blender-core"]);
+    assert_eq!(
+        crate::common::activated_ids(&plan),
+        ["needy", "blender-core"]
+    );
     let text = briefing::render(
         &plan,
         resolved.catalog(),

@@ -157,7 +157,12 @@ on your machine; layers 5 and 6 run on GitHub.
 
 - The check of a ledger task runs at `check`, at `recheck` and again inside
   `land`, after the rebase. It is killed after 1200 s unless the task sets
-  `--check-timeout`.
+  `--check-timeout`. A fix that a worker queued with `horch ledger debug` gets
+  24 hours.
+- The check of a Codex pane or of a sandboxed Claude pane runs in the Codex
+  sandbox and gets few variables. A check that needs another one sets it in its
+  command: `JAVA_HOME=/opt/jdk ./gradlew test`. The list is in
+  [docs/fleet-workflow.md](docs/fleet-workflow.md#the-variables-of-a-check).
 - Outside a ledger run, `horch worktree land --check "<command>"` does layer
   2 in 1 command: rebase, the check, fast-forward, then cleanup. A cleanup
   that fails after the fast-forward prints `horch: NOTE:` with the command to
@@ -184,6 +189,7 @@ See [docs/testing-and-gates.md](docs/testing-and-gates.md) and
 | Fallback teammate when a pool is short | on | - | `horch spawn --exact` | flag |
 | Stale-state sweep | at most once an hour, 3 s, at `fleet` and `spawn` | `horch doctor --clean` sweeps now | no switch | flag |
 | Language rules for each teammate | on, when a rule file exists | `horch rules add <file>` | `horch rules archive <id>` for 1 rule; `claude_mirror: false` and `horch rules sync --remove` for the Claude mirror | command, `config.yaml` of a rule store |
+| Hooks of the teammates | what `horch hook list --teammate <name>` prints | the key `hooks` in the teammate file; `horch hook on <id>` | `horch hook off <id>` or `horch hook off all`, with `--task T-<n>` for 1 task of the active run (`--run <run>` for another run) | teammate file, command, `~/.config/horch/hooks.yaml` |
 | Project facts in later briefs and claims | none | `horch note --fact "<fact>"` | no switch | command |
 | Phase skill catalog | the teammate's `phase:` | `horch spawn --phase <phase>`, or `phase:` | no `phase:` and no `--phase` | flag, teammate file |
 | The operator's Claude plugins | on (`inherit_plugins: true`) | `plugin_dirs`, `plugin_skills` add back what a teammate needs | `inherit_plugins: false` | teammate file |
@@ -239,8 +245,8 @@ build in its own folder under `~/.local/share/horch/versions/`, and a fleet
 runs every horch command from the folder of the build that started it, so 2
 fleets can run 2 versions side by side. An older horch keeps using the task
 ledger after a newer one changed it, unless the change is one that it cannot
-work with. Such a release is kept but not put in use while a worker of a
-fleet runs: the install names the workers and exits with 3, and the next
+work with. Such a release is kept but not put in use while a worker, a finish
+run or a watchdog of a fleet runs: the install names them and exits with 3, and the next
 fleet start with no fleet running puts it in use.
 `HORCH_ALLOW_LEDGER_MIGRATE=1` installs it at once.
 
@@ -488,6 +494,10 @@ redelivery repeats the id. A tell without `--answers` closes no question.
 | `horch balance`                    | orchestrator | Make every worker column the same width |
 | `horch ledger progress "<update>"` | worker       | Record progress (`horch note` is the same command) |
 | `horch rules <command>`            | anyone       | Keep, test and deliver [language rules](#language-rules) (`add`, `list`, `show`, `match`, `archive`, `restore`, `remove`, `pending`, `approve`, `decline`) |
+| `horch hook list [--teammate <name>]` | anyone     | Print the hooks: the checks that run before or after an action of a worker (`--runs` counts the past runs) |
+| `horch hook off <id>` / `horch hook on <id>` | orchestrator | Turn a hook off or on, also in the panes that run now |
+| `horch workflow <list\|search\|show\|check\|plan>` | anyone      | Find, read, check and plan the [workflows](#workflows) |
+| `horch ledger gate <ask\|answer> T-<n>` | orchestrator | Ask and answer a gate with a default answer |
 | `horch note --fact "<fact>"`       | anyone       | Share one project fact with later worker briefs and claims |
 | `horch ledger done "<summary>"`    | worker       | Record a summary, report, close its pane (`horch done` is the same command) |
 
@@ -530,6 +540,7 @@ registry to update.
 | `codex-reviewer`       | Codex  | Sol    | high   | Cross-vendor review of Claude-built changes  |
 | `architect-reviewer-light` | Claude | Opus | medium | Code-sweep rounds 2 and 3 only. Read-only    |
 | `root-cause-auditor`   | Claude | Opus   | high   | Finds code patched around a stale comment or core flaw; fixes the root cause when told |
+| `debugger`             | Claude | Opus   | high   | Debugs 1 failure with an unknown cause; workers reach it with `horch ledger debug` |
 | `refactor-guru`        | Claude | Opus   | high   | Safe refactoring: maps every use case, pins behavior with tests, breaks dependencies, swaps the code |
 | `codex-reviewer-light` | Codex  | Terra  | medium | Code-sweep rounds 2 and 3 only               |
 | `sonnet-sketch`        | Claude | Sonnet | low    | Drafts, brainstorms, boilerplate, one-file edits |
@@ -561,10 +572,12 @@ below.
 
 ### From a rough idea to tickets
 
-Give the orchestrator a rough idea and it runs 2 Neon workers before any
-build work:
+Give the orchestrator a rough idea. It writes a short PRD, asks you 1
+decision at a time, and saves the PRD and a brief in `ai_docs/plans/<slug>/`.
+Work with a clear need, such as a defect, gets a brief and no PRD. Then the
+orchestrator runs 2 Neon workers before any build work:
 
-1. `spec-writer` reads the brief (a `horch ledger task`) and writes
+1. `spec-writer` reads the brief and its PRD (a `horch ledger task`) and writes
    `ai_docs/plans/<slug>/spec.md`: user stories, test seams, implementation and
    testing decisions, and open questions with a recommendation each.
 2. The orchestrator answers the open questions it can, and asks you only the
@@ -590,12 +603,13 @@ saves beside the file (`<slug>.walk.yaml`; `horch review check <file>`
 validates it), or through each `## ` section when there is none. Your notes
 go to `ai_docs/plans/<slug>/review-<spec|map>-<n>.md`, and their `Result:`
 line (approved, annotated or dismissed) tells the orchestrator what to do
-next. The page listens on `127.0.0.1` only.
+next. The page listens on `127.0.0.1` only. Its link opens it for writing
+1 time. A page that you reload only reads: run the same command again.
 
 Both writers report only file paths, and only once the file is complete. They
 run on the `google` pool, which horch reads with `agy -p /usage` (no model
-turn). When the Gemini bucket is empty, `agy` is not installed, or `agy
-models` does not list the model id, `horch spawn` runs the same persona on
+turn). When the Gemini bucket is empty, `agy` is not installed or has no
+login, or `agy models` does not list the model id, `horch spawn` runs the same persona on
 Opus and prints `SUBSTITUTED:`. Install `agy` with
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`; `horch doctor`
 prints that line when it is missing.
@@ -698,9 +712,11 @@ control.
 
 ```sh
 horch skills --phase research --json
-horch spawn codex-sol --phase research "Investigate the migration"
-horch spawn sonnet --phase implementation "Implement the accepted plan"
-horch spawn --resume RECORD_ID --phase validation "Check the final diff"
+horch ledger task "Investigate the migration" --persona codex-sol
+horch spawn codex-sol --phase research
+horch ledger task "Implement the accepted plan" --persona sonnet
+horch spawn sonnet --phase implementation
+horch spawn --resume RECORD_ID --phase validation
 ```
 
 Research, plan, implementation and validation select portable native skill
@@ -874,9 +890,9 @@ Until the config file and the `.p8` file exist, the teammate reports
 
 A teammate's `agent:` picks which CLI its pane runs. They differ in almost
 everything - how a prompt is passed, whether horch can name the session before
-launch, what "run unattended" means - so `launch.rs` has one builder per agent
-and `Agent` answers the rest as capabilities rather than as `if agent == ...`
-scattered through the code.
+launch, what "run unattended" means - so `crates/horch-core/src/harness/` has
+one adapter per agent, and `Capabilities` answers the rest rather than
+`if agent == ...` scattered through the code.
 
 | agent | prompt | model | effort | session |
 |---|---|---|---|---|
@@ -1020,7 +1036,7 @@ horch telemetry                 # the collector, its web server and a 7-line sta
                                 # while a collector is live: prints "telemetry collector is live (pid <n>): <url>" and exits 0
 horch telemetry ensure          # start it in its own herdr workspace, never focused, and print the URL (horch fleet does this)
 horch telemetry url             # print the URL of the live page; exit 1 when no collector serves it
-horch telemetry open            # open the page in the browser; start the collector first when none is live
+horch telemetry open            # open the page in the browser for writing; start the collector first when none is live
 horch usage --by plan --window 7d   # where the tokens went, every project
 horch agent-list                # every harness: binary, version, efforts, models, pool state
 horch quota --refresh           # the pools: claude, codex, opencode-zen, google, local
@@ -1067,19 +1083,26 @@ overridden value `(manual)`. Workers never run `horch quota set` or
 
 **Local only.** The server listens on `127.0.0.1` only, with no TLS and no
 sign-in. It answers only a request whose `Host` is `127.0.0.1:<port>` or
-`localhost:<port>`. A `POST` also needs a matching `Origin` and the token
-from `server.json` in `X-Horch-Token`; the page sends both. It sends no
-CORS header.
+`localhost:<port>`. A `POST` also needs a matching `Origin` and a write
+token. The page gets the token only from the link that `horch telemetry
+open` opens, and that link works 1 time. A page that you open in another
+way, or reload, only reads. No other site can show the page in a frame, and
+the server sends no CORS header.
 
 **Files** under `<state root>/telemetry/`, each mode `0600`:
 
 | file | holds | kept |
 |---|---|---|
-| `server.json` | the URL, port, pid and write token of the live server | removed when the collector exits |
+| `server.json` | the URL, port and pid of the live server | removed when the collector exits |
 | `invocations-YYYY-MM.jsonl` | 1 line per launch attempt of `horch spawn` and `horch fleet`: spawned, substituted, refused or launch failed | 400 days |
 | `invocations-backfill.json` | the one-time backfill from ledger records, and the date since which refusals and launch failures are complete | |
 | `quota-history-YYYY-MM.jsonl` | 1 line per change of a pool window or state, and per manual action | 400 days |
 | `quota-overrides.json` | the active manual overrides | until cleared or expired |
+
+No file holds the write token. The collector gives `horch telemetry open` a key
+through the Unix socket `<state root>-broker/page-key.sock`, which a sandboxed
+Claude worker and a Codex worker cannot open. On Windows the page only reads:
+set an override with `horch quota set`.
 
 The collector deletes a month file at start when the whole month is older
 than 400 days.
@@ -1090,8 +1113,8 @@ than 400 days.
   at its next tick, not at once.
 - At most 16 pages can stream live updates at once. The server answers a
   17th with 503.
-- A restarted collector has a new write token. Reload an open page before
-  you set or clear an override from it.
+- A page only reads after a reload or a restart of the collector. Run
+  `horch telemetry open` before you set or clear an override from it.
 - The session records table scrolls sideways at a width of 1280 px.
 
 To retune the roster from these numbers, use the `tune-fleet` skill
@@ -1144,11 +1167,16 @@ self-hosted models, because a warning that appears everywhere stops being read.
 
 Every Codex launch disables startup update checks with
 `-c check_for_update_on_startup=false`, selects the current fleet directory on
-resume with `-c 'tui.resume_cwd="current"'`, and passes
-`--dangerously-bypass-hook-trust`. That last flag runs enabled hooks without a
-trust dialog, so use hooks whose sources you have vetted; it does not grant
-shell commands extra permissions. These are per-launch settings, not edits to
-your global Codex configuration. Verified with Codex CLI 0.154.0; see the
+resume with `-c 'tui.resume_cwd="current"'`, and answers the hook trust
+question with `-c hooks.state={...}`. A user hook that you approved in Codex
+runs. A project or plugin hook that you did not approve is skipped with no
+dialog, and the pane prints 1 line for each file. To approve a hook, start
+`codex` in the folder and review it. When horch cannot list the hooks, the pane
+starts with all hooks off. Codex records an approval for the text of the hook
+entry and not for the script that the entry calls. An approved hook whose
+script changes therefore runs with no new review, so review a script before you
+approve its hook. These are per-launch settings, not edits to
+your global Codex configuration. Verified with Codex CLI 0.177.3; see the
 [official CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli)
 and [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference).
 
@@ -1325,22 +1353,115 @@ contributor handbook, including the gate rules: never run the gate under
   product or marketing book as steps and checks. A teammate offers them only
   in `available_skills`, and they lose every conflict with `code-standard`,
   our own skills and the project's rules.
-- Workflow skills (`wf-*`, 11 of them): a multi-phase project, such as
-  `wf-create-app` or `wf-release-readiness`, planned as a fleet run.
+- Workflow skills (`wf-*`, 11 of them): the guided journey of a multi-phase
+  project, such as `wf-create-app` or `wf-release-readiness`, for 1 person
+  without a fleet. For a fleet run, use a workflow (below).
 
-**Workflows.** A workflow skill ships `references/workflow.md` with intake
-questions, a table of phases and a brief for each phase:
+## Workflows
+
+A workflow is a multi-phase project for a fleet run. It lives in the folder
+`workflows/wf-<name>/`: `workflow.yaml` holds the questions, the phases and the
+final steps, and `guide.md` is for you. The workflows are built into horch.
+Give the orchestrator your request and it picks a workflow, or use the
+commands yourself:
 
 ```sh
-horch workflow list
-horch workflow plan wf-create-app                 # print the intake and the phases
-horch workflow plan wf-create-app --out ai_docs/plans/my-app --include 09
-horch workflow plan wf-create-app --next          # the state of each phase of the active run
+horch workflow list                              # each workflow, with its web rule and toolchain
+horch workflow search "speed up the checkout"     # the workflows that fit a request, best first
+horch workflow show wf-new-feature               # the guide, the questions, the phases and the final steps
+horch workflow check wf-new-feature              # prints "1 workflows, 0 problems."
+horch workflow plan wf-new-feature --answer web_ui=yes --dry-run
+horch workflow plan wf-new-feature --request @request.txt --answer web_ui=yes --out ai_docs/plans/search-box
+horch workflow plan wf-new-feature --next        # the state of each phase of the active run
 ```
 
-`--out` writes `MAP.md` and 1 ticket for each phase. Then queue it with
-`horch ledger add-map`. A phase with a `Gate` question waits for you until
-the orchestrator runs `horch ledger requeue` with your answer.
+- `check` validates for each combination of the answers and exits 1 on a
+  problem. `--tools` also looks for each program of the toolchain on your host.
+- `--answer <question>=<value>` answers a question, and you repeat the flag for
+  each one. A question with no default is required, and `plan` names the
+  questions that need an answer. The output names each default that it used:
+
+  ```
+  Answers: data_change=no, size=standard, trust_boundary=yes, web_ui=yes
+  Default used for: size, data_change, trust_boundary
+  ```
+
+- `--out` writes `MAP.md`, `request.md` and 1 ticket for each phase.
+  `--request` is what you ask for, word for word, as text or as `@<file>`. The
+  output gives the next commands, such as `horch ledger add-map --dry-run` and
+  `horch ledger run new <slug> --verify full`.
+
+**Workflows of your own.** A named workflow is a graph of skills, each with the
+teammate that uses it. A link means "starts after, and reads the report of", and
+skills with no path between them run in parallel. The file is
+`~/.local/share/horch/workflows/<id>.json`, and it works in each of your
+projects. The commands above take its id or its name:
+`horch workflow plan "Ship a feature" --request @request.txt --out <dir>`.
+`list` shows it with the source `yours`. It leaves out a workflow with a
+problem, and `horch workflow check` prints the problem.
+
+**What happens in the run.**
+
+- **Gates.** A phase with a `Gate` question waits for your answer. The
+  orchestrator records it with `horch ledger requeue`.
+- **Gates with a default.** Some gates carry an answer that applies after a
+  time. The orchestrator runs `horch ledger gate ask T-<n>`, which prints the
+  question and restarts the time 1 time, and then
+  `horch ledger gate answer T-<n> yes|no`. Your answer also replaces a default
+  that already applied, unless the work is already done.
+- **Demo video.** A workflow that changes a web page ends with the step `demo`.
+  Its gate is `Create a demo video of the changes? (default yes after 30s)`, so
+  a run that nobody watches makes the video. The videos stay in
+  `ai_docs/plans/<slug>/demo/` of your main checkout, which git ignores, and
+  only `docs/demo/README.md`, with the path and the length of each one, lands.
+  The step needs `node`, Chrome, `ffmpeg` and `python3`.
+- **Parallel build.** A later phase of some workflows is 1 placeholder ticket.
+  When the map of its tickets exists, the orchestrator replaces it with
+  `horch ledger add-map <MAP.md> --into T-<n> --answer '<your words>'`.
+- **Review loops.** A review report ends with `Verdict: accept` or
+  `Verdict: changes`. On `changes`, horch queues a fix and a new review, and
+  asks you after the last round.
+
+To add or change a workflow, see
+[docs/recipes/add-workflow.md](docs/recipes/add-workflow.md).
+
+## Hooks
+
+A hook is a check that runs before or after an action of a worker. The key
+`hooks` of a teammate, a base, a workflow or a phase declares it. horch runs
+the same hooks on each harness.
+
+```sh
+horch hook list                       # the built-in hooks
+horch hook list --teammate opus       # the merged hooks of 1 teammate, with the level of each
+horch hook list --runs                # how often each hook passed, blocked or failed
+horch hook off rust-format            # turn 1 hook off, also in the panes that run now
+horch hook off rust-format --task T-3 # only for the worker of this task
+horch hook on rust-format
+```
+
+`horch hook list` prints the id, the event, what a finding does, the state and
+a description:
+
+```
+turn-gate  turn_end  block  on  a worker does not end its turn while its task is working and nothing wakes it
+keep-landed-work  pre_finish  block  on  a branch does not revert files that other tasks landed
+check-ran-tests  post_check  warn  on  a check that passed ran at least 1 test
+rust-format  pre_finish  block  on  the changed Rust files are formatted
+```
+
+The base of the workers, `fleet-worker`, runs `keep-landed-work`,
+`rust-format` and `check-ran-tests`. `turn-gate` is off until a teammate names
+it: `turn_end: [{use: turn-gate}]`. Only the orchestrator and you can run
+`off` and `on`. The switches are in `~/.config/horch/hooks.yaml`.
+
+A hook of your own is a `run` entry: a list of words that no shell reads, with
+an `id`. Only a teammate file in `~/.config/horch/teammates` can have one. A
+file in a project names built-in hooks with `use`, and so does a teammate with a
+`sandbox` or `horch_access: report`.
+
+OpenCode and Prime panes run only the hooks of the ledger events
+(`post_claim`, `pre_finish`, `post_check`, `post_finish`, `pre_done`).
 
 **Categories.** Each skill (`category:` in `graph/logic.yaml`), teammate
 (`categories:`) and ticket (`**Category:**`) carries 1 of 16 categories,
@@ -1444,8 +1565,9 @@ task step.
 - A **Claude** teammate reads a mirror. horch copies the active rules that match
   a tracked file of the project to `.claude/rules/horch/` and adds the line `.claude/rules/horch/`
   to `<git common dir>/info/exclude`, so no copy is committed. Claude Code loads
-  each rule when the worker opens a matching file. A worktree below the project
-  root needs no copy of its own. `horch ledger claim` prints 1 line:
+  each rule when the worker opens a matching file. A worker that starts in a
+  worktree gets its copy in that worktree, because Claude Code loads no rules of
+  the project root there. `horch ledger claim` prints 1 line:
   `LANGUAGE RULES: <n> rules apply to this task: <ids>. ...`. horch writes no
   mirror when the project tracks `.claude/rules/horch/`, and it keeps a file in
   that folder that has no `horch-rule` key. A teammate whose `setting_sources`
@@ -1728,6 +1850,8 @@ deterministically; an agent decides only where semantic judgment is needed.
 | `telemetry`, `usage` | live token telemetry; what a run cost |
 | `vcs` | git and landing |
 | `taskledger` | the task ledger: tasks, workers, finish steps, wakes, session records |
+| `workflows` | the `workflows/` files: schema, validator and planner |
+| `hooks` | the runner of the `hooks` of a teammate, base, workflow and phase |
 
 The spec is `docs/specs/architecture.md`.
 

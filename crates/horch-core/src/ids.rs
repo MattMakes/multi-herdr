@@ -7,6 +7,7 @@ use crate::clock::civil::{DateTime, Utc};
 pub enum IdError {
     Empty { kind: &'static str },
     ControlChar { kind: &'static str },
+    OptionLike { kind: &'static str },
     PathLike { kind: &'static str, value: String },
     BadWorkerId { value: String },
 }
@@ -16,6 +17,7 @@ impl fmt::Display for IdError {
         match self {
             Self::Empty { kind } => write!(f, "{kind} must not be empty"),
             Self::ControlChar { kind } => write!(f, "{kind} must not contain control characters"),
+            Self::OptionLike { kind } => write!(f, "{kind} must not start with '-'"),
             Self::PathLike { kind, value } => {
                 write!(f, "{kind} '{value}' must not contain '/', '\\' or '..'")
             }
@@ -36,6 +38,14 @@ fn validate_plain(kind: &'static str, value: &str) -> Result<(), IdError> {
     } else {
         Ok(())
     }
+}
+
+fn validate_argument(kind: &'static str, value: &str) -> Result<(), IdError> {
+    validate_plain(kind, value)?;
+    if value.starts_with('-') {
+        return Err(IdError::OptionLike { kind });
+    }
+    Ok(())
 }
 
 fn validate_execution_id(kind: &'static str, value: &str) -> Result<(), IdError> {
@@ -121,11 +131,11 @@ macro_rules! string_id {
 
 string_id!(ExecutionId, validate_execution_id);
 string_id!(TaskId, validate_plain);
-string_id!(SessionId, validate_plain);
+string_id!(SessionId, validate_argument);
 string_id!(WorkerId, validate_worker_id);
 string_id!(RoleName, validate_role_name);
 string_id!(SkillId, validate_plain);
-string_id!(ModelId, validate_plain);
+string_id!(ModelId, validate_argument);
 string_id!(TeammateName, validate_plain);
 string_id!(PaneId, validate_plain);
 string_id!(WorkspaceId, validate_plain);
@@ -268,6 +278,26 @@ mod tests {
         );
         let err = RoleName::new("a/b").unwrap_err().to_string();
         assert!(err.contains("RoleName") && err.contains("a/b"), "{err}");
+    }
+
+    #[test]
+    fn a_session_id_and_a_model_never_read_as_an_option_of_a_harness() {
+        for bad in ["-", "-c", "--resume", "--model=x"] {
+            let refused = [
+                SessionId::new(bad).unwrap_err(),
+                ModelId::new(bad).unwrap_err(),
+            ];
+            for error in refused {
+                assert!(
+                    error.to_string().contains("must not start with '-'"),
+                    "{error}"
+                );
+            }
+            let stored = serde_json::to_string(bad).unwrap();
+            assert!(serde_json::from_str::<SessionId>(&stored).is_err(), "{bad}");
+        }
+        assert!(SessionId::new("a-b").is_ok());
+        assert!(ModelId::new("gpt-6.2-sol").is_ok());
     }
 
     #[test]

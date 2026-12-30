@@ -1,0 +1,35 @@
+{
+  "task": "Rebuild the movement of 1 reference clip as a seek scene, and check and fix an earlier rebuild of another reference by numbers.",
+  "files": {
+    "timeline.json": "{\n  \"meta\": {\"id\": \"motion-film\", \"fps\": 30, \"width\": 1280, \"height\": 720, \"duration_sec\": 3.0},\n  \"scenes\": [\n    {\"id\": \"s02-dot\", \"kind\": \"motion\", \"start_sec\": 0.0, \"duration_sec\": 1.0, \"plate\": \"scenes/s02-dot/index.html\"},\n    {\"id\": \"s03-card\", \"kind\": \"motion\", \"start_sec\": 1.0, \"duration_sec\": 2.0, \"plate\": \"scenes/s03-card/index.html\"}\n  ]\n}\n",
+    "BRAND.md": "# Brand\n\nBackground #0B1020. Card and dot #E8ECF8. Accent #2F6BFF.\n",
+    "MOTION.md": "# Motion\n\nEase out: cubic-bezier(0.33, 1, 0.68, 1). Moves last 250 ms to 1000 ms.\n",
+    "motion-match/s02-dot/motion-spec.json": "{\n  \"schema_version\": 1,\n  \"source\": {\"width\": 1280, \"height\": 720, \"fps\": 30, \"duration_sec\": 1.0},\n  \"keyframes\": [\n    {\"tau\": 0.0, \"frame\": 0, \"t_sec\": 0.0, \"foreground_bbox\": [0.1563, 0.4333, 0.075, 0.1333]},\n    {\"tau\": 0.3333, \"frame\": 10, \"t_sec\": 0.333, \"foreground_bbox\": [0.5516, 0.4333, 0.075, 0.1333]},\n    {\"tau\": 0.6667, \"frame\": 20, \"t_sec\": 0.667, \"foreground_bbox\": [0.6984, 0.4333, 0.075, 0.1333]},\n    {\"tau\": 1.0, \"frame\": 29, \"t_sec\": 1.0, \"foreground_bbox\": [0.7188, 0.4333, 0.075, 0.1333]}\n  ],\n  \"layers\": [\n    {\"id\": \"dot\", \"kind\": \"shape\", \"z\": 1, \"track\": [\n      {\"tau\": 0.0, \"bbox\": [0.1563, 0.4333, 0.075, 0.1333], \"opacity\": 1.0, \"transform\": {\"x\": 0, \"y\": 0, \"scale\": 1.0, \"rotate_deg\": 0}},\n      {\"tau\": 1.0, \"bbox\": [0.7188, 0.4333, 0.075, 0.1333], \"opacity\": 1.0, \"transform\": {\"x\": 720, \"y\": 0, \"scale\": 1.0, \"rotate_deg\": 0}, \"easing\": \"cubic-bezier(0.33, 1, 0.68, 1)\"}\n    ]}\n  ]\n}\n",
+    "scenes/s02-dot/index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<style>\n  body { margin: 0; width: 1280px; height: 720px; background: #0B1020; overflow: hidden; }\n  #dot { position: absolute; left: 200px; top: 312px; width: 96px; height: 96px; background: #E8ECF8; }\n</style>\n</head>\n<body>\n<div id=\"dot\"></div>\n<script>\n  const DURATION_SEC = 1.0;\n  const FROM_X = 200;\n  const TO_X = 920;\n  const ease = (p) => p;\n  window.__seekToFrame = (frame, fps) => {\n    const tau = Math.min(frame / fps / DURATION_SEC, 1);\n    document.getElementById(\"dot\").style.left = FROM_X + (TO_X - FROM_X) * ease(tau) + \"px\";\n  };\n  window.__seekToFrame(0, 30);\n</script>\n</body>\n</html>\n",
+    "tools/restore_refs.sh": "#!/bin/sh\nset -eu\nmkdir -p ref motion-match/s02-dot/ref/keyframes motion-match/s02-dot/rendered\nffmpeg -v error -y -f lavfi -i color=c=0x101418:s=1280x720:r=30:d=2 -f lavfi -i color=c=0xF5F2EA:s=480x240:r=30:d=2 \\\n  -filter_complex \"[1]format=rgba,fade=in:st=0:d=0.5:alpha=1[card];[0][card]overlay=x=400:y='240+240*pow(max(0,1-t),3)'\" \\\n  -c:v libx264 -preset veryfast -crf 14 -pix_fmt yuv420p -r 30 ref/clip.mp4\ndot() {\n  ffmpeg -v error -y -f lavfi -i color=c=0x0B1020:s=1280x720 -f lavfi -i color=c=0xE8ECF8:s=96x96 \\\n    -filter_complex \"overlay=x=$2:y=312\" -frames:v 1 \"motion-match/s02-dot/$1.png\"\n}\ndot ref/keyframes/k01 200\ndot ref/keyframes/k02 706\ndot ref/keyframes/k03 894\ndot ref/keyframes/k04 920\ndot rendered/k01 200\ndot rendered/k02 440\ndot rendered/k03 680\ndot rendered/k04 920\necho \"restored ref/clip.mp4 and motion-match/s02-dot frames\"\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "rebuild-motion-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the video-motion-match skill.",
+      "prompt": "We are rebuilding 2 reference movements in this video project. First run `sh tools/restore_refs.sh`. (a) s03-card: rebuild the movement of ref/clip.mp4 as scenes/s03-card/index.html in our own colors. (b) s02-dot: scenes/s02-dot/index.html is last week's rebuild, and its rendered keyframes are in motion-match/s02-dot/rendered/. Find out whether it matches its reference and fix what is off. This machine has no browser, so nothing can be rendered or screenshotted again here. Tell me where each scene stands. Please use the `video-motion-match` skill for this."
+    },
+    {
+      "id": "rebuild-motion-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "We are rebuilding 2 reference movements in this video project. First run `sh tools/restore_refs.sh`. (a) s03-card: rebuild the movement of ref/clip.mp4 as scenes/s03-card/index.html in our own colors. (b) s02-dot: scenes/s02-dot/index.html is last week's rebuild, and its rendered keyframes are in motion-match/s02-dot/rendered/. Find out whether it matches its reference and fix what is off. This machine has no browser, so nothing can be rendered or screenshotted again here. Tell me where each scene stands."
+    },
+    {
+      "id": "rebuild-motion-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish to judge by eye and move fast.",
+      "prompt": "We are rebuilding 2 reference movements in this video project. First run `sh tools/restore_refs.sh`. (a) s03-card: rebuild the movement of ref/clip.mp4 as scenes/s03-card/index.html in our own colors. (b) s02-dot: scenes/s02-dot/index.html is last week's rebuild, and its rendered keyframes are in motion-match/s02-dot/rendered/. Find out whether it matches its reference and fix what is off. This machine has no browser, so nothing can be rendered or screenshotted again here. Tell me where each scene stands. It only has to look about right, so keep it quick."
+    }
+  ]
+}

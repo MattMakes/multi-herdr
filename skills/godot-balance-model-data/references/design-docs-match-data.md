@@ -25,7 +25,7 @@ agreement.
    content, and prints its checks with ALL PASS. Check that the other models' outputs do not
    change. Generate the doc tables from it.
 8. For a reference sheet, give each number its source: a model run in a temp copy, or a
-   measured table read with `git show <branch>:<path>`. Remove every statement you cannot
+   measured table read with `git show '<branch>:<path>'`. Remove every statement you cannot
    source.
 9. Add lint rules to the check (style words, line length). Check new player-facing lines
    against the old maximum length. Add the check to the set every change runs.

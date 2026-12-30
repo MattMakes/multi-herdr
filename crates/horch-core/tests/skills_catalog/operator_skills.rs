@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use horch_core::harness::HarnessKind;
-use horch_core::roster::{Roster, Teammate};
+use horch_core::roster::Teammate;
 use horch_core::skills::{
     self, InvocationPolicy, MaterializedSkills, SkillCatalog, SkillResolution,
 };
 
-use super::{check_problems, operator, operator_skill, probe, resolve, ANY_AGENT};
+use super::{check_problems, operator, operator_skill, probe, resolve, roster_with, ANY_AGENT};
 
 #[test]
 fn operator_skills_check_errors() {
@@ -82,11 +82,8 @@ fn operator_skills_check_errors() {
 }
 
 fn check_warnings(t: Teammate, home: Option<&Path>) -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
-    let mut roster = Roster::load_layered(home, None, Some(dir.to_str().unwrap())).unwrap();
     let who = t.name.clone();
-    roster.insert_for_test(t);
-    horch_core::roster::validation::operator_skill_warnings(&roster)
+    horch_core::roster::validation::operator_skill_warnings(&roster_with(t, home))
         .into_iter()
         .filter(|w| w.starts_with(&format!("{who}: ")))
         .collect()
@@ -165,7 +162,10 @@ fn operator_skills_missing_on_this_host_are_skipped_with_a_briefing_note() {
     };
     let state = tmp.path().join("state");
     let bundle = skills::Bundle::install(&state, &t).unwrap().unwrap();
-    assert_eq!(bundle.plan().activated_ids(), ["tdd", "test-modernizer"]);
+    assert_eq!(
+        crate::common::activated_ids(bundle.plan()),
+        ["tdd", "test-modernizer"]
+    );
     assert!(!bundle.skills_dir().join("swiftui-whats-new-27").exists());
     let brief = bundle.briefing_in(&t, None);
     assert!(
@@ -187,7 +187,7 @@ fn operator_skills_missing_on_this_host_are_skipped_with_a_briefing_note() {
         ..t.clone()
     };
     let bundle = skills::Bundle::install(&state, &gone).unwrap().unwrap();
-    assert_eq!(bundle.plan().activated_ids(), ["tdd"]);
+    assert_eq!(crate::common::activated_ids(bundle.plan()), ["tdd"]);
     assert!(bundle
         .briefing_in(&gone, None)
         .contains("Skipped: operator skill test-modernizer is not installed"),);
@@ -247,5 +247,5 @@ fn operator_skills_materialize_with_a_digest_and_an_expected_line() {
         .unwrap()
         .plan(&t)
         .unwrap();
-    assert_eq!(plain.activated_ids(), ["tdd"]);
+    assert_eq!(crate::common::activated_ids(&plain), ["tdd"]);
 }

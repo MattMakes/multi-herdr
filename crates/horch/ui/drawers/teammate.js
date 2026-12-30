@@ -2,6 +2,7 @@ import { flowList, stackedBars } from '../charts.js';
 import { colorClass, dateTime, esc, integer, money, percent, tipAttrs, title } from '../format.js';
 import { eventQuery, invocationQuery, setFilter } from '../state.js';
 import { badge, rowFilter, table } from '../tables.js';
+import { openUse, usesMarkup, workflowUses } from '../workflow-uses.js';
 import { medianText } from '../views/teammates.js';
 
 const OUTCOMES = ['spawned', 'substituted', 'refused', 'launch_failed'];
@@ -29,8 +30,8 @@ const loadEntry = (queries, ctx, signal) => ([key, fetch]) => fetch(ctx.api, que
 
 async function load(name, ctx, signal) {
   const queries = queriesFor(name, ctx.state, Date.now());
-  const entries = await Promise.all(Object.entries(LOADS).map(loadEntry(queries, ctx, signal)));
-  return { name, ...Object.fromEntries(entries) };
+  const [uses, ...entries] = await Promise.all([workflowUses(ctx.api, 'teammates', name, signal), ...Object.entries(LOADS).map(loadEntry(queries, ctx, signal))]);
+  return { name, uses, ...Object.fromEntries(entries) };
 }
 
 const rosterOf = ctx => ctx.snapshot?.filter_options?.teammates ?? [];
@@ -91,10 +92,11 @@ const recentOptions = (ctx, name) => ({ sort: ctx.state.sorts?.['recent invocati
 
 const filterButton = name =>
   `<button class="primary" data-action="filterTeammate" data-teammate="${esc(name)}">Filter the page to this teammate</button>`;
+const graphButton = name => `<button data-action="openGraph" data-teammate="${esc(name)}">Skills and load rates</button>`;
 
 function head(name, roster) {
   const swatch = `<span class="swatch ${colorClass(name, roster)}"></span>`;
-  const actions = `<div class="lineup">${filterButton(name)}<button data-close="drawer">Close</button></div>`;
+  const actions = `<div class="lineup">${filterButton(name)}${graphButton(name)}<button data-close="drawer">Close</button></div>`;
   return `<div class="drawer-head"><div><small class="drawer-eyebrow">Teammate</small><h2 id="drawer-title">${swatch}${esc(name)}</h2></div>${actions}</div>`;
 }
 
@@ -116,6 +118,7 @@ function parts(data, ctx, roster) {
     section('Invocation trend', trendChart(data.trend), 'card drawer-chart'),
     section('Requested as this teammate, ran as', flowList(data.flows.links ?? [], { roster })),
     twoTables(data, ctx),
+    section('Your workflows', usesMarkup(data.uses)),
     section('Last 20 invocations', recentTable(data, ctx))
   ];
 }
@@ -123,8 +126,10 @@ function parts(data, ctx, roster) {
 const render = (data, ctx) => parts(data, ctx, rosterOf(ctx)).join('');
 
 const actions = {
+  workflow: openUse,
   session: (element, ctx) => ctx.openSession(element.dataset.record, element.dataset.teammate),
-  filterTeammate: (element, ctx) => ctx.setFilter('teammate', element.dataset.teammate)
+  filterTeammate: (element, ctx) => ctx.setFilter('teammate', element.dataset.teammate),
+  openGraph: (element, ctx) => ctx.openTeammatePage(element.dataset.teammate)
 };
 
 export default { load, render, actions };

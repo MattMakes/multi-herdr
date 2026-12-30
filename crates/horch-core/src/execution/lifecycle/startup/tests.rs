@@ -1,4 +1,5 @@
 use super::*;
+use crate::execution::store::STATE_DB;
 
 const KEY: StartupKey<'static> = StartupKey::Record("e1");
 
@@ -163,7 +164,7 @@ fn await_worker_returns_the_first_of_error_registration_and_timeout() {
 #[test]
 fn horch_sessions_shows_the_startup_error() {
     let tmp = tempfile::tempdir().unwrap();
-    let ledger = crate::execution::store::ExecutionStore::for_project(tmp.path(), "/p");
+    let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     ledger
         .start(crate::execution::legacy::Record {
             record_id: "r1".into(),
@@ -175,7 +176,7 @@ fn horch_sessions_shows_the_startup_error() {
             ..Default::default()
         })
         .unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/p");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     store
         .append("r1", EVENT_STARTUP_FAILED, "project dir '/p' is missing")
         .unwrap();

@@ -7,7 +7,7 @@
     {
       "description": "Use when a design or requirements are settled and need executable implementation tasks with verification.",
       "name": "create-plan",
-      "skill_file_bytes": 3036
+      "skill_file_bytes": 3038
     },
     {
       "description": "Use before executing a plan to verify wiring, contracts, preservation, configuration, and prerequisites against source.",

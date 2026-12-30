@@ -60,12 +60,6 @@ pub struct FakeTransition {
     pub ms: Option<u64>,
 }
 
-impl FakeScript {
-    pub fn from_json(text: &str) -> Result<Self, String> {
-        serde_json::from_str(text).map_err(|error| format!("bad fake driver script: {error}"))
-    }
-}
-
 #[derive(Default)]
 pub struct FakeLog {
     pub opened: AtomicU64,
@@ -85,14 +79,6 @@ impl FakeDrivers {
             script,
             log: Arc::new(FakeLog::default()),
         }
-    }
-
-    pub fn opened(&self) -> u64 {
-        self.log.opened.load(Ordering::SeqCst)
-    }
-
-    pub fn shutdowns(&self) -> u64 {
-        self.log.shutdowns.load(Ordering::SeqCst)
     }
 
     fn open(&self, kind: DriverKind, config: Value) -> Box<dyn Driver> {

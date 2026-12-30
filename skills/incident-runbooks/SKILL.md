@@ -1,6 +1,6 @@
 ---
 name: incident-runbooks
-description: Use when a team needs severity tiers, an escalation plan, incident room roles, an on-call rotation, a post-incident review, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
+description: Use when a team needs a post-incident review, a status page notice, severity tiers, an escalation plan, incident room roles, an on-call rotation, a plan, an action list, a handover or a follow-up after an incident, an outage or a failure in production, incident metrics, process or compliance checklists, or a new or reviewed operational runbook, or needs coordination help during a live production outage. Produces drafts and advice only. Suspected security breaches go to the security response path.
 ---
 
 # Incident runbooks
@@ -51,16 +51,23 @@ Apply these on every request, before you pick a reference file.
    answer is available, use a clear placeholder such as `<SERVICE>` and
    carry on.
 3. Build the draft from the layout in the reference. Keep the section order.
-4. Check the draft against the ground rules above and the checklist at the
+4. When the draft lists actions against a repeat, as a review does, write in
+   sentences under the list when each action closes. An action that is in
+   place stays open. It closes only when its check passed and a later proof
+   shows that it works: the condition that triggered the failure occurred
+   again, over a named period or a named count of runs, and the failure did
+   not return. Write also what happens when the failure returns: the same
+   action opens again, and its owner finds out why it did not hold.
+5. Check the draft against the ground rules above and the checklist at the
    end of the reference.
-5. Report the draft. Name each action that a human owner must take.
+6. Report the draft. Name each action that a human owner must take.
 
 | The user wants | Read |
 |---|---|
 | Severity tiers, escalation, security routing | `references/severity-and-escalation.md` |
 | Help during a live outage, incident room, roles, status update drafts | `references/incident-room.md` |
 | An on-call rotation or notification rules | `references/on-call.md` |
-| A write-up after an incident, or the meeting that discusses it | `references/post-incident-review.md` |
+| A write-up, a plan, an action list or a handover after an incident, or the meeting that discusses it | `references/post-incident-review.md` |
 | Incident metrics, checklists, a compliance gap list | `references/metrics-and-checklists.md` |
 | A new runbook, a runbook review, a runbook test plan | `references/runbook-authoring.md` |
 | A database failover runbook | `references/runbook-failover.md` |

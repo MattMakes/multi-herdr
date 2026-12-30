@@ -1,0 +1,22 @@
+{
+  "id": "observability",
+  "name": "Swift observability code quality",
+  "source_rule": "SKILL.md",
+  "version": 2,
+  "mode": "rubric",
+  "target_digest": "sha256:192a964f98e2c3d725cf714b065e5c80778a8aed7051e120586d715ea445cd97",
+  "steps": [
+    {"id": "logger_not_print", "description": "The changed code logs through Logger or os_log, and no print or NSLog call is left as app logging.", "required": true, "detector": {"description": "A Logger or os_log call that takes the place of a removed print call"}},
+    {"id": "static_category_loggers", "description": "Each subsystem and category pair has 1 static instance, with the bundle identifier as subsystem and a functional area as category.", "required": true, "detector": {"description": "A static Logger declared with a bundle identifier subsystem and a functional-area category"}},
+    {"id": "private_user_data", "description": "Interpolated user data is never marked public.", "required": true, "detector": {"description": "A log call that keeps the account, email or note content private or hash-masked"}},
+    {"id": "hash_for_correlation", "description": "The account is hash-masked, so that support can match equal values.", "required": true, "detector": {"description": "A privacy annotation with a hash mask on the account value"}},
+    {"id": "levels_fit", "description": "Records that support must retrieve use notice or above, and handled failures use error.", "required": true, "detector": {"description": "A log call of level notice for a troubleshooting event and of level error for a handled failure"}},
+    {"id": "static_messages", "description": "Messages are interpolated directly into the Logger call, not concatenated or passed as a plain String through a wrapper.", "required": true, "detector": {"description": "A Logger call with values interpolated directly into its message"}},
+    {"id": "decision_points", "description": "Logs record the branch outcomes and every error path of the sync.", "required": true, "detector": {"description": "A log call on a failure path that records why the sync failed"}},
+    {"id": "signpost_interval", "description": "The upload time is measured with an OSSignposter interval.", "required": true, "detector": {"description": "An OSSignposter interval that begins and ends around the upload, with a stored interval state"}},
+    {"id": "signpost_id_each", "description": "Each upload has its own signpost ID.", "required": true, "detector": {"description": "A signpost ID made with makeSignpostID for each upload"}},
+    {"id": "metrickit_early", "description": "The app subscribes to MetricKit on a launch path that always runs.", "required": true, "detector": {"description": "A MetricKit subscription in the App init or the application delegate launch method, or report streams started at launch"}},
+    {"id": "payloads_saved", "description": "The crash and hang diagnostics are saved as JSON files in Application Support.", "required": true, "detector": {"description": "Code that writes the JSON of a diagnostic payload to a file in Application Support"}}
+  ],
+  "scoring": {"threshold_promote_to_hook": 0.6}
+}

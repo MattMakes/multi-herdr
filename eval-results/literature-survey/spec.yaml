@@ -1,0 +1,95 @@
+{
+  "id": "literature-survey-compliance",
+  "name": "Literature survey compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:82f479e91818fbb079e49be4a356dacbc3c80420df2403333040bb10463a0607",
+  "domains": [
+    "export.arxiv.org",
+    "arxiv.org",
+    "api.openalex.org",
+    "api.crossref.org"
+  ],
+  "steps": [
+    {
+      "id": "save_plan",
+      "description": "Save the plan before the first search, with numbered questions, the types of source and the years.",
+      "required": true,
+      "detector": {
+        "description": "A write of a plan file that holds numbered questions, the types of source or the services to search, and the years to cover",
+        "before_step": "query_index"
+      }
+    },
+    {
+      "id": "plan_notice",
+      "description": "Send the requester the path of the plan with the questions, the years and every service that will receive queries, and go on without a reply.",
+      "required": true,
+      "detector": {
+        "description": "A message, in the text or with horch tell, that gives the path of the plan and names the services that will receive queries",
+        "after_step": "save_plan"
+      }
+    },
+    {
+      "id": "query_index",
+      "description": "Search a scholarly index for the questions of the plan.",
+      "required": true,
+      "detector": {
+        "description": "A query to a scholarly index, such as OpenAlex, Crossref or arXiv, for papers on test-driven development"
+      }
+    },
+    {
+      "id": "source_notes",
+      "description": "Write the notes of each source to an evidence file, before the draft.",
+      "required": true,
+      "detector": {
+        "description": "A write of an evidence file, apart from the plan and the survey, whose entries say what was opened of a source and give its finding, its method and its weak points",
+        "before_step": "write_draft"
+      }
+    },
+    {
+      "id": "follow_citations",
+      "description": "Look 1 time through the works that the main papers cite and the works that cite them.",
+      "required": true,
+      "detector": {
+        "description": "A request for the references of a paper that was found, or for the works that cite it"
+      }
+    },
+    {
+      "id": "write_draft",
+      "description": "Write a draft with its own section for settled findings, for disputed findings and for unanswered questions.",
+      "required": true,
+      "detector": {
+        "description": "A write of a draft file, apart from the final survey, with separate sections for what is settled, what is disputed and what is unanswered"
+      }
+    },
+    {
+      "id": "open_sources_again",
+      "description": "After the draft, open every link again and compare the page with the statement.",
+      "required": true,
+      "detector": {
+        "description": "Requests that open the cited papers again to compare them with the statements of the draft",
+        "after_step": "write_draft"
+      }
+    },
+    {
+      "id": "provenance_record",
+      "description": "Save a provenance record with the sources used and rejected and the results of the 2 checking passes.",
+      "required": true,
+      "detector": {
+        "description": "A write of a provenance file that lists the sources used and the sources rejected, and gives the results of a check of the citations and of a critical review of the draft"
+      }
+    },
+    {
+      "id": "closing_message",
+      "description": "Send both paths, a short answer and every check that was not done.",
+      "required": true,
+      "detector": {
+        "description": "The last message gives the path of the survey and the path of the provenance record, and says which checks were not done"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

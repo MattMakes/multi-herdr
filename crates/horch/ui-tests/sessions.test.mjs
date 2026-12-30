@@ -134,6 +134,13 @@ test('0 rows render empty states, a 0 counter and clean markup', async () => {
   assert.doesNotMatch(markup, /data-action="page"/);
 });
 
+test('a count of 1 takes a singular noun in each section note', async () => {
+  const snapshot = { ...SNAPSHOT, snapshot: { live: [liveRow('live-a')] } };
+  const { view, ctx, data } = await loaded({ records: page([sessionRow('r1')]), lanes: page([sessionRow('r1')]), snapshot });
+  const markup = view.render(data, ctx);
+  for (const note of ['>1 session · bubble', '>1 matching session<', '>1 live pane<']) assert.ok(markup.includes(note), note);
+});
+
 test('the day input is bounded to the window', async () => {
   const { view, ctx, data } = await loaded();
   assert.match(view.render(data, ctx), /type="date" data-action="day" min="2026-11-25" max="2026-12-01" value="2026-12-01"/);
@@ -188,6 +195,61 @@ test('the page action patches only the records part and keeps the focus on its b
   assert.match(part(root, 'records'), /Rows 201–400 of 412/);
   assert.equal(part(root, 'timeline'), '');
   assert.ok(root.nodes.get('[data-page="next"]').focused);
+});
+
+const laneRows = count => page(pageRows(count, 0));
+const answerAll = calls => calls.forEach(call => call.resolve(isTimeline(call) ? laneRows(3) : page(pageRows(2, 0))));
+const sortByCost = searching => searching.view.actions.sortRecords(fakeElement(searching.root, '', { index: '9' }), searching.ctx);
+const changeDay = searching => searching.view.actions.day(fakeElement(searching.root, '2026-11-28'), searching.ctx);
+
+async function held(t) {
+  const searching = await searchPage(t);
+  searching.ctx.api = fakeApi(searching.ctx.calls, null);
+  searching.ctx.calls.length = 0;
+  return searching;
+}
+
+async function settleAll(searching) {
+  answerAll(searching.ctx.calls);
+  await flush();
+}
+
+test('a sort during a search still shows the searched sessions on the timeline', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  sortByCost(searching);
+  await settleAll(searching);
+  assert.equal(timelineCalls(searching.ctx.calls).at(-1).params.q, 'opus');
+  assert.match(part(searching.root, 'timeline-note'), /^3 sessions/);
+});
+
+test('a sort during a day change still loads the new day', async t => {
+  const searching = await held(t);
+  changeDay(searching);
+  sortByCost(searching);
+  await settleAll(searching);
+  assert.equal(timelineCalls(searching.ctx.calls).at(-1).signal.aborted, false);
+  assert.match(part(searching.root, 'timeline-note'), /^3 sessions/);
+});
+
+test('a sort after the search arrived fetches only the records', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  await settleAll(searching);
+  searching.ctx.calls.length = 0;
+  sortByCost(searching);
+  assert.deepEqual(searching.ctx.calls.map(isTimeline), [false]);
+});
+
+test('a sort after a reload fetches only the records', async t => {
+  const searching = await held(t);
+  searchFor(searching, 'opus');
+  const reloading = searching.view.load(searching.ctx, SIGNAL);
+  await settleAll(searching);
+  await reloading;
+  searching.ctx.calls.length = 0;
+  sortByCost(searching);
+  assert.deepEqual(searching.ctx.calls.map(isTimeline), [false]);
 });
 
 test('a header click sorts on the server and restarts at offset 0', async () => {
@@ -289,7 +351,7 @@ test('the day action asks for that UTC day', async () => {
 test('the day action patches the timeline and its note', async () => {
   const { root } = await pickDay();
   assert.match(part(root, 'timeline'), /data-session="late"/);
-  assert.match(part(root, 'timeline-note'), /1 sessions/);
+  assert.match(part(root, 'timeline-note'), /^1 session ·/);
 });
 
 test('a session that crosses midnight has a lane on the next day', async () => {
@@ -414,6 +476,26 @@ test('the drawer shows every identity fact in order', () => {
   assert.deepEqual(factNames(between(markup, 'drawer-facts', '</dl>')), FACT_NAMES);
 });
 
+test('the drawer links the run and the task of the session', () => {
+  const facts = between(drawerMarkup(), 'drawer-facts', '</dl>');
+  assert.match(facts, /<button[^>]* data-action="open-run" data-run="telemetry-ui"[^>]*>telemetry-ui<\/button>/);
+  assert.match(facts, /<button[^>]* data-action="open-run" data-run="telemetry-ui" data-task="T-4"[^>]*>T-4 · Build the read API<\/button>/);
+});
+
+const withoutRun = () => ({ ...DETAIL, session: { ...DETAIL.session, run: null }, task: null });
+
+test('the drawer has no link for a session without a run', () => {
+  assert.doesNotMatch(session.render(withoutRun(), fakeContext()), /data-action="open-run"/);
+});
+
+test('the run link opens the run and the task link opens its deep dive', () => {
+  const opened = [];
+  const ctx = { navigateToRun: params => opened.push(params) };
+  session.actions['open-run']({ dataset: { run: 'telemetry-ui' } }, ctx);
+  session.actions['open-run']({ dataset: { run: 'telemetry-ui', task: 'T-4' } }, ctx);
+  assert.deepEqual(opened, [{ run: 'telemetry-ui', dive: [] }, { run: 'telemetry-ui', dive: ['task:T-4'] }]);
+});
+
 test('the drawer leads with the status, cost, duration and start tiles', () => {
   const markup = drawerMarkup();
   assert.deepEqual(tileNames(markup), TILE_NAMES);
@@ -472,7 +554,7 @@ test('a null invocation shows its note and a dash for the spawn pool state', () 
   assertClean(markup);
   assert.match(markup, /No invocation row recorded \(predates invocation logging\)/);
   assert.match(markup, /<dt>Pool state at spawn<\/dt><dd>—<\/dd>/);
-  assert.match(markup, /<dt>Task<\/dt><dd>T-4<\/dd>/);
+  assert.match(markup, /<dt>Task<\/dt><dd><button[^>]*>T-4<\/button><\/dd>/);
 });
 
 const NO_POINTS = [turn(1, { context_tokens: null }), turn(2, { subagent: true })];

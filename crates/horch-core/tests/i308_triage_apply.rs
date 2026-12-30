@@ -1,6 +1,7 @@
 use crate::i308_support;
 use crate::warm;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use horch_core::clock::civil::{Duration, Utc};
@@ -724,4 +725,136 @@ fn land_of_a_worktree_on_another_branch_still_refuses_and_removes_nothing() {
     assert!(path.exists());
     assert_eq!(w.rev("feat"), feat_tip);
     assert!(!w.has_ref("refs/heads/land/feat"));
+}
+
+fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    found
+}
+
+#[test]
+fn no_decision_on_a_worktree_without_its_git_file_touches_the_main_checkout() {
+    for decision in ["ARCHIVE", "DELETE", "LAND"] {
+        let mut w = World::new();
+        let path = feat(&w);
+        write(&w.root, ".git/info/exclude", ".worktrees/\n");
+        write(&w.root, "a.txt", "open work\n");
+        write(&w.root, "untracked.txt", "untracked\n");
+        let g = w.git.clone();
+        rows(&w, &g);
+        std::fs::remove_file(path.join(".git")).unwrap();
+        let before = files(&w.root);
+
+        let a = decide(&mut w, &g, "feat", decision, "");
+
+        assert!(
+            files(&w.root) == before,
+            "{} changed the main checkout",
+            a.line()
+        );
+        assert!(!a.ok, "{}", a.line());
+        assert!(a.text.contains("has no .git file"), "{}", a.text);
+    }
+}
+
+fn active_run(w: &mut World) {
+    let new = NewRun {
+        slug: "r1".into(),
+        base_branch: Some("main".into()),
+        run_branch: Some("main".into()),
+        remote: Some("origin".into()),
+        ..Default::default()
+    };
+    let root = w.root.clone();
+    w.store
+        .immediate(|tx| runs::create(tx, &root, &new))
+        .unwrap();
+}
+
+fn leave_an_empty_folder(w: &mut World, name: &str, path: &Path) {
+    let g = w.git.clone();
+    assert!(decide(w, &g, name, "KEEP", "").ok);
+    std::fs::remove_dir_all(path).unwrap();
+    std::fs::create_dir(path).unwrap();
+    git(&w.root, &["worktree", "prune"]);
+}
+
+fn ledger_state(w: &World, path: &Path) -> [Option<String>; 4] {
+    ["status", "decision", "reason", "task_id"].map(|col| column(w, path, col))
+}
+
+const REFUSED_FOR_A_PLAIN_FOLDER: [&str; 5] = ["DELETE", "ARCHIVE", "LAND", "PR", "FINISH"];
+
+fn assert_refused_and_unchanged(w: &mut World, name: &str, path: &Path, repo: &Path) {
+    let gh = w.top.join("no-gh");
+    let g = w.git.clone();
+    let git_state = |dir: &Path| {
+        (
+            git(dir, &["for-each-ref"]),
+            git(dir, &["status", "--porcelain"]),
+        )
+    };
+    let before = (git_state(repo), files(&w.root), ledger_state(w, path));
+    for decision in REFUSED_FOR_A_PLAIN_FOLDER {
+        let a = decide_with(w, &g, name, decision, "go on", Some((&gh, "origin")));
+
+        let after = (git_state(repo), files(&w.root), ledger_state(w, path));
+        assert!(after == before, "{} changed something", a.line());
+        assert!(!a.ok, "{}", a.line());
+        assert!(a.text.starts_with("not a worktree: "), "{}", a.line());
+        assert!(a.text.ends_with("; choose KEEP"), "{}", a.line());
+    }
+    assert!(path.is_dir());
+}
+
+#[test]
+fn an_empty_parked_folder_takes_no_decision_but_keep() {
+    let mut w = World::new();
+    let path = feat(&w);
+    active_run(&mut w);
+    leave_an_empty_folder(&mut w, "feat", &path);
+    write(&w.root, "untracked.txt", "untracked\n");
+    let root = w.root.clone();
+
+    assert_refused_and_unchanged(&mut w, "feat", &path, &root);
+
+    let g = w.git.clone();
+    assert!(decide(&mut w, &g, "feat", "KEEP", "").ok);
+}
+
+#[test]
+fn an_empty_folder_inside_another_worktree_never_commits_its_files() {
+    let mut w = World::new();
+    let base = w.rev("main");
+    let outer = w.worktree("outer", "outer", &base);
+    let inner = w.worktree("outer/inner", "inner", &base);
+    active_run(&mut w);
+    leave_an_empty_folder(&mut w, "outer/inner", &inner);
+    write(&outer, "untracked.txt", "untracked\n");
+
+    assert_refused_and_unchanged(&mut w, "outer/inner", &inner, &outer);
+}
+
+#[test]
+fn an_empty_folder_in_the_root_of_a_pane_never_commits_files_of_a_repository_above_it() {
+    let mut w = World::new();
+    let path = outside_feat(&w);
+    active_run(&mut w);
+    leave_an_empty_folder(&mut w, "0a1b2c3d/feat", &path);
+    let above = w.top.join("horch-worktrees");
+    git(&above, &["init", "--quiet", "-b", "main"]);
+    git(&above, &["config", "user.name", "t"]);
+    git(&above, &["config", "user.email", "t@example.com"]);
+    commit(&above, "dotfile", "1\n");
+    write(&above, "untracked.txt", "untracked\n");
+
+    assert_refused_and_unchanged(&mut w, "0a1b2c3d/feat", &path, &above);
 }

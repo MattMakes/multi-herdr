@@ -1,5 +1,7 @@
-use horch_core::execution::store::ExecutionStore;
+use horch_core::compaction::jobfile;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_e2e::harness::{fixtures, wait_for as wait, Harness};
+use horch_e2e::process::{commands_with_environment, processes};
 use serde_json::json;
 
 fn out(o: &std::process::Output) -> String {
@@ -34,7 +36,11 @@ fn g49_offline_stale_cache_survives_age_pipe_and_no_update() {
 #[test]
 fn g51_sessions_filter_workspace_live_role_and_indent_summary() {
     let mut h = Harness::new("g51-sessions");
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     for (id, role, workspace) in [("r1", "sonnet-1", "w1"), ("r2", "sonnet-2", "w2")] {
         ledger
             .start(horch_core::execution::legacy::Record {
@@ -281,9 +287,13 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
     });
     assert_ne!(workers[0]["session_id"], workers[1]["session_id"]);
     assert_ne!(workers[0]["transcript_path"], workers[1]["transcript_path"]);
-    let records = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .read()
-        .unwrap();
+    let records = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .read()
+    .unwrap();
     for w in workers.iter().rev() {
         let record = records
             .iter()
@@ -339,18 +349,21 @@ fn g52_concurrent_workers_get_their_own_session_and_transcript() {
 }
 
 fn ledger_records(h: &Harness) -> Vec<horch_core::execution::legacy::Record> {
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .read()
-        .unwrap()
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .read()
+    .unwrap()
 }
 
 #[test]
 fn g54_doctor_missing_mcp_and_hanging_docker_are_warnings() {
-    let mut h = fleet("g54-services", "");
-    let roster = h.root.join("roster");
+    let h = fleet("g54-services", "");
+    let roster = h.home.join(".config/horch/teammates");
     std::fs::create_dir_all(&roster).unwrap();
     std::fs::write(roster.join("service-test.md"),"---\nname: service-test\nbrief_description: Service check\ncategories: [general]\nagent: claude\nmodel: sonnet\ndisallowed_tools: [Agent]\nrequires: [docker]\nmcp_servers:\n  absent-service:\n    command: definitely-not-installed\n  remote-http:\n    type: http\n    url: https://example.invalid/mcp\n    command: remote-command-must-not-be-checked\n---\nservice worker\n").unwrap();
-    h.set("HORCH_TEAMMATES_DIR", roster.to_string_lossy());
     h.write_bin(
         "docker",
         b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nexec /bin/sleep 600\n",
@@ -463,7 +476,11 @@ fn compact_world(name: &str, over: bool) -> (Harness, String) {
     std::fs::create_dir_all(mailbox.dir()).unwrap();
     std::fs::write(mailbox.dir().join("sonnet-1.id"), &pane).unwrap();
     std::fs::write(mailbox.dir().join("orchestrator.id"), "w1:p1").unwrap();
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     ledger
         .start(horch_core::execution::legacy::Record {
             record_id: "r-compact".into(),
@@ -516,7 +533,11 @@ fn g53_progress_warns_once_and_missing_handoff_is_refused() {
 #[test]
 fn g53_below_threshold_handoff_does_not_schedule() {
     let (h, _) = compact_world("g53-small", false);
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     ledger
         .append("r-compact", "context-warned", "earlier warning")
         .unwrap();
@@ -576,7 +597,11 @@ fn g50_live_foreign_runs_and_legacy_orchestrators_warn_but_do_not_block() {
 fn g50_legacy_orchestrator_and_host_load_are_advisory() {
     let mut h = fleet("g50-legacy", "");
     herdr(&h, &["workspace", "create", "--label", "legacy"]);
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     ledger
         .start(horch_core::execution::legacy::Record {
             record_id: "orchestrator-old".into(),
@@ -641,10 +666,15 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     pane_state(&h, &pane, "working");
     let scheduled = ok(&h, &["ledger", "progress", &handoff_note(&h)]);
     assert!(scheduled.contains("scheduled"), "{scheduled}");
+    let (job, started) = compaction_job(&h);
     let again = ok(&h, &["compact", "sonnet-1"]);
     assert!(again.contains("already running"), "{again}");
     pane_state(&h, &pane, "idle");
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     wait("completed compaction", || {
         ledger
             .get("r-compact")
@@ -660,6 +690,17 @@ fn g53_ledger_handoff_compacts_resumes_and_records_progress_once() {
     });
     assert_eq!(source, "transcript");
     assert!(text.contains("1201"));
+    wait("the compaction job to exit", || {
+        (!horch_core::procid::alive(job, Some(started))).then_some(())
+    });
+}
+
+fn compaction_job(h: &Harness) -> (u32, u64) {
+    let spawned = jobfile::job_dir(&h.state, "w1", "sonnet-1").join(jobfile::SPAWNED_FILE);
+    let spawned: jobfile::Spawned =
+        serde_json::from_slice(&std::fs::read(spawned).unwrap()).unwrap();
+    let started = horch_core::procid::start_time(spawned.pid).expect("the job runs");
+    (spawned.pid, started)
 }
 
 fn compacting_ledger_worker(h: &mut Harness) -> (String, horch_core::taskledger::Store) {
@@ -785,7 +826,11 @@ fn g49_spawn_doctor_and_inbox_warn_once_and_name_installed_binary() {
 #[test]
 fn g51_pane_gone_context_filters_and_completed_summaries() {
     let mut h = fleet("g51-context", "");
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     for (id, role, ws) in [
         ("a", "sonnet-1", "w1"),
         ("b", "sonnet-2", "w2"),
@@ -875,6 +920,7 @@ fn g55_unparseable_probe_reports_parser_error_in_quota() {
 #[test]
 fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
     let mut h = fleet("g54-sandbox", "");
+    h.remove_linux_sandbox();
     let roster = h.root.join("roster");
     std::fs::create_dir_all(&roster).unwrap();
     std::fs::write(roster.join("sandbox-test.md"),"---\nname: sandbox-test\nbrief_description: Sandboxed worker\nagent: claude\nmodel: sonnet\nsandbox:\n  enabled: true\n---\nworker\n").unwrap();
@@ -888,6 +934,31 @@ fn g54_sandbox_warning_matches_launch_on_unsupported_host() {
         "{}",
         err(&o)
     );
+
+    let launch = launch_worker(&h, "sandbox-test");
+
+    assert!(!launch.status.success(), "{}", err(&launch));
+    assert!(
+        err(&launch).contains("refusing to launch without a sandbox: bwrap and socat not on PATH"),
+        "{}",
+        err(&launch)
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn launch_worker(h: &Harness, teammate: &str) -> std::process::Output {
+    let spawn = [
+        "spawn",
+        teammate,
+        "--exact",
+        "--from-pane",
+        "w1:p1",
+        "--no-tile",
+    ];
+    let pane = ok(h, &spawn);
+    let mut worker = h.spawned_worker(&format!("{teammate}-1"));
+    worker.env("HERDR_PANE_ID", pane.lines().last().unwrap().trim());
+    worker.output().unwrap()
 }
 
 #[test]
@@ -909,7 +980,11 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     )
     .trim()
     .to_string();
-    let ledger = ExecutionStore::for_project(&h.state, &h.project.to_string_lossy());
+    let ledger = ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    );
     let record = ledger
         .read()
         .unwrap()
@@ -931,12 +1006,25 @@ fn g52_done_discovery_uses_the_same_launch_token() {
     }
     h.set("HORCH_RECORD_ID", &record.record_id)
         .set("HORCH_ROLE", role)
-        .set("HERDR_PANE_ID", pane);
+        .set("HERDR_PANE_ID", pane.clone());
     ok(&h, &["done", "finished"]);
     assert_eq!(
         ledger.get(&record.record_id).unwrap().session_id.as_deref(),
         Some("aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa")
     );
+    wait("the close-pane job to exit", || {
+        (!close_job_runs(&h, &pane)).then_some(())
+    });
+}
+
+fn close_job_runs(h: &Harness, pane: &str) -> bool {
+    let command = format!("horch close-pane {pane}");
+    let root = h.root.to_string_lossy();
+    let environments = commands_with_environment();
+    processes()
+        .iter()
+        .filter(|p| p.command.ends_with(&command))
+        .any(|p| environments.get(&p.pid).is_none_or(|e| e.contains(&*root)))
 }
 
 #[test]

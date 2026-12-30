@@ -14,11 +14,14 @@ reads both before it knows any table. A horch uses a newer file as it is when
 the floor is not above its own version. A migration that only adds a table or
 a column with a default keeps `schema::FLOOR`. A migration that an older
 horch cannot work with (a dropped or renamed column, a new word in a column
-that older code parses, a new required value) sets `FLOOR` to its version.
+that older code parses, a new required value) sets `FLOOR` to its version. So
+does one that adds rows which an older horch must not ignore. Schema 16 is
+such a version: a horch of schema 15 ignores a review loop and starts the
+tasks that wait for it.
 
 A horch does not run a migration that raises the floor while a worker
-supervisor or a run watchdog in the ledger is alive: the migration fails with
-their names, and the file does not change. `horch install` asks the same
+supervisor, a finish run or a run watchdog in the ledger is alive: the
+migration fails with their names, and the file does not change. `horch install` asks the same
 question before it replaces the installed binary. Every way to install runs
 the `install` of the new build (`horch self-update`, the update at fleet
 start, `scripts/install.sh`, `just install`), so the check also protects a
@@ -35,7 +38,10 @@ runs the build that started the fleet, also after a newer build is installed.
 
 - A file with no floor (`application_id` 0) was written by a horch that
   refuses every newer version, so any migration of it counts as one that
-  locks its users out.
+  locks its users out. `horch ledger step-back` sets the floor back to 0 for
+  the same reason ([ADR 0274](0274-the-ledger-can-go-1-schema-back.md)).
+- An install that cannot read the ledger stops with an error, because it cannot
+  tell which processes it would lock out.
 - A change to `schema::VERSION` needs a decision on `schema::FLOOR`. An
   additive migration that raises the floor holds an update back for no
   reason. A breaking one that keeps the floor breaks the older fleets.

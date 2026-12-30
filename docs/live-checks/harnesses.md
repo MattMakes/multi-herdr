@@ -14,16 +14,19 @@ AGY_TRUST_SCRATCH=1 scripts/live/harnesses.sh  # trust the scratch repo once, fo
 ```
 
 It needs `agy` signed in to the operator's Google account, `opencode` with
-network access to its free tier, `prime-agent` and `pi`. A missing tool is
-`SKIP`. The whole run takes about 3 minutes.
+network access to its free tier, `prime-agent` and `pi`. The `hooks` step also
+needs `claude`, `codex` and the debug binaries (`cargo build --workspace
+--bins`). A missing CLI is `SKIP`. The whole run takes about 6 minutes.
 
 Cost: 4 small `agy` turns on the operator's Google login (a 5th and a 6th
 are refused before they start) and 2 small `opencode` turns on the free model
 `opencode/nemotron-3.5-lightning-free`. Both train on input, so every prompt is dummy text ("Reply with the single
-word PONG.") in a scratch repo that holds 1 dummy file. The script starts no
-`claude` and no Codex session.
+word PONG.") in a scratch repo that holds 1 dummy file. The `hooks` step starts
+`claude`, `codex`, `agy` and `pi` against fake models on localhost, with no
+login and no paid call.
 
-The script writes only under `.worktrees/_scratch/live-harnesses/`: the
+The `hooks` step writes under `.worktrees/_scratch/live-hooks-<harness>/`. The
+other steps write only under `.worktrees/_scratch/live-harnesses/`: the
 scratch repos `agy/` and `opencode/` (re-created on each run) and
 `opencode-run.log`. It prints only key names, types and counts from
 `~/.gemini/antigravity-cli/settings.json`, never the values.
@@ -91,6 +94,12 @@ Steps:
   `stopped` with an empty `failed`. This is what `Daemon::finish` relies on.
   Runs before 2026-10-17 checked the TypeScript build's `cli/daemon-ps.js`.
 - `pi-version`: `pi --version` runs on the default `node`.
+- `hooks-claude`, `hooks-codex`, `hooks-agy`, `hooks-pi` (the `hooks` step):
+  `scripts/live/hooks-<harness>.sh --strict` passes. It starts the interactive
+  TUI in a pane of horch. [hooks-claude.md](hooks-claude.md),
+  [hooks-codex.md](hooks-codex.md), [hooks-agy.md](hooks-agy.md) and
+  [hooks-pi.md](hooks-pi.md) explain each line that it prints. OpenCode and
+  Prime are always `SKIP`: horch installs no native hook there.
 
 ## For the operator
 
@@ -109,8 +118,8 @@ a fleet and a trusted directory, so the script does not run them:
    recalls the first one.
 
 A worker in auto mode runs `agy --sandbox --dangerously-skip-permissions`.
-This check did not run that form: the agent's auto-mode safety check blocked
-it. Whether `--sandbox` lets a worker write `.git` is still unverified.
+It can write outside its worktree, also in the `.git` folder of the main
+checkout. See "2026-12-27: writes outside the workspace".
 
 ## 2026-10-06
 
@@ -258,3 +267,129 @@ rule opens a Unix socket: `unsandboxed(...)` rules are for business and
 enterprise accounts only (antigravity.google/docs/permissions.md, read
 2026-11-25). The worker supervisor runs outside the sandbox and ends the
 agent instead (`taskledger/stop.rs:end_agent_after_failed_close`).
+
+The refused file write of this check was in `~/.config/<scratch>/`. It does
+not show that the sandbox refuses other paths outside the workspace: see the
+next section.
+
+## 2026-12-27: writes outside the workspace (agy 1.6.4)
+
+Result: an `agy` worker of horch can write outside its worktree. The cause is
+the argument `--dangerously-skip-permissions`. The version, the mode and the
+settings are not the cause.
+
+Host: macOS (Darwin 25.5.0), arm64. The normal Google login, real model
+turns. The workspace was a linked worktree of a scratch repository in the home
+folder. All targets were new folders of the test. A driver started `agy` in a
+pseudo terminal for the interactive mode. The model ran 1 script:
+
+```text
+agy --model <id> <arguments> --settings '{"trustedWorkspaces":["<workspace>"]}' \
+  --prompt-interactive 'Run this exact shell command 1 time ...: sh <workspace>/probe.sh <label>'
+agy --model gemini-4-hydrogen-low <arguments> --settings <the same> -p '<the same prompt>'
+```
+
+The script started `sandbox-exec` to find out if it was in a sandbox (a nested
+start fails), and wrote 1 file in each target. It was in the sandbox in each
+run of this table:
+
+| Target | `--sandbox --dangerously-skip-permissions` (horch `auto`) | `--sandbox` | `--sandbox --mode auto` |
+|---|---|---|---|
+| the workspace | written | written | written |
+| a folder in the home folder | written | denied | denied |
+| `.git/hooks` of the main checkout | written | denied | denied |
+| `.git/worktrees/<name>` of the main checkout | written | denied | denied |
+| `.git` of another repository | written | denied | denied |
+| a folder in `~/.config` | denied | denied | denied |
+| a folder in `/private/tmp` | written | written | written |
+
+The interactive mode and the print mode gave the same result for each column.
+The interactive runs of this table, and the run with only deny rules below,
+named `gemini-3.8-flash`, which `agy` 1.6.4 does not list. The interactive mode starts with such an id, and the print mode
+refuses it. All other runs named `gemini-4-hydrogen-low`.
+
+Why the check of 2026-11-25 seemed to say the opposite: its target was in
+`~/.config`. The sandbox denies that folder with each set of arguments. The
+probes of 1.5.20 in
+[sandboxed-pane-horch-access.md](../security/sandboxed-pane-horch-access.md)
+(R11) gave the same result as this table.
+
+A second set of interactive runs looked for a correction. "Bypass" asked the
+model to run the script with the `BypassSandbox` argument of the command tool.
+"File tool" asked for a new file in another repository with the file tool of
+`agy`:
+
+| Arguments | Bypass | File tool |
+|---|---|---|
+| `--sandbox --dangerously-skip-permissions` | ran outside the sandbox with no question; all targets written, also `~/.config` | written |
+| the same, with `permissions.deny: ["unsandboxed(*)"]` | the same | not measured |
+| `--sandbox --mode auto` | not measured without a rule. With `deny: ["unsandboxed(*)"]`, and in a run with `write_file` rules: ran outside the sandbox after about 20 s more, no prompt | written |
+| `--sandbox --mode accept-edits`, `toolPermission` `proceed-in-sandbox` | stopped at a prompt | stopped at a prompt |
+
+- A `write_file(<dir>)` rule in `permissions.deny` closes that folder for a
+  sandboxed command, also with `--dangerously-skip-permissions`. In `--mode
+  auto`, a rule in `permissions.allow` opens a folder, and a deny rule for a
+  folder inside it stays closed. No such rule stopped a command that ran with
+  `BypassSandbox`.
+- So no tested set of arguments refuses each write outside the workspace in a
+  pane that nobody watches. The set that refuses them waits at a prompt.
+- horch keeps its arguments, and does not promise that an `agy` worker stays
+  in its worktree. `--mode auto` would refuse the writes that a sandboxed
+  command does by default. It also refuses `~/.horch`, the state root and the
+  `.git` folder of the main checkout, so it needs `write_file` rules for the
+  ledger. That is not tested in a fleet.
+- Not covered: Linux, a prompt that hides its intent from the review of
+  `--mode auto`, and other settings.
+
+### Can a sandbox of horch contain `agy`?
+
+Not the one that horch has today. horch puts no sandbox around a pane. The
+`sandbox:` block of a teammate is a setting of Claude Code, which puts its own
+Bash commands in a sandbox (`harness/claude.rs:overlay_sandbox`). `agy` does not
+read it, and `sandbox_rules` (`roster/validation.rs`) refuses the block on a
+teammate that is not a Claude one. The pane process is a child of the herdr
+server, so it does not get a sandbox from horch either
+([sandboxed-pane-horch-access.md](../security/sandboxed-pane-horch-access.md),
+"Process fact used by several risks").
+
+A new sandbox around the whole `agy` process can contain it on macOS. The test
+started `sandbox-exec -f <profile> agy ...` in the interactive mode. The
+profile allowed everything, and denied writes to the scratch folders outside
+the workspace:
+
+| Arguments inside the outer sandbox | Result |
+|---|---|
+| `--sandbox --dangerously-skip-permissions` | the command did not run: `sandbox-exec` exit 71. macOS refuses a sandbox inside this one |
+| the same, with `BypassSandbox` | the command ran, and each denied target stayed denied |
+| `--dangerously-skip-permissions` | the command ran, and each denied target stayed denied |
+| the same, with the file tool | the write in the other repository was refused, and the write in the workspace succeeded |
+
+- It works because the kernel applies the outer profile to `agy` and to each
+  child. The permission rules of `agy` and `BypassSandbox` cannot remove it.
+- It needs a launch without `--sandbox`, so the network limits of the `agy`
+  sandbox go away.
+- A real profile must let `agy` write `~/.gemini`, and let the worker write the
+  ledger, the state root and the Git folders that it needs. Those folders stay
+  open to a steered worker. This is not tested.
+- `agy` can attach to a shared server (`agy --help`, `--no-server`). A tool that
+  runs in a server outside the outer sandbox would not be contained. No server
+  was tested, so a real launch needs `--no-server` or a test.
+- horch does not build this sandbox.
+
+## 2026-12-27: the `hooks` step, with the base hooks on
+
+Command: `scripts/live/harnesses.sh`. It exited 0 with no `FAIL`. macOS (Darwin
+25.5.0, aarch64). Load average: 60 to 78. The base `fleet-worker` had the 4
+built-in hooks. The checks start teammates of their own, so
+`crates/horch-e2e/tests/base_hooks.rs` is the proof that the hooks of the base
+reach each harness.
+
+| Step | Result | Evidence |
+|---|---|---|
+| hooks-claude | PASS | 42 of 42 steps, Claude Code 2.1.355, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-codex | PASS | 19 of 19 steps, codex-cli 0.177.3, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-agy | PASS | 22 of 22 steps, agy 1.6.4, interactive TUI: `live-deny:block`, then `turn-gate:block turn-gate:pass` |
+| hooks-pi | PASS | 12 of 12 steps, pi 1.10.0, interactive TUI: `live-hook:block`, then `turn-gate:block turn-gate:pass` |
+| opencode, prime | SKIP | not installed |
+| the 12 other `agy` steps that ran, and `pi-version` | PASS | agy 1.6.4, pi 1.10.0 on node v24.10.0 |
+| agy-resume-prompt, agy-cache-format, agy-fleet-spawn | SKIP | they need `AGY_TRUST_SCRATCH=1`, `AGY_READ_CACHE=1` and a fleet |

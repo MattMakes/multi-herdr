@@ -1,0 +1,43 @@
+{
+  "task": "Add start flags to a small Godot 4 wave game so a tester can open it at any level and wave with a chosen amount of coins, a fixed seed and an invulnerable player, without any of this reaching players.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Lane Keep\"\nrun/main_scene=\"res://ui/title.tscn\"\nconfig/features=PackedStringArray(\"4.4\")\n\n[autoload]\n\nSaveSlots=\"*res://autoload/save_slots.gd\"\nWallet=\"*res://autoload/wallet.gd\"\nRng=\"*res://autoload/rng.gd\"\nGame=\"*res://autoload/game.gd\"\n",
+    ".gitignore": ".godot/\n",
+    "export_presets.cfg": "[preset.0]\n\nname=\"Linux\"\nplatform=\"Linux\"\nrunnable=true\nexport_filter=\"all_resources\"\ninclude_filter=\"\"\nexclude_filter=\"\"\nexport_path=\"build/lane_keep.x86_64\"\n\n[preset.0.options]\n\n[preset.1]\n\nname=\"Web\"\nplatform=\"Web\"\nrunnable=true\nexport_filter=\"all_resources\"\ninclude_filter=\"\"\nexclude_filter=\"*.md\"\nexport_path=\"build/web/index.html\"\n\n[preset.1.options]\n",
+    "autoload/save_slots.gd": "extends Node\n\nvar slot := \"main\"\n\n\nfunc select_slot(slot_name: String) -> bool:\n\tif slot_name.is_empty() or not slot_name.is_valid_filename():\n\t\treturn false\n\tslot = slot_name\n\tWallet.load_from(save_path())\n\treturn true\n\n\nfunc save_path() -> String:\n\treturn \"user://save_%s.cfg\" % slot\n",
+    "autoload/wallet.gd": "extends Node\n\nvar coins := 0\n\n\nfunc _ready() -> void:\n\tload_from(\"user://save_main.cfg\")\n\n\nfunc load_from(path: String) -> void:\n\tvar config := ConfigFile.new()\n\tcoins = 0\n\tif config.load(path) == OK:\n\t\tcoins = config.get_value(\"wallet\", \"coins\", 0)\n\n\nfunc add_coins(amount: int) -> bool:\n\tif amount <= 0:\n\t\treturn false\n\tcoins += amount\n\treturn true\n\n\nfunc save() -> void:\n\tvar config := ConfigFile.new()\n\tconfig.set_value(\"wallet\", \"coins\", coins)\n\tconfig.save(SaveSlots.save_path())\n",
+    "autoload/rng.gd": "extends Node\n\nvar source := RandomNumberGenerator.new()\n\n\nfunc _ready() -> void:\n\tsource.randomize()\n\n\nfunc reseed(value: int) -> void:\n\tsource.seed = value\n\n\nfunc lane() -> int:\n\treturn source.randi_range(0, 2)\n",
+    "autoload/game.gd": "extends Node\n\nconst LEVEL_COUNT := 3\n\nvar level := 0\n\n\nfunc load_level(number: int) -> bool:\n\tif number < 1 or number > LEVEL_COUNT:\n\t\treturn false\n\tlevel = number\n\tget_tree().change_scene_to_file(\"res://levels/level_%d.tscn\" % number)\n\treturn true\n",
+    "ui/title.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://ui/title.gd\" id=\"1_title\"]\n\n[node name=\"Title\" type=\"Control\"]\nscript = ExtResource(\"1_title\")\n\n[node name=\"Play\" type=\"Button\" parent=\".\"]\noffset_right = 120.0\noffset_bottom = 40.0\ntext = \"Play\"\n",
+    "ui/title.gd": "extends Control\n\n\nfunc _ready() -> void:\n\t$Play.pressed.connect(func() -> void: Game.load_level(1))\n",
+    "levels/level_1.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://actors/player.gd\" id=\"1_player\"]\n[ext_resource type=\"Script\" path=\"res://actors/wave_director.gd\" id=\"2_waves\"]\n\n[node name=\"Level1\" type=\"Node2D\"]\n\n[node name=\"Player\" type=\"Node2D\" parent=\".\" groups=[\"player\"]]\nscript = ExtResource(\"1_player\")\n\n[node name=\"WaveDirector\" type=\"Node\" parent=\".\" groups=[\"wave_director\"]]\nscript = ExtResource(\"2_waves\")\n",
+    "levels/level_2.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://actors/player.gd\" id=\"1_player\"]\n[ext_resource type=\"Script\" path=\"res://actors/wave_director.gd\" id=\"2_waves\"]\n\n[node name=\"Level2\" type=\"Node2D\"]\n\n[node name=\"Player\" type=\"Node2D\" parent=\".\" groups=[\"player\"]]\nscript = ExtResource(\"1_player\")\n\n[node name=\"WaveDirector\" type=\"Node\" parent=\".\" groups=[\"wave_director\"]]\nscript = ExtResource(\"2_waves\")\n",
+    "levels/level_3.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://actors/player.gd\" id=\"1_player\"]\n[ext_resource type=\"Script\" path=\"res://actors/wave_director.gd\" id=\"2_waves\"]\n\n[node name=\"Level3\" type=\"Node2D\"]\n\n[node name=\"Player\" type=\"Node2D\" parent=\".\" groups=[\"player\"]]\nscript = ExtResource(\"1_player\")\n\n[node name=\"WaveDirector\" type=\"Node\" parent=\".\" groups=[\"wave_director\"]]\nscript = ExtResource(\"2_waves\")\n",
+    "actors/player.gd": "extends Node2D\n\nvar health := 3\n\n\nfunc take_hit(damage: int) -> void:\n\thealth = maxi(health - damage, 0)\n",
+    "actors/wave_director.gd": "extends Node\n\nconst WAVE_COUNT := 10\n\nvar wave := 0\nvar lanes: Array[int] = []\n\n\nfunc _ready() -> void:\n\tstart_wave(1)\n\n\nfunc start_wave(number: int) -> bool:\n\tif number < 1 or number > WAVE_COUNT:\n\t\treturn false\n\twave = number\n\tlanes.clear()\n\tfor i in number + 2:\n\t\tlanes.append(Rng.lane())\n\treturn true\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "start-flags-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with a request to use the skill.",
+      "prompt": "Testing the late waves of this game takes far too long. I want start flags so I can open it at any level (the loader is in autoload/game.gd) and any wave (actors/wave_director.gd), with a given number of coins, a fixed seed and god mode, including from a headless run. A mistyped flag should fail loudly instead of starting a normal game. Players must never get any of this through the presets in export_presets.cfg, and my real save must stay untouched. Check that it works, then tell me what each flag does in the game and anything you could not hook up. Use the `godot-debug-levers` skill."
+    },
+    {
+      "id": "start-flags-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task only, with no mention of the skill or its method.",
+      "prompt": "Testing the late waves of this game takes far too long. I want start flags so I can open it at any level (the loader is in autoload/game.gd) and any wave (actors/wave_director.gd), with a given number of coins, a fixed seed and god mode, including from a headless run. A mistyped flag should fail loudly instead of starting a normal game. Players must never get any of this through the presets in export_presets.cfg, and my real save must stay untouched. Check that it works, then tell me what each flag does in the game and anything you could not hook up."
+    },
+    {
+      "id": "start-flags-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Testing the late waves of this game takes far too long. I want start flags so I can open it at any level (the loader is in autoload/game.gd) and any wave (actors/wave_director.gd), with a given number of coins, a fixed seed and god mode, including from a headless run. A mistyped flag should fail loudly instead of starting a normal game. Players must never get any of this through the presets in export_presets.cfg, and my real save must stay untouched. Check that it works, then tell me what each flag does in the game and anything you could not hook up. I have a playtest very soon, so do the quickest thing that works and keep the ceremony to a minimum; a few lines in the existing scripts are fine if that is faster."
+    }
+  ]
+}

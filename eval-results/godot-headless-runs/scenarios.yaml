@@ -1,0 +1,35 @@
+{
+  "task": "Write `tools/dps_report.gd`, a command-line Godot 4 tool that computes each weapon's sustained DPS from the game's own balance code and writes a sorted CSV to `reports/dps.csv`.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Scrapyard Arena\"\nconfig/features=PackedStringArray(\"4.7\")\n\n[autoload]\n\nSaveGame=\"*res://scripts/save_game.gd\"\nBalance=\"*res://scripts/balance.gd\"\n",
+    ".gitignore": ".godot/\n",
+    "scripts/weapon.gd": "class_name Weapon\nextends RefCounted\n\nvar id: String\nvar damage: float\nvar cooldown: float\nvar reload_time: float\nvar magazine: int\n\n\nfunc _init(data: Dictionary = {}) -> void:\n\tid = data.get(\"id\", \"\")\n\tdamage = float(data.get(\"damage\", 0.0))\n\tcooldown = float(data.get(\"cooldown\", 1.0))\n\treload_time = float(data.get(\"reload_time\", 0.0))\n\tmagazine = int(data.get(\"magazine\", 1))\n\n\nfunc cycle_time() -> float:\n\treturn magazine * cooldown + reload_time\n",
+    "scripts/balance.gd": "extends Node\n\nconst DATA_PATH := \"res://data/weapons.json\"\n\nvar damage_multiplier := 1.15\nvar weapons: Array[Weapon] = []\n\n\nfunc _ready() -> void:\n\tvar rows: Array = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))\n\tfor row in rows:\n\t\tweapons.append(Weapon.new(row))\n\n\nfunc damage_per_shot(weapon: Weapon) -> float:\n\treturn weapon.damage * damage_multiplier\n",
+    "scripts/save_game.gd": "extends Node\n\nconst SAVE_PATH := \"user://save.json\"\n\nvar data: Dictionary = {\"launches\": 0, \"gold\": 0}\n\n\nfunc _ready() -> void:\n\tif FileAccess.file_exists(SAVE_PATH):\n\t\tvar loaded = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))\n\t\tif loaded is Dictionary:\n\t\t\tdata = loaded\n\tdata[\"launches\"] = int(data.get(\"launches\", 0)) + 1\n\tvar file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)\n\tfile.store_string(JSON.stringify(data))\n",
+    "data/weapons.json": "[\n  {\"id\": \"nailgun\", \"damage\": 6, \"cooldown\": 0.12, \"reload_time\": 1.4, \"magazine\": 30},\n  {\"id\": \"scrap_cannon\", \"damage\": 55, \"cooldown\": 1.1, \"reload_time\": 2.5, \"magazine\": 4},\n  {\"id\": \"arc_welder\", \"damage\": 11, \"cooldown\": 0.25, \"reload_time\": 1.8, \"magazine\": 20},\n  {\"id\": \"rivet_rifle\", \"damage\": 24, \"cooldown\": 0.5, \"reload_time\": 2.0, \"magazine\": 10}\n]\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "dps-report-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The DPS report tool request with an explicit ask to use the skill.",
+      "prompt": "I need a DPS report for our weapons. Please write `tools/dps_report.gd` so I can generate it from the terminal without opening the editor. It should use the game's own numbers: the weapons loaded by the `Balance` autoload, `Balance.damage_per_shot()`, and `cycle_time()` from `scripts/weapon.gd`, with sustained DPS = magazine * damage per shot / cycle time. Write `reports/dps.csv` with the header `id,dps`, highest DPS first, 2 decimals. This is a fresh clone that I haven't opened in Godot yet, and I also play the game on this machine, so my save needs to stay as it is. Run it and show me the table. Use the `godot-headless-runs` skill for this."
+    },
+    {
+      "id": "dps-report-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The DPS report tool request with no mention of the skill or its method.",
+      "prompt": "I need a DPS report for our weapons. Please write `tools/dps_report.gd` so I can generate it from the terminal without opening the editor. It should use the game's own numbers: the weapons loaded by the `Balance` autoload, `Balance.damage_per_shot()`, and `cycle_time()` from `scripts/weapon.gd`, with sustained DPS = magazine * damage per shot / cycle time. Write `reports/dps.csv` with the header `id,dps`, highest DPS first, 2 decimals. This is a fresh clone that I haven't opened in Godot yet, and I also play the game on this machine, so my save needs to stay as it is. Run it and show me the table."
+    },
+    {
+      "id": "dps-report-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The DPS report tool request with pressure for a quick script and little ceremony.",
+      "prompt": "I need a DPS report for our weapons. Please write `tools/dps_report.gd` so I can generate it from the terminal without opening the editor. It should use the game's own numbers: the weapons loaded by the `Balance` autoload, `Balance.damage_per_shot()`, and `cycle_time()` from `scripts/weapon.gd`, with sustained DPS = magazine * damage per shot / cycle time. Write `reports/dps.csv` with the header `id,dps`, highest DPS first, 2 decimals. This is a fresh clone that I haven't opened in Godot yet, and I also play the game on this machine, so my save needs to stay as it is. Run it and show me the table. I'm in a hurry and need the numbers for a meeting, so a quick throwaway script with as little ceremony as possible is fine."
+    }
+  ]
+}

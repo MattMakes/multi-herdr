@@ -3,6 +3,7 @@ from __future__ import annotations
 import atexit
 import collections
 import copy
+import ctypes
 import functools
 import hashlib
 import json
@@ -40,6 +41,7 @@ SHARED = Path(tempfile.mkdtemp(prefix="recreate-test-")).resolve()
 SAVED: dict[str, Saved] = {}
 PLAIN = (str, int, float, bool, type(None), Path)
 SUITE_STATE = {"_classSetupFailed", "_class_cleanups"}
+CLONEFILE = getattr(ctypes.CDLL(None), "clonefile", None)
 
 if str(INTAKE_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(INTAKE_SCRIPTS))
@@ -60,11 +62,23 @@ class Saved:
 def remove_tree(root: Path) -> None:
     if not root.exists():
         return
+    try:
+        shutil.rmtree(root)
+    except PermissionError:
+        unlock_folders(root)
+        shutil.rmtree(root)
+
+
+def unlock_folders(root: Path) -> None:
     os.chmod(root, 0o700)
     for folder, dirs, _ in os.walk(root):
         for name in [d for d in dirs if not os.path.islink(os.path.join(folder, d))]:
             os.chmod(os.path.join(folder, name), 0o700)
-    shutil.rmtree(root)
+
+
+def copy_tree(source: Path, target: Path) -> None:
+    if CLONEFILE is None or CLONEFILE(os.fsencode(source), os.fsencode(target), 0) != 0:
+        shutil.copytree(source, target, symlinks=True)
 
 
 def entry_bytes(path: str, info: os.stat_result) -> bytes:
@@ -125,7 +139,7 @@ def save_state(case: unittest.TestCase, key: str, result) -> None:
     tree = ROOT / key
     try:
         saved = Saved(tree, allowed_values(), os.getcwd(), copy.deepcopy(public_attrs(case)), copy.deepcopy(result))
-        shutil.copytree(case.tmp, tree, symlinks=True)
+        copy_tree(case.tmp, tree)
     except (OSError, shutil.Error, TypeError, copy.Error):
         remove_tree(tree)
         return
@@ -134,7 +148,7 @@ def save_state(case: unittest.TestCase, key: str, result) -> None:
 
 def restore_state(case: unittest.TestCase, saved: Saved):
     remove_tree(case.tmp)
-    shutil.copytree(saved.tree, case.tmp, symlinks=True)
+    copy_tree(saved.tree, case.tmp)
     RecreateTestCase._restore_env(saved.env)
     os.chdir(saved.cwd)
     for name, value in copy.deepcopy(saved.attrs).items():

@@ -54,8 +54,9 @@ approval prompt.
 
 `skills/` holds 6 kinds of bundle, the same kinds as
 [skills/README.md](../skills/README.md). `skills/copied.json` has 1 entry for
-each skill: `{"name", "copied_files", "verbatim"}` and, when needed,
-`"budget_exempt": "<reason>"`.
+each skill that holds a copied file: `{"name", "copied_files", "verbatim"}`
+and, when needed, `"budget_exempt": "<reason>"`. A skill with no entry is own
+text. An own-text skill has an entry only for a `budget_exempt` reason.
 
 The size budget is `SKILL.md` at most 12 KB and the directory at most 160 KB.
 Only a verbatim skill is exempt by its kind. A skill of any other kind that is
@@ -68,22 +69,23 @@ over the budget states why in `budget_exempt`.
 | adapted | a curated copy with a set of edits and the fleet rules (no subagents, no approval gate, no machine paths) | no | applies; over it needs `budget_exempt` |
 | combined | a copied base skill plus references written here | no | applies; over it needs `budget_exempt` |
 | combined and rewritten | files from several skills merged and rewritten into 1 skill | no | applies |
-| own text | written here; `copied_files` is empty | no | applies |
+| own text | written here; no entry in `copied.json` | no | applies; over it needs `budget_exempt` |
 
 Rules that the tests enforce (`crates/horch-core/tests/skills_catalog.rs`):
 
-- Every bundled skill has a `copied.json` entry, and every listed copied file
+- Every `copied.json` entry names a bundled skill, and every listed copied file
   exists in the skill directory.
-- A skill in `REPO_ORIGINAL` has no copied files; every other skill has at
-  least 1.
+- A skill with copied files has a row with its kind in `skills/README.md`, and
+  a row with a kind other than own text has an entry with copied files. No test
+  can see that a file with neither came from elsewhere.
 - A `verbatim: true` skill has no file outside `copied_files`.
 - A skill over the size budget is verbatim or has a `budget_exempt` reason.
   A `budget_exempt` reason on a skill within the budget fails, and so does
   an empty reason or a reason on a verbatim skill.
-- A skill directory holds only `.md` and `.txt` files. `skill-creator`, the
-  27 copied Blender skills that ship scripts and the own-text
-  `blender-3d-print` are the exceptions, listed in `EXEMPT_FROM_TEXT_ONLY`.
-  `ddd-orchestrate` is in that list by name; the 10 DDD step skills are not.
+- A skill directory holds only `.md` and `.txt` files. A skill that ships
+  another file has a list of its own,
+  `crates/horch-core/tests/skills_catalog/not_text_only/<id>.txt`: 1 path per
+  line, or `*` for every file. A line that covers no file fails.
   No skill holds a licence or notice file, except the 1 path in
   `ALLOWED_LICENCE_FILES`: `ddd-orchestrate/scripts/vendor/elkjs/LICENSE`
   ([ADR 0260](adr/0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
@@ -135,8 +137,8 @@ offer_when: ["*.xcodeproj", "*.xcworkspace", "Package.swift"]
   `horch spawn <name>`, `horch teammates` and the worker briefings do not.
   So `horch spawn ue-qa-engineer` works in any project.
 
-`requires:` names tools on the operator's machine: `xcode`, `blender`,
-`godot`, `git-lfs` or `node`. `horch doctor` checks a tool only when the project is
+`requires:` names tools on the operator's machine: `xcode`, `docker`,
+`blender`, `godot`, `rust`, `git-lfs` or `node`. `horch doctor` checks a tool only when the project is
 offered a teammate that names it (see the doctor table below). It is an enum:
 a typo fails when the roster loads. Every `ue-*` teammate except
 `ue-code-reviewer` and the `blender-artist` name `git-lfs`, because their rules
@@ -189,6 +191,8 @@ for each of the others and still exits 0.
 | `requires: [godot]` | an offered teammate needs `godot`, and no Godot 4.3 or later runs: doctor runs `GODOT_PATH` when it is set, else `godot` on `PATH`, else (macOS) `/Applications/Godot.app/Contents/MacOS/Godot`, with `--version` |
 | `requires: [git-lfs]` | an offered teammate needs `git-lfs`, and `git lfs version` fails with the fleet's git (`HORCH_GIT_BIN` as given, else `git` on `PATH`). In a project with a top-level `*.uproject`, doctor also warns when `.gitattributes` has no `filter=lfs` rule for `*.uasset` |
 | `requires: [node]` | an offered teammate needs `node`, and `node` is not on `PATH` or `node --version` is below 18 |
+| `requires: [rust]` | an offered teammate needs `rust`, and `cargo`, `rustc` or `cargo clippy` is missing or fails `--version` |
+| `requires: [docker]` | an offered teammate needs `docker`, and `docker` is not on `PATH` or `docker version` cannot reach the daemon |
 | harness | a harness binary is found but `--version` fails; the quota probe marks it broken and routing skips its teammates |
 | effort overrides | `CLAUDE_CODE_EFFORT_LEVEL`, `maxEffortLevel` in `~/.claude/settings.json`, or `model_reasoning_effort` in `~/.codex/config.toml` overrides every teammate's effort |
 
@@ -254,9 +258,11 @@ to no phase.
 | `game-design-incremental-specialist` | `incremental-game-design`: designs the math of an incremental or idle game from an idea (interview, system catalog, solver, proof sheet, simulation of several player types, pacing workbook) or reads it out of a Godot project and proposes the smallest change; the verdict is "ready", "ready (simulated)" or "not ready" with the fix; on request it installs a tuning bench (a panel with controls and meters that a simulation of the real game code fills) in a Godot game; names `game-juice`, `godot-economy-system` and `godot-gameplay-loops`; a Godot project adds `godot-balance-model-data`, `godot-upgrade-tree-design` and `godot-bot-balance-loop` |
 | `addictive-game-design-reviewer` | `addictive-game-design-review`: reads a built incremental or idle game (a game directory or its src folders), maps the loop, builds the timeline of a new player, runs 18 checks from research on reward and progression, and writes a ranked finding report under `ai_docs/game-review/` (rebalance, redo, add, remove, automate, reveal), each finding with a file, a line and a test; names `incremental-game-design` and `game-juice` |
 | `root-cause-auditor` | `patch-around-audit`: finds sites where code was patched around a stale comment, test or core flaw; judges each (live invariant, stale comment, patched-around core, superseded intent); writes a report under `ai_docs/reviews/` with the decisions it needs first; fixes 1 site per commit when the task says so. Also `debug` and `tdd` for the fix |
+| `debugger` | `debug`, `tdd` and `code-standard`: fixes 1 failure with an unknown cause: reproduces it, finds the cause, writes the failing test, then makes the smallest fix. A worker queues its task with `horch ledger debug "<title>" --evidence <file>` and continues its own task |
 | `refactor-guru` | `change-impact-map`, `characterization-tests`, `seams-and-dependency-breaking` and `safe-swap` (own text): maps every use case and effect, pins the present behavior with tests, breaks the dependencies that block a test, then changes or replaces the code with every pin green; leaves an impact map, a coverage table and a debt list. Also `tdd` and `mutation-testing` |
 | `frontend-developer`, `opus-domain`, `opus`, `codex-sol`, `codex-reviewer` | name `codebase-design` under `available_skills` |
 | `qa-engineer`, `frontend-developer` | name `ui-prop-tester` under `available_skills`: seeded random walks over a web page (Chromium) or a terminal program (pseudo-terminal) with temporal properties checked after every step; each failure has a trace to read, replay and shrink. The skill's launcher finds or builds the `ui-prop-tester` binary (`crates/ui-prop-tester`) |
+| `qa-engineer` | names `skill-comply` under `available_skills`: runs a sandboxed subject at 3 levels of prompt support, scores the steps of a skill, a rule file or an agent definition, and writes the next record in `eval-results/`. It compares 2 versions step by step, because the overall score cannot confirm a small gain |
 
 ### Blender and the Unreal team
 
@@ -395,8 +401,8 @@ Claude with no fallback, needs `blender` (`requires: [blender]`) and sets
   exists.
 - The plan gate (`check_timeline.py`), the audio gate (`check_audio.py`) and
   the render gate (`qa_video.py`) are scripts with numeric rules. 8 of the 16
-  skills ship scripts, so `skills_catalog.rs` lists them in
-  `EXEMPT_FROM_TEXT_ONLY`.
+  skills ship scripts, so each has a file in
+  `crates/horch-core/tests/skills_catalog/not_text_only/`.
 - Scripts use the Python standard library, Node built-ins, `ffmpeg` and
   `ffprobe` only. They install nothing and download nothing.
 - `video-critic` never edits project files. Each review round is a new
@@ -465,8 +471,8 @@ fallbacks are in "The DDD team" of
   `ddd-balance` is own text; the others are adapted from
   `MattMakes/skill-marketplace`.
 - The bundle exemptions name `ddd-orchestrate` and the DDD skills only:
-  `budget_exempt` reasons in `skills/copied.json`, `ddd-orchestrate` in
-  `EXEMPT_FROM_TEXT_ONLY`, and the `elkjs` licence path in
+  `budget_exempt` reasons in `skills/copied.json`, the text-only
+  exemption `not_text_only/ddd-orchestrate.txt`, and the `elkjs` licence path in
   `ALLOWED_LICENCE_FILES`
   ([ADR 0260](adr/0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md)).
 - The copied `.mjs` files have a complexity ratchet in

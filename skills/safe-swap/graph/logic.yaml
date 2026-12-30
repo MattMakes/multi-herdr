@@ -1,6 +1,6 @@
 schema_version: 1
 skill: safe-swap
-source_digest: "sha256:4465d2640b432228545e82f79ca094faa3695384e7cf6edd1a030f7673343835"
+source_digest: "sha256:cb6431f3f0b480e7e90f9c993a3683da1620d184ba6d643a6c916a8ce2929d99"
 kind: procedure
 category: general
 intent: >-
@@ -12,6 +12,10 @@ intent: >-
   delete temporary items with a no-caller proof, and handle stored formats and
   public API with expand, migrate, contract.
 triggers:
+  - phrase: "strangler fig"
+    when: "new code replaces old code in steps"
+    depth: 1
+    source: {file: references/replace-implementation.md}
   - phrase: "add behavior to legacy code"
     when: "a feature must go into code that has no tests or cannot be tested now"
     depth: 0
@@ -92,7 +96,7 @@ scenes:
     steps:
       - id: commit-single-kind
         when: "a plan step is done"
-        do: "Build, run the tests, read the whole diff and commit; split a diff that mixes structure and behavior."
+        do: "Build, run the tests, print the whole diff with git diff and read it, then commit the step alone before the next one; split a diff that mixes structure and behavior."
         check: "each commit is structure only or behavior only"
         needs: [choose-mode]
         source: {file: SKILL.md, section: Procedure}
@@ -114,8 +118,8 @@ scenes:
         source: {file: references/long-method.md}
       - id: replace-behind-switch
         when: "the mode is c"
-        do: "Add an abstraction under the tests, move callers to it, build the new implementation with tdd, add 1 switch old by default, and keep the old path as rollback."
-        check: "each step builds and passes the tests with the switch in both positions"
+        do: "Add an abstraction under the tests and move callers to it (for 1 function, its signature is the abstraction), run the characterization cases on the new name and see them fail, write the new implementation beside the old one, then cut over with 1 switch old by default and keep the old path as rollback. For 1 function with no deployment, the switch is the commit that makes the old name call the new code."
+        check: "each step builds and passes the tests, with the switch in both positions if there is one"
         needs: [choose-mode]
         optional: true
         report_skip_reason: true
@@ -155,16 +159,16 @@ scenes:
     steps:
       - id: delete-temporary
         when: "the done rule passes"
-        do: "Delete the old path, the switch, sensing variables, prefixed names and temporary tests, and prove no caller is left."
-        check: "each temporary item has a no-caller proof or a debt reason"
+        do: "Search the whole tree, with tests and config, for each name that will go, keep the output as the no-caller proof, then delete the old path, the switch, sensing variables, prefixed names and temporary tests, or the dead code that the task names; code that only tests call goes away with its tests, and a suppression goes away with the dead code it hides."
+        check: "each deleted item has a no-caller proof, the build and the remaining tests pass, and each kept item has a reason"
         needs: [done-rule]
-        source: {file: references/cutover-and-cleanup.md}
+        source: {file: SKILL.md, section: Procedure}
       - id: write-swap-log
         when: "cleanup is done"
-        do: "Write swap-log.md with start commit, mode, steps, call sites, differences, temporary items, debt left and the characterization test result."
-        check: "swap-log.md has each section of the template"
+        do: "Write swap-log.md, also for a small swap, with start commit, mode, steps, call sites, differences, temporary items, debt left and the characterization test result."
+        check: "swap-log.md names the start commit and has a row for each commit since then"
         needs: [delete-temporary]
-        source: {file: SKILL.md, section: Output}
+        source: {file: SKILL.md, section: [Procedure, Output]}
   - id: behavior-changed
     type: RECOVER
     goal: "Stop when a characterization test must change."

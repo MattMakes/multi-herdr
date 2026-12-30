@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use horch_core::execution::SessionMode;
 use horch_core::prompts;
-use horch_core::roster::Roster;
+use horch_core::roster::{Roster, Teammate};
 
 fn golden_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -79,9 +79,42 @@ fn every_worker_briefing_matches_its_golden() {
                 SessionMode::Resume("s-1".parse().unwrap()),
             ),
         ] {
-            let got = prompts::worker_prompt(&r, t, "r-1", task, &session).unwrap();
+            let got = crate::common::worker_prompt(&r, t, "r-1", task, &session).unwrap();
             assert_matches_golden(&r, &format!("worker-{name}-{label}"), &got);
         }
+    }
+}
+
+fn writes_with_no_edit_tool(teammate: &Teammate) -> bool {
+    let denies = |tool: &str| teammate.disallowed_tools.iter().any(|name| name == tool);
+    denies("Edit") && !denies("Write")
+}
+
+fn unwrapped_worker_brief(r: &Roster, teammate: &Teammate) -> String {
+    let session = SessionMode::Fresh(None);
+    let brief = crate::common::worker_prompt(r, teammate, "r-1", "a task", &session).unwrap();
+    brief.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn a_teammate_with_no_edit_tool_is_told_to_change_its_file_with_write() {
+    let r = roster();
+    let told = "When your role has no Edit tool, write your own file again with the Write tool.";
+    let writers: Vec<&Teammate> = r
+        .names()
+        .into_iter()
+        .map(|name| r.require(name).unwrap())
+        .filter(|teammate| writes_with_no_edit_tool(teammate))
+        .collect();
+    assert!(!writers.is_empty());
+    for teammate in writers {
+        let brief = unwrapped_worker_brief(&r, teammate);
+        assert!(brief.contains(told), "{}", teammate.name);
+        assert!(
+            brief.contains("Run git commit as its own command."),
+            "{}",
+            teammate.name
+        );
     }
 }
 
@@ -121,6 +154,7 @@ fn execpolicy_blocks_are_unchanged() {
     const SKILLS_READ: &str = "read a catalog skill that the bundle does not hold";
     const SKILLS_SEARCH: &str = "find the skills and teammates that match a task text";
     const SKILLS_PATH: &str = "print a stable path to a bundled skill or its script";
+    const CONTEXT: &str = "report the context size of the fleet's sessions";
     let r = roster();
     let ledger: Vec<(String, &str)> = r
         .exec_rules()
@@ -136,6 +170,8 @@ fn execpolicy_blocks_are_unchanged() {
         ("status", "allow"),
         ("show", "allow"),
         ("steps", "allow"),
+        ("debug", "allow"),
+        ("pr-note", "allow"),
         ("finish", "allow"),
         ("done", "allow"),
         ("handoff", "allow"),
@@ -178,6 +214,15 @@ fn execpolicy_blocks_are_unchanged() {
             );
             continue;
         }
+        if rule.justification == CONTEXT {
+            assert_eq!(
+                prompts::codex_rule_block(rule),
+                "prefix_rule(\n    pattern = [\"horch\", \"context\"],\n    \
+                 decision = \"allow\",\n    justification = \"herdr-fleet: {CONTEXT}\",\n)\n"
+                    .replace("{CONTEXT}", CONTEXT)
+            );
+            continue;
+        }
         let name = format!("execpolicy-{}", rule.justification.replace(' ', "-"));
         assert_eq!(
             prompts::codex_rule_block(rule),
@@ -185,7 +230,7 @@ fn execpolicy_blocks_are_unchanged() {
             "{name} drifted"
         );
     }
-    assert_eq!(r.exec_rules().len(), 6 + want.len());
+    assert_eq!(r.exec_rules().len(), 7 + want.len());
 }
 
 #[test]
@@ -237,7 +282,7 @@ fn orchestrator_briefings() -> Vec<(&'static str, String)> {
 fn worker_briefing(name: &str, role: &str) -> String {
     let r = roster();
     let t = r.require(name).unwrap();
-    prompts::worker_prompt(&r, t, role, "Do the task", &SessionMode::Fresh(None)).unwrap()
+    crate::common::worker_prompt(&r, t, role, "Do the task", &SessionMode::Fresh(None)).unwrap()
 }
 
 #[test]
@@ -400,6 +445,22 @@ fn a_briefing_without_the_compaction_part_gets_the_broker_block_at_its_end() {
         got,
         format!("Do the task.\n\n{}\n", BROKER_BLOCK.trim_end())
     );
+}
+
+#[test]
+fn a_pane_without_a_ledger_task_is_told_that_git_is_read_only_and_to_commit_nothing() {
+    let got = prompts::with_read_only_git_block("Do the task.\n");
+
+    let block = "\
+== Git in this pane ==
+This pane has a sandbox, and .git is read-only in it. Each git command that
+writes fails: add, commit, rebase, merge, switch, branch, stash, worktree.
+git status, git diff and git log work. This pane has no ledger task, so horch
+makes no worktree and no commit for it. The rules here replace the text above
+about git writes and worktrees.
+- Leave the changed files in place. Name them in the summary of horch done.
+";
+    assert_eq!(got, format!("Do the task.\n\n{block}"));
 }
 
 #[test]

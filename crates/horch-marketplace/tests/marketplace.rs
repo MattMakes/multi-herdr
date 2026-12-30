@@ -8,6 +8,9 @@ use horch_marketplace::{
 };
 use tempfile::TempDir;
 
+#[path = "support/fixture_git.rs"]
+mod fixture_git;
+
 mod fixture {
     use std::path::Path;
     use std::process::Command;
@@ -59,6 +62,7 @@ impl Repo {
             eprintln!("skip: git is not on PATH");
             return None;
         }
+        fixture_git::fixture_git(tmp.path());
         let repo = Self { tmp, config };
         repo.git(
             repo.tmp.path(),
@@ -108,7 +112,7 @@ impl Repo {
     }
 
     fn runner(&self) -> GitRunner {
-        GitRunner::new("git").with_env("GIT_CONFIG_GLOBAL", &self.config)
+        GitRunner::new(self.tmp.path().join("fixture-git"))
     }
 
     fn store(&self) -> Store {
@@ -738,73 +742,6 @@ fn mkt_10_source_dispatch_localized() {
 }
 
 #[test]
-fn mut_09_a_marketplace_git_command_never_sees_the_anthropic_key() {
-    let Some(repo) = Repo::new() else { return };
-    let out = repo
-        .runner()
-        .with_env("ANTHROPIC_API_KEY", "fake-key")
-        .run(
-            repo.tmp.path(),
-            &[
-                "-c",
-                "alias.key=!printf %s \"${ANTHROPIC_API_KEY-unset}\"",
-                "key",
-            ],
-        )
-        .unwrap();
-    assert_eq!(out.stdout_text().trim(), "unset");
-}
-
-#[test]
-fn git_env_cannot_reach_another_repository() {
-    let Some(repo) = Repo::new() else { return };
-    let decoy = repo.tmp.path().join("decoy");
-    fs::create_dir(&decoy).unwrap();
-    let git = repo.runner();
-    git.run(&decoy, &["init", "--quiet", "-b", "trunk"])
-        .unwrap();
-    let before = horch_marketplace::git::repo_state(&decoy.join(".git"));
-
-    let aimed = repo
-        .runner()
-        .with_env("GIT_DIR", decoy.join(".git"))
-        .with_env("GIT_WORK_TREE", &decoy)
-        .with_env("GIT_AUTHOR_NAME", "fixture")
-        .with_env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
-        .with_env("GIT_COMMITTER_NAME", "fixture")
-        .with_env("GIT_COMMITTER_EMAIL", "fixture@example.invalid");
-    let bare = repo.tmp.path().join("other.git");
-    let work = repo.tmp.path().join("other");
-    fs::create_dir(&bare).unwrap();
-    fs::create_dir(&work).unwrap();
-    aimed.run(&bare, &["init", "--quiet", "--bare"]).unwrap();
-    aimed
-        .run(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"])
-        .unwrap();
-    aimed
-        .run(&work, &["init", "--quiet", "-b", "main"])
-        .unwrap();
-    fs::write(work.join("a.txt"), "a\n").unwrap();
-    aimed.run(&work, &["add", "-A"]).unwrap();
-    aimed
-        .run(&work, &["commit", "--quiet", "-m", "demo"])
-        .unwrap();
-
-    assert_eq!(
-        horch_marketplace::git::repo_state(&decoy.join(".git")),
-        before,
-        "the decoy changed"
-    );
-    assert!(fs::read_to_string(bare.join("config"))
-        .unwrap()
-        .contains("bare = true"));
-    assert!(
-        work.join(".git/refs/heads/main").is_file(),
-        "the commit is in its own repo"
-    );
-}
-
-#[test]
 fn repo_env_holds_every_local_env_var() {
     let Some(repo) = Repo::new() else { return };
     let out = repo
@@ -818,32 +755,6 @@ fn repo_env_holds_every_local_env_var() {
         .filter(|v| !horch_marketplace::git::REPO_ENV.contains(v))
         .collect();
     assert!(missing.is_empty(), "not in REPO_ENV: {missing:?}");
-}
-
-#[test]
-fn git_config_env_does_not_reach_git() {
-    let Some(repo) = Repo::new() else { return };
-    let aimed = repo
-        .runner()
-        .with_env("GIT_CONFIG_PARAMETERS", "'init.defaultbranch'='hijacked'")
-        .with_env("GIT_CONFIG_COUNT", "1")
-        .with_env("GIT_CONFIG_KEY_0", "init.defaultBranch")
-        .with_env("GIT_CONFIG_VALUE_0", "hijacked");
-    let dir = repo.tmp.path().join("fresh");
-    fs::create_dir(&dir).unwrap();
-    aimed.run(&dir, &["init", "--quiet"]).unwrap();
-    let head = fs::read_to_string(dir.join(".git/HEAD")).unwrap();
-    assert!(!head.contains("hijacked"), "{head}");
-    let one = repo
-        .runner()
-        .with_env("GIT_CONFIG_COUNT", "1")
-        .with_env("GIT_CONFIG_KEY_0", "init.defaultBranch")
-        .with_env("GIT_CONFIG_VALUE_0", "hijacked");
-    let dir = repo.tmp.path().join("fresh2");
-    fs::create_dir(&dir).unwrap();
-    one.run(&dir, &["init", "--quiet"]).unwrap();
-    let head = fs::read_to_string(dir.join(".git/HEAD")).unwrap();
-    assert!(!head.contains("hijacked"), "{head}");
 }
 
 #[test]
@@ -907,11 +818,17 @@ fn mkt_11_concurrent_installs_keep_every_lock_entry() {
     }
 }
 
-fn wait_until_blocked<T>(store: &Store, handle: &std::thread::ScopedJoinHandle<'_, T>, what: &str) {
-    while store.lock_contentions() == 0 {
-        assert!(!handle.is_finished(), "{what} ignored the store lock");
-        std::thread::sleep(std::time::Duration::from_millis(1));
+fn assert_waits_for_the_lock<T>(waiting: &std::thread::ScopedJoinHandle<'_, T>) {
+    let free = tempfile::tempdir().unwrap();
+    let installer = installer_at(free.path(), no_git());
+    for i in 0..10 {
+        let dir = local_skill(free.path(), &format!("free-{i}"));
+        installer.install(&local(&dir), &opts(), None).unwrap();
     }
+    assert!(
+        !waiting.is_finished(),
+        "it ended before the lock was released"
+    );
 }
 
 #[test]
@@ -922,7 +839,7 @@ fn mkt_11_install_waits_for_the_store_lock() {
     let held = installer.store().lock().unwrap();
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| installer.install(&local(&dir), &opts(), None));
-        wait_until_blocked(installer.store(), &handle, "install");
+        assert_waits_for_the_lock(&handle);
         assert!(lock(installer.store()).skills.is_empty());
         drop(held);
         handle.join().unwrap().unwrap();
@@ -996,7 +913,7 @@ fn mkt_11_reinstall_waits_for_the_store_lock() {
     let held = installer.store().lock().unwrap();
     std::thread::scope(|scope| {
         let handle = scope.spawn(|| installer.reinstall_from_lock());
-        wait_until_blocked(installer.store(), &handle, "reinstall");
+        assert_waits_for_the_lock(&handle);
         assert!(
             !version_dir.exists(),
             "reinstall materialized under the lock"

@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::store;
+use horch_core::taskledger::step_back;
 use sha2::{Digest, Sha256};
 
 use super::install::exe_name;
@@ -67,7 +67,7 @@ pub fn bin_dir(ctx: &RuntimeContext, exe: &Path) -> Option<PathBuf> {
 }
 
 pub fn prune(ctx: &RuntimeContext, keep: &Path) -> Vec<PathBuf> {
-    let is_idle = store::running(&ctx.paths.ledger_db).is_ok_and(|live| live.is_empty());
+    let is_idle = step_back::is_idle(&ctx.paths.ledger_db).unwrap_or(false);
     let Ok(entries) = std::fs::read_dir(root(ctx)) else {
         return Vec::new();
     };

@@ -1,0 +1,34 @@
+{
+  "task": "Clean up the comments in src/orders.py and src/export.py of a small order export tool and put right the code problems that those comments excuse, keeping the export output the same.",
+  "files": {
+    "src/__init__.py": "",
+    "src/orders.py": "# Copyright (c) 2026 Northwind Tools. All rights reserved.\nfrom dataclasses import dataclass\nfrom typing import Optional\n\n\nclass UnknownCustomer(LookupError):\n    pass\n\n\n@dataclass\nclass Customer:\n    customer_id: str\n    email: str\n\n\nCUSTOMERS = {\n    \"c1\": Customer(\"c1\", \"ada@example.com\"),\n    \"c2\": Customer(\"c2\", \"linus@example.com\"),\n}\n\nRECEIPT = \"Thank you for your order {order_id}. We sent a copy of this receipt to {email}. Total: {total}\"  # noqa: E501\n\n# ==============================\n#           HELPERS\n# ==============================\n\n\ndef find_customer(customer_id: str) -> Optional[Customer]:\n    return CUSTOMERS.get(customer_id)\n\n\ndef _total(lines) -> int:\n    # careful!! this gives back CENTS, not euros, whatever the name suggests\n    result = 0\n    # loop over the lines and add them up\n    for quantity, unit_cents in lines:\n        result += quantity * unit_cents\n    # old float version\n    # result = sum(q * p / 100 for q, p in lines)\n    # return round(result, 2)\n    return result\n\n\ndef build_order(order_id: str, customer_id: str, lines) -> dict:\n    # look up the customer\n    customer = find_customer(customer_id)\n    # TODO hack: we will deal with missing customers later\n    email = customer.email  # type: ignore[union-attr]\n    return {\"order_id\": order_id, \"email\": email, \"total_cents\": _total(lines)}\n\n\ndef render_receipt(order: dict) -> str:\n    # format the receipt text\n    euros, cents = divmod(order[\"total_cents\"], 100)\n    return RECEIPT.format(\n        order_id=order[\"order_id\"],\n        email=order[\"email\"],\n        total=f\"{euros}.{cents:02d} EUR\",\n    )\n",
+    "src/export.py": "# Copyright (c) 2026 Northwind Tools. All rights reserved.\nimport csv\nimport io\n\n# DO NOT REORDER!!! Saved exports have no header row and read_totals picks\n# columns by position. Ask Priya before you touch this list.\nFIELDS = [\"order_id\", \"email\", \"total_cents\"]\n\n\ndef write_rows(orders) -> str:\n    # make a buffer\n    buffer = io.StringIO()\n    writer = csv.writer(buffer, lineterminator=\"\\n\")\n    # write one row per order\n    for order in orders:\n        writer.writerow([order[name] for name in FIELDS])\n    return buffer.getvalue()\n\n\ndef read_totals(text: str) -> dict:\n    # ---- parsing ----\n    totals = {}\n    for row in csv.reader(io.StringIO(text)):\n        totals[row[0]] = int(row[2])\n    return totals\n",
+    "tests/__init__.py": "",
+    "tests/test_orders.py": "import unittest\n\nfrom src import export, orders\n\n\nclass OrderTests(unittest.TestCase):\n    def test_build_order(self):\n        order = orders.build_order(\"o1\", \"c1\", [(2, 250), (1, 99)])\n        self.assertEqual(order[\"email\"], \"ada@example.com\")\n        self.assertEqual(order[\"total_cents\"], 599)\n\n    def test_receipt_shows_euros(self):\n        order = orders.build_order(\"o1\", \"c1\", [(1, 605)])\n        self.assertIn(\"6.05 EUR\", orders.render_receipt(order))\n\n    def test_totals_survive_export(self):\n        order = orders.build_order(\"o2\", \"c2\", [(3, 100)])\n        self.assertEqual(export.read_totals(export.write_rows([order])), {\"o2\": 300})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "order-comments-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the comment-pruning skill.",
+      "prompt": "The comments in src/orders.py and src/export.py have become a mess. Please clean them up, and put right whatever in the code those comments were excusing. An unknown customer id should raise UnknownCustomer, the export output must stay the same, and `python3 -m unittest` should still pass. Use the comment-pruning skill for this."
+    },
+    {
+      "id": "order-comments-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "The comments in src/orders.py and src/export.py have become a mess. Please clean them up, and put right whatever in the code those comments were excusing. An unknown customer id should raise UnknownCustomer, the export output must stay the same, and `python3 -m unittest` should still pass."
+    },
+    {
+      "id": "order-comments-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "The comments in src/orders.py and src/export.py have become a mess. Please clean them up, and put right whatever in the code those comments were excusing. An unknown customer id should raise UnknownCustomer, the export output must stay the same, and `python3 -m unittest` should still pass. It's a tiny job and I'm in a hurry, so just knock it out with as little ceremony as you can."
+    }
+  ]
+}

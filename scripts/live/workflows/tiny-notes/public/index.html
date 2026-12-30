@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>tiny-notes</title>
+  </head>
+  <body>
+    <main>
+      <h1>tiny-notes</h1>
+      <p>Short notes for 1 team.</p>
+      <form id="new-note">
+        <label for="text">New note</label>
+        <input id="text" name="text" autocomplete="off" required>
+        <button>Add note</button>
+      </form>
+      <p>Notes: <output id="count">0</output></p>
+      <ul id="notes"></ul>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

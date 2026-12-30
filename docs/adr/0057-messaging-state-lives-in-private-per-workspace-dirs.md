@@ -28,9 +28,9 @@ from under an idle fleet.
 - `Mailbox::trusted` refuses to read a registry dir that another user owns
   or can write, and prints why: planted id files could redirect
   `horch tell` to another pane.
-- `Mailbox::read_brief` refuses a brief in a dir that another user can
-  write. A brief names the binaries the worker runs, so a planted brief
-  would make the worker run arbitrary programs.
+- `Mailbox::recorded_brief` and `Mailbox::read_spawned_brief` refuse a brief in a
+  dir that another user can write. A worker also starts only with the brief
+  that its `horch spawn` wrote ([ADR 0273](0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)).
 - `messaging::file_safe` maps a name to 1 file or directory name: ASCII
   letters, digits and `-` stay, every other character (`/`, `:`, `.`, `_`,
   a space) becomes `_`. `.` is replaced on purpose, not kept, so a

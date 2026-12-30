@@ -13,17 +13,24 @@ use horch_core::{clock, fsx};
 use serde::{Deserialize, Serialize};
 
 use self::http::{Conn, Method, Next, Request};
+use self::key_socket::KeySocket;
+use self::security::PageLock;
+use self::workflows::PartSearch;
 use super::collector::Live;
+
+pub use self::key_socket::write_link;
 
 mod agents;
 mod api;
 mod assets;
 pub(crate) mod http;
+mod key_socket;
 mod runs;
 mod runs_file;
 pub(crate) mod security;
 mod snapshot;
 mod sse;
+mod workflows;
 mod writes;
 
 const SERVER_FILE: &str = "server.json";
@@ -41,16 +48,17 @@ pub struct ServerInfo {
     pub port: u16,
     pub pid: u32,
     pub pid_start: Option<u64>,
-    pub token: String,
     pub started_at: String,
 }
 
 pub struct Ctx {
     pub live: Live,
     pub info: ServerInfo,
+    pub lock: PageLock,
     pub state_root: PathBuf,
     pub started: Instant,
     pub runtime: RuntimeContext,
+    pub part_search: PartSearch,
 }
 
 pub struct Reply {
@@ -88,6 +96,7 @@ pub struct Server {
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
     file: PathBuf,
+    _key_socket: Option<KeySocket>,
     url: String,
 }
 
@@ -116,19 +125,35 @@ pub fn start(ctx: &RuntimeContext, live: Live) -> Option<Server> {
 }
 
 fn start_with(ctx: &RuntimeContext, live: Live, idle: Duration) -> Option<Server> {
-    let file = server_file(&ctx.paths.state_root);
-    match try_start(ctx, live, &file, idle) {
+    match try_start(ctx, live, idle) {
         Ok(server) => Some(server),
         Err(e) => {
             eprintln!("horch: warning: telemetry HTTP server did not start: {e:#}");
-            let _ = std::fs::remove_file(&file);
+            let _ = std::fs::remove_file(server_file(&ctx.paths.state_root));
             None
         }
     }
 }
 
-fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> Result<Server> {
-    let ports = candidates(ctx.settings.telemetry_port, previous_port(file));
+fn write_private(file: &Path, value: &impl Serialize) -> Result<()> {
+    let text = serde_json::to_string_pretty(value)?;
+    fsx::write_atomic(file, text.as_bytes(), 0o600)
+        .with_context(|| format!("writing {}", file.display()))
+}
+
+fn serve_keys(ctx: &Arc<Ctx>) -> Option<KeySocket> {
+    match key_socket::serve(Arc::clone(ctx)) {
+        Ok(socket) => Some(socket),
+        Err(e) => {
+            eprintln!("horch: warning: the telemetry page only reads: {e:#}");
+            None
+        }
+    }
+}
+
+fn try_start(ctx: &RuntimeContext, live: Live, idle: Duration) -> Result<Server> {
+    let file = server_file(&ctx.paths.state_root);
+    let ports = candidates(ctx.settings.telemetry_port, previous_port(&file));
     let (listener, port) = bind(&ports)?;
     let me = lock::this_process(&clock::now_stamp(), ctx);
     let info = ServerInfo {
@@ -138,19 +163,19 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> R
         port,
         pid: me.pid,
         pid_start: me.pid_start,
-        token: horch_core::mint_uuid().replace('-', ""),
         started_at: me.started_at,
     };
-    let text = serde_json::to_string_pretty(&info)?;
-    fsx::write_atomic(file, text.as_bytes(), 0o600)
-        .with_context(|| format!("writing {}", file.display()))?;
     let ctx = Arc::new(Ctx {
         live,
         info,
+        lock: PageLock::new(),
         state_root: ctx.paths.state_root.clone(),
         started: Instant::now(),
         runtime: ctx.clone(),
+        part_search: PartSearch::default(),
     });
+    let key_socket = serve_keys(&ctx);
+    write_private(&file, &ctx.info)?;
     let stop = Arc::new(AtomicBool::new(false));
     let url = ctx.info.url.clone();
     let accept = {
@@ -163,7 +188,8 @@ fn try_start(ctx: &RuntimeContext, live: Live, file: &Path, idle: Duration) -> R
     Ok(Server {
         accept: Some(accept),
         stop,
-        file: file.to_path_buf(),
+        file,
+        _key_socket: key_socket,
         url,
     })
 }
@@ -298,6 +324,8 @@ fn get(ctx: &Arc<Ctx>, request: Request<'_>, path: &str, query: &str) {
         agents::list(ctx)
     } else if runs::is_runs_path(path) {
         runs::get(ctx, path, query)
+    } else if let Some(reply) = workflows::get(ctx, path, query) {
+        reply
     } else if let Some(asset) = path.strip_prefix("/assets/") {
         assets::reply(asset)
     } else if let Some(route) = path.strip_prefix("/api/") {
@@ -312,14 +340,17 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
     if runs::is_runs_path(path) {
         return respond(request, runs::refuse_write());
     }
-    let body = match security::read_post(&mut request, &ctx.info) {
+    let body = match security::read_post(&mut request, path, ctx.info.port, &ctx.lock) {
         Ok(body) => body,
         Err(reply) => return respond(request, reply),
     };
     let reply = match path {
+        security::UNLOCK_PATH => ctx.lock.unlock(&body),
         "/api/quota/override" => writes::quota_override(ctx, &body),
         "/api/refresh" => writes::refresh(ctx, &body),
         "/api/focus" => agents::focus(ctx, &body),
+        "/api/workflows/save" => workflows::save(ctx, &body),
+        "/api/workflows/delete" => workflows::delete(ctx, &body),
         _ => Reply::not_found(),
     };
     respond(request, reply)

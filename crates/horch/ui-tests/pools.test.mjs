@@ -322,6 +322,39 @@ test('the history table drops manual entries of an unselected pool', () => {
   assert.doesNotMatch(table, /Mark exhausted/);
 });
 
+const minutesAgo = minutes => new Date(NOW - minutes * 60000).toISOString();
+const manyRefusals = count => Array.from({ length: count }, (_, i) => refusal(minutesAgo(i), 'claude'));
+
+function historyOf(refusals, expanded = []) {
+  const { ctx } = fakeContext();
+  ctx.state = { ...ctx.state, expanded };
+  return pools.render({ ...DATA, refusals }, ctx).split('Override and refusal history')[1];
+}
+
+const refusedCount = table => table.match(/<td>Refused<\/td>/g).length;
+
+test('a history of more than 30 rows says how many it shows and offers all of them', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 40 });
+  assert.match(table, /Showing 30 of 42 rows <button class="text-button" data-expand="quota-history">Show all 42<\/button>/);
+});
+
+test('an expanded history shows every row and no note', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 40 }, ['quota-history']);
+  assert.equal(refusedCount(table), 40);
+  assert.doesNotMatch(table, /Showing|are loaded/);
+});
+
+test('a history with more refusals than the server sends says that older ones are not loaded', () => {
+  const table = historyOf({ rows: manyRefusals(40), total: 1203 });
+  assert.match(table, /Only the newest 40 of 1203 refusals are loaded\./);
+});
+
+test('the refusal route asks for as many rows as the server sends', async () => {
+  const { ctx, log } = fakeContext();
+  await pools.load(ctx, SIGNAL);
+  assert.equal(paramsOf(log, 'invocations').limit, 1000);
+});
+
 test('every value is escaped', () => {
   const hostile = { [HOSTILE]: { state: HOSTILE, windows: [{ ...window5h, name: HOSTILE, scope_model: HOSTILE }], reason: HOSTILE } };
   assertClean(renderPools({ pools: hostile }));
@@ -338,6 +371,18 @@ test('Set usage opens a modal with an equal slider and number for each window', 
   }
   assert.match(html, /maxlength="240"/);
   assert.doesNotMatch(html, /name="window"/);
+});
+
+const stepAndValue = markup => [...markup.matchAll(/step="([^"]*)"[^>]* value="([^"]*)"/g)].map(([, step, value]) => [Number(step), Number(value)]);
+const isOffStep = ([step, value]) => Math.abs(value / step - Math.round(value / step)) > 1e-9;
+
+test('Set usage fills each percent with a value that its field accepts', () => {
+  const windows = [{ ...window5h, used: 0.333 }, { ...window7d, used: 0.0071 }];
+  const { ctx, log } = fakeContext({ pools: { claude: { state: 'ok', windows } } });
+  pools.actions.setUsage(button('claude', 'setUsage'), ctx);
+  const filled = stepAndValue(log.dialogs[0][0]);
+  assert.deepEqual(filled.map(([, value]) => value), [33.3, 33.3, 0.7, 0.7]);
+  assert.deepEqual(filled.filter(isOffStep), []);
 });
 
 test('Set usage on a keyless pool offers a window selector', () => {

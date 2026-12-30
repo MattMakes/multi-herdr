@@ -192,7 +192,7 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
     assert_eq!(none.code, 0, "{}", none.err);
     assert_eq!(
         none.out,
-        "No task for other. Run this line to close your pane:\nhorch done \"No task for other.\"\n"
+        "No task for other. Run this line to close your pane:\nhorch done 'No task for other.'\n"
     );
     let none = w.run_as(Some(&json_id), &["ledger", "claim", "--json"]);
     assert_eq!(none.code, 0, "{}", none.err);
@@ -201,7 +201,9 @@ fn claim_prints_the_line_to_send_the_ticket_and_the_project_facts() {
     assert_eq!(none["persona"], "another");
     assert_eq!(
         none["tell"],
-        format!("horch tell orchestrator \"[{json_id}] NOTE: No task for another. I exit. PID unknown.\"")
+        format!(
+            "horch tell orchestrator '[{json_id}] NOTE: No task for another. I exit. PID unknown.'"
+        )
     );
 
     let dev = new_worker("dev");

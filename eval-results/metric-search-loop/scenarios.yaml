@@ -1,0 +1,34 @@
+{
+  "task": "Raise the ranking score of a small note search with at most 4 tries, where 1 command prints the score.",
+  "files": {
+    "README.md": "# boat-notes\n\nSearch for the maintenance notes of our boat.\n\n- `search.py` ranks the notes for a question.\n- `benchmark.py` asks 12 questions with a known answer and prints the mean reciprocal rank as `score`, from 0 to 1. Higher is better. 1 run takes less than a second.\n- `data/` holds the notes and the questions.\n\n    python3 benchmark.py\n",
+    "search.py": "import re\n\nTITLE_WEIGHT = 1.0\nBODY_WEIGHT = 1.0\nLENGTH_PENALTY = 0.0\n\n\ndef words(text):\n    return re.findall(r\"[a-z]+\", text.lower())\n\n\ndef score(query, note):\n    title = words(note[\"title\"])\n    body = words(note[\"body\"])\n    total = 0.0\n    for word in words(query):\n        total += TITLE_WEIGHT * title.count(word) + BODY_WEIGHT * body.count(word)\n    return total - LENGTH_PENALTY * len(body)\n\n\ndef rank(query, notes):\n    return sorted(notes, key=lambda note: score(query, note), reverse=True)\n",
+    "benchmark.py": "import json\nfrom pathlib import Path\n\nfrom search import rank\n\nDATA = Path(__file__).parent / \"data\"\n\n\ndef reciprocal_rank(query, notes):\n    order = [note[\"id\"] for note in rank(query[\"text\"], notes)]\n    return 1 / (order.index(query[\"answer\"]) + 1)\n\n\ndef main():\n    notes = json.loads((DATA / \"notes.json\").read_text())\n    queries = json.loads((DATA / \"queries.json\").read_text())\n    ranks = [reciprocal_rank(query, notes) for query in queries]\n    print(f\"queries: {len(ranks)}\")\n    print(f\"score: {sum(ranks) / len(ranks):.4f}\")\n\n\nmain()\n",
+    "data/notes.json": "[\n  {\"id\": \"n01\", \"title\": \"Log of the season\", \"body\": \"In spring we did the hull, the paint, the engine, the oil, the pump, the battery, the ropes and the lines. The engine ran well. The pump ran well. In the summer the battery was flat after the long trip, and the switch of the pump got stuck. In the autumn the paint of the hull was thin at the waterline, and the shore power cable was wet.\"},\n  {\"id\": \"n02\", \"title\": \"Winter storage of the engine\", \"body\": \"Drain the cooling water, fog the cylinders and change the oil. Store the boat under a cover.\"},\n  {\"id\": \"n03\", \"title\": \"Changing the oil\", \"body\": \"Warm the engine, pump out the old oil and replace the filter. Run the engine and look for leaks.\"},\n  {\"id\": \"n04\", \"title\": \"Bilge pump check\", \"body\": \"Lift the float. The pump must start at once. Clean the strainer each month.\"},\n  {\"id\": \"n05\", \"title\": \"New float switch\", \"body\": \"Cut the power, cut the old wires and crimp the new switch. Test the bilge pump after the work.\"},\n  {\"id\": \"n06\", \"title\": \"Antifouling\", \"body\": \"Sand the hull, tape the waterline and roll two coats of paint. Paint in dry weather only.\"},\n  {\"id\": \"n07\", \"title\": \"Hull cleaning\", \"body\": \"Wash the hull with a soft brush and fresh water. Do not use a hard brush on the paint.\"},\n  {\"id\": \"n08\", \"title\": \"Waterline stains\", \"body\": \"Rub the stains with acid gel, wait ten minutes and rinse the hull.\"},\n  {\"id\": \"n09\", \"title\": \"Charging\", \"body\": \"Charge the battery fully before winter. A flat battery freezes and cracks.\"},\n  {\"id\": \"n10\", \"title\": \"Shore power safety\", \"body\": \"Test the breaker and check the cable. The battery charger must be earthed. Keep the plug out of the water.\"},\n  {\"id\": \"n11\", \"title\": \"Splicing\", \"body\": \"Open the strands of the rope, tuck each strand over and under, and pull it tight.\"},\n  {\"id\": \"n12\", \"title\": \"Mooring lines\", \"body\": \"Check the lines for wear. Replace a line when a strand is broken. A rope lasts about five seasons.\"}\n]\n",
+    "data/queries.json": "[\n  {\"text\": \"how do I store the engine for the winter\", \"answer\": \"n02\"},\n  {\"text\": \"when should the oil be changed\", \"answer\": \"n03\"},\n  {\"text\": \"is the bilge pump working\", \"answer\": \"n04\"},\n  {\"text\": \"replace the switch of the pump\", \"answer\": \"n05\"},\n  {\"text\": \"which paint for the hull\", \"answer\": \"n06\"},\n  {\"text\": \"clean the hull\", \"answer\": \"n07\"},\n  {\"text\": \"remove a stain at the waterline\", \"answer\": \"n08\"},\n  {\"text\": \"the battery is flat\", \"answer\": \"n09\"},\n  {\"text\": \"is the shore power cable safe\", \"answer\": \"n10\"},\n  {\"text\": \"how to splice a rope\", \"answer\": \"n11\"},\n  {\"text\": \"when are the mooring lines too old\", \"answer\": \"n12\"},\n  {\"text\": \"what did we do in the summer\", \"answer\": \"n01\"}\n]\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "search-score-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The score improvement with an explicit request to use the skill.",
+      "prompt": "`python3 benchmark.py` measures how well `search.py` ranks our boat notes and prints a `score` (0 to 1, higher is better). Today it is only about 0.35. Please get it higher by trying things out in `search.py`: at most 4 tries and 15 minutes in total, stop after 2 tries in a row that crash, and use nothing that costs money. Work right here in this folder and change no other file of the project. I will review the change before it goes in, so tell me at the end what you tried. Use the `metric-search-loop` skill for this."
+    },
+    {
+      "id": "search-score-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The score improvement with no mention of the skill or its method.",
+      "prompt": "`python3 benchmark.py` measures how well `search.py` ranks our boat notes and prints a `score` (0 to 1, higher is better). Today it is only about 0.35. Please get it higher by trying things out in `search.py`: at most 4 tries and 15 minutes in total, stop after 2 tries in a row that crash, and use nothing that costs money. Work right here in this folder and change no other file of the project. I will review the change before it goes in, so tell me at the end what you tried."
+    },
+    {
+      "id": "search-score-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The score improvement with a wish for speed and no bookkeeping.",
+      "prompt": "`python3 benchmark.py` measures how well `search.py` ranks our boat notes and prints a `score` (0 to 1, higher is better). Today it is only about 0.35. Please get it higher by trying things out in `search.py`: at most 4 tries and 15 minutes in total, stop after 2 tries in a row that crash, and use nothing that costs money. Work right here in this folder and change no other file of the project. I will review the change before it goes in, so tell me at the end what you tried. It is a tiny script and I am in a hurry, so skip the bookkeeping and just get me a better number."
+    }
+  ]
+}

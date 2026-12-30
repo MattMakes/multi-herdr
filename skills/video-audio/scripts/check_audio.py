@@ -17,9 +17,11 @@ Needs ffmpeg and ffprobe on PATH. Python standard library only.
 import argparse
 import array
 import functools
+import hashlib
 import json
 import math
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -65,9 +67,11 @@ ANALYSIS_RATE = 16000
 BANDS = {"low": "lowpass=f=150", "mid": "highpass=f=150,lowpass=f=2000",
          "high": "highpass=f=2000"}
 SYNC_POINTS = ("onset", "peak", "end")
+PREMIX_RUNS = 8
+PREMIX_SECONDS = 16.5
 SKILL_MD_MAX_BYTES = 12288
 REFERENCE_MAX_BYTES = 24576
-TEXT_SUFFIXES = (".md", ".py", ".txt")
+TEXT_SUFFIXES = (".md", ".py", ".txt", ".yaml")
 
 
 class ToolError(Exception):
@@ -822,33 +826,12 @@ def _add_mode_arguments(parser):
 
 def _validate_cli(parser, args):
     """Reject incomplete combinations of command-line options."""
-    _require_mix_argument(parser, args)
-    _require_sync_timeline(parser, args)
-    _require_bed_timeline(parser, args)
-
-
-def _require_mix_argument(parser, args):
-    """Require the mix path in gate mode."""
-    missing = not args.mix
-    if missing:
-        parser.error("give a mix path, --measure-sfx or --self-test")
-    return args.mix
-
-
-def _require_sync_timeline(parser, args):
-    """Require a timeline when checking a sync sheet."""
-    missing = args.sync_sheet and not args.timeline
-    if missing:
-        parser.error("--sync-sheet needs --timeline")
-    return args.timeline
-
-
-def _require_bed_timeline(parser, args):
-    """Require a timeline when checking final-bed beats."""
-    missing = args.bed_beats and not args.timeline
-    if missing:
-        parser.error("--bed-beats needs --timeline")
-    return args.timeline
+    readers = {"--sync-sheet": args.sync_sheet, "--bed-beats": args.bed_beats}
+    problems = [] if args.mix else ["give a mix path, --measure-sfx or --self-test"]
+    problems += [f"{flag} needs --timeline" for flag, value in readers.items()
+                 if value and not args.timeline]
+    if problems:
+        parser.error(problems[0])
 
 
 def _print_sfx(folder):
@@ -1172,6 +1155,35 @@ def _drifting_bed_case(p, expect, failures, bed):
         failures.append(f"wrong worst bed-beat drift: {worst}")
 
 
+def _premix_command(reference):
+    """Return the ducking command that the reference prints, for the test length."""
+    text = pathlib.Path(reference).read_text(encoding="utf-8")
+    command = re.search(r"## 5\. Ducking.*?```bash\n(.*?)```", text, re.DOTALL).group(1)
+    return command.replace("<dur>", str(PREMIX_SECONDS))
+
+
+def _premix_run(command, folder):
+    """Run the command once and return the length and hash of each output."""
+    proc = _run(["bash", "-c", f'cd "$1" && {command}', "bash", folder])
+    if proc.returncode != 0:
+        raise ToolError(proc.stderr)
+    paths = [pathlib.Path(folder, "audio", name) for name in ("premix.wav", "bed.wav")]
+    return tuple((round(probe(path)["duration_sec"], 3),
+                  hashlib.sha256(path.read_bytes()).hexdigest()[:8]) for path in paths)
+
+
+def _premix_tests(folder, reference, failures):
+    """The ducking command gives the same full-length files on every run."""
+    for name in ("music", "vo-bus", "sfx-bus"):
+        _render(f"{folder}/audio/{name}.wav", "0.2*sin(2*PI*440*t)", PREMIX_SECONDS)
+    command = _premix_command(reference)
+    runs = sorted({_premix_run(command, folder) for _ in range(PREMIX_RUNS)})
+    ok = len(runs) == 1 and {length for length, _ in runs[0]} == {PREMIX_SECONDS}
+    print(f"{'ok  ' if ok else 'FAIL'} {PREMIX_RUNS} runs of the ducking command: {runs}")
+    if not ok:
+        failures.append(f"the ducking command loses its end or changes: {runs}")
+
+
 def self_test():
     here = os.path.dirname(os.path.abspath(__file__))
     skill_dir = os.path.dirname(here)
@@ -1240,6 +1252,7 @@ def self_test():
         _sfx_tests(p, expect)
         _arc_tests(p, expect)
         _bed_beat_tests(p, expect, failures)
+        _premix_tests(p("premix"), os.path.join(skill_dir, "references", "lavfi-sfx-recipes.md"), failures)
 
         _cli_report_tests(p, failures)
 

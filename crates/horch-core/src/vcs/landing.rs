@@ -1,4 +1,3 @@
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -11,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::digest::sha256_bytes;
 use crate::fsx::{self, DirLock, PRIVATE_FILE};
+use crate::taskledger::git::Git;
 use crate::vcs::outside_root;
+use crate::workspace::paneshell::shell_word;
 
 const LOCK_STALE_AFTER: Duration = Duration::from_secs(60 * 60);
 const LOCK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -141,7 +142,6 @@ pub struct Landed {
 pub struct Landing {
     runner: GitRunner,
     state_root: PathBuf,
-    env: Vec<(OsString, OsString)>,
     recorded: Vec<PathBuf>,
     lock_stale_after: Duration,
     lock_timeout: Duration,
@@ -159,7 +159,6 @@ impl Landing {
         Self {
             runner: GitRunner::new(git_bin),
             state_root,
-            env: Vec::new(),
             recorded: Vec::new(),
             lock_stale_after: LOCK_STALE_AFTER,
             lock_timeout: LOCK_TIMEOUT,
@@ -169,12 +168,6 @@ impl Landing {
 
     pub fn with_recorded_worktrees(mut self, paths: Vec<PathBuf>) -> Self {
         self.recorded = paths;
-        self
-    }
-
-    pub fn with_env(mut self, key: &str, value: &str) -> Self {
-        self.runner = self.runner.with_env(key, value);
-        self.env.push((key.into(), value.into()));
         self
     }
 
@@ -211,7 +204,7 @@ impl Landing {
         self.write_unlocked(repo, &claims).with_context(|| {
             format!(
                 "the worktree and branch were kept, but the claim registry was not written; inspect with: git -C {} worktree list",
-                repo.top.display()
+                path_word(&repo.top)
             )
         })?;
         Ok(claim)
@@ -247,10 +240,12 @@ impl Landing {
         )
         .with_context(|| {
             format!(
-                "creating worktree {}. Git kept the base {base} unchanged; retry with: git -C {} worktree add -b {branch} {} {base}",
+                "creating worktree {}. Git kept the base {base} unchanged; retry with: git -C {} worktree add -b {} {} {}",
                 path.display(),
-                repo.top.display(),
-                path.display()
+                path_word(&repo.top),
+                shell_word(branch),
+                path_word(path),
+                shell_word(base)
             )
         })?;
         Ok(())
@@ -294,11 +289,12 @@ impl Landing {
             .into_iter()
             .filter_map(|(step, args)| {
                 let error = self.run(&repo.top, &args).err()?;
+                let words: Vec<String> = args.iter().map(|arg| shell_word(arg)).collect();
                 Some(format!(
                     "cleanup step {step} failed: {}. Run: git -C {} {}",
                     one_line(&error),
-                    repo.top.display(),
-                    args.join(" ")
+                    path_word(&repo.top),
+                    words.join(" ")
                 ))
             })
             .collect::<Vec<_>>();
@@ -315,7 +311,7 @@ impl Landing {
     }
 
     pub fn status(&self, claim: &Claim) -> Result<ClaimStatus> {
-        if claim.path.is_dir() {
+        if is_worktree(&claim.path) {
             self.status_of_live(claim)
         } else {
             self.status_of_removed(claim)
@@ -354,7 +350,7 @@ impl Landing {
             ahead,
             dirty: 0,
             contained,
-            exists: false,
+            exists: claim.path.is_dir(),
         })
     }
 
@@ -418,8 +414,7 @@ impl Landing {
 
     fn reopen_reason(&self, claim: &Claim) -> Result<Option<String>> {
         let dir = &claim.path;
-        let top = PathBuf::from(self.text(dir, &["rev-parse", "--show-toplevel"])?);
-        if top.canonicalize()? != dir.canonicalize()? {
+        if !is_worktree(dir) {
             return Ok(None);
         }
         let dirty = self.dirty_entries(dir)?;
@@ -606,7 +601,7 @@ impl Landing {
 
     fn only_base_checkout(&self, repo: &Repo, claim: &Claim) -> Result<Option<PathBuf>> {
         let base_checkouts = self
-            .worktrees(&repo.top)?
+            .checkouts(repo)?
             .into_iter()
             .filter(|worktree| worktree.branch.as_deref() == Some(claim.base.as_str()))
             .map(|worktree| worktree.path)
@@ -624,6 +619,15 @@ impl Landing {
             );
         }
         Ok(base_checkouts.into_iter().next())
+    }
+
+    fn checkouts(&self, repo: &Repo) -> Result<Vec<Worktree>> {
+        let mut listed = self.worktrees(&repo.top)?;
+        let is_top_listed = listed.iter().any(|worktree| worktree.path == repo.top);
+        if let Some(main) = listed.first_mut().filter(|_| !is_top_listed) {
+            main.path.clone_from(&repo.top);
+        }
+        Ok(listed)
     }
 
     fn abort_rebase(&self, claim: &Claim, old_branch: &str, rebase: &GitOutput) -> anyhow::Error {
@@ -743,13 +747,10 @@ impl Landing {
     }
 
     fn repo(&self, dir: &Path) -> Result<Repo> {
-        let top = self
-            .worktrees(dir)?
-            .into_iter()
-            .next()
-            .map(|worktree| worktree.path)
-            .ok_or_else(|| anyhow!("git worktree list returned no main worktree"))?;
-        let common = top.join(self.text(&top, &["rev-parse", "--git-common-dir"])?);
+        let common = dir.join(self.text(dir, &["rev-parse", "--git-common-dir"])?);
+        let top = Git::new(self.runner.bin())
+            .main_root(dir)
+            .ok_or_else(|| anyhow!("git names no main worktree for {}", dir.display()))?;
         let common = common
             .canonicalize()
             .with_context(|| format!("canonicalizing git common dir {}", common.display()))?;
@@ -867,9 +868,6 @@ impl Landing {
             .arg(command)
             .current_dir(dir)
             .stdin(Stdio::null());
-        for (key, value) in &self.env {
-            child.env(key, value);
-        }
         crate::runtime::process::scrub_child_env(&mut child);
         child
             .status()
@@ -915,19 +913,18 @@ fn select_open(claims: &[Claim], role: &str, name: Option<&str>) -> Result<usize
     ))
 }
 
+fn path_word(path: &Path) -> String {
+    shell_word(&path.to_string_lossy())
+}
+
 fn hand_land_hint(claim: &Claim, repo: &Repo) -> String {
     format!(
-        "Kept branch {} and worktree when they still exist. Continue by hand:\ngit -C {} status\ngit -C {} rebase {}\ngit -C {} merge --ff-only {}\ngit -C {} worktree remove {}\ngit -C {} branch -d {}",
-        claim.branch,
-        claim.path.display(),
-        claim.path.display(),
-        claim.base,
-        repo.top.display(),
-        claim.branch,
-        repo.top.display(),
-        claim.path.display(),
-        repo.top.display(),
-        claim.branch
+        "Kept branch {name} and worktree when they still exist. Continue by hand:\ngit -C {path} status\ngit -C {path} rebase {base}\ngit -C {top} merge --ff-only {branch}\ngit -C {top} worktree remove {path}\ngit -C {top} branch -d {branch}",
+        name = claim.branch,
+        path = path_word(&claim.path),
+        base = shell_word(&claim.base),
+        top = path_word(&repo.top),
+        branch = shell_word(&claim.branch),
     )
 }
 
@@ -1015,6 +1012,10 @@ fn path_text(path: &Path) -> Result<&str> {
         .with_context(|| format!("path {} is not valid UTF-8", path.display()))
 }
 
+fn is_worktree(folder: &Path) -> bool {
+    folder.join(".git").symlink_metadata().is_ok()
+}
+
 fn has_leftover(claim: &Claim) -> bool {
     claim.state == ClaimState::Landed && claim.path.is_dir()
 }
@@ -1081,6 +1082,7 @@ mod tests {
             let state = temp.path().join("state");
             let config = temp.path().join("gitconfig");
             fs::write(&config, "").unwrap();
+            crate::fixture_git::fixture_git(temp.path());
             fs::create_dir(&repo).unwrap();
             run_git(&repo, &config, &["init", "-b", "main"]);
             fs::write(repo.join("common.txt"), "initial\n").unwrap();
@@ -1112,13 +1114,7 @@ mod tests {
     }
 
     fn configured_landing(state: &Path, config: &Path) -> Landing {
-        Landing::new(PathBuf::from("git"), state.to_path_buf())
-            .with_env("GIT_CONFIG_GLOBAL", config.to_str().unwrap())
-            .with_env("GIT_CONFIG_NOSYSTEM", "1")
-            .with_env("GIT_AUTHOR_NAME", "Horch Test")
-            .with_env("GIT_AUTHOR_EMAIL", "horch@example.invalid")
-            .with_env("GIT_COMMITTER_NAME", "Horch Test")
-            .with_env("GIT_COMMITTER_EMAIL", "horch@example.invalid")
+        Landing::new(config.with_file_name("fixture-git"), state.to_path_buf())
     }
 
     fn run_git(dir: &Path, config: &Path, args: &[&str]) -> String {
@@ -2120,6 +2116,57 @@ mod tests {
         assert!(fixture.landing.claims(&fixture.repo).unwrap().is_empty());
     }
 
+    fn claim_with_a_quote_in_each_name(top: &Path) -> (Repo, Claim) {
+        let repo = Repo {
+            top: top.to_path_buf(),
+            key: "key".into(),
+        };
+        let base = "$(b)`c`".to_string();
+        let claim = Claim::open(top, "d'e\nf", "one", None, base, "0".into());
+        (repo, claim)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_to_land_by_hand_quote_the_value() {
+        let (repo, claim) = claim_with_a_quote_in_each_name(Path::new("/a b"));
+        let hint = hand_land_hint(&claim, &repo);
+        let (path, branch) = ("'/a b/.worktrees/d'\\''e\nf-one'", "'wt/d'\\''e\nf-one'");
+        let commands = format!(
+            "git -C {path} status\ngit -C {path} rebase '$(b)`c`'\ngit -C '/a b' merge --ff-only {branch}\ngit -C '/a b' worktree remove {path}\ngit -C '/a b' branch -d {branch}"
+        );
+        assert!(hint.ends_with(&commands), "{hint}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_after_a_failed_step_quote_the_value() {
+        let fixture = Fixture::new();
+        let top = fixture.repo.join("a b");
+        let (repo, claim) = claim_with_a_quote_in_each_name(&top);
+        let top = top.display();
+        let path = format!("'{top}/.worktrees/d'\\''e\nf-one'");
+
+        let note = fixture.landing.clean_up(&repo, &claim, true).unwrap();
+        for command in [
+            "branch --set-upstream-to '$(b)`c`' 'wt/d'\\''e\nf-one'".to_string(),
+            format!("worktree remove {path}"),
+            "branch -d 'wt/d'\\''e\nf-one'".to_string(),
+        ] {
+            let line = format!("Run: git -C '{top}' {command}");
+            assert!(note.contains(&line), "{line}\n{note}");
+        }
+
+        let error = fixture.landing.add_worktree(&repo, &claim).unwrap_err();
+        let retry = format!("git -C '{top}' worktree add -b 'wt/d'\\''e\nf-one' {path} '$(b)`c`'");
+        assert!(error.to_string().ends_with(&retry), "{error}");
+
+        fs::write(&fixture.state, "a file\n").unwrap();
+        let error = fixture.landing.register(&repo, Vec::new(), claim);
+        let inspect = format!("git -C '{top}' worktree list");
+        assert!(error.unwrap_err().to_string().ends_with(&inspect));
+    }
+
     #[test]
     fn land_names_the_conflicting_files_of_a_failed_rebase() {
         let fixture = Fixture::new();
@@ -2164,6 +2211,30 @@ mod tests {
         let landed = reconciled(&fixture, &claim);
         assert_eq!(landed.state, ClaimState::Landed);
         assert!(landed.events.is_empty());
+    }
+
+    #[test]
+    fn a_claim_whose_folder_lost_its_git_file_leaves_the_main_checkout_alone() {
+        let fixture = Fixture::new();
+        let claim = fixture.create("worker", None, "one");
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        fixture.git(&fixture.repo, &["switch", "--quiet", "-c", "operator"]);
+        fixture.commit_file(&fixture.repo, "operator.txt", "1\n", "operator");
+        let base = ["update-ref", "refs/heads/main", &claim.branch];
+        fixture.git(&fixture.repo, &base);
+        let tip = fixture.git(&fixture.repo, &["rev-parse", "operator"]);
+        fs::write(fixture.repo.join(".git/info/exclude"), ".worktrees/\n").unwrap();
+        fs::remove_file(claim.path.join(".git")).unwrap();
+
+        let landed = fixture
+            .landing
+            .land(&fixture.repo, "worker", Some("one"), None);
+
+        assert_eq!(fixture.git(&fixture.repo, &["rev-parse", "operator"]), tip);
+        let refused = landed.unwrap_err().to_string();
+        assert!(refused.contains("has no .git file"), "{refused}");
+        let status = fixture.landing.status(&claim).unwrap();
+        assert_eq!((status.dirty, status.ahead), (0, 0));
     }
 
     #[test]
@@ -2237,5 +2308,40 @@ mod tests {
             .landing
             .reopen_landed_for_record("record-1")
             .is_err());
+    }
+
+    fn assert_lands_in(fixture: &Fixture, checkout: &Path) {
+        let landing = &fixture.landing;
+        let claim = landing.create(checkout, "worker", None, "one").unwrap();
+        assert_eq!(claim.path, checkout.join(".worktrees/worker-one"));
+        fixture.commit_file(&claim.path, "worker.txt", "work\n", "worker");
+        landing
+            .land(&claim.path, "worker", Some("one"), None)
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(checkout.join("worker.txt")).unwrap(),
+            "work\n"
+        );
+    }
+
+    #[test]
+    fn a_claim_of_a_submodule_lands_in_its_work_tree() {
+        let fixture = Fixture::new();
+        let outer = fixture.state.with_file_name("outer");
+        fs::create_dir(&outer).unwrap();
+        fixture.git(&outer, &["init"]);
+        let from = fixture.repo.to_str().unwrap();
+        let allow = "protocol.file.allow=always";
+        fixture.git(&outer, &["-c", allow, "submodule", "add", from, "app"]);
+        assert_lands_in(&fixture, &outer.canonicalize().unwrap().join("app"));
+    }
+
+    #[test]
+    fn a_claim_with_a_separate_git_dir_lands_in_its_checkout() {
+        let fixture = Fixture::new();
+        let top = fixture.repo.parent().unwrap().canonicalize().unwrap();
+        let store = format!("--separate-git-dir={}", top.join("store.git").display());
+        fixture.git(&top, &["clone", &store, "repo", "separate"]);
+        assert_lands_in(&fixture, &top.join("separate"));
     }
 }

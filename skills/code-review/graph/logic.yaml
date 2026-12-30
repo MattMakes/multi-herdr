@@ -12,6 +12,10 @@ intent: >-
   against the original finding, and worker coordination with horch tell
   orchestrator.
 triggers:
+  - phrase: "PR review"
+    when: "a pull request needs a review"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "review a diff, branch or completed feature"
     when: "the task asks for a review of a change for correctness, maintainability or regression risk"
     depth: 0

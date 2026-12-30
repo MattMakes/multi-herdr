@@ -68,11 +68,6 @@ impl MapEnv {
         self.vars.insert(key.to_string(), value.to_string());
         self
     }
-
-    pub fn with_exe(mut self, exe: impl Into<PathBuf>) -> Self {
-        self.exe = Some(exe.into());
-        self
-    }
 }
 
 impl EnvSource for MapEnv {
@@ -174,6 +169,7 @@ pub struct Settings {
     pub local_probe_timeout: Option<Duration>,
     pub tell_grace: Option<Duration>,
     pub spawn_wait: Option<Duration>,
+    pub ledger_wait: Option<Duration>,
     pub no_update: bool,
     pub no_self_check: bool,
     pub update_timeout: Duration,
@@ -194,7 +190,6 @@ pub struct Settings {
     pub verify: Option<String>,
     pub orchestrator_respawn: Option<String>,
     pub self_updated: bool,
-    pub allow_ledger_migrate: bool,
     pub self_update_dir: Option<PathBuf>,
     pub release_api: Option<String>,
     pub npm_registry: Option<String>,
@@ -224,6 +219,7 @@ impl Settings {
             local_probe_timeout: millis("HORCH_LOCAL_PROBE_TIMEOUT_MS"),
             tell_grace: millis("HORCH_TELL_GRACE_MS"),
             spawn_wait: millis("HORCH_SPAWN_WAIT_MS"),
+            ledger_wait: None,
             no_update: is_1("HORCH_NO_UPDATE"),
             no_self_check: is_1("HORCH_NO_SELF_CHECK"),
             update_timeout: millis("HORCH_UPDATE_TIMEOUT_MS").unwrap_or(DEFAULT_UPDATE_TIMEOUT),
@@ -249,10 +245,6 @@ impl Settings {
             verify: env.var(crate::taskledger::model::VERIFY_ENV),
             orchestrator_respawn: env.var(crate::taskledger::orchestrator::RESPAWN_ENV),
             self_updated: env.var_os("HORCH_SELF_UPDATED").is_some(),
-            allow_ledger_migrate: env
-                .var(crate::taskledger::store::ALLOW_MIGRATE_ENV)
-                .as_deref()
-                == Some("1"),
             self_update_dir: nonempty_path(env, "HORCH_SELF_UPDATE_DIR"),
             release_api: nonempty("HORCH_RELEASE_API"),
             npm_registry: nonempty("HORCH_NPM_REGISTRY"),
@@ -323,8 +315,6 @@ pub(crate) const DEFAULT_ENV_YIELD: [&str; 2] =
     ["OPENCODE_DISABLE_EXTERNAL_SKILLS", "RLM_MAX_DEPTH"];
 
 impl Inherited {
-    pub const DEFAULT_ENV_YIELD: [&'static str; 2] = DEFAULT_ENV_YIELD;
-
     pub fn operator_env(&self, key: &str) -> Option<&str> {
         match key {
             "OPENCODE_DISABLE_EXTERNAL_SKILLS" => self.opencode_disable_external_skills.as_deref(),
@@ -408,6 +398,7 @@ pub struct RuntimeContext {
     pub worker: Option<WorkerEnv>,
     pub report_socket: Option<PathBuf>,
     pub broker_socket: Option<PathBuf>,
+    pub broker_parent: Option<PathBuf>,
 }
 
 impl RuntimeContext {
@@ -418,22 +409,17 @@ impl RuntimeContext {
     }
 
     pub fn from_env(env: &dyn EnvSource) -> Result<RuntimeContext> {
-        Self::from_env_with_backend(env, None)
-    }
-
-    pub fn from_env_with_backend(
-        env: &dyn EnvSource,
-        explicit_backend: Option<&str>,
-    ) -> Result<RuntimeContext> {
         let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
         let inherited = Inherited::from_env(env);
 
         let herdr_pane = nonempty("HERDR_PANE_ID");
         let hc_terminal = nonempty("HC_TERMINAL_ID");
-        let env_backend = nonempty("HORCH_BACKEND");
-        let explicit = explicit_backend.or(env_backend.as_deref());
-        let backend =
-            super::backend::resolve(explicit, herdr_pane.is_some(), hc_terminal.is_some())?;
+        let explicit = nonempty("HORCH_BACKEND");
+        let backend = super::backend::resolve(
+            explicit.as_deref(),
+            herdr_pane.is_some(),
+            hc_terminal.is_some(),
+        )?;
         let (pane_raw, pane_var) = match backend {
             Backend::Herdr => (herdr_pane, "HERDR_PANE_ID"),
             Backend::Hc => (hc_terminal, "HC_TERMINAL_ID"),
@@ -457,6 +443,7 @@ impl RuntimeContext {
             worker: WorkerEnv::from_env(env),
             report_socket: nonempty_path(env, crate::messaging::report::ENV),
             broker_socket: nonempty_path(env, crate::messaging::broker::ENV),
+            broker_parent: nonempty_path(env, crate::messaging::broker::PARENT_ENV),
         })
     }
 
@@ -527,7 +514,6 @@ mod tests {
 
     fn full_env() -> MapEnv {
         let mut env = MapEnv::new("/cwd")
-            .with_exe("/opt/horch/bin/horch")
             .with("HOME", "/home/a")
             .with("USERPROFILE", "/home/a")
             .with("PATH", "/nowhere-a2-test")
@@ -558,7 +544,6 @@ mod tests {
             .with("LOCALAPPDATA", "/lad")
             .with("HOSTNAME", "box")
             .with("HERDR_SESSION", "s")
-            .with("HERDR_SOCKET_PATH", "/herdr.sock")
             .with("HORCH_ROLE", "sonnet-1")
             .with("HORCH_TEAMMATE", "sonnet")
             .with("HORCH_AGENT", "claude")
@@ -567,6 +552,7 @@ mod tests {
             .with("HORCH_SESSION_ID", "s1")
             .with("HORCH_RESUME", "0")
             .with("HORCH_TASK", "t");
+        env.exe = Some("/opt/horch/bin/horch".into());
         for key in BinOverrides::VARS {
             env = env.with(key, &format!("/fake/{key}"));
         }
@@ -652,7 +638,6 @@ mod tests {
         assert_eq!(i.local_app_data, Some(PathBuf::from("/lad")));
         assert_eq!(i.hostname.as_deref(), Some("box"));
         assert_eq!(i.herdr_session.as_deref(), Some("s"));
-        assert_eq!(i.herdr_socket_path, Some(PathBuf::from("/herdr.sock")));
     }
 
     #[test]
@@ -980,12 +965,11 @@ mod tests {
 
     #[test]
     fn prepending_own_dir_changes_only_the_context() {
-        let mut ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
-                .with("PATH", "/usr/bin"),
-        )
-        .unwrap();
+        let env = MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..MapEnv::new("/").with("PATH", "/usr/bin")
+        };
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
         let next = ctx.prepend_own_dir_to_path().unwrap();
         assert!(process::on_path_in(
             &next,

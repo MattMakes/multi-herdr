@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use horch_core::taskledger::finish::claim::claim_task;
 use horch_core::taskledger::finish::{self, CodexSandbox, FinishReport, Step, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, StepName, VerifyProfile, WorktreeMode};
@@ -91,6 +92,7 @@ impl World {
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
             broker: None,
+            hooks: None,
         };
         let mut t = NewTask::work("feature", "t.md", "opus");
         t.worktree_mode = WorktreeMode::Shared;
@@ -109,16 +111,10 @@ impl World {
                 )?;
                 workers::supervisor_started(tx, &id, 4242, Some(1))?;
                 workers::agent_started(tx, &id, 4243, Some(2))?;
-                tasks::claim(tx, &id)?;
                 Ok(id)
             })
             .unwrap();
-        let task_id = workers::get(store.conn(), &worker)
-            .unwrap()
-            .task_id
-            .unwrap();
-        let task = tasks::get(store.conn(), &task_id).unwrap();
-        finish::shared_claim(&tools, &run, &task).unwrap();
+        claim_task(&mut store, &tools.git, &tools.evidence_root, &worker).unwrap();
         commit(&root, file);
         World {
             _tmp: tmp,

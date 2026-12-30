@@ -20,7 +20,7 @@
 | 13 | install | `intake install` | the target | collision rules |
 | 14 | report | `intake report` | `C/report.md` | - |
 
-`intake run <source>` runs stages 1 to 4 in 1 call. Each stage's JSON goes to
+`intake run '<source>'` runs stages 1 to 4 in 1 call. Each stage's JSON goes to
 stderr. stdout gets `{"task_dir", "stage", "exit"}`, and the exit code is the
 code of the first stage that stops.
 

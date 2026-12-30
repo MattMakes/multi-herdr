@@ -83,12 +83,20 @@ impl PaneShell {
         }
     }
 
-    pub(crate) fn quote(self, arg: &str) -> String {
+    pub fn quote(self, arg: &str) -> String {
         match self {
             PaneShell::Posix => format!("'{}'", arg.replace('\'', r"'\''")),
             PaneShell::PowerShell => format!("'{}'", arg.replace('\'', "''")),
         }
     }
+}
+
+pub fn shell_word(text: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "-_./=,:".contains(c);
+    if text.is_empty() || text.starts_with('=') || !text.chars().all(is_plain) {
+        return PaneShell::host().quote(text);
+    }
+    text.to_string()
 }
 
 #[cfg(test)]
@@ -155,6 +163,16 @@ mod tests {
     #[test]
     fn powershell_doubles_embedded_single_quotes() {
         assert_eq!(PaneShell::PowerShell.quote("it's"), "'it''s'");
+    }
+
+    #[test]
+    fn shell_word_keeps_a_plain_value_and_quotes_each_other_value() {
+        for plain in ["T-12", "docs/a_b.md", "--model=opus", "a,b:c"] {
+            assert_eq!(shell_word(plain), plain);
+        }
+        assert_eq!(shell_word(""), "''");
+        assert_eq!(shell_word("=ls"), "'=ls'");
+        assert_eq!(shell_word("two words"), "'two words'");
     }
 
     #[test]
@@ -243,6 +261,46 @@ mod tests {
             assert_eq!(lines[1], "decoy=unset", "{out}");
             assert_eq!(lines[2], format!("pid={pid}"), "the shell stays: {out}");
             assert_eq!(lines[3], "decoy=unset", "{out}");
+        }
+
+        const VALUES: [&str; 11] = [
+            "two words",
+            "it's",
+            "say \"hi\"",
+            "$(echo x) $HOME",
+            "`echo x`",
+            "line 1\nline 2",
+            "-n",
+            "=ls",
+            "",
+            "a;b&c|d>e*?[x]~#!{y,z}\\",
+            "plain/path-1.md",
+        ];
+
+        fn words_read_by(shell: &str, words: &str) -> Vec<String> {
+            let out = Command::new(shell)
+                .arg("-c")
+                .arg(format!("printf '%s\\0' {words}"))
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{shell}: {words}");
+            let text = String::from_utf8(out.stdout).unwrap();
+            text.strip_suffix('\0')
+                .unwrap()
+                .split('\0')
+                .map(str::to_string)
+                .collect()
+        }
+
+        #[test]
+        fn shell_word_quotes_the_value_for_sh_and_zsh() {
+            let words = VALUES.map(shell_word).join(" ");
+            for shell in ["sh", "zsh"] {
+                if shell == "zsh" && Command::new(shell).arg("--version").output().is_err() {
+                    continue;
+                }
+                assert_eq!(words_read_by(shell, &words), VALUES, "{shell}: {words}");
+            }
         }
 
         #[test]

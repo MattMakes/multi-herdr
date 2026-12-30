@@ -25,10 +25,6 @@ impl Faults {
         self.0.is_empty()
     }
 
-    pub fn points(&self) -> &BTreeSet<String> {
-        &self.0
-    }
-
     pub fn indexed(&self, prefix: &str) -> Option<String> {
         self.0.iter().find_map(|p| {
             p.strip_prefix(prefix)
@@ -59,7 +55,7 @@ mod tests {
         assert!(many.has("abort-after-append"));
         assert!(many.has("x"));
         assert!(!many.has(""));
-        assert_eq!(many.points().len(), 2);
+        assert_eq!(many.0.len(), 2);
 
         assert!(Faults::parse(None).is_empty());
         assert!(Faults::parse(Some("")).is_empty());

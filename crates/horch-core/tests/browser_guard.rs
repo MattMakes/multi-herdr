@@ -232,10 +232,12 @@ impl World {
     fn new(limit: Option<&str>) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let mut env = MapEnv::new(tmp.path())
-            .with("HOME", &tmp.path().to_string_lossy())
-            .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with_exe(tmp.path().join("horch"));
+        let mut env = MapEnv {
+            exe: Some(tmp.path().join("horch")),
+            ..MapEnv::new(tmp.path())
+                .with("HOME", &tmp.path().to_string_lossy())
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+        };
         if let Some(limit) = limit {
             env = env.with("HORCH_BROWSER_GUARD_LIMIT", limit);
         }

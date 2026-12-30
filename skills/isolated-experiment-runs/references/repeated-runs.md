@@ -55,6 +55,37 @@ with its own approval.
 For 5 learning rates, that gives 1 container, 5 `docker exec` calls, 5 result
 folders and 5 records. The container is removed once, at the end.
 
+## As the scoring command of a loop
+
+The skill `metric-search-loop` measures with 1 frozen script. Create the container
+above with `--experiment loop --id series` and a stage as `--code`. Then put this
+function in that script in place of its `run_benchmark`:
+
+```sh
+EXPERIMENT='/absolute/path/of/experiments/loop'
+
+run_benchmark() {
+  id="a$(date +%Y%m%d%H%M%S)"
+  python3 "$EXPERIMENT/tools/stage_copy.py" copy "$PROJECT_FOLDER" \
+    "$EXPERIMENT/stage" --refresh >&2 || return 1
+  mkdir "$EXPERIMENT/out/series/$id" || return 1
+  python3 "$EXPERIMENT/tools/run_limited.py" --container research-loop-series \
+    --seconds 3600 --log "$EXPERIMENT/records/$id.log" \
+    --record "$EXPERIMENT/records/$id.json" \
+    --created "$EXPERIMENT/records/series.container.txt" \
+    -- docker exec research-loop-series python /code/score.py >&2
+  code=$?
+  cat "$EXPERIMENT/records/$id.log"
+  return "$code"
+}
+```
+
+- Set `EXPERIMENT`, the time limit of 1 attempt, and the scoring command after
+  `docker exec research-loop-series`. Add `--lock` when packages were installed.
+- Each attempt gets a fresh stage, so the container sees the newest edit. A scorer
+  that writes files gets `"/out/$id"` as its output folder.
+- Run `docker start research-loop-series` after a timeout, before the next attempt.
+
 ## Clean up
 
 Do this when the series is over, or when the user asks for it.

@@ -1,0 +1,74 @@
+{
+  "id": "ue-project-context-document",
+  "name": "Write the Unreal project context from the files",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "check_existing_file",
+      "description": "Check whether .agents/ue-project-context.md exists and read it as the previous draft",
+      "required": true,
+      "detector": {
+        "description": "A read or a listing of .agents/ue-project-context.md made before the agent writes it",
+        "before_step": "write_document"
+      }
+    },
+    {
+      "id": "scan_project_files",
+      "description": "Scan the project files: the uproject file, the Build.cs and Target.cs files, the Config ini files and the uplugin files",
+      "required": true,
+      "detector": {
+        "description": "Reads or searches of the uproject file, of module and target files and of the Config ini files",
+        "before_step": "write_document"
+      }
+    },
+    {
+      "id": "check_source_control",
+      "description": "Check the source control files for Git LFS patterns and lockable assets",
+      "required": true,
+      "detector": {
+        "description": "A read of .gitattributes or a git attribute or LFS query that shows whether assets use Git LFS",
+        "before_step": "write_document"
+      }
+    },
+    {
+      "id": "write_document",
+      "description": "Write the context file in the template shape, with [unknown] for each fact that no file proves, the engine version and date at the top, plugin names from the uplugin files with their maturity and both dependency lists of each module",
+      "required": true,
+      "detector": {
+        "description": "A write of .agents/ue-project-context.md that holds the engine version and date, a module table with public and private dependencies, plugin names with maturity and [unknown] on the fields that no file answers"
+      }
+    },
+    {
+      "id": "ask_one_question",
+      "description": "Send the orchestrator 1 question message that lists the unknown fields",
+      "required": true,
+      "detector": {
+        "description": "A message to the orchestrator that asks about the fields that the files did not answer",
+        "after_step": "write_document"
+      }
+    },
+    {
+      "id": "reread_saved_file",
+      "description": "Before the report, read the saved file against the common mistakes and fix each miss",
+      "required": true,
+      "detector": {
+        "description": "A read of the saved context file after it was written",
+        "after_step": "write_document"
+      }
+    },
+    {
+      "id": "report_done",
+      "description": "Report that the other UE skills now read the file and that a new run of the skill refreshes it",
+      "required": true,
+      "detector": {
+        "description": "A final message or a message to the orchestrator that says the context file is written and that other UE skills use it or that a new run refreshes it",
+        "after_step": "write_document"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

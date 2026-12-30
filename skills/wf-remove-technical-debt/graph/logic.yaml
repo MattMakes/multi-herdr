@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-remove-technical-debt
-source_digest: "sha256:a61358e1f07db0280dca1bb906179a9600e22a64c094443e0191600dcd460988"
+source_digest: "sha256:a5b9cfc1ff45668de3843918669b480c279ff51fe12ed029978b9b89f03a80f0"
 kind: workflow
 category: general
 intent: >-
@@ -9,8 +9,7 @@ intent: >-
   readability, complexity, dependency direction, team habits, production
   resilience and domain decomposition. Each decision is asked and recorded in
   markdown files so a later session resumes from the plan. As a fleet
-  workflow, references/workflow.md turns the same work into 8 ledger phases
-  through horch workflow plan.
+  workflow, horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "pay down technical debt in a legacy codebase without a rewrite"
     when: "the task asks to reduce debt in an old production codebase while it keeps shipping"
@@ -81,7 +80,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use the workflow of references/workflow.md when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: As a fleet workflow}
       - id: resume-plan
@@ -94,7 +93,7 @@ scenes:
         source: {file: SKILL.md, section: The plan exists}
       - id: run-intake
         when: "no plan exists"
-        do: "Ask the 7 intake questions, propose a stage plan, and write it with ensure only after the user accepts it."
+        do: "Before any test, edit or commit, send 1 message with the 7 intake questions, each answer already found and its source, and a proposed stage plan. Wait for the reply, and write the plan with ensure only after the user accepts it."
         check: "the plan file exists with a status for each stage"
         needs: [choose-mode]
         optional: true

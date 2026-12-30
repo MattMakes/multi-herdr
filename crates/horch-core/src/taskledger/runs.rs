@@ -4,12 +4,14 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
 
+use super::evidence;
 use super::model::{Actor, EventKind, Origin, RunStatus, StepName, WorktreeStatus};
 use super::sql_words::{self, word};
 use super::status::Unsettled;
 use super::store::optional;
 use super::util::{self, About};
 use crate::exeid::ExeIdentity;
+use crate::workspace::paneshell::shell_word;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Run {
@@ -55,6 +57,11 @@ impl Run {
             .iter()
             .map(|s| StepName::parse(s))
             .collect()
+    }
+
+    pub fn reviews_code(&self) -> bool {
+        let code_sweep = StepName::CodeSweep.as_str();
+        self.finish_steps.iter().any(|step| step == code_sweep)
     }
 
     fn from_row(r: &Row<'_>) -> rusqlite::Result<Run> {
@@ -324,7 +331,7 @@ pub fn refuse_a_2nd_workspace_run(conn: &Connection, root: &Path, new: &NewRun) 
             "workspace {ws} already has active run {} ({}). A run belongs to 1 workspace. Close it with horch ledger run close --run {}, or run horch ledger run new in another workspace",
             r.slug,
             r.run_id,
-            r.slug
+            shell_word(&r.slug)
         ),
         None => Ok(()),
     }
@@ -505,7 +512,7 @@ pub fn parked_worktrees(conn: &Connection, run_id: &str) -> Result<Vec<String>> 
 
 pub fn parked_message(run: &Run, parked: &[String]) -> String {
     format!(
-        "run {} has {} parked worktrees with no decision: {}. Run horch worktree triage, fill in its reply table, then run horch worktree triage apply <reply>",
+        "run {} has {} parked worktrees with no decision: {}. The run stays open until you decide about each worktree, also about an empty one, because run close does not check a worktree for work that would be lost. Run horch worktree triage, fill in its reply table, then run horch worktree triage apply <reply>",
         run.slug,
         parked.len(),
         parked.join(", ")
@@ -520,13 +527,8 @@ pub struct Closed {
     pub notes: Vec<String>,
 }
 
-pub fn close_run(
-    conn: &Connection,
-    git: &super::git::Git,
-    run: &Run,
-    abandon: Option<&str>,
-) -> Result<Closed> {
-    close_inner(conn, git, run, abandon, None)
+pub fn close_run(conn: &Connection, run: &Run, abandon: Option<&str>) -> Result<Closed> {
+    close_inner(conn, run, abandon, None)
 }
 
 fn abandon_open_work(
@@ -557,7 +559,6 @@ fn abandon_open_work(
 
 fn close_inner(
     conn: &Connection,
-    git: &super::git::Git,
     run: &Run,
     abandon: Option<&str>,
     guards: Option<&CloseGuards>,
@@ -579,7 +580,7 @@ fn close_inner(
             "run {} still has open work: {}. Finish or cancel it, or run horch ledger run close --run {} --abandon \"<reason>\"",
             run.slug,
             open.join(", "),
-            run.slug
+            shell_word(&run.slug)
         );
     }
     let parked: Vec<String> = parked
@@ -600,7 +601,7 @@ fn close_inner(
             notes: Vec::new(),
         });
     }
-    let mut notes = match (guards, abandon) {
+    let notes = match (guards, abandon) {
         (Some(g), None) => {
             let notes = check_guards(conn, run, g)?;
             if let Some(reason) = &g.pr_declined {
@@ -611,7 +612,8 @@ fn close_inner(
             }
             notes
         }
-        _ => Vec::new(),
+        (_, Some(_)) => open_pr_note(run).into_iter().collect(),
+        (None, None) => Vec::new(),
     };
     let status = if abandon.is_some() {
         RunStatus::Abandoned
@@ -620,7 +622,6 @@ fn close_inner(
     };
     close(conn, &run.run_id, status)?;
     super::orchestrator::record_stop(conn, &run.run_id)?;
-    notes.extend(remove_gate_worktree(conn, git, run)?);
     if let Some(orch) = &run.orchestrator_worker_id {
         super::workers::end(
             conn,
@@ -768,45 +769,29 @@ fn gate_worktree_row(conn: &Connection, run: &Run, tip: &str) -> Result<()> {
     Ok(())
 }
 
-fn remove_gate_worktree(
-    conn: &Connection,
-    git: &super::git::Git,
-    run: &Run,
-) -> Result<Option<String>> {
-    let found: Option<(String, String)> = optional(conn.query_row(
+pub(super) fn open_gate_folder(conn: &Connection, run: &Run) -> Result<Option<String>> {
+    optional(conn.query_row(
         &format!(
-            "SELECT w.worktree_id, w.path FROM worktrees w
+            "SELECT w.worktree_id FROM worktrees w
              JOIN worktree_modes m ON m.worktree_id = w.worktree_id
              WHERE m.run_id = ?1 AND m.name = ?2 AND m.scratch = 1 AND w.status = {open}",
             open = word(WorktreeStatus::Open)
         ),
         params![run.run_id, gate_name(run)],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    ))?;
-    let Some((id, path)) = found else {
-        return Ok(None);
-    };
-    if Path::new(&path).exists() {
-        let refused =
-            match git.try_run(Path::new(&run.project_root), &["worktree", "remove", &path]) {
-                Ok(out) if out.ok => None,
-                Ok(out) => Some(out.stderr.trim().to_string()),
-                Err(e) => Some(format!("{e:#}")),
-            };
-        if let Some(why) = refused {
-            return Ok(Some(format!(
-                "NOTE: the gate folder {path} stays: git worktree remove refused: {why}. Remove it yourself."
-            )));
-        }
-    }
+        |r| r.get(0),
+    ))
+}
+
+pub(super) fn record_gate_folder_removed(conn: &Connection, worktree_id: &str) -> Result<()> {
     conn.execute(
         &format!(
-            "UPDATE worktrees SET status = {cleaned}, cleaned_at = ?2 WHERE worktree_id = ?1",
+            "UPDATE worktrees SET status = {cleaned}, reason = NULL, cleaned_at = ?2
+             WHERE worktree_id = ?1",
             cleaned = word(WorktreeStatus::Cleaned)
         ),
-        params![id, util::now()],
+        params![worktree_id, util::now()],
     )?;
-    Ok(None)
+    Ok(())
 }
 
 pub fn last_gate(conn: &Connection, run_id: &str, tip: &str) -> Result<Option<Gate>> {
@@ -867,7 +852,7 @@ pub fn run_gate(
         &tip[..tip.len().min(12)]
     ));
     let mut file =
-        std::fs::File::create(&log).with_context(|| format!("creating {}", log.display()))?;
+        evidence::create_log(&log).with_context(|| format!("creating {}", log.display()))?;
     writeln!(file, "$ {command}\n# in {} at {tip}", dir.display())?;
     let started_at = util::now();
     let mut cmd = std::process::Command::new(shell);
@@ -957,12 +942,12 @@ fn gate_note(conn: &Connection, run: &Run, tip: Option<&str>) -> Result<Option<S
             gate.command,
             gate.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "none".into()),
             gate.log_path.as_deref().unwrap_or("(no log)"),
-            run.slug
+            shell_word(&run.slug)
         ),
         None => bail!(
             "run {} has no gate on its tip {tip}. Run horch ledger run gate --run {}",
             run.slug,
-            run.slug
+            shell_word(&run.slug)
         ),
     }
 }
@@ -984,21 +969,32 @@ fn pr_note(run: &Run, g: &CloseGuards) -> Result<Option<String>> {
         (Some(why), None) => bail!(
             "run {} cannot close: {why}. Merge the PR, or run horch ledger run close --run {} --pr-declined \"<reason>\"",
             run.slug,
-            run.slug
+            shell_word(&run.slug)
         ),
         (Some(_), Some(reason)) => Ok(Some(format!("NOTE: the PR is declined: {reason}."))),
         (None, _) => Ok(note),
     }
 }
 
+fn open_pr_note(run: &Run) -> Option<String> {
+    let (Some(number), Some(branch), None) = (run.pr_number, &run.run_branch, &run.pr_merged_at)
+    else {
+        return None;
+    };
+    let url = run.pr_url.as_deref().unwrap_or("no recorded URL");
+    Some(format!(
+        "NOTE: horch does not close PR #{number} ({url}) or delete its remote branch {branch}: they stay open. To close the PR and delete the remote and the local branch, run gh pr close {} --delete-branch",
+        shell_word(branch)
+    ))
+}
+
 pub fn close_run_with(
     conn: &Connection,
-    git: &super::git::Git,
     run: &Run,
     abandon: Option<&str>,
     guards: &CloseGuards,
 ) -> Result<Closed> {
-    close_inner(conn, git, run, abandon, Some(guards))
+    close_inner(conn, run, abandon, Some(guards))
 }
 
 #[cfg(test)]
@@ -1063,13 +1059,7 @@ mod tests {
 
     fn close_without_pr(store: &Store, run: &Run, tip: &str) -> Result<Closed> {
         let na = PrCheck::NotApplicable("the run has no remote".into());
-        close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            run,
-            None,
-            &guards(tip, na, None),
-        )
+        close_run_with(store.conn(), run, None, &guards(tip, na, None))
     }
 
     fn merge_run_branch(root: &Path) -> String {
@@ -1083,6 +1073,60 @@ mod tests {
         let tip = merge_run_branch(Path::new(&run.project_root));
         let err = close_without_pr(&store, &run, &tip).unwrap_err();
         assert!(err.to_string().contains("has no gate on its tip"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_commands_of_a_refused_close_quote_the_run() {
+        use crate::taskledger::tasks::{self, NewTask};
+        let (dir, mut store, mut run) = world();
+        run.slug = "a $(b) `c` d'e\nf".into();
+        let quoted = "--run 'a $(b) `c` d'\\''e\nf'";
+        let tip = merge_run_branch(Path::new(&run.project_root));
+        let refused = |store: &Store, run: &Run| {
+            let err = close_without_pr(store, run, &tip).unwrap_err();
+            err.to_string()
+        };
+
+        let no_gate = refused(&store, &run);
+        assert!(
+            no_gate.ends_with(&format!("run gate {quoted}")),
+            "{no_gate}"
+        );
+        gate(&mut store, &run, "false", &dir.path().join("logs"));
+        let failed = refused(&store, &run);
+        assert!(failed.ends_with(&format!("run gate {quoted}")), "{failed}");
+
+        let no_pr = pr_note(&run, &guards(&tip, PrCheck::Missing, None)).unwrap_err();
+        let close = format!("run close {quoted} --pr-declined");
+        assert!(no_pr.to_string().contains(&close), "{no_pr}");
+
+        let task = NewTask::work("a", "a.md", "dev");
+        store
+            .immediate(|tx| tasks::add(tx, &run, &task, Actor::Orchestrator))
+            .unwrap();
+        let open = close_run(store.conn(), &run, None).unwrap_err();
+        let close = format!("run close {quoted} --abandon");
+        assert!(open.to_string().contains(&close), "{open}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_refusal_of_a_2nd_run_quotes_the_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let new = |slug: &str| NewRun {
+            slug: slug.into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+        store
+            .immediate(|tx| create(tx, dir.path(), &new("a $(b) `c` d'e\nf")))
+            .unwrap();
+        let refused = refuse_a_2nd_workspace_run(store.conn(), dir.path(), &new("r2"));
+        let refused = refused.unwrap_err().to_string();
+        let command = "run close --run 'a $(b) `c` d'\\''e\nf', or";
+        assert!(refused.contains(command), "{refused}");
     }
 
     #[test]
@@ -1127,6 +1171,24 @@ mod tests {
     fn gate(store: &mut Store, run: &Run, command: &str, logs: &Path) -> Gate {
         let ran = run_gate(&Git::new("git"), Path::new("/bin/sh"), run, command, logs).unwrap();
         store.immediate(|tx| record_gate(tx, &ran)).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_gate_replaces_a_link_at_the_place_of_its_log() {
+        let (dir, _store, run) = world();
+        let logs = dir.path().join("logs");
+        let other = dir.path().join("other-file");
+        let gate = || run_gate(&Git::new("git"), Path::new("/bin/sh"), &run, "true", &logs);
+        let log = std::path::PathBuf::from(gate().unwrap().log_path.unwrap());
+        std::fs::remove_file(&log).unwrap();
+        std::fs::write(&other, "keep").unwrap();
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+
+        gate().unwrap();
+
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+        assert!(std::fs::symlink_metadata(&log).unwrap().is_file());
     }
 
     fn guards(tip: &str, pr: PrCheck, declined: Option<&str>) -> CloseGuards {
@@ -1185,49 +1247,22 @@ mod tests {
         let root = Path::new(&run.project_root);
         let na = || PrCheck::NotApplicable("the run has no remote".into());
         let tip = git(root, &["rev-parse", "fleet/r1"]);
-        let err = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, na(), None),
-        )
-        .unwrap_err();
+        let err = close_run_with(store.conn(), &run, None, &guards(&tip, na(), None)).unwrap_err();
         assert!(err.to_string().contains("has no gate on its tip"), "{err}");
 
         let logs = dir.path().join("logs");
         gate(&mut store, &run, "false", &logs);
-        let err = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, na(), None),
-        )
-        .unwrap_err();
+        let err = close_run_with(store.conn(), &run, None, &guards(&tip, na(), None)).unwrap_err();
         assert!(err.to_string().contains("no passing gate"), "{err}");
 
         gate(&mut store, &run, "true", &logs);
         git(root, &["checkout", "-q", "fleet/r1"]);
         let new_tip = commit(root, "c");
-        let err = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&new_tip, na(), None),
-        )
-        .unwrap_err();
+        let err =
+            close_run_with(store.conn(), &run, None, &guards(&new_tip, na(), None)).unwrap_err();
         assert!(err.to_string().contains(&new_tip), "{err}");
 
-        let closed = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, na(), None),
-        )
-        .unwrap();
+        let closed = close_run_with(store.conn(), &run, None, &guards(&tip, na(), None)).unwrap();
         assert_eq!(closed.status, "done");
         assert_eq!(
             closed.notes,
@@ -1252,7 +1287,6 @@ mod tests {
         let tip = gate(&mut store, &run, "true", &dir.path().join("logs")).tip_sha;
         let closed = close_run_with(
             store.conn(),
-            &Git::new("git"),
             &run,
             None,
             &guards(&tip, PrCheck::Merged(3), None),
@@ -1272,14 +1306,7 @@ mod tests {
         git(root, &["branch", "-f", "fleet/r1", "main"]);
         let tip = git(root, &["rev-parse", "fleet/r1"]);
         let na = PrCheck::NotApplicable("the run has no remote".into());
-        let closed = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, na, None),
-        )
-        .unwrap();
+        let closed = close_run_with(store.conn(), &run, None, &guards(&tip, na, None)).unwrap();
         assert_eq!(closed.status, "done");
         assert_eq!(
             closed.notes[0],
@@ -1296,14 +1323,8 @@ mod tests {
             number: 7,
             state: "open".into(),
         };
-        let err = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, open(), None),
-        )
-        .unwrap_err();
+        let err =
+            close_run_with(store.conn(), &run, None, &guards(&tip, open(), None)).unwrap_err();
         assert!(
             err.to_string().contains("PR #7 is open, not merged"),
             "{err}"
@@ -1311,7 +1332,6 @@ mod tests {
         assert!(err.to_string().contains("--pr-declined"), "{err}");
         let err = close_run_with(
             store.conn(),
-            &Git::new("git"),
             &run,
             None,
             &guards(&tip, PrCheck::Missing, None),
@@ -1322,7 +1342,6 @@ mod tests {
 
         let merged = close_run_with(
             store.conn(),
-            &Git::new("git"),
             &run,
             None,
             &guards(&tip, PrCheck::Merged(7), None),
@@ -1333,7 +1352,6 @@ mod tests {
         let tip = gate(&mut store, &run, "true", &dir.path().join("logs")).tip_sha;
         let closed = close_run_with(
             store.conn(),
-            &Git::new("git"),
             &run,
             None,
             &guards(&tip, open(), Some("superseded by #9")),
@@ -1367,69 +1385,81 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn trf_19_the_gate_folder_is_1_scratch_row_reused_and_removed_at_close() {
+    fn run_with_a_gate_folder() -> (tempfile::TempDir, Store, Run, String) {
         let (dir, mut store, run) = world();
-        let logs = dir.path().join("logs");
-        let tip = gate(&mut store, &run, "true", &logs).tip_sha;
-        let open = || vec![("open".to_string(), 1, run.run_id.clone())];
-        assert_eq!(gate_rows(&store, &run), open());
-        gate(&mut store, &run, "true", &logs);
+        let tip = gate(&mut store, &run, "true", &dir.path().join("logs")).tip_sha;
+        assert!(gate_dir(&run).exists());
+        (dir, store, run, tip)
+    }
+
+    fn remove_gate_folder(store: &mut Store, git: &Git, run: &Run) -> Result<()> {
+        super::super::worktree_ops::remove_gate_folder(store, git, run)
+    }
+
+    #[test]
+    fn trf_19_the_gate_folder_is_1_scratch_row_reused_and_removed_after_the_close() {
+        let (dir, mut store, run, tip) = run_with_a_gate_folder();
+        let row = |status: &str| vec![(status.to_string(), 1, run.run_id.clone())];
+        assert_eq!(gate_rows(&store, &run), row("open"));
+        gate(&mut store, &run, "true", &dir.path().join("logs"));
         assert_eq!(
             gate_rows(&store, &run),
-            open(),
+            row("open"),
             "the next gate reuses the row"
         );
-        assert!(gate_dir(&run).exists());
         assert!(super::super::status::unsettled(store.conn(), &run.run_id)
             .unwrap()
             .is_empty());
 
-        let na = PrCheck::NotApplicable("the run has no remote".into());
-        let closed = close_run_with(
-            store.conn(),
-            &Git::new("git"),
-            &run,
-            None,
-            &guards(&tip, na, None),
-        )
-        .unwrap();
+        let closed = close_without_pr(&store, &run, &tip).unwrap();
         assert_eq!(closed.status, "done");
-        assert!(
-            !gate_dir(&run).exists(),
-            "run close removes the gate folder"
-        );
-        assert_eq!(
-            gate_rows(&store, &run),
-            vec![("cleaned".to_string(), 1, run.run_id.clone())]
-        );
+        remove_gate_folder(&mut store, &Git::new("git"), &run).unwrap();
+        assert!(!gate_dir(&run).exists());
+        assert_eq!(gate_rows(&store, &run), row("cleaned"));
     }
 
     #[test]
-    fn trf_52_a_git_spawn_error_keeps_the_gate_and_closes_the_run() {
-        let (dir, mut store, run) = world();
-        let logs = dir.path().join("logs");
-        let tip = gate(&mut store, &run, "true", &logs).tip_sha;
-        assert!(gate_dir(&run).exists());
-
+    fn trf_52_a_git_spawn_error_keeps_the_gate_folder_and_the_next_removal_works() {
+        let (dir, mut store, run, _) = run_with_a_gate_folder();
         let missing = Git::new(dir.path().join("no-such-git"));
-        let na = PrCheck::NotApplicable("the run has no remote".into());
-        let closed =
-            close_run_with(store.conn(), &missing, &run, None, &guards(&tip, na, None)).unwrap();
-        assert_eq!(closed.status, "done");
-        let path = gate_dir(&run).to_string_lossy().into_owned();
-        let notes: Vec<&String> = closed
-            .notes
-            .iter()
-            .filter(|n| n.starts_with(&format!("NOTE: the gate folder {path} stays")))
-            .collect();
-        assert_eq!(notes.len(), 1, "1 NOTE line: {:?}", closed.notes);
+        remove_gate_folder(&mut store, &missing, &run).unwrap_err();
         assert!(gate_dir(&run).exists(), "the gate folder stays");
-        assert_eq!(
-            gate_rows(&store, &run),
-            vec![("open".to_string(), 1, run.run_id.clone())],
-            "the gate row stays open"
-        );
+        assert_eq!(gate_rows(&store, &run)[0].0, "open");
+
+        remove_gate_folder(&mut store, &Git::new("git"), &run).unwrap();
+        assert!(!gate_dir(&run).exists());
+        assert_eq!(gate_rows(&store, &run)[0].0, "cleaned");
+    }
+
+    #[test]
+    fn a_removal_that_died_halfway_is_finished_by_the_next_one() {
+        use super::super::worktree_ops::intent::{self, Intent};
+        let (_dir, mut store, run, _) = run_with_a_gate_folder();
+        let id = open_gate_folder(store.conn(), &run).unwrap().unwrap();
+        let row = super::super::finish::worktree(store.conn(), &id).unwrap();
+        let begun = Intent::Drop {
+            why: "the run was closed".into(),
+            keep_branch: true,
+            earlier_reason: None,
+        };
+        intent::record(store.conn(), &row, &begun).unwrap();
+        std::fs::remove_file(gate_dir(&run).join("a")).unwrap();
+        std::fs::remove_file(gate_dir(&run).join(".git")).unwrap();
+
+        remove_gate_folder(&mut store, &Git::new("git"), &run).unwrap();
+        assert!(!gate_dir(&run).exists());
+        assert_eq!(gate_rows(&store, &run)[0].0, "cleaned");
+    }
+
+    #[test]
+    fn a_gate_folder_with_a_new_file_stays() {
+        let (_dir, mut store, run, _) = run_with_a_gate_folder();
+        let kept = gate_dir(&run).join("notes.txt");
+        std::fs::write(&kept, "mine").unwrap();
+        let why = remove_gate_folder(&mut store, &Git::new("git"), &run).unwrap_err();
+        assert!(why.to_string().contains("git worktree remove"), "{why:#}");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "mine");
+        assert_eq!(gate_rows(&store, &run)[0].0, "open");
     }
 
     #[test]
@@ -1437,13 +1467,74 @@ mod tests {
         let (_dir, store, run) = world();
         let closed = close_run_with(
             store.conn(),
-            &Git::new("git"),
             &run,
             Some("stop"),
             &guards("0000", PrCheck::Missing, None),
         )
         .unwrap();
         assert_eq!(closed.status, "abandoned");
+    }
+
+    fn abandon(store: &mut Store, run: &Run) -> Closed {
+        store
+            .immediate(|tx| close_run(tx, run, Some("stop")))
+            .unwrap()
+    }
+
+    #[test]
+    fn an_abandoned_run_names_its_pull_request_only_while_it_is_open() {
+        let (_dir, mut store, run) = world();
+        let url = "https://github.com/o/r/pull/7";
+        set_pr(store.conn(), &run.run_id, 7, url).unwrap();
+        let run = get(store.conn(), &run.run_id).unwrap();
+        let closed = abandon(&mut store, &run);
+        assert_eq!(closed.status, "abandoned");
+        assert_eq!(
+            closed.notes,
+            [format!("NOTE: horch does not close PR #7 ({url}) or delete its remote branch fleet/r1: they stay open. To close the PR and delete the remote and the local branch, run gh pr close fleet/r1 --delete-branch")]
+        );
+
+        let (_dir, mut store, without_pr) = world();
+        assert!(abandon(&mut store, &without_pr).notes.is_empty());
+
+        let (_dir, mut store, mut merged) = world();
+        merged.pr_number = Some(7);
+        merged.pr_merged_at = Some("2030-01-01T00:00:00Z".into());
+        assert!(abandon(&mut store, &merged).notes.is_empty());
+    }
+
+    #[test]
+    fn the_refusal_for_an_empty_worktree_says_why_the_run_stays_open() {
+        let (dir, mut store, run) = world();
+        let path = dir.path().join("empty");
+        let path = path.to_str().unwrap();
+        git(
+            Path::new(&run.project_root),
+            &["worktree", "add", "-q", "-b", "empty", path, "fleet/r1"],
+        );
+        store
+            .conn()
+            .execute(
+                "INSERT INTO worktrees (worktree_id, repo_root, path, branch, base, status, created_at)
+                 VALUES ('w', ?1, ?2, 'empty', 'fleet/r1', ?3, '2030-01-01T00:00:00Z')",
+                params![run.project_root, path, WorktreeStatus::Abandoned.as_str()],
+            )
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO worktree_modes (worktree_id, run_id, name) VALUES ('w', ?1, 'empty')",
+                [&run.run_id],
+            )
+            .unwrap();
+
+        let closed = abandon(&mut store, &run);
+        assert_eq!(closed.status, "active");
+        let refusal = parked_message(&run, &closed.parked);
+        assert!(
+            refusal.contains("also about an empty one, because run close does not check a worktree for work that would be lost"),
+            "{refusal}"
+        );
     }
 
     fn solo_world() -> (tempfile::TempDir, Store, std::path::PathBuf) {

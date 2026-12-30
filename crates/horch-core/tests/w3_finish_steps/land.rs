@@ -332,7 +332,7 @@ fn a_failed_branch_delete_is_retried_by_the_watchdog() {
     let r = w.finish(&id);
     assert_eq!(verdict(&r, "cleanup"), "cleanup failed");
     let n = note(&r, "cleanup");
-    assert!(n.starts_with("git branch -d: "), "{n}");
+    assert!(n.starts_with("git update-ref -d "), "{n}");
     assert!(n.ends_with("; the watchdog retries it"), "{n}");
     let wt = w.worktree();
     assert_eq!(wt.status, "cleanup_failed");

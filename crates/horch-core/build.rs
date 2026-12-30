@@ -100,6 +100,39 @@ fn main() {
         bundled,
     )
     .unwrap();
+    bundle_workflows(&root.join("workflows"));
+}
+
+fn bundle_workflows(workflows: &Path) {
+    println!("cargo:rerun-if-changed={}", workflows.display());
+    let mut files = Vec::new();
+    collect_workflow_files(workflows, &mut files);
+    files.sort();
+    let mut bundled = String::from("pub static BUNDLED_WORKFLOW_FILES: &[(&str, &str)] = &[\n");
+    for (relative, absolute) in &files {
+        writeln!(bundled, "    ({relative:?}, include_str!({absolute:?})),").unwrap();
+    }
+    bundled.push_str("];\n");
+    let dest = Path::new(&std::env::var("OUT_DIR").unwrap()).join("bundled_workflows.rs");
+    std::fs::write(dest, bundled).unwrap();
+}
+
+fn collect_workflow_files(workflows: &Path, files: &mut Vec<(String, String)>) {
+    let final_steps = workflows.join("_final.yaml");
+    files.push((
+        "_final.yaml".to_owned(),
+        final_steps.to_string_lossy().into_owned(),
+    ));
+    for entry in std::fs::read_dir(workflows).unwrap() {
+        let folder = entry.unwrap();
+        for name in ["workflow.yaml", "guide.md"] {
+            let path = folder.path().join(name);
+            if path.is_file() {
+                let id = folder.file_name().to_string_lossy().into_owned();
+                files.push((format!("{id}/{name}"), path.to_string_lossy().into_owned()));
+            }
+        }
+    }
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -156,7 +189,7 @@ fn tree_digest(name: &str, files: &[(String, String)], executable: &[&str]) -> [
     tree.finalize().into()
 }
 
-fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
+pub(crate) fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         if entry.file_name().to_string_lossy().starts_with('.') {
@@ -168,6 +201,9 @@ fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)
             "bundled skills must not depend on symlinks"
         );
         let path = entry.path();
+        if is_python_cache(&path, kind.is_dir()) {
+            continue;
+        }
         if kind.is_dir() {
             collect_skill_files(root, &path, files);
         } else if kind.is_file() {
@@ -179,6 +215,19 @@ fn collect_skill_files(root: &Path, dir: &Path, files: &mut Vec<(String, String)
             files.push((relative, path.to_string_lossy().into_owned()));
         }
     }
+}
+
+fn is_python_cache(path: &Path, is_dir: bool) -> bool {
+    if is_dir {
+        return path.file_name().is_some_and(|name| name == "__pycache__");
+    }
+    let bytecode = path.extension().is_some_and(|ext| ext == "pyc");
+    assert!(
+        !bytecode || path.with_extension("py").is_file(),
+        "'{}' is Python bytecode with no .py source; add the source or delete the file",
+        path.display()
+    );
+    bytecode
 }
 
 fn emit(out: &mut String, ident: &str, dir: &Path, keep: fn(&str) -> bool) {

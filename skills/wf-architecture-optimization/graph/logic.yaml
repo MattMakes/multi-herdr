@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-architecture-optimization
-source_digest: "sha256:4f347cacad68da220f35435390dacda390326cf442068d83532e167c2a4c20c7"
+source_digest: "sha256:3dd6d727a91f65e3e1089aff7f22a74b5a9ab056ef2f59f66c79ca913a2090fb"
 kind: workflow
 category: general
 intent: >-
@@ -10,8 +10,7 @@ intent: >-
   and guards. A speed change stays only when a new measurement with the
   baseline tool shows a gain, and each decision is recorded in docs/ so a
   later session resumes the program. As a fleet workflow,
-  references/workflow.md turns the same work into 8 ledger phases through
-  horch workflow plan.
+  horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "make a slow existing app faster"
     when: "the task names slow endpoints, pages or queries of an app that already runs"
@@ -90,7 +89,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use references/workflow.md through horch workflow plan when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: Fleet run}
       - id: resume-tracker
@@ -103,8 +102,8 @@ scenes:
         source: {file: SKILL.md, section: Start}
       - id: open-program
         when: "no tracker exists"
-        do: "Ask the 7 opening questions, prepare a tracker with all 8 stages pending, and save it after the requester confirms."
-        check: "the tracker exists with 8 pending rows"
+        do: "Ask the 7 opening questions, prepare a tracker with all 8 stages pending, and save it after the requester confirms. When the requester approved the edits, left the choices to you and cannot reply, ask nothing: add characterization tests, measure, change, measure again and log the verdict, in this order."
+        check: "the tracker exists with 8 pending rows, or the PERFORMANCE.md change log has a verdict row and the last message names each choice"
         needs: [choose-mode]
         optional: true
         report_skip_reason: true

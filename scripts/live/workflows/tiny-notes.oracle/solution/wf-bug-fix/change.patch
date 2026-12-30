@@ -1,0 +1,28 @@
+diff --git a/src/app.mjs b/src/app.mjs
+index e8f2a03..cd8825b 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -38,7 +38,6 @@ async function addNote(store, { request }) {
+ 
+ function removeNote(store, { pathname }) {
+   const id = Number(NOTE_PATH.exec(pathname)?.[1]);
+-  store.total -= 1;
+   return store.remove(id) ? { status: 200, body: { deleted: id } } : refuse(404, "no note has this id");
+ }
+ 
+diff --git a/test/notes.test.mjs b/test/notes.test.mjs
+index 3c4ad6e..b354f66 100644
+--- a/test/notes.test.mjs
++++ b/test/notes.test.mjs
+@@ -84,3 +84,11 @@ test("the counter has the number of notes", async () => {
+   await call("POST", "/api/notes", { text: "Call Ada" });
+   assert.deepEqual((await call("GET", "/api/count")).body, { count: 2 });
+ });
++
++test("the counter goes down by 1 for each deleted note", async () => {
++  await call("POST", "/api/notes", { text: "Buy milk" });
++  await call("POST", "/api/notes", { text: "Call Ada" });
++  await call("DELETE", "/api/notes/1");
++  await call("DELETE", "/api/notes/99");
++  assert.deepEqual((await call("GET", "/api/count")).body, { count: 1 });
++});

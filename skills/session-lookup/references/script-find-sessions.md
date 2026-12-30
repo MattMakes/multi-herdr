@@ -168,6 +168,14 @@ def transcripts(root, unreadable):
                 yield path
 
 
+def belongs(folder, projects):
+    real = os.path.realpath(folder)
+    return any(
+        real == project or real.startswith(os.path.join(project, ".worktrees", ""))
+        for project in projects
+    )
+
+
 def positive(text):
     number = int(text)
     if number < 1:
@@ -207,7 +215,7 @@ def main():
                 if project is None and args.widen != "unknown":
                     unknown += 1
                     continue
-                if project is not None and os.path.realpath(project) not in projects:
+                if project is not None and not belongs(project, projects):
                     outside += 1
                     continue
             count, text = search(path, phrase, skipped)
@@ -341,6 +349,17 @@ class FindSessions(unittest.TestCase):
         self.assertEqual(report["left_out_unknown_project"], 1)
         self.assertEqual(self.places(self.find("soil samples", "--widen=unknown")), [mine, nobody])
         self.assertEqual(self.places(self.find("soil samples", "--widen=all")), [mine, theirs, nobody])
+
+    def test_a_worktree_belongs_to_its_project(self):
+        inside = os.path.join(self.work, ".worktrees", "T1-kelp")
+        top = self.save("a.jsonl", "soil samples", project=inside, day="2031-03-03")
+        deep = self.save("b.jsonl", "soil samples", project=os.path.join(inside, "src"), day="2031-03-02")
+        for folder in (os.path.join(self.other, ".worktrees", "T1-kelp"),
+                       os.path.join(self.work, "src"), os.path.join(self.work, ".worktrees-old", "x")):
+            self.save(folder.replace("/", "-") + ".jsonl", "soil samples", project=folder)
+        report = self.find("soil samples")
+        self.assertEqual(self.places(report), [top, deep])
+        self.assertEqual(report["left_out_other_project"], 3)
 
     def test_secrets_are_masked(self):
         token = "gh" + "p_" + "a1B2" * 9

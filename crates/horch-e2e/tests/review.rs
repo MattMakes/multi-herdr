@@ -100,12 +100,16 @@ impl Served {
         let mut line = String::new();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
         stdout.read_line(&mut line).unwrap();
+        let (port, key) = port_and_key(&line, harness);
         let mut served = Served {
             child,
-            port: port_of(&line, harness),
+            port,
             token: String::new(),
         };
-        served.token = token_of(&served.get("/").body);
+        let opened = served.unlock(&key);
+        assert_eq!(opened.status, 200, "{}", opened.body);
+        served.token = opened.json()["token"].as_str().unwrap().to_string();
+        assert_eq!(served.unlock(&key).status, 403, "a key works 1 time");
         served
     }
 
@@ -150,6 +154,11 @@ impl Served {
         ]
     }
 
+    fn unlock(&self, key: &str) -> Got {
+        let headers = self.without("X-Horch-Token");
+        self.post_with("/api/unlock", &headers, &json!({ "key": key }))
+    }
+
     fn without(&self, name: &str) -> Vec<(String, String)> {
         let mut headers = self.good_headers();
         headers.retain(|(field, _)| field != name);
@@ -181,20 +190,13 @@ impl Drop for Served {
     }
 }
 
-fn port_of(line: &str, harness: &Harness) -> u16 {
+fn port_and_key(line: &str, harness: &Harness) -> (u16, String) {
     let stderr = std::fs::read_to_string(harness.root.join("review.stderr")).unwrap_or_default();
     line.trim_end()
         .strip_prefix("http://127.0.0.1:")
-        .and_then(|rest| rest.strip_suffix('/'))
-        .and_then(|port| port.parse().ok())
-        .unwrap_or_else(|| panic!("no URL on stdout: {line:?}\nstderr: {stderr}"))
-}
-
-fn token_of(html: &str) -> String {
-    let (_, rest) = html
-        .split_once("<meta name=\"horch-token\" content=\"")
-        .unwrap_or_else(|| panic!("no token meta in the page:\n{html}"));
-    rest.split_once('"').unwrap().0.to_string()
+        .and_then(|rest| rest.split_once("/#key="))
+        .and_then(|(port, key)| Some((port.parse().ok()?, key.to_string())))
+        .unwrap_or_else(|| panic!("no link on stdout: {line:?}\nstderr: {stderr}"))
 }
 
 fn with_sidecar(harness: &Harness, walk: &str) {
@@ -204,16 +206,9 @@ fn with_sidecar(harness: &Harness, walk: &str) {
 fn assert_page_is_locked_down(served: &Served) {
     let page = served.get("/");
     assert_eq!(page.status, 200, "{}", page.body);
-    assert!(
-        page.body.contains("<meta name=\"horch-token\""),
-        "{}",
-        page.body
-    );
-    assert!(
-        page.header("Content-Security-Policy").is_some(),
-        "{}",
-        page.head
-    );
+    assert!(!page.body.contains(&served.token), "{}", page.body);
+    let policy = page.header("Content-Security-Policy").unwrap_or_default();
+    assert!(policy.contains("frame-ancestors 'none'"), "{policy}");
     assert_eq!(page.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(page.header("Cache-Control"), Some("no-store"));
     let script = served.get("/assets/app.js");
@@ -377,6 +372,25 @@ fn rev_e2e_the_server_refuses_foreign_and_unsigned_requests() {
     foreign.push(("Origin".into(), "http://evil.example".into()));
     assert_eq!(served.post_with("/api/draft", &foreign, &draft).status, 403);
     assert_eq!(served.post("/api/draft", &draft).status, 200);
+}
+
+fn quoted_values(text: &str) -> Vec<String> {
+    let mut values: Vec<String> = text.split('"').skip(1).step_by(2).map(Into::into).collect();
+    values.push(String::new());
+    values
+}
+
+#[test]
+fn rev_e2e_nothing_in_the_page_can_send_a_review() {
+    let harness = project();
+    let served = Served::start(&harness, &[FILE]);
+    for value in quoted_values(&served.get("/").body) {
+        let mut headers = served.without("X-Horch-Token");
+        headers.push(("X-Horch-Token".into(), value.clone()));
+        let got = served.post_with("/api/submit", &headers, &review_body());
+        assert_eq!(got.status, 403, "{value:?}: {}", got.body);
+    }
+    assert!(!harness.project.join(NOTES).exists());
 }
 
 #[test]

@@ -1,15 +1,20 @@
+use std::path::Path;
+
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
-use super::{get, ticket_sha, Task, ONE_OFF_TICKET};
+use super::expand::refuse_requeue;
+use super::{get, ticket_sha, GateAnswer, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
 use crate::taskledger::finish;
+use crate::taskledger::gates::{self, AnsweredBy, Release};
 use crate::taskledger::map;
 use crate::taskledger::model::{
-    Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, ReviewMode, TaskStatus,
-    WorkKind, WorkerStatus, WorktreeStatus,
+    Actor, EndReason, EventKind, FileMode, FindingStatus, HeldReason, ReviewMode, RunFileKind,
+    TaskStatus, WorkKind, WorkerStatus, WorktreeStatus,
 };
 use crate::taskledger::runs;
+use crate::taskledger::safeguard;
 use crate::taskledger::sql_words::{self, word};
 use crate::taskledger::store::optional;
 use crate::taskledger::util::{self, About};
@@ -55,10 +60,49 @@ fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> 
 }
 
 pub fn cancel(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    cancel_by(conn, task, reason, Actor::Orchestrator)
+}
+
+impl Task {
+    pub(in crate::taskledger) fn apply_gate_default(
+        &self,
+        conn: &Connection,
+        default: GateAnswer,
+        timeout_s: i64,
+    ) -> Result<Task> {
+        let reason = format!(
+            "no answer in {timeout_s} s, so the default {} applies",
+            default.as_str()
+        );
+        match default {
+            GateAnswer::Yes => {
+                if let Some(question) = self.gate_question() {
+                    let opened = Release {
+                        question: question.to_string(),
+                        answer: format!("no answer in {timeout_s} s, default yes"),
+                        by: AnsweredBy::Default,
+                    };
+                    gates::record_release(conn, self, &opened)?;
+                }
+                release(
+                    conn,
+                    self,
+                    &format!("by its gate: {reason}"),
+                    &reason,
+                    Actor::Watchdog,
+                )
+            }
+            GateAnswer::No => cancel_by(conn, self, &reason, Actor::Watchdog),
+        }
+    }
+}
+
+fn cancel_by(conn: &Connection, task: &Task, reason: &str, by: Actor) -> Result<Task> {
     if matches!(task.status.as_str(), "done" | "cancelled") {
         bail!("{} is already {}", task.short(), task.status);
     }
     let why = format!("task cancelled: {reason}");
+    gates::record_refusal(conn, task, reason, by)?;
     conn.execute(
         &format!(
             "UPDATE tasks SET status = {cancelled}, summary = COALESCE(summary, ?2), updated_at = ?3,
@@ -91,7 +135,7 @@ pub fn cancel(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
             task: Some(&task.task_id),
             worker: task.current_worker_id.as_deref(),
         },
-        Actor::Orchestrator,
+        by,
         EventKind::Cancelled,
         &format!("{} cancelled: {reason}", task.short()),
     )?;
@@ -184,13 +228,14 @@ fn require_refreshable(task: &Task) -> Result<()> {
     }
 }
 
-fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<String> {
-    let path = ticket_path(conn, task)?;
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+fn require_ticket_format(
+    task: &Task,
+    text: &str,
+    catalog: &SkillCatalog,
+    root: &Path,
+) -> Result<()> {
     let file = task.task_file.as_deref().unwrap_or_default();
-    let root = std::path::PathBuf::from(runs::get(conn, &task.run_id)?.project_root);
-    let problems: Vec<String> = map::ticket_problems_in(&text, catalog, Some(&root))
+    let problems: Vec<String> = map::ticket_problems_in(text, catalog, Some(root))
         .into_iter()
         .map(|(line, p)| format!("{file}:{line}: {p}"))
         .collect();
@@ -201,7 +246,7 @@ fn read_ticket(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result
             problems.join("\n")
         );
     }
-    Ok(text)
+    Ok(())
 }
 
 fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String {
@@ -222,7 +267,7 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
         "UPDATE tasks SET title = ?2, primary_persona = ?3, fallback_persona = ?4,
             claimable_by = ?5, parallel = ?6, land_check = ?7, check_none = ?8, work_kind = ?9,
             review_mode = ?10, skills = ?11, ticket_snapshot = ?12, ticket_sha = ?13,
-            updated_at = ?14
+            updated_at = ?14, phase = COALESCE(?15, phase)
          WHERE task_id = ?1",
         params![
             task.task_id,
@@ -238,7 +283,8 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
             util::json_list(&f.skills),
             text,
             ticket_sha(text),
-            util::now()
+            util::now(),
+            f.workflow_phase
         ],
     )?;
     conn.execute("DELETE FROM task_files WHERE task_id = ?1", [&task.task_id])?;
@@ -255,20 +301,51 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
 
 pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
     require_refreshable(task)?;
-    let text = read_ticket(conn, task, catalog)?;
-    store_ticket(conn, task, &text)?;
-    let new = get(conn, &task.task_id)?;
-    orchestrator_note(
-        conn,
-        task,
-        &format!(
-            "{} {REFRESHED_FROM}{} -> {}",
-            task.short(),
-            short_ticket_sha(task),
-            short_ticket_sha(&new)
-        ),
-    )?;
-    Ok(new)
+    let path = ticket_path(conn, task)?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let root = runs::get(conn, &task.run_id)?.project_root;
+    task.refresh_with(conn, catalog, &text, Path::new(&root))
+}
+
+impl Task {
+    pub fn refresh_with(
+        &self,
+        conn: &Connection,
+        catalog: &SkillCatalog,
+        text: &str,
+        root: &Path,
+    ) -> Result<Task> {
+        require_refreshable(self)?;
+        require_ticket_format(self, text, catalog, root)?;
+        store_ticket(conn, self, text)?;
+        let new = get(conn, &self.task_id)?;
+        orchestrator_note(
+            conn,
+            self,
+            &format!(
+                "{} {REFRESHED_FROM}{} -> {}",
+                self.short(),
+                short_ticket_sha(self),
+                short_ticket_sha(&new)
+            ),
+        )?;
+        Ok(new)
+    }
+
+    pub fn reads_run_branch(&self, conn: &Connection) -> Result<bool> {
+        let kept_copies: i64 = conn.query_row(
+            "SELECT count(*) FROM run_files
+             WHERE task_id = ?1 AND kind IN (?2, ?3) AND evidence_path IS NOT NULL",
+            [
+                self.task_id.as_str(),
+                RunFileKind::Ticket.as_str(),
+                RunFileKind::Brief.as_str(),
+            ],
+            |r| r.get(0),
+        )?;
+        Ok(kept_copies > 0)
+    }
 }
 
 fn short_ticket_sha(task: &Task) -> &str {
@@ -292,18 +369,10 @@ pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
             task.status
         );
     }
-    conn.execute(
-        &format!(
-            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
-                updated_at = ?3
-             WHERE task_id = ?1",
-            queued = word(TaskStatus::Queued)
-        ),
-        params![
-            task.task_id,
-            format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
-            util::now()
-        ],
+    set_held(
+        conn,
+        task,
+        &format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
     )?;
     if let Some(w) = &task.current_worker_id {
         let why = format!("task held by the operator: {reason}");
@@ -326,17 +395,35 @@ pub fn hold(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     get(conn, &task.task_id)
 }
 
+fn set_held(conn: &Connection, task: &Task, held_reason: &str) -> Result<()> {
+    conn.execute(
+        &format!(
+            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
+                updated_at = ?3
+             WHERE task_id = ?1",
+            queued = word(TaskStatus::Queued)
+        ),
+        params![task.task_id, held_reason, util::now()],
+    )?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Requeue {
     Skipped,
     Queued,
     Held,
+    SafeguardStop,
 }
 
 pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
     let task = get(conn, task_id)?;
     if !matches!(task.status.as_str(), "running" | "landing") {
         return Ok(Requeue::Skipped);
+    }
+    if safeguard::stopped_the_holder_of(conn, &task)? {
+        hold_after_a_safeguard_stop(conn, &task)?;
+        return Ok(Requeue::SafeguardStop);
     }
     let max = runs::get(conn, &task.run_id)?.max_attempts;
     let failed = failed_attempts(conn, &task)?;
@@ -390,17 +477,28 @@ fn failed_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
     Ok(attempts)
 }
 
+fn hold_after_a_safeguard_stop(conn: &Connection, task: &Task) -> Result<()> {
+    let reason = safeguard::REASON;
+    set_held(
+        conn,
+        task,
+        &format!("{}{reason}", HeldReason::OPERATOR_PREFIX),
+    )?;
+    util::event(
+        conn,
+        &about_holder(task),
+        Actor::Horch,
+        EventKind::Blocked,
+        &format!(
+            "{t} is held for the operator: {reason}. Release it with horch ledger requeue {t} \"<reason>\".",
+            t = task.short()
+        ),
+    )
+}
+
 fn hold_after_failures(conn: &Connection, task: &Task, failed: &[Worker]) -> Result<()> {
     let held = format!("{} attempts failed", failed.len());
-    conn.execute(
-        &format!(
-            "UPDATE tasks SET status = {queued}, current_worker_id = NULL, held_reason = ?2,
-                updated_at = ?3
-             WHERE task_id = ?1",
-            queued = word(TaskStatus::Queued)
-        ),
-        params![task.task_id, held, util::now()],
-    )?;
+    set_held(conn, task, &held)?;
     util::event(
         conn,
         &about_holder(task),
@@ -459,22 +557,39 @@ fn ends_of<'a>(attempts: impl IntoIterator<Item = &'a Worker>) -> Vec<String> {
 }
 
 pub fn requeue_by_operator(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
+    refuse_requeue(conn, task)?;
     if task.is_held_for_failed_attempts() && !changed_since_last_attempt(conn, task)? {
-        bail!(needs_a_change(task));
+        bail!(needs_a_change(task, task.reads_run_branch(conn)?));
     }
-    release(conn, task, &format!("by the operator: {reason}"), reason)
+    release_by_operator(conn, task, &format!("by the operator: {reason}"), reason)
 }
 
 pub fn repeat_by_operator(conn: &Connection, task: &Task, why: &str) -> Result<Task> {
+    refuse_requeue(conn, task)?;
     if why.trim().is_empty() {
         bail!("horch ledger requeue --same needs a reason");
     }
-    release(
+    release_by_operator(
         conn,
         task,
         &format!("by the operator with no change: {why}"),
         why,
     )
+}
+
+fn release_by_operator(conn: &Connection, task: &Task, how: &str, reason: &str) -> Result<Task> {
+    let question = gates::question_to_release(conn, task)?;
+    let released = release(conn, task, how, reason, Actor::Orchestrator)?;
+    if let Some(question) = question {
+        let answered = Release {
+            question,
+            answer: reason.to_string(),
+            by: AnsweredBy::Operator,
+        };
+        gates::record_release(conn, task, &answered)?;
+    }
+    gates::record_operator_answer(conn, &task.task_id, GateAnswer::Yes, &util::now())?;
+    Ok(released)
 }
 
 fn changed_since_last_attempt(conn: &Connection, task: &Task) -> Result<bool> {
@@ -515,7 +630,7 @@ fn ticket_sha_before_refreshes(
     }))
 }
 
-fn needs_a_change(task: &Task) -> String {
+fn needs_a_change(task: &Task, reads_run_branch: bool) -> String {
     let t = task.short();
     let requeue = format!("then horch ledger requeue {t} \"<reason>\"");
     let ticket = task.task_file.as_deref().filter(|f| *f != ONE_OFF_TICKET);
@@ -526,7 +641,11 @@ fn needs_a_change(task: &Task) -> String {
     let choices = [
         Some("find the cause: horch ledger add --file <ticket> --primary researcher".to_string()),
         ticket.map(|file| {
-            format!("change the ticket: edit {file}, then horch ledger refresh {t}, {requeue}")
+            let edit = match reads_run_branch {
+                true => format!("land the new {file} on the run branch"),
+                false => format!("edit {file}"),
+            };
+            format!("change the ticket: {edit}, then horch ledger refresh {t}, {requeue}")
         }),
         fallback.map(|f| {
             format!(
@@ -550,7 +669,7 @@ fn needs_a_change(task: &Task) -> String {
     )
 }
 
-fn release(conn: &Connection, task: &Task, how: &str, reason: &str) -> Result<Task> {
+fn release(conn: &Connection, task: &Task, how: &str, reason: &str, by: Actor) -> Result<Task> {
     let held = task.status == TaskStatus::Queued.as_str() && task.held_reason.is_some();
     if !held && task.status != TaskStatus::Cancelled.as_str() {
         bail!(
@@ -609,7 +728,7 @@ fn release(conn: &Connection, task: &Task, how: &str, reason: &str) -> Result<Ta
             task: Some(&task.task_id),
             worker: None,
         },
-        Actor::Orchestrator,
+        by,
         EventKind::Requeued,
         &format!("{} is queued again {how}", task.short()),
     )?;

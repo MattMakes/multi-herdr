@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-match
-source_digest: "sha256:bd29c0fea045aa7eeb7a860865c8877a4f58d7b49c136db6317078beab1dce75"
+source_digest: "sha256:7b692aa121aa67b3a86106af38959f7a8b1b0ac6d2c4feb421f5bb90000a9885"
 kind: workflow
 category: video
 intent: >-
@@ -21,7 +21,7 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: When to use}
   - phrase: "contact sheet without ffmpeg drawtext"
-    when: "keyframe tiles need frame number, timestamp and tau labels and ffmpeg has no drawtext filter"
+    when: "keyframe tiles need frame number, timestamp and tau labels and must not depend on how ffmpeg was built"
     depth: 1
     source: {file: SKILL.md, section: 1. Decompose the reference}
   - phrase: "compare_frames.py fails the gate"
@@ -99,12 +99,10 @@ scenes:
         check: "the reference, fps, width, height and tokens are all known"
         source: {file: SKILL.md, section: Inputs}
       - id: write-fidelity
-        when: "the rebuild uses the project's own brand, copy or characters, or the operator wants a close recreation"
-        do: "Write target, destination and fidelity (motion-faithful or pixel-faithful) at the top of motion-match/<scene-id>/spec.md before measuring."
+        when: "the inputs are read and nothing of the reference is measured yet"
+        do: "Make the ref folders and write target, destination and fidelity (motion-faithful or pixel-faithful) to motion-match/<scene-id>/spec.md with the command of step 1, before any ffmpeg command."
         check: "spec.md holds 3 lines: target, destination and fidelity level"
         needs: [read-inputs]
-        optional: true
-        report_skip_reason: true
         source: {file: SKILL.md, section: 1. Decompose the reference}
   - id: decompose
     type: ACQUIRE
@@ -116,7 +114,7 @@ scenes:
         when: "the reference is a video file"
         do: "Run ffprobe to read width, height, r_frame_rate and duration."
         check: "ffprobe prints the JSON of the stream and the duration"
-        needs: [read-inputs]
+        needs: [write-fidelity]
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: extract-frames
         when: "the reference is probed"

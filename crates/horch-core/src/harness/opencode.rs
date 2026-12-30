@@ -589,4 +589,38 @@ mod tests {
         let ids: Vec<&str> = found.iter().map(|c| c.session_id.as_str()).collect();
         assert_eq!(ids, ["ses_edge"]);
     }
+
+    #[test]
+    fn project_hooks_of_an_opencode_plugin_stay_off_for_every_builtin_teammate() {
+        let roster = crate::roster::Roster::builtin().unwrap();
+        let env = LaunchEnv::for_test();
+        let teammates: Vec<_> = roster
+            .teammates
+            .values()
+            .filter(|t| t.agent == HarnessKind::OpenCode)
+            .collect();
+        assert!(!teammates.is_empty());
+        for t in teammates {
+            for session in [Session::Unmanaged, Session::Resume("ses_1")] {
+                let args = argv(&opencode_command(&env, t, session, "TASK", None).unwrap());
+                assert!(args.iter().any(|a| a == "--pure"), "{}: {args:?}", t.name);
+            }
+        }
+    }
+
+    #[test]
+    fn hooks_unsupported_a_native_hook_adds_no_plugin_and_keeps_pure() {
+        let env = LaunchEnv::for_test();
+        let launch = |t: &crate::roster::Teammate| {
+            let cmd = opencode_command(&env, t, Session::Unmanaged, "TASK", None).unwrap();
+            (argv(&cmd), config_env(&cmd))
+        };
+        let mut teammate = pickle();
+        teammate.inherit_plugins = false;
+        let without_hooks = launch(&teammate);
+        teammate.hooks = horch_marketplace::yaml::from_str("turn_end: [{use: turn-gate}]").unwrap();
+        let with_hooks = launch(&teammate);
+        assert_eq!(with_hooks, without_hooks);
+        assert!(with_hooks.0.iter().any(|a| a == "--pure"), "{with_hooks:?}");
+    }
 }

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-improve-code-quality
-source_digest: "sha256:64568865a54ef5db785f5d920c793463a58e2deae52e626d3dcf6a8a5a385483"
+source_digest: "sha256:435e29a7eea5e0e3e82e81772b5c727f30c0d9d157b97d0f0523414a97b2021b"
 kind: workflow
 category: general
 intent: >-
@@ -10,8 +10,7 @@ intent: >-
   team habits, resilience, load sizing and data correctness, plus an optional
   domain-language stage. Each decision is asked and recorded in markdown
   files so a later session resumes from the tracker. As a fleet workflow,
-  references/workflow.md turns the same work into 9 ledger phases through
-  horch workflow plan.
+  horch workflow plan turns the same work into fleet phases.
 triggers:
   - phrase: "make a prototype or AI-built app production ready"
     when: "the task asks for a production-readiness pass of a young codebase"
@@ -78,7 +77,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use the workflow of references/workflow.md when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: As a fleet workflow}
       - id: resume-tracker
@@ -91,7 +90,7 @@ scenes:
         source: {file: SKILL.md, section: Start of a session}
       - id: run-intake
         when: "no tracker exists"
-        do: "Ask the intake questions, mark unknown answers, propose a status for each stage and create the tracker only after the requester accepts."
+        do: "Before any test or edit, send 1 message with the 7 intake questions, each answer already found and its source, and a proposed status for each stage. Wait for the reply, mark unknown answers, and create the tracker only after the requester accepts."
         check: "the tracker exists with a status for each stage"
         needs: [choose-mode]
         optional: true

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use horch_marketplace::git::{harden, GitOutput, GitRunner, FIXED_CONFIG};
+use horch_marketplace::git::{GitError, GitOutput, GitRunner, StrictCommand};
 
 use crate::runtime::process;
 
@@ -53,18 +53,18 @@ fn show(d: Duration) -> String {
     }
 }
 
-#[cfg(debug_assertions)]
+#[cfg(test)]
 thread_local! {
     static TEST_BOUND: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(debug_assertions)]
-pub fn set_test_bound(bound: Duration) {
+#[cfg(test)]
+pub(crate) fn set_test_bound(bound: Duration) {
     TEST_BOUND.with(|b| b.set(Some(bound)));
 }
 
 pub fn bound(args: &[&str]) -> Duration {
-    #[cfg(debug_assertions)]
+    #[cfg(test)]
     if let Some(limit) = TEST_BOUND.with(std::cell::Cell::get) {
         return limit;
     }
@@ -91,29 +91,63 @@ pub(crate) fn stall_config(configured: &str) -> Vec<String> {
 }
 
 pub fn output(bin: &Path, dir: &Path, args: &[&str]) -> anyhow::Result<GitOutput> {
-    let configured = GitRunner::new(bin)
-        .output(dir, &["config", "--get-regexp", STALL_KEYS])
-        .map(|o| o.stdout_text())
+    let runner = GitRunner::new(bin);
+    let configured = runner
+        .output(dir, &["config", "--show-scope", "--get-regexp", STALL_KEYS])
+        .map(|o| without_the_ssh_command_of_the_repository(&o.stdout_text()))
         .unwrap_or_default();
-    let mut cmd = command(bin, dir);
-    cmd.arg("-C").arg(std::path::absolute(dir)?);
-    for c in FIXED_CONFIG {
-        cmd.arg("-c").arg(c);
-    }
+    let StrictCommand {
+        mut command,
+        args: strict_args,
+        ..
+    } = match runner.strict(dir, args) {
+        Ok(strict) => strict,
+        Err(refused) => return did_not_run(refused),
+    };
     for c in stall_config(&configured) {
-        cmd.arg("-c").arg(c);
+        command.arg("-c").arg(c);
     }
-    bounded(cmd, args)
+    let strict_args: Vec<&str> = strict_args.iter().map(String::as_str).collect();
+    bounded(&runner, command, &strict_args).map_err(|e| match e.downcast::<Timeout>() {
+        Ok(timeout) => Timeout {
+            command: format!("git {}", args.join(" ")),
+            ..timeout
+        }
+        .into(),
+        Err(other) => other,
+    })
 }
 
-fn command(bin: &Path, dir: &Path) -> Command {
-    let mut cmd = Command::new(bin);
-    cmd.current_dir(dir);
-    harden(&mut cmd);
-    cmd
+fn without_the_ssh_command_of_the_repository(scoped: &str) -> String {
+    scoped
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(scope, setting)| {
+            matches!(*scope, "global" | "system") || !setting.starts_with("core.sshcommand ")
+        })
+        .map(|(_, setting)| format!("{setting}\n"))
+        .collect()
 }
 
-pub(crate) fn bounded(mut cmd: Command, args: &[&str]) -> anyhow::Result<GitOutput> {
+fn did_not_run(refused: GitError) -> anyhow::Result<GitOutput> {
+    match refused {
+        GitError::Spawn { .. } => Err(refused.into()),
+        _ => Ok(GitOutput {
+            status: -1,
+            stdout: Vec::new(),
+            stderr: refused.to_string().into_bytes(),
+        }),
+    }
+}
+
+pub(crate) fn bounded(
+    git: &GitRunner,
+    mut cmd: Command,
+    args: &[&str],
+) -> anyhow::Result<GitOutput> {
+    if let Err(refused) = git.give_options_to(&mut cmd) {
+        return did_not_run(refused);
+    }
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -162,8 +196,11 @@ mod tests {
 
     #[test]
     fn mut_09_a_network_git_command_removes_the_anthropic_key() {
-        let cmd = command(Path::new("git"), Path::new("/repo"));
-        let envs: Vec<_> = cmd.get_envs().collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let strict = GitRunner::new("git")
+            .strict(tmp.path(), &["fetch"])
+            .unwrap();
+        let envs: Vec<_> = strict.command.get_envs().collect();
         assert!(
             envs.iter()
                 .any(|(k, v)| *k == "ANTHROPIC_API_KEY" && v.is_none()),
@@ -230,7 +267,103 @@ mod tests {
         }
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(unix)]
+    struct Repository {
+        tmp: tempfile::TempDir,
+        root: std::path::PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Repository {
+        fn new() -> Repository {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().join("repo");
+            std::fs::create_dir(&root).unwrap();
+            let r = Repository { tmp, root };
+            r.git(&["init", "--quiet", "-b", "main"]);
+            std::fs::write(r.root.join("a.txt"), "1\n").unwrap();
+            r.git(&["add", "a.txt"]);
+            r
+        }
+
+        fn git(&self, args: &[&str]) {
+            GitRunner::new("git").run(&self.root, args).unwrap();
+        }
+
+        fn program(&self, name: &str, body: &str) -> String {
+            let at = self.tmp.path().join(name);
+            std::fs::write(&at, format!("#!/bin/sh\n{body}\n")).unwrap();
+            process::make_executable(&at).unwrap();
+            at.display().to_string()
+        }
+
+        fn stand_in(&self) -> (String, std::path::PathBuf) {
+            let ran = self.tmp.path().join("ran");
+            let body = format!("touch '{}'\nexit 1", ran.display());
+            (self.program("stand-in", &body), ran)
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_not_git_gives_the_strict_options_to_its_git_calls() {
+        let r = Repository::new();
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "core.fsmonitor", &stand_in]);
+        let gh = r.program("gh", "git status --porcelain && git config core.hooksPath");
+        Command::new(&gh).current_dir(&r.root).output().unwrap();
+        assert!(std::fs::remove_file(&ran).is_ok(), "the stand-in is live");
+        let mut cmd = Command::new(&gh);
+        cmd.current_dir(&r.root);
+
+        let out = bounded(&GitRunner::new("git"), cmd, &["pr", "create"]).unwrap();
+
+        assert_eq!(out.stdout_text(), "A  a.txt\n/dev/null");
+        assert!(!ran.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_is_not_git_gets_the_stop_at_a_filter_of_the_repository() {
+        let r = Repository::new();
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "filter.x.clean", &stand_in]);
+        std::fs::write(r.root.join(".gitattributes"), "*.txt filter=x\n").unwrap();
+        std::fs::write(r.root.join("a.txt"), "2\n").unwrap();
+        let mut cmd = Command::new(r.program("gh", "git status --porcelain"));
+        cmd.current_dir(&r.root);
+
+        let out = bounded(&GitRunner::new("git"), cmd, &["pr", "create"]).unwrap();
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("clean filter 'x' failed"), "{stderr}");
+        assert!(!ran.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_ssh_command_of_the_operator_starts() {
+        let r = Repository::new();
+        r.git(&["remote", "add", "origin", "ssh://127.0.0.1:1/x"]);
+        let (stand_in, ran) = r.stand_in();
+        r.git(&["config", "core.sshCommand", &stand_in]);
+        let home = r.tmp.path().join("gitconfig");
+        std::fs::write(&home, "").unwrap();
+        let at = home.display();
+        let git = r.program(
+            "git-of-a-user",
+            &format!("GIT_CONFIG_GLOBAL='{at}' exec git \"$@\""),
+        );
+        let fetch = || output(Path::new(&git), &r.root, &["fetch", "origin"]).unwrap();
+
+        assert_ne!(fetch().status, 0);
+        assert!(!ran.exists());
+
+        std::fs::write(&home, format!("[core]\nsshCommand = {stand_in}\n")).unwrap();
+        assert_ne!(fetch().status, 0);
+        assert!(ran.exists());
+    }
+
     #[test]
     fn a_test_bound_stays_on_the_thread_that_set_it() {
         std::thread::spawn(|| set_test_bound(Duration::from_millis(1500)))
@@ -244,5 +377,95 @@ mod tests {
         assert_eq!(show(PUSH_BOUND), "10 min");
         assert_eq!(show(OTHER_BOUND), "3 min");
         assert_eq!(show(Duration::from_millis(1500)), "1.5 s");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod stalled_remote {
+    use super::*;
+
+    const BOUND: Duration = Duration::from_secs(30);
+
+    fn plain_git(dir: &Path, args: &[&str]) {
+        let st = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(st.success(), "git {args:?}");
+    }
+
+    fn script(at: std::path::PathBuf, body: &str) -> std::path::PathBuf {
+        let text = format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n{body}\n");
+        crate::test_support::write_warmed(&at, &text, &["warm"]);
+        at
+    }
+
+    fn git_of_a_user_with_a_stalled_ssh(tmp: &Path, reached: &Path) -> std::path::PathBuf {
+        let stall = format!("echo >> '{}'\nexec sleep 600", reached.display());
+        let ssh = script(tmp.join("stall-ssh"), &stall);
+        let config = tmp.join("gitconfig");
+        std::fs::write(&config, format!("[core]\nsshCommand = {}\n", ssh.display())).unwrap();
+        script(
+            tmp.join("git"),
+            &format!("GIT_CONFIG_GLOBAL='{}' exec git \"$@\"", config.display()),
+        )
+    }
+
+    fn repo_with_a_remote(tmp: &Path) -> std::path::PathBuf {
+        let repo = tmp.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        plain_git(&repo, &["init", "--quiet", "-b", "main"]);
+        plain_git(
+            &repo,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        plain_git(&repo, &["remote", "add", "origin", "stalled.invalid:x.git"]);
+        repo
+    }
+
+    #[test]
+    fn a_stalled_remote_fails_within_the_bound() {
+        std::thread::scope(|scope| {
+            for args in [
+                &["fetch", "origin", "main"][..],
+                &["ls-remote", "origin", "refs/heads/main"][..],
+                &["push", "origin", "main:main"][..],
+            ] {
+                scope.spawn(move || assert_ends_at_the_bound(args));
+            }
+        });
+    }
+
+    fn assert_ends_at_the_bound(args: &'static [&'static str]) {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repo_with_a_remote(tmp.path());
+        let reached = tmp.path().join("ssh-reached");
+        let user_git = git_of_a_user_with_a_stalled_ssh(tmp.path(), &reached);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            set_test_bound(BOUND);
+            let _ = tx.send(crate::taskledger::git::Git::new(user_git).try_network(&repo, args));
+        });
+        let out = rx
+            .recv_timeout(Duration::from_secs(120))
+            .unwrap_or_else(|_| panic!("git {args:?} hung past 120 s"))
+            .unwrap();
+        assert!(!out.ok, "{args:?}");
+        let want = format!("git {} ran past its bound of 30 s", args.join(" "));
+        assert!(out.stderr.contains(&want), "{args:?}: {}", out.stderr);
+        assert!(reached.exists(), "{args:?} ran no ssh");
     }
 }

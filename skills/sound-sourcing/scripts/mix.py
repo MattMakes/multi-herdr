@@ -603,6 +603,28 @@ def _require_sources(spec: dict, base_dir: str) -> None:
         raise DesignError(f"{len(absent)} recording(s) missing; nothing written:\n{listing}")
 
 
+def _grid_report(path: str, rel: str) -> dict:
+    if not os.path.isfile(path):
+        raise DesignError(f"music: grid report not found: {rel}. Step 4 writes it with arrange.py --out {rel}")
+    doc = load_json(path)
+    if not isinstance(doc, dict) or not doc.get("bars"):
+        raise DesignError(f"music: {rel} is not a report of arrange.py --out")
+    return doc
+
+
+def _require_grid(track: dict | None, base_dir: str) -> None:
+    """A music edit needs the measured bar grid of its track, or a reason why it has none."""
+    if not track or track.get("grid_ok"):
+        return
+    if not track.get("grid"):
+        raise DesignError(f"music: no bar grid. Run step 4, arrange.py {track['file']} --cues out/cues.json --out "
+                          "out/audio-review/music/arrange.json, edit from its draft and set music.grid to that report. "
+                          "For a track with no steady beat, set music.grid_ok to the reason")
+    fitted = _grid_report(rpath(base_dir, track["grid"]), track["grid"])["music"]["file"]
+    if os.path.basename(fitted) != os.path.basename(track["file"]):
+        raise DesignError(f"music: {track['grid']} is the grid of {fitted}, not of {track['file']}")
+
+
 def _note_heard(state: dict, ev: dict) -> None:
     ident = (ev["f"], ev.get("kind"), ev.get("id"))
     if ident not in state["sounded_keys"]:
@@ -710,6 +732,7 @@ def render(spec: dict, base_dir: str, cues: dict, store: str | None) -> dict:
     fps = float(cues.get("fps", 60))
     length_s = _film_length(spec, cues, fps)
     _require_sources(spec, base_dir)
+    _require_grid(spec.get("music"), base_dir)
     bank = Library(spec, base_dir, store)
     cue_list = sorted(cues.get("events", []), key=lambda ev: float(ev["f"]))
     total_n = int(round(length_s * SR))
@@ -925,10 +948,9 @@ def _chk_one_hit(ck, fx, sf, tmp: str) -> None:
     summary = load_json(os.path.join(tmp, "out/qa/mix_report.json"))
     ck("M1 report: 1 placement at t 1.0, 0 unsounded",
        len(summary["placements"]) == 1 and summary["placements"][0]["t"] == 1.0 and not summary["unsounded_events"])
-    bytes0 = open(os.path.join(tmp, "o.wav"), "rb").read()
     _RAM_CACHE.clear()
     main(argv0)
-    ck("M2 a second render is bit-identical", open(os.path.join(tmp, "o.wav"), "rb").read() == bytes0)
+    ck("M2 a second render is bit-identical", np.array_equal(sf.read(os.path.join(tmp, "o.wav"), always_2d=True)[0], outp))
 
 
 def _chk_rotation(ck, fx, sf, tmp: str) -> None:
@@ -987,13 +1009,41 @@ def _chk_music_cut(ck, fx, sf, tmp: str) -> None:
     click[2 * SR] = 0.9
     click[3 * SR // 2: 2 * SR] = 0.05
     fx.write(os.path.join(tmp, "m.wav"), click, subtype="FLOAT")
-    fx.put_json(os.path.join(tmp, "d3.json"), {"duration": 8.0, "music": {"file": "m.wav", "src_bpm": 120, "stretch": "none",
+    fx.put_json(os.path.join(tmp, "d3.json"), {"duration": 8.0, "music": {"file": "m.wav", "src_bpm": 120, "stretch": "none", "grid_ok": "1 test click",
                 "segments": [{"src_from": 2.0, "src_to": 3.0, "at": 5.0}]}})
     main(["--root", tmp, "--design", "d3.json", "--no-master", "--out", "o3.wav", "--cache", "cache"])
     mus_l = sf.read(os.path.join(tmp, "out/audio/stems/music.wav"), always_2d=True)[0][:, 0]
     ck("M9 click at 5.0 s +-1 sample", abs(int(np.argmax(np.abs(mus_l))) - 5 * SR) <= 1)
     lead = mus_l[5 * SR - 384: 5 * SR]
     ck("M9 pre-roll fade before the click", abs(lead[0]) < 1e-6 and abs(lead[-1]) > 0.04)
+
+
+def _mix_errors(tmp: str, music: dict) -> tuple[int, str]:
+    """(exit code, stderr) of a mix whose only sound is this music object."""
+    import contextlib
+    import io
+    import fixtures as fx
+    fx.put_json(os.path.join(tmp, "dg.json"), {"duration": 8.0, "music": music})
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        code = main(["--root", tmp, "--design", "dg.json", "--no-master", "--out", "og.wav", "--cache", "cache"])
+    return code, err.getvalue()
+
+
+def _chk_music_grid(ck, fx, sf, tmp: str) -> None:
+    """M10: the music edit names the arrange.py report of its track."""
+    fx.write(os.path.join(tmp, "g.wav"), fx.click_track(120, 4))
+    track = {"file": "g.wav", "src_bpm": 120, "stretch": "none", "segments": [{"src_from": 0.0, "src_to": 4.0, "at": 0.0}]}
+    code, err = _mix_errors(tmp, track)
+    ck("M10 no grid: exit 1, the message names arrange.py and grid_ok", code == 1 and "arrange.py g.wav" in err and "grid_ok" in err)
+    code, err = _mix_errors(tmp, {**track, "grid": "none.json"})
+    ck("M10 a grid report that does not exist: exit 1 with its path", code == 1 and "none.json" in err)
+    fx.put_json(os.path.join(tmp, "grid.json"), {"bpm": 120.0, "bars": [{"i": 0, "t": 0.0}], "music": {"file": "other.wav"}})
+    code, err = _mix_errors(tmp, {**track, "grid": "grid.json"})
+    ck("M10 a grid report of another track: exit 1", code == 1 and "other.wav" in err)
+    fx.put_json(os.path.join(tmp, "grid.json"), {"bpm": 120.0, "bars": [{"i": 0, "t": 0.0}], "music": {"file": "g.wav"}})
+    ck("M10 the grid report of the track renders", _mix_errors(tmp, {**track, "grid": "grid.json"})[0] == 0)
+    ck("M10 grid_ok with a reason renders", _mix_errors(tmp, {**track, "grid_ok": "a drone has no beat"})[0] == 0)
 
 
 def _chk_whole_film(ck, fx, sf, tmp: str) -> None:
@@ -1025,7 +1075,7 @@ def self_test() -> int:
     import fixtures as fx
     ck = fx.Checker()
     with tempfile.TemporaryDirectory() as tmp:
-        for case in (_chk_one_hit, _chk_rotation, _chk_repitch_and_loop, _chk_music_cut, _chk_whole_film):
+        for case in (_chk_one_hit, _chk_rotation, _chk_repitch_and_loop, _chk_music_cut, _chk_music_grid, _chk_whole_film):
             case(ck, fx, sf, tmp)
         _tmpl_checks(ck, os.path.join(tmp, "tpl"))
     return ck.code()
@@ -1065,6 +1115,7 @@ def _tmpl_mix(ck, tmp: str, spec: dict) -> tuple[dict, dict]:
     for kind_, _, rel in source_files(spec):
         if rel not in written:
             written[rel] = fx.write(rpath(tmp, rel), _stand_in_audio(fx, kind_, rel, len(written)))
+    fx.put_json(rpath(tmp, spec["music"]["grid"]), {"bpm": 120.0, "bars": [{"i": 0, "t": 0.0}], "music": spec["music"]})
     with contextlib.redirect_stdout(io.StringIO()):
         rc = main(["--root", tmp, "--trace", "out/qa/adds.json"])
     summary = load_json(os.path.join(tmp, "out", "qa", "mix_report.json"))

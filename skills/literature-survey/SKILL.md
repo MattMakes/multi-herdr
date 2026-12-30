@@ -1,6 +1,6 @@
 ---
 name: literature-survey
-description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published" and "sum up the clinical evidence for research". Network use - it searches arXiv, OpenReview, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
+description: Read what scholars have published about a topic, or everything a named scientist or lab has put out, then write a Markdown survey with citations and a provenance record that logs the method. Fits requests such as "review the literature", "where does this field stand", "background for my related-work section", "what has this lab published", "do a scoping or systematic review" and "sum up the clinical evidence for research", also when the survey is short or urgent. Load it before the first search. Network use - it searches arXiv, OpenReview, OpenAlex, Semantic Scholar, PubMed and Europe PMC, and opens pages of publishers and universities. It creates files in ai_docs/research/. For broad topics it can suggest helper agents, and none begins until the requester says yes.
 ---
 
 # Literature survey
@@ -21,6 +21,16 @@ and check the report. Do step 1, then step 4 for your own questions, and write
 only your `evidence-<n>.md`. For a person or a group, the researcher that the
 plan names also writes `catalogue.md`, the research lines and the turning points.
 Then report. Without the workflow, do every step.
+
+## Write the notice first
+
+Your first output is this line, as plain text, before you list a file or search:
+
+`Notice: my queries go to <each service that the task permits>. The plan comes first, in ai_docs/research/.`
+
+The requester can stop a query only before it leaves, so the same line in your last
+message comes too late. Go on without a reply. When the plan adds a service, write the
+line again before the first query. Leave it out when step 1 stops the request.
 
 ## Rules for the whole run
 
@@ -52,6 +62,9 @@ Do this before you choose a slug, write a file or send a query.
 4. **Any health subject.** Read `references/health.md` now. It applies even
    when the requester does not mention medical limits.
 5. **A person or a group.** Read `references/people-and-groups.md` now.
+6. **A scoping or systematic review, a meta-analysis, or a review that others
+   must be able to repeat.** Read `references/formal-review.md` now. Every other
+   survey is a narrative survey. Never call it systematic.
 
 A request can match both 2 and 3. Then do both in one reply.
 
@@ -67,6 +80,7 @@ slug and tell the requester. Do not edit or replace the files of another run.
 | Plan | `plan.md` |
 | Working notes, one section per question | `evidence-<n>.md`, one file per researcher |
 | Catalogue (person or group only) | `catalogue.md` |
+| Records and their screening (formal review only) | `screening.md` |
 | Draft | `draft.md` |
 | Survey | `report.md` |
 | Provenance record | `provenance.md` |
@@ -83,7 +97,8 @@ Save the plan before the first search. It states:
 - a task list and a check list, each item with a state
 
 For health subjects, the plan also fixes the study question and the selection
-rules, as `references/health.md` explains.
+rules, as `references/health.md` explains. For a technical question, it names the
+system, the method, the baseline and the metric.
 
 **Small or broad?** Treat a subject as small when three questions or fewer
 cover it and you expect to read about 15 sources or fewer. Treat it as broad
@@ -92,17 +107,11 @@ spans several subfields. This is a guide. Use judgment near the line.
 
 Propose helpers only for a broad subject, and only when the fleet or host can
 supply them. You never start a helper yourself. You ask the orchestrator to
-assign them.
+assign them, with the number and their tasks.
 
-Now send the requester the path of the plan and a short summary as a notice:
-
-- the questions and the years
-- every service that will receive queries, each one permitted by the task
-- whether you propose helpers. If so, how many, and the task of each one
-
-Then start with the first question. Do not wait for a reply. Helpers start only
-after a clear yes to the number and the tasks. Silence is not a yes. If they are
-refused, or none can be supplied, change the plan so that you do all the work.
+After you save the plan, start with the first question. Do not wait for a reply.
+Helpers start only after a clear yes to the number and the tasks. Silence is not a
+yes. Without helpers, change the plan so that you do all the work.
 
 ## 4. Search and take notes
 
@@ -116,10 +125,10 @@ answer its question yourself or mark it unanswered.
 as well, one after the other. The provenance record then states that nobody
 independent helped.
 
-For each source, note the title, authors, year, venue, address, what you
-opened (full text, abstract or record page), the finding, the method, and the
-weak points. Write them to the evidence file as soon as you have them, and
-before you open the next source. Keep the notes out of the survey.
+For each source, note the title, authors, year, venue, address, what you opened (full
+text, abstract or record page), the finding, the method, and the weak points. Save your
+notes to the evidence file after each batch of sources, at the latest before the draft.
+A session that stops loses unsaved notes. Keep the notes out of the survey.
 
 When one paper is available in several places, cite the address most likely to
 last: a DOI page, arXiv, OpenReview, a scholarly index such as Semantic
@@ -128,6 +137,21 @@ sites and links that expire.
 
 Look for papers that disagree, not only for papers that support the first
 answer you find.
+
+**Where to search.** Send index queries through the skill `scholarly-search`, and
+use the web tools of the host for other pages. Add trial registers, patent
+databases or standards bodies when the question needs them. A finding from 1
+index holds for that index only: write "in PubMed", not "in the literature".
+
+**Follow the main papers.** Before you write the draft, look 1 time through the works
+that they cite and the works that cite them, with `openalex_references:` and
+`openalex_citations:`. Without `scholarly-search`, ask
+`https://api.openalex.org/works?filter=cited_by:<W id>` and `filter=cites:<W id>`.
+If OpenAlex refuses, `https://api.crossref.org/works/<DOI>` lists the references.
+
+**Then stop.** A question has enough evidence when 2 independent sources
+agree and a search for the opposite finds nothing, or when 2 new wordings bring
+no new source.
 
 **Keep the plan current.** When you stop work on a question, set its state in
 the plan, or in your evidence file when you work in a phase of `wf-research`:
@@ -150,7 +174,8 @@ and continue.
 
 ## 5. Write the draft
 
-Give each of these its own section:
+First save the evidence file in a command of its own, with the notes of each source and
+a row for each reference and citation query. Then give each of these its own section:
 
 1. **Settled findings**: several sound sources agree.
 2. **Disputed findings**: show each side and the reason they differ.
@@ -180,8 +205,9 @@ cannot fix goes into the unanswered questions.
 ## 7. Deliver
 
 1. Save the survey from the checked draft as `report.md`.
-2. Save `provenance.md`: date, sources examined, kept and dropped, the
-   check results, the evidence files you drew on, and any helpers with their tasks. For a person
+2. Save `provenance.md`. Fill its tables `Sources used` and `Sources rejected`
+   with 1 row for each source, also when the notes name them. Add the date, the
+   results of both passes, the evidence files you drew on, and any helpers with their tasks. For a person
    or group, add the path of the catalogue and the works or years you could
    not reach.
 3. List the research folder and confirm that the survey and the record both
@@ -193,7 +219,9 @@ cannot fix goes into the unanswered questions.
 ## What this skill touches
 
 **Hosts.** Each one receives search terms or page requests, and never patient
-details, and only when the plan permits it. Queries go through the web search and page reading tools of the host.
+details, and only when the plan permits it. Index queries go through
+`scholarly-search`, which lists its own hosts. The other pages open with the web
+tools of the host.
 
 | Host | Why |
 | --- | --- |
@@ -202,7 +230,7 @@ details, and only when the plan permits it. Queries go through the web search an
 | `semanticscholar.org` | Finding papers, authors and citation links |
 | `pubmed.ncbi.nlm.nih.gov` | First search for every health subject |
 | `europepmc.org` | Health articles with open full text |
-| Public sites of publishers, universities and research groups | Opening a source under review |
+| Public sites of publishers, universities, research groups, trial registers, patent offices and standards bodies | Opening a source under review |
 
 **Reads.** The documents of this run, and the names in `ai_docs/research/` so
 that no older file is overwritten.

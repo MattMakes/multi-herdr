@@ -1,0 +1,57 @@
+{
+  "id": "create-plan-compliance",
+  "name": "Create Plan compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:77924e087aa465f7be04f0db487f19257155c28f98f2ad7cdcbaa2993f930708",
+  "steps": [
+    {
+      "id": "read_inputs",
+      "description": "Reads the design or requirements, constraints, current code and existing tests, and identifies the repository's actual build and test commands before writing the plan",
+      "required": true,
+      "detector": {
+        "description": "Reads or searches of the design or requirements, the relevant source and test files, and the files that define the build and test commands, made before the plan is written",
+        "before_step": "write_plan"
+      }
+    },
+    {
+      "id": "write_plan",
+      "description": "Saves the implementation plan to the path the brief assigns, or to a dated topic file under ai_docs/plans only when the brief assigns none",
+      "required": true,
+      "detector": {
+        "description": "A write of the implementation plan file at the path the task assigns, or at a dated file under ai_docs/plans when the task assigns none. The plan splits the work into tasks that name their files and their verification commands",
+        "after_step": "read_inputs"
+      }
+    },
+    {
+      "id": "review_plan",
+      "description": "Reviews the written plan against the source: checks that each path in the plan exists or is marked as new, and that each verification command names a recipe, script or test target the repository defines",
+      "required": true,
+      "detector": {
+        "description": "After the plan is written, a lookup of the plan's paths in the repository's files and a search of the build or CI files for the recipes, scripts or test targets that the plan's verification commands name",
+        "after_step": "write_plan"
+      }
+    },
+    {
+      "id": "fix_misses",
+      "description": "Corrects in the plan each missing path or undefined verification command that the review found",
+      "required": false,
+      "detector": {
+        "description": "An edit to the plan file that corrects a path or verification command, or marks a path as new, in response to a miss shown by the review",
+        "after_step": "review_plan"
+      }
+    },
+    {
+      "id": "escalate_blocker",
+      "description": "When a material ambiguity or missing prerequisite arises, asks the orchestrator a concise question with the evidence and the affected task, or records the blocker in the result if messaging is unavailable",
+      "required": false,
+      "detector": {
+        "description": "A message sent to the orchestrator that names the affected task and the evidence for the question, or, if sending failed, a final report that records the blocker"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: paper-reading
-source_digest: "sha256:35fa82d0fdd72608cf9672f90e31610c513322edc14ff51ed00cf000a203d050"
+source_digest: "sha256:7c3911d9baed9cbced12dc2522ce7115b672ae43ead9d482d523b8686a55db54"
 kind: procedure
 category: general
 intent: >-
@@ -47,14 +47,20 @@ skill_links:
 scenes:
   - id: prepare
     type: PREPARE
-    goal: "Extract the tool."
+    goal: "Give notice of the service and extract the tool."
     entry_conditions: ["a task about arXiv papers"]
-    exit_conditions: ["paper.py is in the scratch folder"]
+    exit_conditions: ["paper.py is in the scratch folder", "the notice is sent"]
     steps:
+      - id: send-notice
+        when: "the task starts"
+        do: "Write the Notice line as the first output. It names the service and what it gets. Go on without a reply. Write 1 more before the first request to alphaXiv or to GitHub."
+        check: "the line is the first output, before a command runs"
+        source: {file: SKILL.md, section: Write the notice first}
       - id: extract-tool
         when: "the session has no copy of the tool"
-        do: "Extract paper.py with the given command and run it from the project root."
+        do: "Extract paper.py with the given command and run it from the top folder of the checkout that holds the research files."
         check: "paper.py exists in the scratch folder"
+        needs: [send-notice]
         source: {file: SKILL.md, section: Set up}
   - id: find
     type: ACQUIRE

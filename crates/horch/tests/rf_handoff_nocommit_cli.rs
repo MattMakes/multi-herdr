@@ -1,6 +1,5 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -37,8 +36,9 @@ impl World {
         w.git(&["add", ".gitignore"]);
         w.git(&["commit", "-q", "-m", "init"]);
         let herdr = w.path("herdr");
-        std::fs::write(&herdr, HERDR).unwrap();
-        std::fs::set_permissions(&herdr, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let written = w.path("herdr.sh");
+        std::fs::write(&written, HERDR).unwrap();
+        w.install_and_run_once(&written, &herdr);
         w
     }
 
@@ -65,6 +65,20 @@ impl World {
             .env("GIT_COMMITTER_NAME", "n")
             .env("GIT_COMMITTER_EMAIL", "a@b");
         cmd
+    }
+
+    fn install_and_run_once(&self, script: &Path, program: &Path) {
+        let mut install = self.command("install");
+        let status = install
+            .args(["-m", "755"])
+            .args([script, program])
+            .status()
+            .unwrap();
+        assert!(status.success(), "install {}", program.display());
+        self.command(program.to_str().unwrap())
+            .args(["workspace", "list"])
+            .output()
+            .unwrap();
     }
 
     fn git(&self, args: &[&str]) {
@@ -249,7 +263,7 @@ fn a_respawned_orchestrator_leaves_its_handoff_in_the_run_evidence() {
         .unwrap();
     let live = w.live_handoff("orchestrator", "# plan\n");
 
-    w.run("", &["ledger", "watch", "--once"]);
+    w.ok("", &["ledger", "watch", "--once"]);
 
     let copy = w
         .evidence()

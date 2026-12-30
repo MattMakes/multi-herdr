@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -13,7 +14,7 @@ use super::model::{
 };
 use super::runs;
 use super::sql_words::{self, word};
-use super::store::{optional, Store};
+use super::store::{begin_write, optional, Store};
 use super::util;
 use crate::vcs::outside_root;
 
@@ -470,26 +471,107 @@ fn claim_status(state: &str, exists: bool) -> &'static str {
     }
 }
 
-fn claim_measures(
-    git: &Git,
-    repo: &Path,
-    dir: &Path,
-    (branch, base): (&str, &str),
-    exists: bool,
-) -> (usize, usize) {
-    let ahead = if !branch.is_empty() && !base.is_empty() && git.branch_exists(repo, branch) {
-        git.commits_missing_from(repo, branch, base)
-            .map(|v| v.len())
-            .unwrap_or(0)
-    } else {
-        0
-    };
-    let dirty = if exists {
-        git.dirty(dir).map(|d| d.len()).unwrap_or(0)
-    } else {
-        0
-    };
-    (ahead, dirty)
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Checkout {
+    path: String,
+    branch: String,
+    base: String,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Measures {
+    repo: Option<PathBuf>,
+    bytes: Option<u64>,
+    ahead: usize,
+    dirty: usize,
+}
+
+impl Measures {
+    fn of(git: &Git, checkout: &Checkout) -> Measures {
+        let Checkout { path, branch, base } = checkout;
+        let dir = Path::new(path);
+        let Some(repo) = claim_repo(git, dir) else {
+            return Measures::default();
+        };
+        let bytes = dir.exists().then(|| dir_bytes(dir));
+        let can_compare =
+            !branch.is_empty() && !base.is_empty() && git.branch_exists(&repo, branch);
+        let ahead = can_compare
+            .then(|| git.commits_missing_from(&repo, branch, base).ok())
+            .flatten();
+        let dirty = bytes.and_then(|_| git.dirty(dir).ok());
+        Measures {
+            repo: Some(repo),
+            bytes,
+            ahead: ahead.map_or(0, |commits| commits.len()),
+            dirty: dirty.map_or(0, |files| files.len()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Question {
+    Claim(Checkout),
+    Worktrees(String),
+    Size(String),
+}
+
+#[derive(Default)]
+struct DiskFacts {
+    claims: BTreeMap<Checkout, Measures>,
+    worktrees: BTreeMap<String, Vec<String>>,
+    sizes: BTreeMap<String, u64>,
+    unanswered: RefCell<BTreeSet<Question>>,
+}
+
+impl DiskFacts {
+    fn claim(&self, checkout: Checkout) -> Measures {
+        self.known(self.claims.get(&checkout), || Question::Claim(checkout))
+    }
+
+    fn worktrees(&self, root: &str) -> Vec<String> {
+        self.known(self.worktrees.get(root), || {
+            Question::Worktrees(root.to_string())
+        })
+    }
+
+    fn size(&self, path: &str) -> u64 {
+        self.known(self.sizes.get(path), || Question::Size(path.to_string()))
+    }
+
+    fn known<T: Clone + Default>(
+        &self,
+        fact: Option<&T>,
+        question: impl FnOnce() -> Question,
+    ) -> T {
+        fact.cloned().unwrap_or_else(|| {
+            self.unanswered.borrow_mut().insert(question());
+            T::default()
+        })
+    }
+
+    fn has_unanswered(&self) -> bool {
+        !self.unanswered.borrow().is_empty()
+    }
+
+    fn answer(&mut self, git: &Git) {
+        for question in self.unanswered.take() {
+            match question {
+                Question::Claim(checkout) => {
+                    let measures = Measures::of(git, &checkout);
+                    self.claims.insert(checkout, measures);
+                }
+                Question::Worktrees(root) => {
+                    let found = fleet_worktrees(git, Path::new(&root));
+                    self.worktrees.insert(root, found);
+                }
+                Question::Size(path) => {
+                    let bytes = dir_bytes(Path::new(&path));
+                    self.sizes.insert(path, bytes);
+                }
+            }
+        }
+    }
 }
 
 struct ClaimFacts<'a> {
@@ -571,66 +653,77 @@ fn insert_worktree(
 
 fn map_claim(
     conn: &Connection,
-    git: &Git,
+    disk: &DiskFacts,
     raw_id: i64,
     c: &Value,
     report: &mut ImportReport,
 ) -> Result<String> {
-    let path = str_of(c, "path").context("the claim has no path")?;
-    let branch = str_of(c, "branch").unwrap_or("");
-    let base = str_of(c, "base").unwrap_or("");
-    let dir = Path::new(path);
-    let repo = claim_repo(git, dir).context("cannot tell which repository the claim belongs to")?;
+    let checkout = Checkout {
+        path: str_of(c, "path")
+            .context("the claim has no path")?
+            .to_string(),
+        branch: str_of(c, "branch").unwrap_or("").to_string(),
+        base: str_of(c, "base").unwrap_or("").to_string(),
+    };
+    let measures = disk.claim(checkout.clone());
+    let repo = measures
+        .repo
+        .as_deref()
+        .context("cannot tell which repository the claim belongs to")?;
     let record = str_of(c, "record_id")
         .map(|r| mapped_record(conn, r))
         .transpose()?
         .flatten();
-    let exists = dir.exists();
-    let status = claim_status(str_of(c, "state").unwrap_or("open"), exists);
+    let status = claim_status(
+        str_of(c, "state").unwrap_or("open"),
+        measures.bytes.is_some(),
+    );
     let id = util::new_id();
-    let bytes = exists.then(|| dir_bytes(dir));
     insert_worktree(
         conn,
         c,
         (&id, raw_id),
         record.as_ref(),
-        (&repo, path),
-        (status, bytes),
+        (repo, &checkout.path),
+        (status, measures.bytes),
     )?;
     report.worktrees += 1;
+    let project_id = runs::ensure_project(conn, repo)?;
     let facts = claim_facts(
-        conn,
-        git,
-        (&repo, dir),
+        project_id,
+        &checkout,
+        &measures,
         record.as_ref(),
-        &id,
-        ((branch, base), (status, bytes)),
-    )?;
+        (&id, status),
+    );
     claim_findings(conn, report, &facts)?;
     Ok(format!("worktrees:{id}"))
 }
 
 fn claim_facts<'a>(
-    conn: &Connection,
-    git: &Git,
-    (repo, dir): (&Path, &Path),
+    project_id: String,
+    Checkout { path, branch, base }: &Checkout,
+    measures: &Measures,
     record: Option<&'a MappedRecord>,
-    id: &'a str,
-    ((branch, base), (status, bytes)): ((&str, &str), (&'static str, Option<u64>)),
-) -> Result<ClaimFacts<'a>> {
-    let (ahead, dirty) = claim_measures(git, repo, dir, (branch, base), bytes.is_some());
+    (id, status): (&'a str, &'static str),
+) -> ClaimFacts<'a> {
+    let Measures {
+        bytes,
+        ahead,
+        dirty,
+        ..
+    } = *measures;
     let text = format!(
-        "{} (branch {branch}, base {base}): {}, {ahead} commits not on {base}, {dirty} uncommitted files, {} bytes",
-        dir.display(),
+        "{path} (branch {branch}, base {base}): {}, {ahead} commits not on {base}, {dirty} uncommitted files, {} bytes",
         if bytes.is_some() { "on disk" } else { "gone from disk" },
         bytes.unwrap_or(0)
     );
-    Ok(ClaimFacts {
+    ClaimFacts {
         status,
         ahead,
         dirty,
         bytes,
-        project_id: runs::ensure_project(conn, repo)?,
+        project_id,
         run_id: record.map(|(_, _, r, _)| r.clone()),
         ids: (
             record.map(|(_, t, _, _)| t.as_str()),
@@ -639,7 +732,7 @@ fn claim_facts<'a>(
         ),
         record_done: record.is_some_and(|(_, _, _, s)| s.as_deref() == Some("done")),
         text,
-    })
+    }
 }
 
 fn fleet_worktrees(git: &Git, root: &Path) -> Vec<String> {
@@ -688,14 +781,14 @@ fn canonical(p: &str) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| PathBuf::from(p))
 }
 
-fn orphans(conn: &Connection, git: &Git, report: &mut ImportReport) -> Result<()> {
+fn orphans(conn: &Connection, disk: &DiskFacts, report: &mut ImportReport) -> Result<()> {
     let known = known_worktrees(conn)?;
     for (pid, root) in project_roots(conn)? {
-        for p in fleet_worktrees(git, Path::new(&root)) {
+        for p in disk.worktrees(&root) {
             if known.contains(&canonical(&p)) || orphan_reported(conn, &p)? {
                 continue;
             }
-            let bytes = dir_bytes(Path::new(&p));
+            let bytes = disk.size(&p);
             finding(
                 conn,
                 report,
@@ -712,7 +805,7 @@ fn orphans(conn: &Connection, git: &Git, report: &mut ImportReport) -> Result<()
 
 fn map_staged(
     tx: &Connection,
-    git: &Git,
+    disk: &DiskFacts,
     kind: SourceKind,
     report: &mut ImportReport,
 ) -> Result<()> {
@@ -724,14 +817,14 @@ fn map_staged(
         .query_map([kind.as_str()], |r| r.try_into())?
         .collect::<rusqlite::Result<Vec<(i64, String)>>>()?;
     for (raw_id, json) in rows {
-        map_one(tx, git, kind, (raw_id, &json), report)?;
+        map_one(tx, disk, kind, (raw_id, &json), report)?;
     }
     Ok(())
 }
 
 fn map_one(
     tx: &Connection,
-    git: &Git,
+    disk: &DiskFacts,
     kind: SourceKind,
     (raw_id, json): (i64, &str),
     report: &mut ImportReport,
@@ -739,7 +832,7 @@ fn map_one(
     let v: Value = serde_json::from_str(json)?;
     let mapped = match kind {
         SourceKind::SessionLedger => map_session(tx, raw_id, &v, report),
-        _ => map_claim(tx, git, raw_id, &v, report),
+        _ => map_claim(tx, disk, raw_id, &v, report),
     };
     match mapped {
         Ok(to) => tx.execute(
@@ -771,21 +864,34 @@ pub fn import(
     state_root: &Path,
     dry_run: bool,
 ) -> Result<ImportReport> {
+    let mut disk = DiskFacts::default();
+    loop {
+        let report = import_with(store.conn(), &disk, state_root, dry_run)?;
+        if !disk.has_unanswered() {
+            return Ok(report);
+        }
+        disk.answer(git);
+    }
+}
+
+fn import_with(
+    conn: &Connection,
+    disk: &DiskFacts,
+    state_root: &Path,
+    dry_run: bool,
+) -> Result<ImportReport> {
     let mut report = ImportReport {
         dry_run,
         ..Default::default()
     };
-    let tx = store
-        .conn()
-        .unchecked_transaction()
-        .context("starting the import")?;
+    let tx = begin_write(conn).context("starting the import")?;
     stage1_all(&tx, state_root, &mut report)?;
     for kind in [SourceKind::SessionLedger, SourceKind::WorktreeClaims] {
-        map_staged(&tx, git, kind, &mut report)?;
+        map_staged(&tx, disk, kind, &mut report)?;
     }
-    orphans(&tx, git, &mut report)?;
-    if dry_run {
-        tx.rollback()?;
+    orphans(&tx, disk, &mut report)?;
+    if dry_run || disk.has_unanswered() {
+        drop(tx);
     } else {
         tx.commit()?;
     }
@@ -1089,5 +1195,99 @@ mod trf_45_tests {
                 ("note".into(), "third note".into()),
             ]
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod slow_git_tests {
+    use super::*;
+    use crate::test_support::{another_writer, while_git_waits};
+
+    struct World {
+        _dir: tempfile::TempDir,
+        top: PathBuf,
+        state: PathBuf,
+        ledger: PathBuf,
+    }
+
+    fn world() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let root = top.join("repo");
+        std::fs::create_dir(&root).unwrap();
+        let git = Git::new("git");
+        let run = |args: &[&str]| git.run(&root, args).unwrap();
+        run(&["init", "-q", "-b", "main"]);
+        run(&["config", "user.name", "t"]);
+        run(&["config", "user.email", "t@example.com"]);
+        run(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        run(&[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "claimed",
+            ".worktrees/claimed",
+        ]);
+        run(&["worktree", "add", "-q", "-b", "orphan", ".worktrees/orphan"]);
+        let claimed = root.join(".worktrees/claimed");
+        std::fs::write(claimed.join("work.txt"), "x").unwrap();
+        let state = top.join("state");
+        std::fs::create_dir_all(state.join("worktrees")).unwrap();
+        let claims = serde_json::json!([{
+            "id": "c1", "path": claimed, "branch": "claimed", "base": "main", "state": "open"
+        }]);
+        std::fs::write(state.join("worktrees/ws.json"), claims.to_string()).unwrap();
+        let ledger = top.join("ledger.sqlite3");
+        drop(Store::open(&ledger).unwrap());
+        World {
+            _dir: dir,
+            top,
+            state,
+            ledger,
+        }
+    }
+
+    fn found(ledger: &Path) -> Vec<String> {
+        let store = Store::open(ledger).unwrap();
+        let mut stmt = store
+            .conn()
+            .prepare("SELECT kind FROM import_findings ORDER BY kind")
+            .unwrap();
+        let kinds = stmt.query_map([], |r| r.get(0)).unwrap();
+        kinds.collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn assert_another_writer_does_not_wait(on: &str, dry_run: bool) {
+        let w = world();
+        let command = |slow: &Git| {
+            let mut store = Store::open(&w.ledger).unwrap();
+            import(&mut store, slow, &w.state, dry_run).unwrap()
+        };
+
+        let (written, report) = while_git_waits(&w.top, on, command, || another_writer(&w.ledger));
+
+        assert!(written.is_ok(), "{on}: {:#}", written.unwrap_err());
+        assert_eq!((report.worktrees, report.map_errors), (1, 0), "{on}");
+        let kinds = ["dirty_worktree", "worktree_orphan"];
+        let reported: Vec<&str> = report.findings.keys().map(String::as_str).collect();
+        assert_eq!(reported, kinds, "{on}");
+        let kept: &[&str] = if dry_run { &[] } else { &kinds };
+        assert_eq!(found(&w.ledger), kept, "{on}");
+    }
+
+    #[test]
+    fn a_slow_git_command_of_an_import_does_not_block_another_writer() {
+        std::thread::scope(|scope| {
+            for (on, dry_run) in [
+                ("*' rev-parse '*", false),
+                ("*' rev-list '*", false),
+                ("*' status '*", false),
+                ("*' worktree list '*", false),
+                ("*' worktree list '*", true),
+            ] {
+                scope.spawn(move || assert_another_writer_does_not_wait(on, dry_run));
+            }
+        });
     }
 }

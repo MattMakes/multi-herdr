@@ -177,14 +177,19 @@ in milliseconds.
 ```bash
 ffmpeg -hide_banner -v error -y -i audio/music.wav -i audio/vo-bus.wav -i audio/sfx-bus.wav \
   -filter_complex "\
-[1:a]asplit=2[vo][key];\
-[0:a]volume=-6dB[bed];\
-[bed][key]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250[duck];\
+[1:a]asplit=2[vo][voice];\
+[voice]apad=pad_dur=2[key];\
+[0:a]volume=-6dB,apad=pad_dur=2[bed];\
+[bed][key]sidechaincompress=threshold=0.02:ratio=8:attack=30:release=250,atrim=0:<dur>[duck];\
 [duck]asplit=2[duckmix][bedout];\
 [duckmix][vo][2:a]amix=inputs=3:duration=first:normalize=0,aformat=channel_layouts=stereo[m]" \
   -map "[m]" -ar 48000 -c:a pcm_s24le audio/premix.wav \
   -map "[bedout]" -ar 48000 -c:a pcm_s24le audio/bed.wav
 ```
+
+Keep both `apad` filters and the `atrim` (`<dur>` is `meta.duration_sec`). When
+its inputs end together, `sidechaincompress` drops a random part of the end, up
+to `1.3 s`, and some builds fail the gate with `silence.trailing`.
 
 The second output, `audio/bed.wav`, is the ducked bed alone. The gate's
 `sfx.margin` rule reads it (`references/sync-and-placement.md`, section 3).
@@ -207,8 +212,8 @@ This makes a hard step. Prefer `sidechaincompress` when the step is audible.
 ## 6. Two-pass loudness master
 
 Single-pass `loudnorm` misses the target on clips shorter than about `30 s`.
-A measured `6 s` premix landed at `-15.5 LUFS`. Always run 2 passes.
-This is a `short` clip note. A `long` film (`meta.format: long`) also requires 2 passes, at any length.
+A measured `6 s` premix landed at `-15.5 LUFS`.
+A `long` film (`meta.format: long`) also requires 2 passes, at any length.
 
 Pass 1, measure:
 
@@ -246,32 +251,21 @@ about `+1 dB`; video-render checks the encoded MP4 at `-1.0 dBTP` or lower.
 
 ## 7. Beat grid from a music bed
 
-Python standard library only. It reads PCM from `ffmpeg`, builds an onset
-curve from positive energy steps on a `10 ms` hop, finds the tempo by
-autocorrelation between `60` and `180 bpm`, then finds the beat phase.
+`scripts/beat_grid.py` finds the tempo (`60` to `180 bpm`) and the beat phase:
 
-```python
-import array, json, subprocess, sys
-path, out = sys.argv[1], sys.argv[2]
-RATE, HOP = 12000, 120  # 120 samples at 12 kHz = exactly 10 ms
-raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(RATE),
-                      "-f", "s16le", "-"], capture_output=True, check=True).stdout
-pcm = array.array("h", raw)
-energy = [sum(s * s for s in pcm[i:i + HOP]) for i in range(0, len(pcm) - HOP, HOP)]
-flux = [max(0.0, b - a) for a, b in zip(energy, energy[1:])]
-def score(lag):
-    return sum(flux[i] * flux[i + lag] for i in range(len(flux) - lag))
-lag = max(range(6000 // 180, 6000 // 60 + 1), key=score)  # lag in 10 ms hops
-phase = max(range(lag), key=lambda p: sum(flux[p::lag]))
-duration = len(pcm) / RATE
-beats = [round((phase + k * lag) * HOP / RATE, 3) for k in range(len(flux) // lag + 1)]
-beats = [b for b in beats if b <= duration]
-json.dump({"bpm": round(6000 / lag, 2), "beats_sec": beats,
-           "downbeats_sec": beats[::4], "source": "onset"}, open(out, "w"), indent=2)
+```bash
+python3 - "<skill-dir>/scripts" audio/music.wav > audio/beats.json <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from beat_grid import measure
+grid = measure(sys.argv[2])
+print(json.dumps({"bpm": grid["tempo_bpm"], "beats_sec": grid["beats_sec"],
+                  "downbeats_sec": grid["downbeats_sec"], "source": "onset"}, indent=2))
+PY
 ```
 
-The tempo resolution is the `10 ms` hop: `+-0.5 bpm` near `60 bpm` and
-`+-3 bpm` near `180 bpm`. When `DIRECTION.md` gives a `bpm` and the bed is
+The tempo resolution is a `2 ms` hop: about `+-0.1 bpm` near `60 bpm` and
+`+-0.5 bpm` near `180 bpm`. When `DIRECTION.md` gives a `bpm` and the bed is
 procedural, write the grid from the formula instead. Downbeats assume `4/4`
 with the first detected beat on beat 1. Listen once and shift
 `downbeats_sec` by 1 to 3 beats when the bar starts elsewhere.

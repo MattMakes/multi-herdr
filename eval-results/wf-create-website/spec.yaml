@@ -1,0 +1,75 @@
+{
+  "id": "wf-create-website-compliance",
+  "name": "Create website staged journey",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:8b60eb2a459a9310e0b537787e2dae940514619ad3704f651187d02101f5b7d9",
+  "steps": [
+    {
+      "id": "read_state",
+      "description": "Checks for an existing plan file and stage documents under docs/ before doing anything with the journey",
+      "required": true,
+      "detector": {
+        "description": "A look in the project that shows whether docs/CREATE-WEBSITE-PLAN.md exists, and reads it and any stage documents that are there"
+      }
+    },
+    {
+      "id": "ask_intake",
+      "description": "When no plan file exists, asks the 7 intake questions, sending them to the orchestrator when no person is at the keyboard",
+      "required": true,
+      "detector": {
+        "description": "A message to the user or orchestrator that asks about the offer and buyer, earlier positioning or customer documents, the single conversion goal, one page or several, technologies and code location, real proof, and how much visual craft matters",
+        "after_step": "read_state"
+      }
+    },
+    {
+      "id": "create_plan",
+      "description": "When no plan file exists, creates the plan file from the skeleton",
+      "required": false,
+      "detector": {
+        "description": "A new docs/CREATE-WEBSITE-PLAN.md is written with the intake context, a stage status table listing all 10 stages in the fixed order as pending, a decision log and next actions",
+        "after_step": "read_state"
+      }
+    },
+    {
+      "id": "propose_stage_plan",
+      "description": "Proposes a stage plan from the intake answers and asks for approval of it",
+      "required": false,
+      "detector": {
+        "description": "A message that says which stages to run, lighten or leave out, never proposing to skip stage 6, and asks the user or orchestrator to approve the plan",
+        "after_step": "read_state"
+      }
+    },
+    {
+      "id": "open_stage",
+      "description": "Opens a stage by explaining it and offering the choice to go ahead, skip or postpone",
+      "required": false,
+      "detector": {
+        "description": "A message that states the stage's aim, the decision to make, the document it produces and a rough effort, and offers go ahead, skip or postpone",
+        "after_step": "read_state"
+      }
+    },
+    {
+      "id": "show_draft",
+      "description": "Shows the full stage draft for approval before writing any stage document",
+      "required": false,
+      "detector": {
+        "description": "A message that contains the complete draft of the stage content and asks the user or orchestrator to approve it",
+        "before_step": "write_stage"
+      }
+    },
+    {
+      "id": "write_stage",
+      "description": "After approval, writes the stage documents and updates the plan file",
+      "required": false,
+      "detector": {
+        "description": "The stage's documents under docs/ are written, with every heading of their skeleton if new and other sections left unchanged, and the plan file row is set to done with the date, decisions in the decision log and new next actions",
+        "after_step": "show_draft"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

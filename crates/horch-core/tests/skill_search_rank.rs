@@ -4,11 +4,13 @@ use std::path::Path;
 use crate::skill_graph::bundled_searcher;
 use horch_core::roster::{ProjectFacts, Roster};
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
-use horch_core::skill_graph::search::{SearchRequest, Searcher};
+use horch_core::skill_graph::search::{rank_workflows, SearchRequest, SearchedWorkflow, Searcher};
 use horch_core::skill_graph::Category;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map::{Selector, TicketView, AUTO_PERSONA_ENABLED};
 use horch_core::taskledger::model::WorkKind;
+use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workflows::schema::Workflow;
 
 struct Ticket {
     title: String,
@@ -203,6 +205,83 @@ fn search_rank_meets_the_floor_on_the_holdout_titles() {
     );
 }
 
+fn skills_not_first(query_of: impl Fn(&str) -> String) -> Vec<String> {
+    let searcher = bundled_searcher();
+    let is_first = |id: &str| {
+        let mut request = SearchRequest::new(&query_of(id));
+        request.skill_limit = 1;
+        let found = searcher.search(&request).unwrap().skills;
+        found.first().is_some_and(|hit| hit.id == id)
+    };
+    let ids = searcher.graph().skills.keys();
+    ids.filter(|id| !is_first(id)).cloned().collect()
+}
+
+fn spaced_upper_case(id: &str) -> String {
+    format!(" {} ", id.replace('-', "  ").to_ascii_uppercase())
+}
+
+#[test]
+fn the_id_of_each_bundled_skill_finds_it_in_place_1() {
+    let missed = skills_not_first(str::to_owned);
+    assert!(missed.is_empty(), "{} ids: {missed:?}", missed.len());
+}
+
+#[test]
+fn the_id_of_a_skill_with_spaces_and_upper_case_finds_it_in_place_1() {
+    let missed = skills_not_first(spaced_upper_case);
+    assert!(missed.is_empty(), "{} ids: {missed:?}", missed.len());
+}
+
+fn bundled_workflows() -> Vec<Workflow> {
+    let catalog = WorkflowCatalog::bundled();
+    catalog
+        .ids()
+        .iter()
+        .map(|id| catalog.load(id).unwrap())
+        .collect()
+}
+
+fn workflows_not_first(workflows: &[Workflow], query_of: impl Fn(&str) -> String) -> Vec<&str> {
+    let searched: Vec<SearchedWorkflow> = workflows
+        .iter()
+        .map(|workflow| SearchedWorkflow {
+            workflow,
+            skills: Vec::new(),
+        })
+        .collect();
+    let is_first = |id: &str| {
+        let found = rank_workflows(&searched, &query_of(id));
+        found.first().is_some_and(|hit| hit.id == id)
+    };
+    let ids = workflows.iter().map(|w| w.id.as_str());
+    ids.filter(|id| !is_first(id)).collect()
+}
+
+#[test]
+fn the_id_of_each_bundled_workflow_finds_it_in_place_1() {
+    let workflows = bundled_workflows();
+    assert_eq!(
+        workflows_not_first(&workflows, str::to_owned),
+        [""; 0],
+        "as written"
+    );
+    assert_eq!(
+        workflows_not_first(&workflows, spaced_upper_case),
+        [""; 0],
+        "with spaces and upper case"
+    );
+}
+
+#[test]
+fn a_workflow_id_of_common_words_finds_it_before_a_workflow_with_a_higher_score() {
+    let mut workflows = bundled_workflows();
+    workflows[0].id = "do-it".into();
+    workflows[1].id = "video".into();
+    assert_eq!(workflows_not_first(&workflows, spaced_upper_case), [""; 0]);
+    assert_eq!(workflows_not_first(&workflows, str::to_owned), [""; 0]);
+}
+
 const GENERIC_POOL: [&str; 15] = [
     "antigravity",
     "codex-luna",
@@ -363,5 +442,69 @@ fn fu_b15_printed_shortlist_top3_holds_the_post_repair_value_on_the_held_out_tas
         top3 >= HOLDOUT_SHORTLIST_TOP3_FLOOR,
         "printed shortlist top 3 names the teammate of {top3} of {} held-out tasks, below {HOLDOUT_SHORTLIST_TOP3_FLOOR}; misses: {misses:?}; the operator set this floor to the post-repair result; the ranking repairs lose 1 row (R002) against the baseline before them (a0a77257e, {PRE_REPAIR_HOLDOUT_SHORTLIST_TOP3})",
         rows.len()
+    );
+}
+
+struct WellKnownName {
+    query: String,
+    skill: String,
+    place: usize,
+    open_reason: Option<String>,
+}
+
+fn well_known_names() -> Vec<WellKnownName> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/skill_search/well_known_names.tsv");
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines().skip(1).map(parse_well_known_name).collect()
+}
+
+fn parse_well_known_name(line: &str) -> WellKnownName {
+    let cols: Vec<&str> = line.split('\t').collect();
+    assert_eq!(cols.len(), 4, "{line}");
+    WellKnownName {
+        query: cols[0].to_owned(),
+        skill: cols[1].to_owned(),
+        place: cols[2].parse().unwrap(),
+        open_reason: (cols[3] != "-").then(|| cols[3].to_owned()),
+    }
+}
+
+fn found_in_its_place(row: &WellKnownName) -> Result<(), String> {
+    let mut request = SearchRequest::new(&row.query);
+    request.skill_limit = row.place;
+    let hits = bundled_searcher().search(&request).unwrap().skills;
+    if hits.iter().any(|hit| hit.id == row.skill) {
+        return Ok(());
+    }
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.id.as_str()).collect();
+    Err(format!("{:?}: {} not in {ids:?}", row.query, row.skill))
+}
+
+#[test]
+fn the_well_known_name_of_a_subject_finds_its_skill() {
+    let misses: Vec<String> = well_known_names()
+        .iter()
+        .filter(|row| row.open_reason.is_none())
+        .filter_map(|row| found_in_its_place(row).err())
+        .collect();
+    assert!(
+        misses.is_empty(),
+        "{} rows:\n{}",
+        misses.len(),
+        misses.join("\n")
+    );
+}
+
+#[test]
+fn a_well_known_name_marked_open_is_still_not_found() {
+    let repaired: Vec<String> = well_known_names()
+        .into_iter()
+        .filter(|row| row.open_reason.is_some() && found_in_its_place(row).is_ok())
+        .map(|row| row.query)
+        .collect();
+    assert!(
+        repaired.is_empty(),
+        "remove the open reason of {repaired:?}"
     );
 }

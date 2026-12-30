@@ -908,3 +908,250 @@ fn rf_s4_a_refused_task_creates_no_solo_run() {
     assert!(o.err.contains("T-1"), "{}", o.err);
     assert!(rows(&w, "SELECT run_id FROM runs").is_empty());
 }
+
+const FAN_OUT_MAP: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [Build](build.md) | | operator: Split it? |\n| 02 | [After](after.md) | 01 | |\n";
+
+fn fan_out_world(review: &str) -> World {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let reviewed =
+        |mode: &str| FIELDS.replace("**Check:**", &format!("**Review:** {mode}\n**Check:**"));
+    let fan_out = "**Phase:** `wf-new-feature/04`\n**Reviewers:** `rust-reviewer`\n**Fan-out:** `tickets/parts/MAP.md`\n**Team:** `rust-developer`";
+    let fields = reviewed("full").replace("src/a.rs", "src/build.rs");
+    w.write("build.md", &c1("Build", &format!("{fields}\n{fan_out}")));
+    w.write(
+        "after.md",
+        &c1("After", &FIELDS.replace("src/a.rs", "src/after.rs")),
+    );
+    w.write("MAP.md", FAN_OUT_MAP);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    std::fs::create_dir_all(w.proj().join("tickets/parts")).unwrap();
+    w.write("parts/a.md", &c1("A", &reviewed(review)));
+    w.write("parts/MAP.md", MAP);
+    w
+}
+
+fn status_and_phase(w: &World) -> Vec<Vec<Option<String>>> {
+    rows(
+        w,
+        "SELECT 'T-' || seq, status, review_mode, phase FROM tasks ORDER BY seq",
+    )
+}
+
+#[test]
+fn add_map_into_runs_the_command_that_the_requeue_refusal_prints() {
+    let w = fan_out_world("light");
+    let refused = w.run(&["ledger", "requeue", "T-1", "approved"]);
+    assert_ne!(refused.code, 0, "{}", refused.out);
+    let command = refused.err.split_once("horch ledger ").unwrap().1.trim();
+    let answer = "'<the words of the operator>'";
+    let shown = [&EXPAND[1..EXPAND.len() - 1], &[answer]].concat().join(" ");
+    assert_eq!(command, shown);
+    let out = w.ok(EXPAND);
+    for line in [
+        "T-3 queued for rust-developer: A.",
+        "Review raised from light to full, the mode of T-1.",
+        "T-1 is done: expanded into T-3.",
+    ] {
+        assert!(out.contains(line), "{line}: {out}");
+    }
+    let row = |cells: [Option<&str>; 4]| cells.map(|c| c.map(str::to_string)).to_vec();
+    let phase = Some("wf-new-feature/04");
+    assert_eq!(
+        status_and_phase(&w),
+        [
+            row([Some("T-1"), Some("done"), Some("full"), phase]),
+            row([Some("T-2"), Some("queued"), Some("none"), None]),
+            row([Some("T-3"), Some("queued"), Some("full"), phase]),
+        ]
+    );
+    let waits = "SELECT b.seq || '' FROM task_deps d JOIN tasks t ON t.task_id = d.task_id
+        JOIN tasks b ON b.task_id = d.blocked_by WHERE t.seq = 2 ORDER BY b.seq";
+    let blockers: Vec<String> = rows(&w, waits).into_iter().flatten().flatten().collect();
+    assert_eq!(blockers, ["1", "3"]);
+}
+
+#[test]
+fn add_map_into_refuses_again_and_a_second_time() {
+    let w = fan_out_world("full");
+    let again = w.run(&[EXPAND, &["--again"]].concat());
+    assert_ne!(again.code, 0, "{}", again.out);
+    assert!(again.err.contains("cannot be used with"), "{}", again.err);
+    let out = w.ok(EXPAND);
+    assert!(!out.contains("raised"), "{out}");
+    let second = w.run(EXPAND);
+    assert_ne!(second.code, 0, "{}", second.out);
+    assert!(second.err.contains("T-1 is already done"), "{}", second.err);
+    assert_eq!(w.task_count(), 3);
+}
+
+#[test]
+fn add_map_gives_a_ticket_with_a_loop_its_own_worktree() {
+    let w = World::new();
+    w.ok(&["ledger", "run", "new", "r1"]);
+    let mut map = String::from("# Map\n\n| # | Title |\n|---|---|\n");
+    for (n, name, extra) in [
+        (1, "a", "\n**Loop:** fix `04` · max 2"),
+        (2, "b", ""),
+        (3, "c", ""),
+    ] {
+        let own = format!("src/{name}.rs");
+        let fields = format!("{FIELDS}\n**Worktree:** g1{extra}").replace("src/a.rs", &own);
+        w.write(&format!("{name}.md"), &c1(name, &fields));
+        map.push_str(&format!("| 0{n} | [{name}]({name}.md) |\n"));
+    }
+    w.write("MAP.md", &map);
+    let out = w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    assert!(out.contains("Ticket 1 has a Loop"), "{out}");
+    let groups: Vec<Option<String>> = rows(
+        &w,
+        "SELECT worktree_mode || coalesce(' ' || worktree_group, '') FROM tasks ORDER BY seq",
+    )
+    .into_iter()
+    .flatten()
+    .collect();
+    let shared = Some("group g1".to_string());
+    assert_eq!(groups, [Some("worktree".into()), shared.clone(), shared]);
+}
+
+const FAN_OUT_BESIDE_CODE: &str = "# Map\n\n| # | Title | Blocked by | Gate |\n|---|---|---|---|\n| 01 | [Split](split.md) | | operator: Split it? |\n| 02 | [Code](code.md) | | |\n";
+const EXPAND: &[&str] = &[
+    "ledger",
+    "add-map",
+    "tickets/parts/MAP.md",
+    "--into",
+    "T-1",
+    "--answer",
+    "approved",
+];
+
+fn fan_out_beside_code() -> World {
+    let w = World::new();
+    for args in [
+        &["config", "user.name", "n"][..],
+        &["config", "user.email", "a@example.com"],
+    ] {
+        git(&w.proj(), args);
+    }
+    let steps = "check,recheck,land,cleanup";
+    w.ok(&["ledger", "run", "new", "r1", "--steps", steps]);
+    let split = format!(
+        "{}\n**Phase:** `wf-own/04`\n**Fan-out:** `tickets/parts/MAP.md`\n**Team:** `rust-developer`",
+        FIELDS.replace("src/a.rs", "tickets/parts/MAP.md")
+    );
+    w.write("split.md", &c1("Split", &split));
+    let folder = "`src/` (the scope of the workflow)";
+    w.write(
+        "code.md",
+        &c1("Code", &FIELDS.replace("`src/a.rs`", folder)),
+    );
+    w.write("MAP.md", FAN_OUT_BESIDE_CODE);
+    std::fs::create_dir_all(w.proj().join("tickets/parts")).unwrap();
+    w.write("parts/a.md", &c1("A", FIELDS));
+    w.write("parts/MAP.md", MAP);
+    w.ok(&["ledger", "add-map", "tickets/MAP.md"]);
+    w
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let done = Command::new("git").args(args).current_dir(dir).output();
+    let done = done.unwrap();
+    let err = String::from_utf8_lossy(&done.stderr);
+    assert!(done.status.success(), "git {args:?}: {err}");
+}
+
+fn claim_task(w: &World) -> (String, String) {
+    let new = ["ledger", "worker", "new", "--persona", "rust-developer"];
+    let worker = w.ok(&new).trim().to_string();
+    let claimed = w.run_as(Some(&worker), &["ledger", "claim"]);
+    let line = claimed.out.lines().next().unwrap_or_default().to_string();
+    (worker, line)
+}
+
+fn finish_code(w: &World, worker: &str) {
+    let as_worker = |args: &[&str]| {
+        let o = w.run_as(Some(worker), args);
+        assert_eq!(o.code, 0, "{args:?}: {}{}", o.out, o.err);
+        o.out
+    };
+    let made = as_worker(&["ledger", "worktree", "new", "code"]);
+    let path = made.lines().find_map(|l| l.strip_prefix("path: "));
+    let dir = PathBuf::from(path.unwrap_or_else(|| panic!("no path: {made}")));
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/a.rs"), "pub fn a() {}\n").unwrap();
+    git(&dir, &["add", "src/a.rs"]);
+    git(&dir, &["commit", "-q", "-m", "code"]);
+    as_worker(&["ledger", "finish", "--wait"]);
+    as_worker(&["ledger", "done", "The code is written."]);
+}
+
+fn statuses(w: &World) -> Vec<String> {
+    let all = rows(w, "SELECT status FROM tasks ORDER BY seq");
+    all.into_iter().flatten().flatten().collect()
+}
+
+#[test]
+fn a_task_beside_a_fan_out_lands_before_the_fan_out_expands() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    w.ok(EXPAND);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
+}
+
+#[test]
+fn a_task_beside_a_fan_out_lands_after_the_fan_out_expanded() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    w.ok(EXPAND);
+
+    finish_code(&w, &coder);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
+}
+
+#[test]
+fn a_cancelled_fan_out_holds_no_finished_task() {
+    let w = fan_out_beside_code();
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    w.ok(&["ledger", "cancel", "T-1", "not needed"]);
+    w.ok(&["ledger", "add-map", "tickets/parts/MAP.md"]);
+
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["cancelled", "done", "running"]);
+}
+
+fn share_a_worktree_as_an_older_horch_did(w: &World) {
+    let ledger = w.ok(&["ledger", "path"]);
+    let db = rusqlite::Connection::open(ledger.trim()).unwrap();
+    let both = "UPDATE tasks SET worktree_mode = 'group', worktree_group = 'old'";
+    assert_eq!(db.execute(both, []).unwrap(), 2);
+}
+
+#[test]
+fn an_expanded_fan_out_of_an_older_ledger_names_the_command_that_lands_its_group() {
+    let w = fan_out_beside_code();
+    share_a_worktree_as_an_older_horch_did(&w);
+    let (coder, _) = claim_task(&w);
+    finish_code(&w, &coder);
+
+    let out = w.ok(EXPAND);
+
+    let (_, command) = out
+        .split_once("No open task is left to land group old: run horch ")
+        .unwrap_or_else(|| panic!("no command: {out}"));
+    let command = command.lines().next().unwrap().trim_end_matches('.');
+    w.ok(&command.split(' ').collect::<Vec<_>>());
+    let (_, claimed) = claim_task(&w);
+    assert!(claimed.starts_with("Claimed T-3"), "{claimed}");
+    assert_eq!(statuses(&w), ["done", "done", "running"]);
+}

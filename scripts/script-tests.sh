@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export PYTHONDONTWRITEBYTECODE=1
+export GIT_TEMPLATE_DIR="$PWD/.cargo/git-template"
 
 fifth_of_the_cpus_but_4_at_least() {
   local cpus jobs
@@ -105,24 +106,41 @@ app_recreate_suite() {
     -- python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate --jobs "$JOBS"
 }
 
+python_suites_of_tests_skills() {
+  find tests/skills -name 'test_*.py' -not -path '*/fixtures/*' -not -path 'tests/skills/app-recreate/*' |
+    sed 's|/[^/]*$||' | sort -u
+}
+
+found_skill_suites() {
+  local suites suite id reads runner=scripts/skill-intake/run_recreate_tests.py
+  suites=$(python_suites_of_tests_skills)
+  for suite in $suites; do
+    id=$(cut -d/ -f3 <<<"$suite")
+    if [ ! -d "skills/$id" ]; then
+      step python3 -B "$runner" --start "$suite" --jobs "$JOBS"
+      continue
+    fi
+    reads=$([ ! -f "tests/skills/$id/reads.txt" ] || cat "tests/skills/$id/reads.txt")
+    step_if_changed "$suite" "skills/$id" "tests/skills/$id" "$runner" $reads \
+      -- python3 -B "$runner" --start "$suite" --jobs "$JOBS"
+  done
+}
+
 other_suites() {
   step python3 -m unittest discover -s scripts/comments/tests
   step python3 -m unittest discover -s scripts/deadcode/tests
   step python3 -m unittest discover -s scripts/changelog/tests
   step_if_changed godot scripts/godot 'skills/godot-*' skills/copied.json teammates \
     -- python3 -m unittest discover -s scripts/godot/tests
-  step python3 -m unittest discover -s tests/skills/design-system -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/research_pages -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/research_reading -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/research_scholarly -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/research_experiments -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/complexity -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/depth -p 'test_*.py'
-  step python3 -m unittest discover -s tests/skills/humanize-code-lanes/lessons -p 'test_*.py'
+  found_skill_suites
   step python3 -m unittest discover -s skills/one-page-design/scripts/tests -t skills/one-page-design/scripts
   step python3 -m unittest discover -s skills/incremental-game-design/scripts/tests
   step python3 -I -B skills/web-platform-guides/scripts/test_check_index.py
+  step python3 -I -B scripts/live/hooks-codex/approve.py --self-test
+  step python3 -B -m unittest discover -s scripts/live/workflow/tests
+  step python3 -B -m unittest discover -s scripts/live/resume/tests
+  step_if_changed resume scripts/live/resume scripts/live/workflow scripts/live/workflow.sh \
+    -- python3 -B scripts/live/resume/resume_test.py
   step node --test crates/horch/ui-tests/*.test.mjs
   step_if_changed ddd 'skills/ddd-*' tests/skills/ddd -- ddd_tests
   step_if_changed ddd-golden 'skills/ddd-*' tests/skills/ddd \

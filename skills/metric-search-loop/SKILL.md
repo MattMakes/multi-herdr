@@ -6,8 +6,9 @@ description: Raise or lower one number through a bounded series of logged experi
 # Metric search loop
 
 One number, one frozen way to measure it, one idea per attempt, one log line per
-attempt. Winning edits stay. Everything else is rolled back. The closing report
-shows the failures as well as the wins.
+attempt. Winning edits stay until the loop ends, and everything else is rolled
+back. Then they become a patch, because nobody has reviewed them. The report shows
+the failures as well as the wins.
 
 **Requester** means whoever gave you the task. An orchestrator speaks for the user.
 The approved `plan.md` of the research run, or the task itself, approves what it
@@ -28,7 +29,11 @@ Everything that this skill writes, apart from the edits themselves, goes in
 |---|---|
 | `experiments/experiment-loop.md`, `.jsonl`, `.sh` | The 3 state files |
 | `experiments/restore/` | Copies for rollback. Never commit it |
+| `experiments/best.patch` | The kept change, after the loop |
 | `experiment.md` | The closing report |
+
+When git tracks this folder, first write `experiments/.gitignore`, as
+`research-ground-rules` says under **Folder**.
 
 ## Rules that hold throughout
 
@@ -53,18 +58,19 @@ Look in `experiments/` for `experiment-loop.md` and `experiment-loop.jsonl`.
 |---|---|
 | Neither | Go to step 2. If a stray `experiment-loop.sh` exists, ask before replacing it. |
 | Both | Do what the task says. If it does not say, ask: continue, or start over? |
-| Just one | Say which of the two is absent and that the old session is therefore only partly there. Ask for the next move. |
+| Just one | The old session is incomplete. Say which file is absent, and ask for the next move. |
 
 **Continue:** read both files in full before anything else. The saved plan is still
 approved, with what is left of its limits. Report the attempts, time and money
-already used. Check that the in-scope files still match the last kept state, and ask
-if they do not. Number the next attempt one above the last: after 4 attempts
-comes 5. Leave existing lines untouched. Go straight to step 5, because the logged
-baseline and the restore folder still apply. A hosted resource passes the paid gate
-again.
+already used. A session that ended left the project at the restore point: do step 3
+again if `restore/original/` is absent, then `git apply` its `best.patch`. Check
+that the in-scope files match the last kept state, and ask if they do not. Number
+the next attempt one above the last: after 4 attempts comes 5. Leave existing lines
+untouched. Go to step 5, because the logged baseline still applies. A hosted
+resource passes the paid gate again.
 
-**Start over:** run "Wipe a session" below first. If the wipe is refused, the old
-session stays, so do not begin a new one over it.
+**Start over:** run "Wipe a session" below first. If the wipe is refused, do not
+begin a new session.
 
 ## Step 2: complete the plan
 
@@ -90,7 +96,8 @@ failures-in-a-row count. Put this definition in the plan.
 Do not switch to another location without a yes. List Modal or RunPod only after a
 lookup shows that its client is present and set up. Read
 [references/plan-and-locations.md](references/plan-and-locations.md) for the
-lookups, the container command, the paid gate and the plan template.
+lookups, the paid gate and the plan template. For a container, load the skill
+`isolated-experiment-runs`: it owns each container command.
 
 When every item has an approved value, save the plan in `experiment-loop.md`, send it
 as a notice, and go on.
@@ -99,12 +106,13 @@ as a notice, and go on.
 
 Do this before any edit.
 
-- **Git project:** run `git status --porcelain --ignored -- <in-scope files>`.
-  - No output: the current commit is the restore point. Note its hash.
-  - Any output: stop. Ask the requester for a commit, or for a yes to rolling back
-    from copies in the restore folder. Never commit, stash or discard their work yourself.
-- **No git:** copy every in-scope file to the restore folder, and tell the
-  requester its path.
+1. **Git project:** run `git status --porcelain --ignored -- <in-scope files>`.
+   - No output: note the hash of the current commit.
+   - Any output: stop. Ask the requester for a commit, or for a yes to a restore
+     point with their uncommitted work in it. Never commit, stash or discard their
+     work yourself.
+2. **Always:** copy every in-scope file to `restore/original/` with its relative
+   path. These copies are the restore point.
 
 The restore folder sits outside every location you edit. Keep it when the session
 ends. Create a new branch, if one was chosen, only after this check.
@@ -181,13 +189,21 @@ Stop as soon as the requester interrupts or any limit is reached. Then:
    [references/plan-and-locations.md](references/plan-and-locations.md). If
    removal cannot be confirmed, immediately send the resource name and a warning
    that billing may be continuing.
-3. Name the exact cause, such as "3 failures in a row (attempts 4, 5, 6)".
-4. Write the report from [references/report.md](references/report.md) to
+3. Hand over the kept change before you commit. Check for edits of someone else as
+   in "Roll back", then run
+   [references/script-kept-change.md](references/script-kept-change.md). It saves
+   `best.patch` and puts the project files back to the restore point. Now
+   `git status --porcelain` shows the research folder only. Delete another file
+   only if a run of this loop made it. A separate ticket with a review lands the
+   patch: say so in your result. Leave the edits in place only when your own task
+   says that it lands them and has a review.
+4. Name the exact cause, such as "3 failures in a row (attempts 4, 5, 6)".
+5. Write the report from [references/report.md](references/report.md) to
    `ai_docs/research/<slug>/experiment.md`.
 
 ## Switch the loop off
 
-On request, end the loop through step 6. State files and kept edits remain, so the
+On request, end the loop through step 6. State files and patch remain, so the
 session can be continued later.
 
 ## Wipe a session
@@ -195,8 +211,9 @@ session can be continued later.
 1. If a hosted resource from the session may still exist, clean it up first.
 2. List the exact paths to delete: whichever of the 3 state files exist.
 3. Warn that this destroys the record of past experiments, and ask for a yes.
-4. On a yes, delete those paths and nothing else. Kept edits, project files and
-   the restore folder stay. Give the path of the restore folder.
+4. On a yes, hand over a kept change that is still in the project files, as in
+   step 6. Then delete those paths and nothing else. Rename `best.patch` to
+   `best-<n>.patch` and `restore/` to `restore-<n>/`, and give both paths.
 5. On a no, delete nothing and confirm that the session is as it was.
 
 ## Damaged log
@@ -210,19 +227,14 @@ number comes next. The closing report lists the line as a gap.
 | Access | What | Why |
 |---|---|---|
 | Read | In-scope project files | To form and make edits |
-| Read | The 3 `experiment-loop.*` files | To continue, decide and report |
-| Read | Git status | To find unsaved work |
-| Read | The restore folder | To compare and put back earlier versions |
-| Read | Whether `RUNPOD_API_KEY` or `~/.runpod/config.toml` exists, never its content | To know if RunPod can be offered |
-| Read | Whether a Modal login exists, never its content | To know if Modal can be offered |
+| Read | The 3 `experiment-loop.*` files, the restore folder | To continue, compare and report |
+| Read | Whether `RUNPOD_API_KEY`, `~/.runpod/config.toml` or a Modal login exists, never its content | To know which hosted place can be offered |
 | Write | In-scope project files | The experiments |
-| Write | The 3 `experiment-loop.*` files | Plan, log and runner |
-| Write | The restore folder | Rollback without touching other work |
-| Write | `ai_docs/research/<slug>/experiment.md` | The closing report |
+| Write | The files of "The folder" | Plan, log, runner, rollback, patch and report |
 | Run | The approved scoring command, through `sh` | To get the score |
-| Run | `git` | Status, and a new branch if chosen |
+| Run | `git` | Status, the patch, and a new branch if chosen |
 | Run | `python3` | A virtual environment, if chosen |
-| Run | `docker` | A container, if chosen |
+| Run | `docker` | A container, through `isolated-experiment-runs`, if chosen |
 | Run | `modal` | Hosted runs, if chosen |
 | Run | `runpodctl`, `ssh` | A RunPod machine that you created, if chosen |
 

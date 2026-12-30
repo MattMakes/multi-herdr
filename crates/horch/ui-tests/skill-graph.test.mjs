@@ -87,7 +87,12 @@ function reject(message, status) {
   throw new ApiError(message, status);
 }
 
-const ROUTES = { graphSummary: same.bind(null, SUMMARY), graphTeammate: same.bind(null, TEAMMATE), graphSkill: same.bind(null, SKILL), graphGaps: same.bind(null, GAPS) };
+const USES = { workflows: [
+  { id: 'ship', name: `Ship ${HOSTILE}`, source: 'yours', skills: ['tdd'], teammates: [] },
+  { id: 'other', name: 'Other flow', source: 'yours', skills: ['check'], teammates: [] },
+  { id: 'wf-bug-fix', name: 'Fix a bug', source: 'built-in', skills: ['tdd'], teammates: [] }
+] };
+const ROUTES = { workflows: same.bind(null, USES), graphSummary: same.bind(null, SUMMARY), graphTeammate: same.bind(null, TEAMMATE), graphSkill: same.bind(null, SKILL), graphGaps: same.bind(null, GAPS) };
 const replying = (name, reply) => ({ ...ROUTES, [name]: reply });
 const replyingWith = (name, body) => replying(name, same.bind(null, body));
 
@@ -99,7 +104,7 @@ async function recordReply(calls, replies, name, ...args) {
 const replier = (calls, replies, name) => recordReply.bind(null, calls, replies, name);
 const fakeApi = (calls, replies = ROUTES) => ({
   graphSummary: replier(calls, replies, 'graphSummary'), graphTeammate: replier(calls, replies, 'graphTeammate'),
-  graphSkill: replier(calls, replies, 'graphSkill'), graphGaps: replier(calls, replies, 'graphGaps')
+  workflows: replier(calls, replies, 'workflows'), graphSkill: replier(calls, replies, 'graphSkill'), graphGaps: replier(calls, replies, 'graphGaps')
 });
 
 const stateFor = search => ({ ...decode(`?view=skill-graph&from=${FROM}&to=${TO}&${search}`), sorts: {}, expanded: [] });
@@ -426,4 +431,28 @@ test('an empty graph with no teammates and no skills renders the picker and an e
   assert.equal(ctx.calls.length, 1);
   assert.match(markup, /The roster has no teammates\./);
   assertClean(markup);
+});
+
+test('the skill page lists the named workflows that use the skill and escapes their names', async () => {
+  const { markup } = await shown('mode=skill&skill=tdd');
+  assert.match(markup, /data-action="workflow" data-id="ship">Ship &lt;img/);
+  assert.doesNotMatch(markup, /Other flow|Fix a bug/);
+  assertClean(markup);
+});
+
+test('the skill page says so when the workflows cannot be read', async () => {
+  const { markup } = await shown('mode=skill&skill=tdd', replying('workflows', reject.bind(null, 'busy', 503)));
+  assert.match(markup, /The workflows could not be read/);
+  assert.match(markup, /Entry triggers/);
+});
+
+test('the skill page starts a workflow with its skill', () => {
+  const requests = [];
+  skillGraph.actions['start-workflow']({ dataset: { id: 'tdd' } }, { openWorkflow: pusher(requests) });
+  assert.deepEqual(requests, [{ skill: 'tdd' }]);
+});
+
+test('the page of a teammate opens the Teammate drawer', async () => {
+  const { markup } = await shown('teammate=rust-developer');
+  assert.match(markup, /<button[^>]* data-teammate-drawer="rust-developer"[^>]*>Launches and cost<\/button>/);
 });

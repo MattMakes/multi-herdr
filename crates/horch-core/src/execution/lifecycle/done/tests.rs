@@ -9,7 +9,7 @@ struct ClaimSteps {
     marked_done: RefCell<Vec<String>>,
     reports: RefCell<Vec<String>>,
     unregistered: RefCell<Result<Vec<String>, String>>,
-    recorded: bool,
+    recorded: Result<bool, String>,
     fail_report: bool,
     report_failures: RefCell<Vec<String>>,
     push_misses: Option<String>,
@@ -26,7 +26,7 @@ impl Default for ClaimSteps {
             marked_done: RefCell::new(Vec::new()),
             reports: RefCell::new(Vec::new()),
             unregistered: RefCell::new(Ok(Vec::new())),
-            recorded: false,
+            recorded: Ok(false),
             fail_report: false,
             report_failures: RefCell::new(Vec::new()),
             push_misses: None,
@@ -87,7 +87,7 @@ impl DoneSteps for ClaimSteps {
     }
 
     fn recorded(&self, _: &str) -> Result<bool> {
-        Ok(self.recorded)
+        self.recorded.clone().map_err(anyhow::Error::msg)
     }
 
     fn report_failed(&self, _: &str, error: &str) {
@@ -274,13 +274,31 @@ fn w2_done_retry_after_a_recorded_done_only_closes() {
     let ws = FakeWorkspace::new();
     let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
     let steps = ClaimSteps {
-        recorded: true,
+        recorded: Ok(true),
         ..ClaimSteps::default()
     };
     done(&ws, &steps, &claim_request(&pane, None)).unwrap();
     assert!(steps.reports.borrow().is_empty());
     assert!(steps.marked_done.borrow().is_empty());
     assert!(ws.pane_ids().is_empty(), "the pane is closed");
+}
+
+#[test]
+fn done_queues_the_report_when_the_session_records_cannot_be_read() {
+    let ws = FakeWorkspace::new();
+    let pane = ws.workspace_create("w", None, false).unwrap().root_pane_id;
+    let steps = ClaimSteps {
+        recorded: Err("the ledger is unreadable".into()),
+        fail_mark_done: true,
+        ..ClaimSteps::default()
+    };
+    let error = done(&ws, &steps, &claim_request(&pane, None)).unwrap_err();
+    assert_eq!(
+        steps.reports.borrow().as_slice(),
+        ["[sonnet-1] DONE: finished"]
+    );
+    assert_eq!(error.to_string(), "the ledger is locked");
+    assert_eq!(ws.pane_ids(), [pane], "the pane stays open");
 }
 
 #[test]

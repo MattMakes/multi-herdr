@@ -163,7 +163,7 @@ mod tests {
             slug: None,
             target: None,
         };
-        answer(&w.ctx, &args).unwrap();
+        assert_eq!(answer(&w.ctx, &args).unwrap(), ExitCode::SUCCESS);
     }
 
     #[test]

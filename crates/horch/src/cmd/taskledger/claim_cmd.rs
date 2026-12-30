@@ -16,7 +16,9 @@ use horch_core::skill_graph::search::load_first::{resolve_load_first_skills, LOA
 use horch_core::skill_graph::search::{SearchRequest, Searcher};
 use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
 use horch_core::skills::{SkillCatalog, SkillResolution};
-use horch_core::taskledger::finish;
+use horch_core::taskledger::finish::claim::claim_task;
+use horch_core::taskledger::finish::hooks::after_claim;
+use horch_core::taskledger::gates::{self, AnsweredBy, Release};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::map;
 use horch_core::taskledger::model::{
@@ -28,8 +30,10 @@ use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
+use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workspace::paneshell::shell_word;
 
-use super::finish_cmd::tools;
+use super::finish_cmd::{evidence_root, tools_with_hooks};
 use super::queue_cmd::work_name;
 use super::{json, project_root, worker_id, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::run_to_change;
@@ -165,12 +169,24 @@ pub(super) fn step_cmd(
 
 pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> Result<ExitCode> {
     let wid = worker_id(ctx)?;
-    let mut outcome = claim_task(store, &tools(ctx), &wid)?;
+    let git = Git::new(&ctx.bins.harness.git);
+    let mut outcome = claim_task(store, &git, &evidence_root(ctx), &wid)?;
     if let ClaimOutcome::Claimed(c) = &mut outcome {
         absolute_ticket_if_missing(ctx, store, c);
     }
+    let said = match &outcome {
+        ClaimOutcome::Claimed(_) => {
+            let workflows = WorkflowCatalog::bundled();
+            after_claim(store, &tools_with_hooks(ctx), &workflows, &wid)
+                .unwrap_or_else(|e| vec![format!("NOTE: the post_claim hooks did not run: {e:#}")])
+        }
+        ClaimOutcome::NoTask { .. } => Vec::new(),
+    };
     if as_json {
         json(&outcome)?;
+        for line in said {
+            eprintln!("{line}");
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let worker = workers::get(store.conn(), &wid)?;
@@ -179,7 +195,11 @@ pub(super) fn claim(ctx: &RuntimeContext, store: &mut Store, as_json: bool) -> R
         role: worker.role.unwrap_or(wid),
         run: claimed_run_slug(store, &outcome),
     };
-    print_claim(ctx, store, outcome, &claimant)
+    let printed = print_claim(ctx, store, outcome, &claimant)?;
+    for line in said {
+        output::println(&line);
+    }
+    Ok(printed)
 }
 
 struct Claimant {
@@ -195,16 +215,6 @@ fn claimed_run_slug(store: &Store, outcome: &ClaimOutcome) -> Option<String> {
     }
 }
 
-fn claim_task(store: &mut Store, tools: &finish::Tools, wid: &str) -> Result<ClaimOutcome> {
-    store.immediate(|tx| {
-        let o = tasks::claim(tx, wid)?;
-        if let ClaimOutcome::Claimed(c) = &o {
-            finish::shared_claim(tools, &runs::get(tx, &c.task.run_id)?, &c.task)?;
-        }
-        Ok(o)
-    })
-}
-
 fn print_claim(
     ctx: &RuntimeContext,
     store: &mut Store,
@@ -216,10 +226,12 @@ fn print_claim(
             output::println(&format!(
                 "No task for {persona}. Run this line to close your pane:"
             ));
-            output::println(&format!("horch done \"No task for {persona}.\""));
+            let result = shell_word(&format!("No task for {persona}."));
+            output::println(&format!("horch done {result}"));
         }
         ClaimOutcome::Claimed(c) => {
-            output::print(&render_claim(&c, &claim_delivery(ctx, store, &c, claimant)));
+            let delivery = claim_delivery(ctx, store, &c, claimant)?;
+            output::print(&render_claim(&c, &delivery));
             let facts =
                 horch_core::project_notes::display(&ctx.paths.state_root, &ctx.paths.project()?)?;
             if !facts.is_empty() {
@@ -297,6 +309,7 @@ pub struct ClaimDelivery {
     pub load_first_failure: Option<String>,
     pub triggers: String,
     pub language_rules: Option<String>,
+    pub gate_releases: Vec<Release>,
 }
 
 impl ClaimDelivery {
@@ -306,6 +319,7 @@ impl ClaimDelivery {
             load_first_failure: None,
             triggers: String::new(),
             language_rules: None,
+            gate_releases: Vec::new(),
         }
     }
 }
@@ -315,7 +329,7 @@ fn claim_delivery(
     store: &mut Store,
     c: &Claimed,
     claimant: &Claimant,
-) -> ClaimDelivery {
+) -> Result<ClaimDelivery> {
     let delivery = match graph_delivery(ctx, store, c, claimant.persona.as_deref()) {
         Ok(delivery) => delivery,
         Err(e) => {
@@ -323,10 +337,11 @@ fn claim_delivery(
             ClaimDelivery::ticket_skills_only(c)
         }
     };
-    ClaimDelivery {
+    Ok(ClaimDelivery {
         language_rules: claim_rules(ctx, c, claimant),
+        gate_releases: gates::releases(store.conn(), &c.task.task_id)?,
         ..delivery
-    }
+    })
 }
 
 fn claim_rules(ctx: &RuntimeContext, c: &Claimed, claimant: &Claimant) -> Option<String> {
@@ -456,6 +471,7 @@ fn graph_delivery(
         load_first_failure,
         triggers,
         language_rules: None,
+        gate_releases: Vec::new(),
     })
 }
 
@@ -516,6 +532,7 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
         out.push_str("\n\n");
     }
     render_ticket(c, &mut out);
+    render_gate_releases(&delivery.gate_releases, &mut out);
     if let Some(p) = &t.phase {
         out.push_str(&format!("Phase: {p}.\n"));
     }
@@ -526,7 +543,7 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
         out.push_str(&format!("Do not touch: {}\n", c.do_not_touch.join(", ")));
     }
     if t.is_review() {
-        out.push_str("This is a review task. Write your findings file as the ticket says, then run: horch ledger done \"<summary>\"\n");
+        out.push_str("This is a review task. Deliver your findings as the ticket says. If the ticket names no command for that, run: horch ledger done \"<summary>\"\n");
         return out;
     }
     render_workplace(c, &mut out);
@@ -574,6 +591,24 @@ fn render_ticket(c: &Claimed, out: &mut String) {
     }
 }
 
+fn render_gate_releases(releases: &[Release], out: &mut String) {
+    for Release {
+        question,
+        answer,
+        by,
+    } in releases
+    {
+        out.push_str(&match by {
+            AnsweredBy::Operator => format!(
+                "The operator answered the gate of this task.\n  Question: {question}\n  Answer: {answer}\nThe answer limits your work: do only what it approves, also when the ticket asks for more.\n"
+            ),
+            AnsweredBy::Default => format!(
+                "The gate of this task opened by its default. The operator did not answer.\n  Question: {question}\n  Result: {answer}\n"
+            ),
+        });
+    }
+}
+
 fn render_workplace(c: &Claimed, out: &mut String) {
     let t = &c.task;
     match (&c.worktree, t.uses_worktree()) {
@@ -594,6 +629,9 @@ fn render_workplace(c: &Claimed, out: &mut String) {
                 ));
             }
         }
+        (None, true) if t.declares_no_worktree() => out.push_str(
+            "This task has no worktree. Write the report in the main checkout and commit nothing.\n",
+        ),
         (None, true) if t.allows_no_worktree() => out.push_str(&format!(
             "A worktree is optional. Make one with horch ledger worktree new {} only when you commit files.\n",
             work_name(&t.title)
@@ -633,7 +671,13 @@ fn render_prior(prior: &[tasks::PriorAttempt], out: &mut String) {
 
 pub(super) fn progress(ctx: &RuntimeContext, kind: EventKind, text: &str) -> Result<ExitCode> {
     worker_id(ctx)?;
-    messaging::note_as(ctx, text, kind)
+    let exit = messaging::note_as(ctx, text, kind)?;
+    if kind == EventKind::Progress && workers::mentions_an_unrecorded_wait(text) {
+        output::println(
+            "NOTE: horch recorded no wait. If you wait, run: horch ledger progress \"waiting: <what>\"",
+        );
+    }
+    Ok(exit)
 }
 
 pub fn progress_from_worker(ctx: &RuntimeContext, kind: EventKind, text: &str) -> Result<bool> {
@@ -681,10 +725,11 @@ fn handoff_warning(
 ) -> Option<String> {
     use horch_core::compaction::policy::RowState;
     (state == RowState::Handoff).then(|| {
+        let word = shell_word(&file.to_string_lossy());
         let file = file.display();
         format!(
             "NOTE: Context handoff: {role} is still over its threshold after 1 compaction. \
-             Do not wait for a compaction. Write {file}, then run: horch ledger handoff {file}"
+             Do not wait for a compaction. Write {file}, then run: horch ledger handoff {word}"
         )
     })
 }
@@ -773,7 +818,7 @@ mod tests {
     use horch_core::execution::{ExecutionPlan, SpawnRequest};
     use horch_core::roster::Roster;
     use horch_core::skills::{harness_support, Bundle, SkillCatalog, SkillResolution};
-    use horch_core::taskledger::model::{Actor, WorktreeMode};
+    use horch_core::taskledger::model::{Actor, WorkKind, WorktreeMode};
     use horch_core::taskledger::runs::{self, NewRun};
     use horch_core::taskledger::tasks::{self, Claimed, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
@@ -796,6 +841,33 @@ mod tests {
             .find("PRIOR WORK: read /w/ai_docs/handoffs/opus-1-whats-next.md first\n")
             .expect("the PRIOR WORK line");
         assert!(prior < out.find("Ticket snapshot").unwrap(), "{out}");
+    }
+
+    #[test]
+    fn a_claim_of_a_report_with_worktree_none_asks_for_no_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = project(dir.path(), true);
+        let (_ctx, _store, c) = claimed(dir.path(), &root, None, |t| {
+            t.work_kind = Some(WorkKind::Report);
+            t.land_check = Some("true".into());
+            t.ticket_snapshot = Some(
+                "# 01: R\n\n<!-- horch-ticket: 1 -->\n**Kind:** report\n**Worktree:** none\n"
+                    .into(),
+            );
+        });
+        let out = render_claim(&c, &ClaimDelivery::ticket_skills_only(&c));
+        assert!(out.contains("This task has no worktree."), "{out}");
+        assert!(!out.contains("worktree new"), "{out}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_handoff_command_quotes_the_path() {
+        use horch_core::compaction::policy::RowState;
+        let file = Path::new("/a $(b) `c`/d'e\nf");
+        let line = handoff_warning(RowState::Handoff, "opus-1", file).unwrap();
+        let command = "horch ledger handoff '/a $(b) `c`/d'\\''e\nf'";
+        assert!(line.ends_with(command), "{line}");
     }
 
     #[test]
@@ -941,6 +1013,13 @@ mod tests {
         (store, worker)
     }
 
+    fn activates_the_build_check(plan: &ExecutionPlan) -> bool {
+        let activated = &plan.skills.activated;
+        activated
+            .iter()
+            .any(|s| s.id.as_str() == "godot-build-verify")
+    }
+
     #[test]
     fn the_bundle_holds_a_ticket_skill_that_the_persona_lacks() {
         let dir = tempfile::tempdir().unwrap();
@@ -954,9 +1033,9 @@ mod tests {
         )
         .unwrap();
         let mut plan = sonnet_plan(&skills);
-        assert!(!plan.skills.activated_ids().contains(&"godot-build-verify"));
+        assert!(!activates_the_build_check(&plan));
         super::add_ticket_skills(&store, &worker, &skills, &mut plan).unwrap();
-        assert!(plan.skills.activated_ids().contains(&"godot-build-verify"));
+        assert!(activates_the_build_check(&plan));
         assert_eq!(plan.execution.skills, plan.skills.activated);
         let bundle = Bundle::install(&dir.path().join("state"), &plan.launch.teammate)
             .unwrap()

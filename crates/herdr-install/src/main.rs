@@ -299,7 +299,7 @@ fn report_windows_path(dir: &Path) {
         Err(e) => {
             warn(&format!("could not update PATH automatically: {e:#}"));
             println!("\n  Add it yourself, in PowerShell:");
-            println!("    $env:Path = \"{};$env:Path\"", dir.display());
+            println!("    {}", windows_path_line(dir));
         }
     }
 }
@@ -311,9 +311,19 @@ fn report_unix_path(dir: &Path) {
         println!();
         warn(&format!("{} is not in your PATH", dir.display()));
         println!("  add it to your shell config:\n");
-        println!("    export PATH=\"{}:$PATH\"", dir.display());
+        println!("    {}", unix_path_line(dir));
         println!();
     }
+}
+
+fn windows_path_line(dir: &Path) -> String {
+    let dir = dir.display().to_string().replace('\'', "''");
+    format!("$env:Path = '{dir};' + $env:Path")
+}
+
+fn unix_path_line(dir: &Path) -> String {
+    let dir = dir.display().to_string().replace('\'', r"'\''");
+    format!("export PATH='{dir}':\"$PATH\"")
 }
 
 fn on_path(dir: &Path) -> bool {
@@ -348,6 +358,19 @@ mod tests {
         let cli = Cli::try_parse_from(["herdr-install", "--channel", "preview"]).unwrap();
         assert_eq!(cli.channel, Some(Channel::Preview));
         assert!(Cli::try_parse_from(["herdr-install", "--channel", "nightly"]).is_err());
+    }
+
+    #[test]
+    fn the_path_lines_quote_the_value() {
+        let dir = Path::new("/a $(b) `c`/d'e\nf");
+        assert_eq!(
+            unix_path_line(dir),
+            "export PATH='/a $(b) `c`/d'\\''e\nf':\"$PATH\""
+        );
+        assert_eq!(
+            windows_path_line(dir),
+            "$env:Path = '/a $(b) `c`/d''e\nf;' + $env:Path"
+        );
     }
 
     #[test]

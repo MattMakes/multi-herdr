@@ -1,6 +1,6 @@
 schema_version: 1
 skill: literature-survey
-source_digest: "sha256:428c6e2d638ee9de1197a2a92270ebd68e07eaa290ea129755e824d4efddaceb"
+source_digest: "sha256:626208ba9d7ba96dcb0ffa97623e91a834e2d7b13e1e9a4982b1f9ccdcc6c541"
 kind: procedure
 category: general
 intent: >-
@@ -8,7 +8,8 @@ intent: >-
   has published, as a cited Markdown survey with a provenance record. In
   wf-research it only gathers the evidence of 1 researcher. It screens the request first: no subject, details of a real patient,
   a decision on 1 person's care, a health subject (PICO, evidence classes,
-  notice) and a person or group (identity, catalogue, research lines).
+  notice), a person or group (identity, catalogue, research lines), and a
+  scoping or systematic review (protocol, screening, counts, extraction table).
 triggers:
   - phrase: "review the literature on this topic"
     when: "the request asks where a field agrees, argues and has open questions"
@@ -22,6 +23,14 @@ triggers:
     when: "the survey is about a health subject"
     depth: 0
     source: {file: SKILL.md}
+  - phrase: "systematic review with a protocol and screening"
+    when: "the review must be repeatable: scoping, systematic, or a meta-analysis"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "PRISMA flow counts, duplicates and exclusion reasons"
+    when: "the records of a formal review are screened"
+    depth: 1
+    source: {file: references/formal-review.md, section: [4. Remove duplicates, 5. Screen]}
   - phrase: "PICO question and selection rules"
     when: "a survey of a treatment, an exposure or a diagnosis starts"
     depth: 1
@@ -39,6 +48,13 @@ skill_links:
     target: research-ground-rules
     reason: "research-ground-rules holds the plan gate, the permitted services, the severity levels and the folder."
   - type: composes_with
+    target: wf-research
+    class: informational
+    reason: "wf-research uses steps 1 and 4 of this skill to gather evidence, and gives the draft and the checks to other teammates."
+  - type: composes_with
+    target: scholarly-search
+    reason: "scholarly-search sends the index queries of the survey and follows citations."
+  - type: composes_with
     target: source-matrix
     reason: "source-matrix goes deeper on the few papers that a survey shows to disagree."
 scenes:
@@ -50,18 +66,26 @@ scenes:
     steps:
       - id: screen-request
         when: "the request arrives and nothing is written or searched"
-        do: "Go through the 5 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health or the people reference when it applies."
+        do: "Go through the 6 screening rows. Ask for a subject, refuse patient details and personal care decisions, and read the health, the people or the formal review reference when it applies."
         check: "no patient detail is in a query, a file, a slug or a reply"
         source: {file: SKILL.md, section: 1. Screen the request}
+      - id: send-notice
+        when: "the request passes the screen"
+        do: "Write the Notice line to the requester with every service that will receive queries. Go on without a reply."
+        check: "the line is the first output, before a file is listed or a query is sent"
+        needs: [screen-request]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Write the notice first}
       - id: save-plan
         when: "the request passes the screen"
-        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules."
+        do: "Find the research folder. Save the plan with questions, sources, years, sections, tasks and checks. For health, fix the study question and the selection rules. For a formal review, add the protocol."
         check: "the plan exists before the first search"
         needs: [screen-request]
         source: {file: SKILL.md, section: [2. Find the folder, 3. Plan]}
       - id: propose-helpers
         when: "the subject is broad and the run has no workflow"
-        do: "Name the helper tasks in the plan summary, and go on with the first question."
+        do: "Ask the orchestrator for the helpers, with their number and tasks, and go on with the first question."
         check: "no helper starts before a clear yes"
         needs: [save-plan]
         optional: true
@@ -83,10 +107,24 @@ scenes:
         source: {file: references/people-and-groups.md, section: [1. Settle the identity, 2. Save the catalogue, 3. Interpret]}
       - id: search-and-note
         when: "the plan is saved"
-        do: "Take each question in turn, open the sources, note finding, method and weak points, and look for papers that disagree. For health, search PubMed first."
+        do: "Take each question in turn, open the sources, note finding with its status label, method and weak points, save the notes to the evidence file after each batch of sources and at the latest before the draft, and look for papers that disagree. For health, search PubMed first."
         check: "each question has a state and each cited source was opened"
         needs: [save-plan]
         source: {file: SKILL.md, section: 4. Search and take notes}
+      - id: follow-citations
+        when: "the main papers are known and the draft is not written"
+        do: "Look 1 time through the works that the main papers cite and the works that cite them, and write each query as a row of the evidence file. When OpenAlex refuses, take the references from Crossref."
+        check: "the evidence file has a row for the references and a row for the citations"
+        needs: [search-and-note]
+        source: {file: SKILL.md, section: 4. Search and take notes}
+      - id: screen-records
+        when: "the survey is a scoping or a systematic review"
+        do: "Save every record, remove duplicates, join a preprint to its published version, screen by title, abstract and full text with 1 reason for each exclusion, and fill the flow and the extraction table."
+        check: "the counts add up, and the extraction table has 1 row for each included study"
+        needs: [search-and-note]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/formal-review.md, section: [3. Search and keep the records, 4. Remove duplicates, 5. Screen, 6. Extract]}
   - id: draft
     type: ACT
     goal: "Write the draft."
@@ -95,9 +133,9 @@ scenes:
     steps:
       - id: write-draft
         when: "the notes are complete"
-        do: "Write settled findings, disputed findings and unanswered questions as separate sections. Label each proposal as a proposal."
+        do: "Save the evidence file in a command of its own. Then write settled findings, disputed findings and unanswered questions as separate sections. Label each proposal as a proposal."
         check: "the 3 sections exist, and a health survey has the notice near the top"
-        needs: [search-and-note]
+        needs: [follow-citations]
         source: {file: SKILL.md, section: 5. Write the draft}
   - id: verify
     type: VERIFY
@@ -119,7 +157,7 @@ scenes:
     steps:
       - id: save-survey-and-record
         when: "both passes are done"
-        do: "Save the survey and the provenance record, confirm that both exist, and send the paths, a short answer and every check that was not done."
+        do: "Save the survey and the provenance record with 1 row for each source used or rejected, confirm that both exist, and send the paths, a short answer and every check that was not done."
         check: "both files exist, or the run is reported as incomplete"
         needs: [two-passes]
         source: {file: SKILL.md, section: 7. Deliver}

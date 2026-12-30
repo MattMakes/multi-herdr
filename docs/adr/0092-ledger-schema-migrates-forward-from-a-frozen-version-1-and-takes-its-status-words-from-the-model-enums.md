@@ -29,6 +29,14 @@ has.
   `workers.end_reason` are free text, and their words live in the `HeldReason`
   and `EndReason` enums, so a new word needs no table rebuild. A held task
   stays `queued` and records `held_reason` instead of taking a new status.
+- An index comes with a migration and not with `Store::open`. An open is
+  frequent, and it would need its own rules for the write lock and for a
+  read-only open. An index exists only when a query that a timer repeats uses
+  it and gets faster. It has `IF NOT EXISTS`, because a migration can run again
+  after a step back
+  ([ADR 0274](0274-the-ledger-can-go-1-schema-back.md)). An index on a column
+  that is often empty is partial: SQLite used a whole one for a full scan, which
+  made 2 queries slower.
 - `attempt_floor` is the attempt count at the last operator requeue:
   `max_attempts` counts only the attempts after it.
 - Foreign keys are off while `migrate` runs, because a rebuilt table has rows

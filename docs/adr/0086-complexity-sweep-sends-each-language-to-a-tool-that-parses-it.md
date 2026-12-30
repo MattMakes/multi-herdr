@@ -29,8 +29,9 @@ and the note says how to install it.
   whether a finding is in a changed function. It adds an empty-named entry
   after a function's last line, so a change below the function is not counted
   in it.
-- horch embeds `gdcomplexity.py` and writes it to the evidence folder. The
-  installed horch never reads `scripts/godot/` of a checkout.
+- horch embeds `gdcomplexity.py` and gives its text to python with `-c`, so no
+  file on disk can be changed, and python loads no module from the analysed
+  project. The installed horch never reads `scripts/godot/` of a checkout.
 - The step runs `gdcomplexity.py` through `uv` with a pinned gdtoolkit when
   `uv` runs, else through a `python3` that imports `gdtoolkit.parser`.
   `uv tool install` and `pipx` do not help: they put gdtoolkit in an isolated

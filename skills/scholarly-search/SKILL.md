@@ -47,15 +47,15 @@ python3 WORK_DIR/lit_search.py --source pubmed --query 'lichen growth rate' --li
 |---|---|---|
 | `semanticscholar` | `coral bleaching year_from=2020` | Papers, most cited first, abstracts cut at 600 characters |
 | `openalex` | `heat in dense cities` | Search by meaning, 1500 characters at most, `total` stops near 50 |
-| `openalex` | `openalex_search_works: urban heat year_from=2020` | Keyword search, 1500 characters at most, up to 50 with `max_records=` |
+| `openalex` | `openalex_search_works: urban heat year_from=2020` | Keyword search, 1500 characters at most, up to 50 with `max_records=`. `page=2` is the next page, up to 10,000 works. |
 | `openalex` | `openalex_search_works: venue=2167-8359 work_type=review sort=date` | Filters with or without words. `sort` is `relevance`, `citations` or `date`. |
 | `openalex` | `openalex_get_work: W2741809807` | 1 work by identifier or DOI, with `retracted`, `license`, PMID, PMCID and the ORCID of each author |
-| `openalex` | `openalex_citations: W2741809807 sort=date` | Works that cite it, most cited first without `sort`, up to 50 with `max_records=` |
+| `openalex` | `openalex_citations: W2741809807 sort=date` | Works that cite it, most cited first without `sort`. `max_records=` and `page=` work here too. |
 | `openalex` | `openalex_references: W2741809807` | Works that it cites, up to 50 with `max_records=` |
 | `openalex` | `openalex_search_authors: Mira Solberg` | Authors with this name, up to 50 with `max_records=` |
 | `openalex` | `openalex_get_author: A7000010` | 1 profile by identifier or ORCID, and 10 top works, up to 50 with `works_sample=` |
 | `openalex` | `openalex_venue_info: 2167-8359` | 1 venue |
-| `openalex` | `openalex_usage:` | What is left of the daily budget of your key. Without a key it sends nothing. |
+| `openalex` | `openalex_usage:` | The daily budget of your key. Without a key it sends nothing. |
 | `arxiv` | `1706.03762v5, hep-th/9901001` | Up to 100 identifiers. `--limit` has no effect. |
 | `pubmed` | `lichen growth rate` | Search with short records |
 | `pubmed` | `metadata: 31460502` | Full records, 20 PMIDs per run |
@@ -112,6 +112,7 @@ Use the flag only when your task allows the query to reach a second company or i
 - An absent value is unknown. Do not fill it in from memory.
 - Cite with `stable_id` and `link` of the record.
 - Name the index, and quote `total` next to `returned`.
+- In citation order, a wide search puts famous works on other subjects first. Read the top titles. When they miss the subject, use `--sort relevance`, or `search_in=title_abstract` in `openalex_search_works:`.
 - When `other_works_with_this_doi` is there, report which work the result uses.
 - A Crossref record without `retracted`, or an OpenAlex record with `retracted: false`, only means that this index lists no retraction.
 - Article text is an extract with fixed length limits. Say so when you summarise from it.
@@ -121,7 +122,7 @@ Use the flag only when your task allows the query to reach a second company or i
 | You see | Do this |
 |---|---|
 | `error.type` is `input` | Correct the argument. The message has an example. |
-| HTTP 429 | The tool has already retried. Wait some minutes, or choose the index that the message names. OpenAlex gives each network a small daily budget without a key, and it can take a day to refill. |
+| HTTP 429 | The tool has already retried. Wait some minutes, or choose the index that the message names. Without a key, OpenAlex gives each network a small daily budget, and `budget_left_usd` shows the rest. |
 | A pause in seconds that arXiv asks for | Send no `arxiv` run before it is over. |
 | `kind` is `answer` | The service sent a broken or foreign answer. It does not mean that the paper is absent. Try later, or choose the index that the message names. |
 | HTTP 401 or 403 and the name of a setting | The service refuses the key in that setting. Report it. Do not print the key. |

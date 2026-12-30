@@ -568,10 +568,6 @@ impl Emulator {
         self.screen.resize(columns as usize, rows as usize);
     }
 
-    pub fn columns(&self) -> u16 {
-        self.screen.columns as u16
-    }
-
     pub fn rows(&self) -> u16 {
         self.screen.rows as u16
     }

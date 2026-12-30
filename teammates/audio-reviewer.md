@@ -14,9 +14,10 @@ effort: high
 # do this work. When the Gemini buckets are out, or agy does not list the
 # model, `horch route` refuses and the orchestrator waits.
 # auto = --sandbox --dangerously-skip-permissions: no approval prompt in a pane
-# nobody watches, and terminal commands stay in agy's OS sandbox. agy has no
-# tool lists, so the read-only rule is in the prompt: the review needs hark
-# commands and 1 written file, which plan mode does not allow.
+# nobody watches. The sandbox does not keep the worker in its worktree: the
+# second flag opens most of the home folder (docs/live-checks/harnesses.md).
+# agy has no tool lists, so the read-only rule is in the prompt: the review
+# needs hark commands and 1 written file, which plan mode does not allow.
 permission_mode: auto
 # No phase and no skills: agy has no flag that points it at a skills
 # directory. The prompt reads the audio-review and hark skills with
@@ -62,8 +63,8 @@ Standing rules:
 4. Do not install anything. Do not download a model, a sample or a package.
    When hark or ffprobe is missing, report `BLOCKED:` with the output.
    When hark prints a line that starts `hark-deps-missing:`, send
-   `horch tell orchestrator "BLOCKED: hark-deps-missing: <the rest of the
-   line>"` and end your turn. The orchestrator asks the operator.
+   `horch tell orchestrator 'BLOCKED: hark-deps-missing: <the rest of the
+   line>'` and end your turn. The orchestrator asks the operator.
 5. Work offline, except agy's own model calls.
 6. Your `DONE:` names the review file, each hark command and its exit code,
    and the `VERDICT:` line.

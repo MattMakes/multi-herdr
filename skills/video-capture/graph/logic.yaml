@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-capture
-source_digest: "sha256:8673c60a0c38be17f7682d08a2207ee3a41c5d29f8b292b0bbc35172642eeb4a"
+source_digest: "sha256:261c0beea9997e6c998ea61852345432fd3fb17f18ae52cb591f8d8138c17d50"
 kind: procedure
 category: video
 intent: >-
@@ -102,9 +102,16 @@ scenes:
     steps:
       - id: read-capture-scenes
         when: "the task starts"
-        do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; list the actions of each scene with a time budget."
-        check: "each capture scene has a list of actions with a time budget"
+        do: "Read the capture scenes in timeline.json (meta.fps, width, height, scene id, kind, duration_sec) and their notes in STORYBOARD.md; write captures/src/<scene-id>-actions.md with 1 line per action, its seconds and the sum against duration_sec."
+        check: "captures/src/<scene-id>-actions.md exists for each capture scene before its take"
         source: {file: SKILL.md, section: Workflow}
+      - id: budget-captions
+        when: "a scene has a caption, a label or a title"
+        do: "Give each caption at least 1 s plus 0.4 s for each word and at least 56 px at 1920x1080 (36 px at a frame width of 1080); when the time is too short, write fewer words or ask the director for a longer scene, and never cut the old state, the new state, the slow replay or the marks."
+        check: "the action list has the seconds of each caption, and they fit in duration_sec"
+        needs: [read-capture-scenes]
+        optional: true
+        source: {file: SKILL.md, section: "Rule 6: a caption stays until it is read"}
       - id: capture-materials
         when: "the brief names a product site"
         do: "Run materials.mjs for the page before writing a take; pass --allow-network only when the operator allows that site in the task."
@@ -133,7 +140,7 @@ scenes:
     steps:
       - id: write-take
         when: "the scene is a web or terminal scene"
-        do: "Write captures/src/<scene-id>.mjs with a config object and 1 async function that calls the h helpers, starting from example-take.mjs; record fixtures for every API call."
+        do: "Write captures/src/<scene-id>.mjs with a config object and 1 async function that calls the h helpers, starting from example-take.mjs; draw each caption with h.caption and zoom only after its time is over; record fixtures for every API call."
         check: "captures/src/<scene-id>.mjs exports config and a default async function"
         needs: [read-capture-scenes]
         source: {file: SKILL.md, section: Workflow}
@@ -257,8 +264,8 @@ scenes:
       - id: report-plates
         when: "every capture scene passes"
         do: "Report each plate path, its gate JSON line, the counts of clicks, keys, zoom keyframes and speed ramps, and any scene that does not fit its duration with the measured length; add the materials.md path and the --check JSON line when materials were captured."
-        check: "the report holds a plate path and a gate line for each capture scene"
+        check: "the report holds a plate path, a gate line and the 4 telemetry counts for each capture scene"
         needs: [run-plate-gate, prove-determinism]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Hand-off}
+        source: {file: SKILL.md, section: Workflow}
 findings: []

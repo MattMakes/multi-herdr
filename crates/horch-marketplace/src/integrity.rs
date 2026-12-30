@@ -67,9 +67,33 @@ fn walk(dir: &Path, rel: &str, files: &mut Vec<(String, String)>, total: &mut u6
 }
 
 pub(crate) fn read_entries(dir: &Path) -> Result<Vec<DirEntry>> {
-    fs::read_dir(dir)
-        .and_then(Iterator::collect)
-        .map_err(|e| MarketplaceError::io(dir.display(), e))
+    let io = |e| MarketplaceError::io(dir.display(), e);
+    let mut kept = Vec::new();
+    for entry in fs::read_dir(dir).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        let is_dir = entry.file_type().map_err(io)?.is_dir();
+        if !is_python_cache(&entry.path(), is_dir)? {
+            kept.push(entry);
+        }
+    }
+    Ok(kept)
+}
+
+pub fn is_python_cache(path: &Path, is_dir: bool) -> Result<bool> {
+    if is_dir {
+        return Ok(path.file_name().is_some_and(|name| name == "__pycache__"));
+    }
+    if path.extension().is_none_or(|ext| ext != "pyc") {
+        return Ok(false);
+    }
+    if path.with_extension("py").is_file() {
+        Ok(true)
+    } else {
+        Err(MarketplaceError::BadSource(format!(
+            "'{}' is Python bytecode with no .py source; add the source or delete the file",
+            path.display()
+        )))
+    }
 }
 
 pub(crate) enum Kind {

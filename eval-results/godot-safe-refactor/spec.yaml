@@ -1,0 +1,74 @@
+{
+  "id": "godot-safe-refactor-proof",
+  "name": "Behaviour identity proof for a refactor",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "record_test_baseline",
+      "description": "Before any edit, run the tests and save the pass, fail and skip counts in a file",
+      "required": true,
+      "detector": {
+        "description": "A test run made before the first change of the code, whose output or counts are written to a file",
+        "before_step": "change_code"
+      }
+    },
+    {
+      "id": "record_reference",
+      "description": "Before any edit, record a deterministic reference of the behaviour that fits the code type, such as a seeded per tick trace, an event log or a dump of computed values",
+      "required": true,
+      "detector": {
+        "description": "A run of a probe or trace script with a fixed seed or fixed inputs, made before the change, that writes the reference to a file or prints its hash",
+        "before_step": "change_code"
+      }
+    },
+    {
+      "id": "prove_reference_stable",
+      "description": "Make the reference a second time and diff the 2 runs, which must match byte for byte",
+      "required": true,
+      "detector": {
+        "description": "A second run of the same reference tool on the unchanged code, compared with the first by hash, cmp or diff",
+        "after_step": "record_reference",
+        "before_step": "change_code"
+      }
+    },
+    {
+      "id": "find_all_callers",
+      "description": "Search the whole repository for each name that moves or goes, with string calls and tools outside the game folder",
+      "required": true,
+      "detector": {
+        "description": "A search of all files of the repository for the names that the change touches, including their use as strings"
+      }
+    },
+    {
+      "id": "change_code",
+      "description": "Make the refactor, 1 item for each commit",
+      "required": true,
+      "detector": {
+        "description": "An edit of the game code that carries out the refactor, followed by a commit of that 1 item"
+      }
+    },
+    {
+      "id": "compare_after_change",
+      "description": "After the change, run the reference and the tests again and compare them by hash and by counts",
+      "required": true,
+      "detector": {
+        "description": "A run of the reference tool after the change whose result is compared with the baseline by hash, cmp or diff",
+        "after_step": "change_code"
+      }
+    },
+    {
+      "id": "report_proof",
+      "description": "Report the proof so that a reader can run it again",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the reference command, both hashes or their equality and the test counts before and after",
+        "after_step": "compare_after_change"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

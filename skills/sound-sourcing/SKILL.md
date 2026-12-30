@@ -65,7 +65,8 @@ Step by step:
 3. Rights ([role-rights-audit](references/role-rights-audit.md), [rights](references/rights.md)). A recording without
    a confirmed page reading never enters the design.
 4. Music ([role-music](references/role-music.md)). Write `audio/arc.json` ([templates/arc.json](templates/arc.json)),
-   run `arrange.py`, confirm the grid, then edit by hand at bar lines.
+   run `arrange.py TRACK --cues out/cues.json --arc audio/arc.json --out out/audio-review/music/arrange.json`, confirm
+   the grid, then edit its draft by hand at bar lines. Keep the draft's `grid` key: `mix.py` stops without it.
 5. Design ([role-designer](references/role-designer.md), [design format](references/design-format.md)). Start from
    [templates/design_fragment.json](templates/design_fragment.json). Each designer verifies its fragment alone with
    `mix.py --only <cat>`, `qa.py --only <cat>` and `{{HARK}} timeline`.
@@ -114,7 +115,7 @@ AAC (ceiling 0.77). Full craft rules and cheap tells: [references/sound-design.m
 | `analyze.py FILE... [--music] [--png DIR] [--out F]` | format, level, floor, bandwidth, onsets, spikes; with `--music` tempo, key, bars, sections; spectrograms |
 | `rights.py` | the policy module: `classify(text)`, manifests, source names (imported, no CLI) |
 | `rights_audit.py [--report R] [--fetch]` | usage-rights and file audit of every manifest entry; exit 1 on a blocker |
-| `arrange.py TRACK --film-bpm B --arc audio/arc.json` | bar grid fit, downbeat phase with confidence, drop candidates, a bar-line edit draft |
+| `arrange.py TRACK --cues out/cues.json --film-bpm B --arc audio/arc.json` | bar grid fit, downbeat phase with confidence, drop candidates, a bar-line edit draft |
 | `mix.py [--only TEXT] [--dump DIR] [--trace F]` | renders the design to stems, premaster and master; bit-identical per design |
 | `master.py IN [OUT] [--measure]` | -14 LUFS chain, true-peak limiter, BS.1770 meter, gate |
 | `qa.py [--layers] [--listen] [--realness]` | clicks, edges, audibility, harshness, sync, density, loudness, coverage; each finding names its placement |

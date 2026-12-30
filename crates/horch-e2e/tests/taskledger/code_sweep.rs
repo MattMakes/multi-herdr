@@ -1,13 +1,12 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use horch_e2e::harness::{wait_for, Harness};
 use serde_json::Value;
 
 use super::support::*;
 
-#[test]
-fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
-    let h = finish_world("tl-critical");
+fn claimed_with_a_commit(name: &str) -> (Harness, String, PathBuf) {
+    let h = finish_world(name);
     ok(
         &h,
         &["ledger", "run", "new", "alpha", "--steps", "code-sweep"],
@@ -28,51 +27,52 @@ fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
     ok_as(&h, &w, &["ledger", "claim"]);
     let wt = ok_as(&h, &w, &["ledger", "worktree", "new", "f"]);
     let path = PathBuf::from(wt.lines().find_map(|l| l.strip_prefix("path: ")).unwrap());
-    std::fs::write(path.join("a.txt"), "1\n").unwrap();
-    git_in(&h, &path, &["add", "a.txt"]);
-    git_in(
-        &h,
-        &path,
-        &["commit", "--quiet", "--no-gpg-sign", "-m", "a"],
-    );
+    commit_text(&h, &path, "1\n");
+    (h, w, path)
+}
 
-    let review_round = |persona: &str, critical: &str, important: &str| {
-        let (_, r) = finish_json(&h, &w);
-        let n = r["queued_reviews"].as_array().unwrap().len();
-        for i in 0..n {
-            let rw = worker_new(&h, persona);
-            let c: Value =
-                serde_json::from_str(&ok_as(&h, &rw, &["ledger", "claim", "--json"])).unwrap();
-            let f = c["task"]["spec_ref"].as_str().unwrap().to_string();
-            let (crit, imp) = if i == 0 {
-                (critical, important)
-            } else {
-                ("- none", "- none")
-            };
-            std::fs::write(
-                &f,
-                format!("## Critical\n{crit}\n## Important\n{imp}\n## Minor\n- none\n"),
-            )
-            .unwrap();
-            ok_as(&h, &rw, &["ledger", "done", "reviewed"]);
-        }
-    };
-    review_round("codex-reviewer", "- a.txt:1 data loss. Fix: x", "- none");
-    let (code, r) = finish_json(&h, &w);
+fn commit_text(h: &Harness, path: &Path, text: &str) {
+    std::fs::write(path.join("a.txt"), text).unwrap();
+    git_in(h, path, &["add", "a.txt"]);
+    git_in(h, path, &["commit", "--quiet", "--no-gpg-sign", "-m", "a"]);
+}
+
+fn review_round(h: &Harness, w: &str, persona: &str, first: &str) {
+    let (_, r) = finish_json(h, w);
+    let n = r["queued_reviews"].as_array().unwrap().len();
+    assert!(n > 0, "{r}");
+    for i in 0..n {
+        let rw = worker_new(h, persona);
+        let c: Value =
+            serde_json::from_str(&ok_as(h, &rw, &["ledger", "claim", "--json"])).unwrap();
+        let findings = c["task"]["spec_ref"].as_str().unwrap();
+        std::fs::write(findings, if i == 0 { first } else { CLEAN }).unwrap();
+        ok_as(h, &rw, &["ledger", "done", "reviewed"]);
+    }
+}
+
+fn assert_critical_blocks(h: &Harness, w: &str) {
+    let (code, r) = finish_json(h, w);
     assert_eq!(code, Some(1));
     assert!(r["message"].as_str().unwrap().contains("Critical"), "{r}");
+}
 
-    std::fs::write(path.join("a.txt"), "2\n").unwrap();
-    git_in(
-        &h,
-        &path,
-        &["commit", "--quiet", "--no-gpg-sign", "-am", "fix"],
-    );
-    review_round(
-        "codex-reviewer-light",
-        "- none",
-        "- a.txt:1 slow. Fix: cache",
-    );
+const DATA_LOSS: &str =
+    "## Critical\n- a.txt:1 data loss. Fix: x\n## Important\n- none\n## Minor\n- none\n";
+const FIXED_BUT_SLOW: &str = "## Critical\n- none\n## Important\n- a.txt:1 slow. Fix: cache\n## Minor\n- none\n## Answers\n- F1 fixed\n";
+
+#[test]
+fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
+    let (h, w, path) = claimed_with_a_commit("tl-critical");
+    review_round(&h, &w, "codex-reviewer", DATA_LOSS);
+    assert_critical_blocks(&h, &w);
+
+    commit_text(&h, &path, "2\n");
+    review_round(&h, &w, "codex-reviewer-light", CLEAN);
+    assert_critical_blocks(&h, &w);
+
+    commit_text(&h, &path, "3\n");
+    review_round(&h, &w, "codex-reviewer-light", FIXED_BUT_SLOW);
     let (code, r) = finish_json(&h, &w);
     assert_eq!(code, Some(1), "an unanswered Important finding fails");
     let msg = r["message"].as_str().unwrap().to_string();
@@ -89,6 +89,77 @@ fn a_critical_finding_fails_until_a_fix_is_reviewed_again() {
         "an answered Important finding passes on WARN: {r}"
     );
     assert_eq!(r["steps"][0]["verdict"], "WARN");
+}
+
+const SHELL_WORDS: &str = "## Critical\n- lib.rs:1 don't run `rm -rf $HOME` or \"$(touch hacked)\"; it's 100% wrong! Fix: '\\n' && quote it\n## Important\n- none\n## Minor\n- none\n";
+
+fn claim_as(h: &Harness, persona: &str) -> (String, Value) {
+    let worker = worker_new(h, persona);
+    let claim = ok_as(h, &worker, &["ledger", "claim", "--json"]);
+    let claim: Value = serde_json::from_str(&claim).unwrap();
+    (worker, claim["task"].clone())
+}
+
+fn command_of_the_ticket(task: &Value) -> String {
+    let ticket = std::fs::read_to_string(task["task_file"].as_str().unwrap()).unwrap();
+    let start = ticket.find("horch ledger done --findings").unwrap();
+    let end = ticket[start..].find("\nFINDINGS\n").unwrap();
+    ticket[start..start + end].to_string() + "\nFINDINGS\n"
+}
+
+fn run_in_a_shell(h: &Harness, worker: &str, script: &str) -> std::process::Output {
+    let horch = Harness::horch_bin();
+    let mut shell = std::process::Command::new("/bin/sh");
+    h.seal(&mut shell);
+    shell
+        .args(["-c", script])
+        .env("PATH", horch.parent().unwrap())
+        .env("HORCH_WORKER_ID", worker);
+    shell.output().unwrap()
+}
+
+#[test]
+fn a_reviewer_that_may_not_write_files_delivers_with_the_command_of_its_ticket() {
+    let h = finish_world("tl-sweep-stdin");
+    let (author, _) = claimed_with_commit(&h, "code-sweep", None, "lib.rs");
+    let (_, r) = finish_json(&h, &author);
+    let n = r["queued_reviews"].as_array().unwrap().len();
+    let (reviewer, task) = claim_as(&h, "rust-reviewer");
+    let claim = ok_as(&h, &reviewer, &["ledger", "claim"]);
+    assert!(
+        claim.contains("Deliver your findings as the ticket says."),
+        "{claim}"
+    );
+    assert!(!claim.contains("Write your findings file"), "{claim}");
+    let findings = PathBuf::from(task["spec_ref"].as_str().unwrap());
+    let command = command_of_the_ticket(&task)
+        .replace("<your findings in the form above>", SHELL_WORDS.trim_end());
+
+    let lost = command.replace(
+        "Critical <n>, Important <n>, Minor <n>",
+        "Critical 2, Important 0, Minor 0",
+    );
+    let o = run_in_a_shell(&h, &reviewer, &lost);
+    assert!(!o.status.success(), "{}", text(&o));
+    assert!(text(&o).contains("Look for a lost finding"), "{}", text(&o));
+    assert!(!findings.exists());
+    assert_eq!(worker_json(&h, &reviewer)["status"], "working");
+
+    let whole = command.replace(
+        "Critical <n>, Important <n>, Minor <n>",
+        "Critical 1, Important 0, Minor 0",
+    );
+    let o = run_in_a_shell(&h, &reviewer, &whole);
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(std::fs::read_to_string(&findings).unwrap(), SHELL_WORDS);
+    assert!(!h.project.join("hacked").exists());
+    assert_eq!(worker_json(&h, &reviewer)["status"], "done");
+
+    review_all(&h, n - 1, CLEAN);
+    let (code, r) = finish_json(&h, &author);
+    assert_eq!(code, Some(1), "{r}");
+    let message = r["message"].as_str().unwrap();
+    assert!(message.contains("1 Critical findings (F1)"), "{r}");
 }
 
 #[test]

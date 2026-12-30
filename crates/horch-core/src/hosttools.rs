@@ -389,7 +389,11 @@ impl HostTools {
                 }
             }
         };
-        match probe(&bin, &["lfs", "version"], PROBE_LIMIT) {
+        let mut version = Command::new(&bin);
+        version.args(["lfs", "version"]);
+        process::scrub_child_env(&mut version);
+        version.env("GIT_DIR", NO_REPOSITORY);
+        match finished_within(version, PROBE_LIMIT) {
             Ok(out) if out.status.success() => None,
             Ok(out) => Some(format!(
                 "`{} lfs version` failed ({}). Install Git LFS (macOS: `brew install \
@@ -435,11 +439,16 @@ impl HostTools {
 
 const PROBE_LIMIT: Duration = Duration::from_secs(60);
 const DOCKER_LIMIT: Duration = Duration::from_secs(2);
+const NO_REPOSITORY: &str = "/dev/null";
 
 fn probe(bin: &Path, args: &[&str], limit: Duration) -> std::io::Result<Output> {
     let mut cmd = Command::new(bin);
     cmd.args(args);
     process::scrub_child_env(&mut cmd);
+    finished_within(cmd, limit)
+}
+
+fn finished_within(cmd: Command, limit: Duration) -> std::io::Result<Output> {
     output_within(cmd, limit, None).map_err(|e| match e.kind() {
         std::io::ErrorKind::TimedOut => std::io::Error::new(
             e.kind(),
@@ -1829,6 +1838,20 @@ mod tests {
 
         let empty = tempfile::tempdir().unwrap();
         assert!(lfs_problems(empty.path(), &good.path().join("git"), None).is_empty());
+    }
+
+    #[test]
+    fn the_git_lfs_check_reads_no_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        fake_tool(dir.path(), "git", "! command git rev-parse --git-dir");
+        let git = dir.path().join("git");
+        let started_here = Command::new(&git).output().unwrap();
+        assert!(
+            !started_here.status.success(),
+            "the tests run in a checkout"
+        );
+
+        assert!(lfs_problems(dir.path(), &git, None).is_empty());
     }
 
     #[test]

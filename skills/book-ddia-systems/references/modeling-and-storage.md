@@ -19,7 +19,7 @@ Renaming or dropping a field without breaking readers or writers (when dropping 
 
 1. Add the new field alongside the old one.
 2. Make every writer fill both fields, or have the database keep them in step. Writers on the old version must be gone or covered before the next step.
-3. Backfill the new field from the old one. Each backfill write reads the old field and sets the new one in 1 atomic statement that skips a row a writer already filled, so a concurrent write is never overwritten with an older value. Then check that the two agree.
+3. Backfill the new field from the old one. Each backfill write compares the two fields and sets the new one in 1 atomic statement, for each row where they differ (null-safe), so a stale value is corrected and a concurrent write is never overwritten with an older value. Do not skip a row because its new field is filled: a new writer filled both fields, then an old writer changed only the old one. The old field wins, because every writer still fills it. Then check, null-safe, that the two agree in every row. A sample is not a proof. From the start of step 5 the new field wins, and the backfill never runs again. (The filter, the winner and the full check are rules of horch, not of the book.)
 4. Cut every reader over, so that none reads the old field.
 5. Stop writing the old field, then remove it.
 

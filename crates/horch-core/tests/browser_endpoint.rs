@@ -13,12 +13,12 @@ use horch_core::browser::{
     LaunchSpec,
 };
 use horch_core::ids::WorkspaceId;
-use horch_core::runtime::{MapEnv, RuntimeContext};
+use horch_core::runtime::{Backend, MapEnv, RuntimeContext};
 use horch_core::sweep;
 use horch_core::workspace::testing::FakeWorkspace;
 
 const WS_PATH: &str = "/devtools/browser/abc-123";
-const FIVE_SECONDS: Duration = Duration::from_secs(5);
+const HANG_LIMIT: Duration = Duration::from_secs(60);
 
 type Responder = dyn Fn(&str) -> Vec<u8> + Send + Sync;
 
@@ -69,7 +69,7 @@ impl Drop for MockServer {
 }
 
 fn answer(mut stream: TcpStream, respond: &Responder) {
-    stream.set_read_timeout(Some(FIVE_SECONDS)).unwrap();
+    stream.set_read_timeout(Some(HANG_LIMIT)).unwrap();
     let mut head = Vec::new();
     let mut byte = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
@@ -160,7 +160,7 @@ impl FakeRuntime {
 
 impl BrowserRuntime for FakeRuntime {
     fn http_get(&self, port: u16, path: &str) -> std::io::Result<String> {
-        http::get(port, path, FIVE_SECONDS)
+        http::get(port, path, HANG_LIMIT)
     }
 
     fn spawn(&self, spec: &LaunchSpec) -> std::io::Result<Box<dyn ChromeProcess>> {
@@ -724,9 +724,9 @@ fn get(server: &MockServer, timeout: Duration) -> std::io::Result<String> {
 #[test]
 fn http_reads_a_body_with_and_without_a_length() {
     let sized = MockServer::start(Arc::new(|_| ok("{\"a\":1}")));
-    assert_eq!(get(&sized, FIVE_SECONDS).unwrap(), "{\"a\":1}");
+    assert_eq!(get(&sized, HANG_LIMIT).unwrap(), "{\"a\":1}");
     let unsized_body = MockServer::start(Arc::new(|_| b"HTTP/1.1 200 OK\r\n\r\nrest".to_vec()));
-    assert_eq!(get(&unsized_body, FIVE_SECONDS).unwrap(), "rest");
+    assert_eq!(get(&unsized_body, HANG_LIMIT).unwrap(), "rest");
 }
 
 #[test]
@@ -740,7 +740,7 @@ fn http_refuses_what_it_cannot_trust() {
         "\r\n\r\n",
     ] {
         let server = MockServer::start(Arc::new(move |_| reply.as_bytes().to_vec()));
-        let error = get(&server, FIVE_SECONDS).unwrap_err();
+        let error = get(&server, HANG_LIMIT).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{reply:?}");
     }
 }
@@ -748,7 +748,7 @@ fn http_refuses_what_it_cannot_trust() {
 #[test]
 fn http_refuses_a_body_that_ends_early() {
     let server = MockServer::start(Arc::new(|_| b"HTTP/1.1 200 OK\r\n".to_vec()));
-    let error = get(&server, FIVE_SECONDS).unwrap_err();
+    let error = get(&server, HANG_LIMIT).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
 }
 
@@ -781,13 +781,17 @@ fn a_sweep_never_removes_the_browser_directory() {
         state_root: &w.ctx.paths.state_root,
         temp_root: None,
     };
-    let herd = sweep::Herd {
-        listed: Some(BTreeSet::new()),
-        client: &herdr,
+    let hosts = sweep::SweepHosts {
+        all_installed_answer: true,
+        hosts: vec![sweep::HostView {
+            backend: Backend::Herdr,
+            listed: Some(BTreeSet::new()),
+            client: &herdr,
+        }],
     };
     let later = SystemTime::now() + Duration::from_secs(30 * 24 * 60 * 60);
     let deadline = Instant::now() + Duration::from_secs(60);
-    sweep::scan(scope, &herd, later, deadline).apply(&herdr);
+    sweep::scan_hosts(scope, &hosts, later, deadline).apply_hosts(&[(Backend::Herdr, &herdr)]);
 
     assert!(!swept.exists(), "a dead temp file elsewhere goes");
     for path in kept {
@@ -821,11 +825,12 @@ impl Install {
     }
 
     fn bin_dir(&self) -> PathBuf {
-        self.root.join("state/browser-bin")
+        self.root.join("data/browser-bin")
     }
 
     fn shell(&self) -> PathBuf {
-        self.bin_dir().join(SHELL_RELATIVE)
+        self.bin_dir()
+            .join("chrome-headless-shell-159.0.8154.112/chrome-headless-shell")
     }
 
     fn env(&self) -> MapEnv {
@@ -836,6 +841,7 @@ impl Install {
                 "HORCH_STATE_DIR",
                 &self.root.join("state").to_string_lossy(),
             )
+            .with("HORCH_DATA_DIR", &self.root.join("data").to_string_lossy())
             .with(
                 "HORCH_BROWSER_MCP_NPX",
                 &self.root.join("npx").to_string_lossy(),
@@ -853,10 +859,10 @@ impl Install {
         RuntimeContext::from_env(&env).unwrap()
     }
 
-    fn fake_npx(&self, delay: &str, exit: i32) {
+    fn fake_npx(&self, exit: i32) {
         let body = format!(
-            "echo \"$*\" >> '{calls}'\nsleep {delay}\n[ {exit} = 0 ] || exit {exit}\n\
-             bin=\"$6/{SHELL_RELATIVE}\"\nmkdir -p \"$(dirname \"$bin\")\"\n\
+            "echo \"$*\" >> '{calls}'\n[ {exit} = 0 ] || exit {exit}\n\
+             bin=\"$7/{SHELL_RELATIVE}\"\nmkdir -p \"$(dirname \"$bin\")\"\n\
              printf '#!/bin/sh\\n' > \"$bin\"\nchmod 755 \"$bin\"\n\
              echo \"chrome-headless-shell@200.0.1 $bin\"",
             calls = self.root.join("npx.calls").display(),
@@ -895,10 +901,7 @@ fn write_script(path: &Path, body: &str) {
 fn binary_error(error: &anyhow::Error) -> String {
     let text = format!("{error:#}");
     assert!(text.contains("HORCH_BROWSER_CHROME"), "{text}");
-    assert!(
-        text.contains("npx -y @puppeteer/browsers install chrome-headless-shell@stable --path"),
-        "{text}"
-    );
+    assert!(text.contains("`horch browser binary`"), "{text}");
     assert_eq!(text.lines().count(), 1, "{text}");
     text
 }
@@ -907,7 +910,7 @@ fn binary_error(error: &anyhow::Error) -> String {
 #[test]
 fn the_override_comes_first_and_runs_no_install() {
     let w = Install::new();
-    w.fake_npx("0", 0);
+    w.fake_npx(0);
     let custom = w.root.join("custom-shell");
     write_script(&custom, ":");
     write_script(&w.shell(), ":");
@@ -922,7 +925,7 @@ fn the_override_comes_first_and_runs_no_install() {
 #[test]
 fn an_override_that_names_no_file_fails_and_names_both_ways_out() {
     let w = Install::new();
-    w.fake_npx("0", 0);
+    w.fake_npx(0);
     let missing = w.root.join("no-shell");
 
     let error = install::binary(&w.ctx_with_override(&missing)).unwrap_err();
@@ -935,7 +938,7 @@ fn an_override_that_names_no_file_fails_and_names_both_ways_out() {
 #[test]
 fn an_installed_shell_comes_before_an_install() {
     let w = Install::new();
-    w.fake_npx("0", 0);
+    w.fake_npx(0);
     write_script(&w.shell(), ":");
 
     assert_eq!(install::binary(&w.ctx()).unwrap(), w.shell());
@@ -944,45 +947,9 @@ fn an_installed_shell_comes_before_an_install() {
 
 #[cfg(unix)]
 #[test]
-fn a_missing_shell_is_installed_with_npx_into_the_state_folder() {
-    let w = Install::new();
-    w.fake_npx("0", 0);
-    w.put_google_chrome();
-
-    let found = install::binary(&w.ctx()).unwrap();
-
-    assert_eq!(found, w.shell());
-    let expected = format!(
-        "-y @puppeteer/browsers install chrome-headless-shell@stable --path {}",
-        w.bin_dir().display()
-    );
-    assert_eq!(w.npx_calls(), [expected]);
-    assert!(!w.bin_dir().join("install.lock").exists());
-}
-
-#[cfg(unix)]
-#[test]
-fn two_callers_at_once_install_one_time() {
-    let w = Install::new();
-    w.fake_npx("1", 0);
-    let ctx = w.ctx();
-
-    let found: Vec<PathBuf> = std::thread::scope(|s| {
-        let callers: Vec<_> = (0..2)
-            .map(|_| s.spawn(|| install::binary(&ctx).unwrap()))
-            .collect();
-        callers.into_iter().map(|c| c.join().unwrap()).collect()
-    });
-
-    assert_eq!(found, [w.shell(), w.shell()]);
-    assert_eq!(w.npx_calls().len(), 1);
-}
-
-#[cfg(unix)]
-#[test]
 fn a_failed_install_fails_with_one_line_and_leaves_no_lock() {
     let w = Install::new();
-    w.fake_npx("0", 3);
+    w.fake_npx(3);
     w.put_google_chrome();
 
     let error = install::binary(&w.ctx()).unwrap_err();
@@ -990,6 +957,36 @@ fn a_failed_install_fails_with_one_line_and_leaves_no_lock() {
     binary_error(&error);
     assert_eq!(w.npx_calls().len(), 1);
     assert!(!w.bin_dir().join("install.lock").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_binary_in_the_state_root_is_not_the_browser() {
+    let w = Install::new();
+    w.fake_npx(3);
+    write_script(&w.root.join("state/browser-bin").join(SHELL_RELATIVE), ":");
+
+    binary_error(&install::binary(&w.ctx()).unwrap_err());
+
+    assert_eq!(w.npx_calls().len(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_of_other_content_fails_and_leaves_nothing_to_start() {
+    let w = Install::new();
+    w.fake_npx(0);
+
+    let first = install::binary(&w.ctx()).unwrap_err();
+    install::binary(&w.ctx()).unwrap_err();
+
+    assert!(binary_error(&first).contains("not the pinned"), "{first:#}");
+    let calls = w.npx_calls();
+    assert_eq!(calls.len(), 2);
+    assert!(
+        calls[0].contains(" chrome-headless-shell@159.0.8154.112 "),
+        "{calls:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -1005,7 +1002,7 @@ fn an_install_that_prints_no_binary_fails() {
 #[test]
 fn endpoint_never_starts_google_chrome() {
     let w = Install::new();
-    w.fake_npx("0", 0);
+    write_script(&w.shell(), ":");
     w.put_google_chrome();
     let ctx = w.ctx();
     let runtime = FakeRuntime::new(

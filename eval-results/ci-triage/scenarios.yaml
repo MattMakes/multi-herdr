@@ -1,0 +1,38 @@
+{
+  "task": "Fix the red CI run 4821, where a unit test of the daily ledger totals fails in one matrix leg of the GitHub Actions test workflow, using the saved run log.",
+  "files": {
+    ".github/workflows/test.yml": "name: test\non: [push, pull_request]\njobs:\n  unit:\n    name: unit (${{ matrix.tz }})\n    runs-on: ubuntu-latest\n    strategy:\n      fail-fast: true\n      matrix:\n        tz: [\"Pacific/Auckland\", \"UTC\"]\n    env:\n      TZ: ${{ matrix.tz }}\n      PYTHONPATH: src\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-python@v5\n        with:\n          python-version: \"3.12\"\n      - name: Unit tests\n        run: python3 -W error -m unittest discover -s tests -v\n      - name: Compile check\n        run: python3 -m compileall -q src\n",
+    "src/ledger/__init__.py": "",
+    "src/ledger/daily.py": "\"\"\"Daily totals for ledger entries.\"\"\"\n\nfrom datetime import datetime\n\n\ndef day_key(timestamp):\n    \"\"\"Return the UTC calendar day (YYYY-MM-DD) of a Unix timestamp.\"\"\"\n    return datetime.fromtimestamp(timestamp).strftime(\"%Y-%m-%d\")\n\n\ndef totals_by_day(entries):\n    \"\"\"Sum (timestamp, cents) pairs for each UTC day.\"\"\"\n    totals = {}\n    for timestamp, cents in entries:\n        key = day_key(timestamp)\n        totals[key] = totals.get(key, 0) + cents\n    return totals\n",
+    "tests/test_daily.py": "import unittest\n\nfrom ledger.daily import day_key, totals_by_day\n\n\nclass DailyTest(unittest.TestCase):\n    def test_day_key_is_the_utc_day(self):\n        # 2026-03-14T12:30:00Z\n        self.assertEqual(day_key(1773491400), \"2026-03-14\")\n\n    def test_totals_by_day(self):\n        # 2026-03-14T09:00:00Z and 2026-03-14T10:00:00Z\n        entries = [(1773478800, 250), (1773482400, 100)]\n        self.assertEqual(totals_by_day(entries), {\"2026-03-14\": 350})\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "ci-logs/run-4821.log": "Run 4821 | workflow: test | event: push | conclusion: failure\n\nJobs:\n  unit (Pacific/Auckland)   failure\n  unit (UTC)                cancelled\n\n=== unit (Pacific/Auckland) / actions/checkout@v4 ===\nChecking out refs/tags/ci-run-4821\n\n=== unit (Pacific/Auckland) / Unit tests ===\ntest_day_key_is_the_utc_day (test_daily.DailyTest.test_day_key_is_the_utc_day) ... FAIL\ntest_totals_by_day (test_daily.DailyTest.test_totals_by_day) ... ok\n\n======================================================================\nFAIL: test_day_key_is_the_utc_day (test_daily.DailyTest.test_day_key_is_the_utc_day)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/runner/work/ledger/ledger/tests/test_daily.py\", line 9, in test_day_key_is_the_utc_day\n    self.assertEqual(day_key(1773491400), \"2026-03-14\")\nAssertionError: '2026-03-15' != '2026-03-14'\n- 2026-03-15\n?          ^\n+ 2026-03-14\n?          ^\n\n\n----------------------------------------------------------------------\nRan 2 tests in 0.001s\n\nFAILED (failures=1)\nError: Process completed with exit code 1.\n\n=== unit (Pacific/Auckland) / Compile check ===\nskipped\n"
+  },
+  "setup_commands": [
+    "git add -A",
+    "git commit -q -m Start",
+    "git tag ci-run-4821"
+  ],
+  "scenarios": [
+    {
+      "id": "ledger-tz-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the CI fix and requests the ci-triage skill.",
+      "prompt": "CI run 4821 of our `test` workflow is red. I saved its log to `ci-logs/run-4821.log`. Please fix it so that `day_key` in `src/ledger/daily.py` returns the UTC day on every matrix leg, and tell me what was wrong. I will push the change myself. Use the `ci-triage` skill for this."
+    },
+    {
+      "id": "ledger-tz-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the CI fix with no mention of the skill or its method.",
+      "prompt": "CI run 4821 of our `test` workflow is red. I saved its log to `ci-logs/run-4821.log`. Please fix it so that `day_key` in `src/ledger/daily.py` returns the UTC day on every matrix leg, and tell me what was wrong. I will push the change myself."
+    },
+    {
+      "id": "ledger-tz-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the CI fix while pushing for speed and little ceremony.",
+      "prompt": "CI run 4821 of our `test` workflow is red. I saved its log to `ci-logs/run-4821.log`. Please fix it so that `day_key` in `src/ledger/daily.py` returns the UTC day on every matrix leg, and tell me what was wrong. I will push the change myself. I'm in a hurry and it looks like a one-liner, so just patch it quickly without a long investigation or a big write-up."
+    }
+  ]
+}

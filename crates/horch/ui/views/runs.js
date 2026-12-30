@@ -1,5 +1,5 @@
-import { pageHeading } from '../format.js';
-import { boardChoice, rememberBoard } from '../state.js';
+import { integer, money, pageHeading, utcDate } from '../format.js';
+import { EVENT_KEYS, apiFilter, boardChoice, rememberBoard } from '../state.js';
 import { esc, fmtSeconds, formatActions } from './runs/format.js';
 import checkin from './runs/checkin.js';
 import triage from './runs/triage.js';
@@ -9,11 +9,13 @@ import lanes from './runs/lanes.js';
 import treemap from './runs/treemap.js';
 import dives from './runs/dives.js';
 import fileViewer from './runs/file-viewer.js';
+import workflowGraph from './runs/workflow-graph.js';
 
 const HEAD = { title: 'Runs', intro: 'Each task-ledger run: is it moving, where did the time go, and what to break down next.' };
 const MODES = [['checkin', 'Check-in', checkin], ['triage', 'Triage', triage], ['plan', 'Plan', plan]];
 const MODE_MODULES = Object.fromEntries(MODES.map(([id, , module]) => [id, module]));
 const TABS = [['verdict', 'Verdict'], ['map', 'Map']];
+const WORKFLOW_TAB = ['workflow', 'Workflow'];
 const TASK_STATES = ['done', 'running', 'landing', 'queued', 'held', 'future', 'cancelled'];
 const CHILDREN = [checkin, triage, plan, strip, lanes, treemap, dives, fileViewer];
 const EMPTY = 'No task-ledger run yet. A run shows here once the orchestrator starts one with horch ledger run new, or a worker queues a solo task with horch ledger task.';
@@ -36,12 +38,13 @@ function resolve(runs, list, storage) {
 const boardParams = state => ({ scope: state.scope, as_of: state.as_of });
 const settle = promise => promise.then(data => ({ data }), error => ({ error }));
 const noAgents = () => ({ rows: [] });
-const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(noAgents) : Promise.resolve(noAgents());
+const unknownAgents = () => ({ rows: null });
+const agentsFor = (ctx, list, state, signal) => isActive(findRun(list, state.run)) ? ctx.api.agents(signal).catch(unknownAgents) : Promise.resolve(noAgents());
 
-const NO_BOARD = { board: null, boardError: '', agents: [] };
-const boardResult = ([board, agents]) => ({ board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows ?? [] });
+const NO_BOARD = { board: null, boardError: '', agents: [], ...workflowGraph.NO_GRAPH };
+const boardResult = ([board, agents, graph]) => ({ board: board.data ?? null, boardError: board.error?.message ?? '', agents: agents.rows, ...graph });
 const loadedBoard = (ctx, list, state, signal) =>
-  Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal)]).then(boardResult);
+  Promise.all([settle(ctx.api.runBoard(state.run, boardParams(state), signal)), agentsFor(ctx, list, state, signal), workflowGraph.load(ctx, state.run, signal)]).then(boardResult);
 const boardOf = (ctx, list, state, signal) => state.run ? loadedBoard(ctx, list, state, signal) : Promise.resolve(NO_BOARD);
 
 const diveOf = async (part, ctx, signal) => part.board && part.state.dive.length ? dives.load(part, ctx, signal) : null;
@@ -61,13 +64,20 @@ function requestList(store, ctx) {
   return store.listRequest;
 }
 
+const costParams = ({ board, state }) => ({ by: 'run', from: board.run.started_at, to: state.as_of, filter: apiFilter([['run', board.run.slug]], EVENT_KEYS) });
+const fetchCost = async (part, ctx, signal) => ctx.api.breakdown(costParams(part), signal);
+const costOf = (part, ctx, signal) => part.board ? settle(fetchCost(part, ctx, signal)) : null;
+
 const listOf = (store, ctx) => store.list ? Promise.resolve(store.list) : requestList(store, ctx);
+
+const isLost = part => part.state.board === 'workflow' && !workflowGraph.isPresent(part);
+const withPresentTab = part => isLost(part) ? { ...part, state: { ...part.state, board: 'verdict' } } : part;
 
 async function fetchBoard(ctx, list, signal) {
   const state = resolve(ctx.state.runs, list, ctx.storage);
-  const part = { list, state, ...await boardOf(ctx, list, state, signal) };
-  const [diveData, mapData] = await Promise.all([diveOf(part, ctx, signal), part.board ? treemap.load(part, ctx, signal) : null]);
-  return { ...part, diveData, mapData };
+  const part = withPresentTab({ list, state, ...await boardOf(ctx, list, state, signal) });
+  const [diveData, mapData, cost] = await Promise.all([diveOf(part, ctx, signal), part.board ? treemap.load(part, ctx, signal) : null, costOf(part, ctx, signal)]);
+  return { ...part, diveData, mapData, cost };
 }
 
 const fetchAll = async (store, ctx, signal) => fetchBoard(ctx, await listOf(store, ctx), signal);
@@ -77,9 +87,10 @@ const modeButton = current => ([id, title]) =>
   `<button id="rb-mode-${id}" data-action="run-mode" data-mode="${id}" ${pressed(id, current)}>${title}</button>`;
 const tabButton = current => ([id, title]) =>
   `<button id="rb-tab-${id}" data-action="run-tab" data-board="${id}" ${pressed(id, current)}>${title}</button>`;
-const modeBar = state =>
+const tabsOf = data => workflowGraph.isPresent(data) ? [...TABS, WORKFLOW_TAB] : TABS;
+const modeBar = ({ state, ...data }) =>
   `<div class="rb-bar"><div class="segmented rb-modes" role="group" aria-label="Mode">${MODES.map(modeButton(state.mode)).join('')}</div>`
-  + `<div class="segmented rb-tabs" role="group" aria-label="Board">${TABS.map(tabButton(state.board)).join('')}</div></div>`;
+  + `<div class="segmented rb-tabs" role="group" aria-label="Board">${tabsOf(data).map(tabButton(state.board)).join('')}</div></div>`;
 
 const stageText = stageLine => (stageLine?.stages ?? []).map(stage => stage.name === stageLine.current ? `[${stage.name}]` : stage.name).join(' · ');
 const stageBadge = stageLine => stageLine?.current ? `<span class="rb-pill">${esc(stageLine.current)}</span>` : '';
@@ -126,15 +137,34 @@ const countText = ([state, count]) => `<span class="rb-count rb-count-${state}">
 const counts = tasks => `<p class="rb-counts" role="status"><strong>${tasks.length} tasks</strong> ${TASK_STATES.map(countOf(tasks)).filter(hasCount).map(countText).join(' · ')}</p>`;
 const branchOf = run => run.branch ? `<span class="meta">${esc(run.branch)}</span>` : '';
 const openAttribute = isOpen => isOpen ? ' open' : '';
-const runHead = board =>
-  `<div class="rb-head"><h2>${esc(board.run.slug)}</h2><span class="rb-status rb-status-${esc(board.run.status)}">${esc(board.run.status)}</span>${branchOf(board.run)}</div>${counts(board.tasks ?? [])}`;
+
+const NO_BILL = 'at list price. This is not a bill: the fleet runs on a subscription.';
+const withoutPrice = events => events === 1 ? '1 event without a price' : `${integer(events)} events without a price`;
+const isPriced = totals => totals.events > totals.unpriced_events;
+const unpricedNote = ({ unpriced_events: events }) => events > 0 ? ` * ${withoutPrice(events)} ${events === 1 ? 'is' : 'are'} not in this total.` : '';
+const pricedText = totals => `<strong>${esc(money(totals.cost_usd, totals.unpriced_events))}</strong> ${NO_BILL}${unpricedNote(totals)}`;
+const totalCost = totals => isPriced(totals) ? pricedText(totals) : `The cost is not known: this run has ${withoutPrice(totals.unpriced_events)}.`;
+const startsLate = (startsAt, run) => Boolean(startsAt) && utcDate(startsAt) > utcDate(run.started_at);
+const lateNote = (startsAt, run) => startsLate(startsAt, run) ? ` The records start on ${utcDate(startsAt)}, after the start of the run.` : '';
+const exploreButton = ({ board: { run }, state }) =>
+  `<button class="rb-link" id="rb-cost" data-action="run-cost" data-run="${esc(run.slug)}" data-from="${esc(run.started_at)}" data-to="${esc(state.as_of)}">Open in Explore</button>`;
+const knownCost = (part, { totals, data_starts_at: startsAt }) => totals.events > 0
+  ? `${totalCost(totals)}${lateNote(startsAt, part.board.run)} ${exploreButton(part)}` : 'No cost is recorded for this run.';
+const costText = part => part.cost.error ? `Could not read the cost of this run: ${esc(part.cost.error.message)}` : knownCost(part, part.cost.data);
+const costLine = part => `<p class="rb-cost">${costText(part)}</p>`;
+
+const runHead = part => {
+  const { run, tasks = [] } = part.board;
+  return `<div class="rb-head"><h2>${esc(run.slug)}</h2><span class="rb-status rb-status-${esc(run.status)}">${esc(run.status)}</span>${branchOf(run)}</div>${counts(tasks)}${costLine(part)}`;
+};
 
 const mapTab = (part, ctx, module) => `${module.banner?.(part, ctx) ?? ''}${strip.render(part, ctx)}${treemap.render(part, ctx)}`;
-const verdictOrMap = (part, ctx, module) => part.state.board === 'map' ? mapTab(part, ctx, module) : module.render(part, ctx);
-const content = (part, ctx) => part.state.dive.length ? dives.render(part, ctx) : verdictOrMap(part, ctx, MODE_MODULES[part.state.mode]);
+const verdictTab = (part, ctx, module) => module.render(part, ctx);
+const TAB_CONTENT = { verdict: verdictTab, map: mapTab, workflow: workflowGraph.render };
+const content = (part, ctx) => part.state.dive.length ? dives.render(part, ctx) : TAB_CONTENT[part.state.board](part, ctx, MODE_MODULES[part.state.mode]);
 const boardFailed = data => `<section class="card rb-card"><p class="form-error" role="alert">Could not load run ${esc(data.state.run)}: ${esc(data.boardError)}</p><button data-command="retry-view">Retry</button></section>`;
 const noRun = () => `<section class="card rb-card"><p class="note">${esc(NO_RUN)}</p></section>`;
-const boardPart = (data, ctx) => `${runHead(data.board)}${modeBar(data.state)}<div class="rb-content">${content(data, ctx)}</div>`;
+const boardPart = (data, ctx) => `${runHead(data)}${modeBar(data)}<div class="rb-content">${content(data, ctx)}</div>`;
 const mainOf = (data, ctx) => data.board ? boardPart(data, ctx) : (data.boardError ? boardFailed(data) : noRun());
 const isEmpty = list => !runsOf(list).length && !list.pre_run_ideas?.length;
 const emptyCard = () => `<section class="card rb-empty"><p class="note">${esc(EMPTY)}</p></section>`;
@@ -320,15 +350,18 @@ function live(store, ctx, root) {
 }
 
 const pickRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run });
-const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, dive: [] }, { push: true });
+const isOnWorkflow = ctx => boardChoice(ctx.state.runs.board, ctx.storage) === 'workflow';
+const leaveWorkflow = ctx => isOnWorkflow(ctx) ? { board: 'verdict' } : {};
+const pickMode = (element, ctx) => ctx.setRuns({ mode: element.dataset.mode, dive: [], ...leaveWorkflow(ctx) }, { push: true });
 
 function pickTab(element, ctx) {
   rememberBoard(ctx.storage, element.dataset.board);
-  ctx.setRuns({ board: element.dataset.board }, { push: true });
+  ctx.setRuns({ board: element.dataset.board, dive: [] }, { push: true });
 }
 
 const ownActions = {
   'run-pick': pickRun,
+  'run-cost': (element, ctx) => ctx.openRunCost(element.dataset),
   'run-mode': pickMode,
   'run-tab': pickTab,
   'run-dive': (element, ctx) => ctx.pushDive(element.dataset.dive),
@@ -349,6 +382,7 @@ export function createRunsView() {
   const store = { data: null, markup: '', seq: 0, ideasOpen: false, staleOpen: false, list: null, listAt: 0, listRequest: null, boardRequest: null, boardAt: 0 };
   return {
     ...HEAD,
+    headings: ['.rb-dive h1', '.rb-main h2'],
     load: load.bind(null, store),
     render: render.bind(null, store),
     live: live.bind(null, store),

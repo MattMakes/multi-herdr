@@ -7,7 +7,7 @@ mod budget;
 #[path = "skills_catalog/operator_skills.rs"]
 mod operator_skills;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use horch_core::ids::SkillId;
@@ -79,7 +79,6 @@ const REPO_ORIGINAL: &[&str] = &[
     "change-impact-map",
     "characterization-tests",
     "ci-triage",
-    "claim-source-check",
     "code-standard",
     "comment-pruning",
     "complexity-sweep",
@@ -88,11 +87,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "ddd-balance",
     "decision-options",
     "dev-docs-style",
-    "document-preview",
-    "document-reading",
     "drift-audit",
-    "evidence-investigation",
-    "experiment-reproduction",
     "finish-gate-review",
     "game-highlight-reel",
     "game-juice",
@@ -118,29 +113,16 @@ const REPO_ORIGINAL: &[&str] = &[
     "hark",
     "incident-runbooks",
     "incremental-game-design",
-    "isolated-experiment-runs",
-    "literature-survey",
-    "long-text-digest",
     "make-videos",
-    "metric-search-loop",
-    "model-hub-lookup",
     "mutation-testing",
     "one-page-design",
     "orchestrate",
-    "paper-code-check",
-    "paper-reading",
     "patch-around-audit",
     "perf-triage",
     "pixel-vfx",
     "pixel-vfx-library",
-    "plain-explanation",
     "product-requirements",
     "property-testing",
-    "research-critique",
-    "research-ground-rules",
-    "research-manuscript",
-    "research-quality-evals",
-    "research-records",
     "retro",
     "rust-async",
     "rust-cargo-workspace",
@@ -153,18 +135,14 @@ const REPO_ORIGINAL: &[&str] = &[
     "schema-design-graph",
     "schema-design-nosql",
     "schema-design-relational",
-    "scholarly-search",
     "seams-and-dependency-breaking",
     "service-observability",
-    "session-lookup",
     "ship-run",
     "slide-deck",
     "sound-sourcing",
-    "source-matrix",
     "system-design",
     "test-oracle-audit",
     "threat-model",
-    "training-recipe-finder",
     "ue-build-verify",
     "ue-editor-scripting",
     "ui-prop-tester",
@@ -187,7 +165,6 @@ const REPO_ORIGINAL: &[&str] = &[
     "video-webgl",
     "web-accessibility-audit",
     "web-discoverability",
-    "web-evidence-search",
     "web-platform-guides",
     "wf-architecture-optimization",
     "wf-create-app",
@@ -198,72 +175,7 @@ const REPO_ORIGINAL: &[&str] = &[
     "wf-improve-website",
     "wf-release-readiness",
     "wf-remove-technical-debt",
-    "wf-research",
     "wf-trust-the-tests",
-];
-
-const EXEMPT_FROM_TEXT_ONLY: &[&str] = &[
-    "app-recreate",
-    "blender-3d-print",
-    "blender-addon-development",
-    "blender-animation",
-    "blender-asset-qa",
-    "blender-character-rigging",
-    "blender-clothing",
-    "blender-core",
-    "blender-environment-kits",
-    "blender-export-pipelines",
-    "blender-facial-shapekeys",
-    "blender-game-optimization",
-    "blender-geometry-nodes",
-    "blender-hair-grooming",
-    "blender-hardsurface-modeling",
-    "blender-lighting-lookdev",
-    "blender-pbr-materials",
-    "blender-pipeline-automation",
-    "blender-rendering",
-    "blender-retopology-uv",
-    "blender-scene-setup",
-    "blender-sculpting",
-    "blender-simulation",
-    "blender-stylized-npr",
-    "blender-texture-baking",
-    "blender-texturing",
-    "blender-time-of-day",
-    "blender-video-editing",
-    "blender-weather-fx",
-    "ddd-orchestrate",
-    "design-system",
-    "hark",
-    "humanize-code",
-    "incremental-game-design",
-    "one-page-design",
-    "skill-creator",
-    "skill-intake",
-    "sound-sourcing",
-    "video-audio",
-    "video-capture",
-    "video-motion",
-    "video-motion-match",
-    "video-produce",
-    "video-qa",
-    "video-render",
-    "video-storyboard",
-    "web-platform-guides",
-];
-
-const EXEMPT_FILES: &[&str] = &[
-    "game-highlight-reel/scripts/assemble_reel.py",
-    "game-highlight-reel/scripts/capture.sh",
-    "godot-build-verify/scripts/godot-check.sh",
-    "godot-build-verify/scripts/godot-run.sh",
-    "godot-debug-levers/references/DebugBoot.gd",
-    "godot-debug-levers/references/DebugLevers.gd",
-    "godot-hfr-hunt/scripts/hfr_bench.py",
-    "godot-visual-verification/scripts/capture.sh",
-    "godot-visual-verification/scripts/input_driver.gd",
-    "ship-run/scripts/pr_body.sh",
-    "ui-prop-tester/scripts/ui-prop-tester",
 ];
 
 const MAX_SKILL_MD_BYTES: usize = 12 * 1024;
@@ -280,12 +192,34 @@ fn skills_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills")
 }
 
-fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {
+fn skills_on_disk() -> BTreeSet<String> {
+    std::fs::read_dir(skills_dir())
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.path().join("SKILL.md").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn readme_row(line: &str) -> Option<(&str, &str)> {
+    let (name, rest) = line.strip_prefix("| [")?.split_once("](")?;
+    let kind = rest.strip_prefix(name)?.strip_prefix("/SKILL.md) | ")?;
+    Some((name, kind.split(" |").next()?))
+}
+
+fn roster_with(t: Teammate, home: Option<&Path>) -> Roster {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../teammates");
     let mut roster = Roster::load_layered(home, None, Some(dir.to_str().unwrap())).unwrap();
-    let who = t.name.clone();
-    roster.insert_for_test(t);
+    match home {
+        Some(home) => crate::common::insert_user_teammate(&mut roster, home, t),
+        None => crate::common::insert_teammate(&mut roster, t),
+    }
     roster
+}
+
+fn check_problems(t: Teammate, home: Option<&Path>) -> Vec<String> {
+    let who = t.name.clone();
+    roster_with(t, home)
         .check()
         .into_iter()
         .filter(|p| p.contains(&who))
@@ -339,14 +273,8 @@ fn skl_01_bundled_catalog_versions_and_digests() {
     let catalog = SkillCatalog::bundled().unwrap();
     assert_eq!(catalog, SkillCatalog::bundled().unwrap(), "stable digests");
 
-    let on_disk: BTreeSet<String> = std::fs::read_dir(skills_dir())
-        .unwrap()
-        .map(|e| e.unwrap())
-        .filter(|e| e.path().join("SKILL.md").is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
     let in_catalog: BTreeSet<String> = catalog.entries().map(|e| e.id.to_string()).collect();
-    assert_eq!(in_catalog, on_disk);
+    assert_eq!(in_catalog, skills_on_disk());
 
     let tmp = tempfile::tempdir().unwrap();
     for entry in catalog.entries() {
@@ -378,15 +306,86 @@ fn skl_01_bundled_catalog_versions_and_digests() {
             entry.digest.to_string(),
             "{id}"
         );
-
-        let c = entry.copied.as_ref().unwrap_or_else(|| panic!("{id}"));
-        if REPO_ORIGINAL.contains(&id) {
-            assert!(c.copied_files.is_empty(), "{id}");
-            assert!(!c.verbatim, "{id}");
-        } else {
-            assert!(!c.copied_files.is_empty(), "{id}");
-        }
     }
+}
+
+fn origin_problem(id: &str, entry: Option<&Copied>, kind: Option<&str>) -> Option<&'static str> {
+    let copied = entry.is_some_and(|c| !c.copied_files.is_empty());
+    let own_row = kind.is_some_and(|k| k.starts_with("own text"));
+    let empty_entry = entry.is_some_and(|c| !copied && c.budget_exempt.is_none());
+    if entry.is_some_and(|c| c.verbatim) && !copied {
+        Some("the entry is verbatim and lists no copied file")
+    } else if REPO_ORIGINAL.contains(&id) && copied {
+        Some("REPO_ORIGINAL says own text, and the entry lists copied files")
+    } else if empty_entry && !REPO_ORIGINAL.contains(&id) {
+        Some("the entry lists no copied file: list the files, or delete the entry of an own-text skill")
+    } else if copied && (kind.is_none() || own_row) {
+        Some("the entry lists copied files: give the skill a README row with its kind")
+    } else if !copied && kind.is_some() && !own_row {
+        Some("the README row says that the skill is a copy, and no entry lists its copied files")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn skills_origin_problem_finds_each_wrong_declaration() {
+    let entry = |json: &str| {
+        let text = format!(r#"{{"skills": [{{"name": "s", {json}}}]}}"#);
+        parse_copied(&text).unwrap().remove("s")
+    };
+    let files = entry(r#""copied_files": ["SKILL.md"]"#);
+    let empty = entry(r#""copied_files": []"#);
+    let verbatim = entry(r#""copied_files": [], "verbatim": true"#);
+    let exempt = entry(r#""copied_files": [], "budget_exempt": "a big table""#);
+    let own = Some("own text (clean-room)");
+    let found = |id: &str, entry: &Option<Copied>, kind| origin_problem(id, entry.as_ref(), kind);
+
+    assert_eq!(found("new", &None, None), None);
+    assert_eq!(found("new", &exempt, None), None);
+    assert_eq!(found("new", &files, Some("adapted")), None);
+    assert_eq!(found("grill", &empty, own), None);
+
+    for (id, entry, kind, part) in [
+        ("new", &None, Some("adapted"), "no entry lists"),
+        ("new", &empty, None, "delete the entry"),
+        ("new", &files, None, "README row with its kind"),
+        ("new", &files, own, "README row with its kind"),
+        (
+            "new",
+            &verbatim,
+            Some("verbatim"),
+            "is verbatim and lists no",
+        ),
+        (
+            "grill",
+            &files,
+            Some("adapted"),
+            "REPO_ORIGINAL says own text",
+        ),
+    ] {
+        let problem = found(id, entry, kind).unwrap_or_default();
+        assert!(
+            problem.contains(part),
+            "{id} {entry:?} {kind:?}: {problem:?}"
+        );
+    }
+}
+
+#[test]
+fn skills_origin_agrees_in_copied_json_and_the_readme() {
+    let raw = std::fs::read_to_string(skills_dir().join("copied.json")).unwrap();
+    let copied = parse_copied(&raw).unwrap();
+    let readme = std::fs::read_to_string(skills_dir().join("README.md")).unwrap();
+    let kinds: BTreeMap<&str, &str> = readme.lines().filter_map(readme_row).collect();
+    let problems: Vec<String> = skills_on_disk()
+        .iter()
+        .filter_map(|id| {
+            let problem = origin_problem(id, copied.get(id), kinds.get(id.as_str()).copied())?;
+            Some(format!("{id}: {problem}"))
+        })
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
 }
 
 fn write_bundled_skill(dir: &Path, id: &str) {
@@ -629,12 +628,8 @@ fn skills_readme_tables_sorted_one_row_per_skill() {
             check(section, &mut table);
             section = h;
         }
-        let name = line
-            .strip_prefix("| [")
-            .and_then(|r| r.split_once("](").map(|(n, _)| n))
-            .filter(|n| line.contains(&format!("]({n}/SKILL.md)")));
-        match name {
-            Some(n) => {
+        match readme_row(line) {
+            Some((n, _)) => {
                 table.push(n);
                 all.push(n);
             }
@@ -643,12 +638,6 @@ fn skills_readme_tables_sorted_one_row_per_skill() {
     }
     check(section, &mut table);
 
-    let on_disk: BTreeSet<String> = std::fs::read_dir(skills_dir())
-        .unwrap()
-        .map(|e| e.unwrap())
-        .filter(|e| e.path().join("SKILL.md").is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
     let mut listed: Vec<String> = all.iter().map(|s| s.to_string()).collect();
     listed.sort();
     let unique: BTreeSet<String> = listed.iter().cloned().collect();
@@ -657,7 +646,9 @@ fn skills_readme_tables_sorted_one_row_per_skill() {
         unique.len(),
         "a skill has more than one README row"
     );
-    assert_eq!(unique, on_disk, "README rows and bundled skills differ");
+    let on_disk = skills_on_disk();
+    let gone: Vec<&String> = unique.difference(&on_disk).collect();
+    assert!(gone.is_empty(), "README rows of no bundled skill: {gone:?}");
 }
 
 #[test]

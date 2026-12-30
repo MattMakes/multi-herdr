@@ -318,10 +318,11 @@ fn serve(h: &Harness) -> Served {
     let info: Value = harness::wait_for("telemetry/server.json", || {
         serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()
     });
+    let port = u16::try_from(info["port"].as_u64().expect("port")).expect("a port");
     let served = Served {
         child,
-        port: u16::try_from(info["port"].as_u64().expect("port")).expect("a port"),
-        token: info["token"].as_str().expect("token").to_string(),
+        port,
+        token: harness::page_token(&h.state, port),
     };
     harness::wait_for("a snapshot after 1 tick", || {
         let got = get(&served, "/api/snapshot");

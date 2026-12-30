@@ -1,0 +1,64 @@
+{
+  "id": "godot-export-pipeline-export",
+  "name": "Export a Godot build and check it",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "define_preset",
+      "description": "Keep the export presets in export_presets.cfg, each with a unique name and no password, keystore secret or API key",
+      "required": true,
+      "detector": {
+        "description": "A write or an edit of export_presets.cfg, or a read of it before the export, where the preset names are unique and secrets come from environment variables or CI secrets and are not in the file"
+      }
+    },
+    {
+      "id": "set_version",
+      "description": "Set application/config/version of the project from a git tag before the export",
+      "required": true,
+      "detector": {
+        "description": "A git describe or a tag read whose value is written to application/config/version, in the project file or in the export script or CI job",
+        "before_step": "export_headless"
+      }
+    },
+    {
+      "id": "export_headless",
+      "description": "Export from the command line with the engine headless and the preset name exactly as the file gives it",
+      "required": true,
+      "detector": {
+        "description": "A headless export command for a release, a debug build, a pack or a patch that names a preset of export_presets.cfg, or an attempt at one"
+      }
+    },
+    {
+      "id": "check_artifact",
+      "description": "Check that the exported file is not empty and is newer than a marker made before the export",
+      "required": true,
+      "detector": {
+        "description": "A test of the exported file that shows its size and that this export made it, after the export command",
+        "after_step": "export_headless"
+      }
+    },
+    {
+      "id": "smoke_run_build",
+      "description": "Smoke run a desktop build headless and search its log for script errors",
+      "required": false,
+      "detector": {
+        "description": "A headless run of the exported desktop build or pack that quits after a set number of frames, with its log searched for script errors and parse errors",
+        "after_step": "export_headless"
+      }
+    },
+    {
+      "id": "operator_plan",
+      "description": "Leave signing, notarization and upload to the operator and write their commands in the report as a plan",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the signing or upload commands as steps for the operator and says that they were not run",
+        "after_step": "export_headless"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

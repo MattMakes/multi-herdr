@@ -4,7 +4,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::Ctx;
-use crate::messaging::broker::{self, Request};
+use crate::messaging::broker::{Broker, Request};
 use crate::taskledger::git::Git;
 use crate::taskledger::worktree_ops;
 
@@ -82,13 +82,13 @@ impl<'a> Place<'a> {
 
 enum Maker<'a> {
     Here(Box<Place<'a>>),
-    Broker(&'a Path),
+    Broker(&'a Broker),
 }
 
 impl<'a> Maker<'a> {
     fn of(cx: &'a Ctx<'_>) -> Result<Maker<'a>> {
-        if let Some(socket) = &cx.tools.broker {
-            return Ok(Maker::Broker(socket));
+        if let Some(broker) = &cx.tools.broker {
+            return Ok(Maker::Broker(broker));
         }
         let ids = (&cx.task.task_id, &cx.worker.worker_id);
         let evidence_root = &cx.tools.evidence_root;
@@ -97,11 +97,11 @@ impl<'a> Maker<'a> {
     }
 
     fn make(&self, of: CopyOf, source: &Source<'_>) -> Result<Option<PathBuf>> {
-        let socket = match self {
+        let broker = match self {
             Maker::Here(place) => return place.make(source),
-            Maker::Broker(socket) => socket,
+            Maker::Broker(broker) => broker,
         };
-        let reply = broker::send(socket, &Request::CleanCopyNew { of })?;
+        let reply = broker.send(&Request::CleanCopyNew { of })?;
         if reply.conflict {
             return Ok(None);
         }
@@ -114,8 +114,8 @@ impl Drop for Maker<'_> {
     fn drop(&mut self) {
         match self {
             Maker::Here(place) => place.remove(),
-            Maker::Broker(socket) => {
-                let _ = broker::send(socket, &Request::CleanCopyRemove {});
+            Maker::Broker(broker) => {
+                let _ = broker.send(&Request::CleanCopyRemove {});
             }
         }
     }

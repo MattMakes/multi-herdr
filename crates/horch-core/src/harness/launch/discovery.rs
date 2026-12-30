@@ -16,6 +16,7 @@ use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::runtime::RuntimeContext;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
+use crate::workspace::paneshell::shell_word;
 
 pub(crate) struct Discovery {
     done: Arc<AtomicBool>,
@@ -47,7 +48,7 @@ struct Search<'a> {
     sessions_dir: Option<&'a Path>,
 }
 
-fn discover_once(search: &Search<'_>, record_id: &str) -> Option<String> {
+fn discover_once(search: &Search<'_>, record_id: &str) -> Result<Option<String>> {
     let Search {
         ctx,
         agent,
@@ -58,29 +59,45 @@ fn discover_once(search: &Search<'_>, record_id: &str) -> Option<String> {
         since,
         sessions_dir,
     } = *search;
-    (herdr.backend() != crate::runtime::Backend::Hc && !pane.is_empty())
+    let reported = (herdr.backend() != crate::runtime::Backend::Hc && !pane.is_empty())
         .then(|| herdr.pane_get(pane).ok())
         .flatten()
-        .and_then(|p| p.agent_session_id())
-        .or_else(|| {
-            if agent == HarnessKind::Codex {
-                codex::find_launch_rollouts(
-                    &crate::usage::Locations::from_context(ctx).codex_sessions,
-                    &workdir.to_string_lossy(),
-                    since,
-                    record_id,
-                )
-                .into_iter()
-                .map(|c| c.session_id)
-                .collect::<Vec<_>>()
-            } else {
-                agent
-                    .adapter()
-                    .discover_sessions(ctx, workdir, since, sessions_dir)
-            }
-            .into_iter()
-            .find(|id| !ledger.has_session(id).unwrap_or(false))
-        })
+        .and_then(|p| p.agent_session_id());
+    if reported.is_some() {
+        return Ok(reported);
+    }
+    let candidates = if agent == HarnessKind::Codex {
+        codex::find_launch_rollouts(
+            &crate::usage::Locations::from_context(ctx).codex_sessions,
+            &workdir.to_string_lossy(),
+            since,
+            record_id,
+        )
+        .into_iter()
+        .map(|c| c.session_id)
+        .collect::<Vec<_>>()
+    } else {
+        agent
+            .adapter()
+            .discover_sessions(ctx, workdir, since, sessions_dir)
+    };
+    for id in candidates {
+        if !ledger.has_session(&id)? {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+fn first_session(rounds: impl Iterator<Item = Result<Option<String>>>) -> Result<Option<String>> {
+    let mut last = Ok(None);
+    for round in rounds {
+        last = round;
+        if matches!(last, Ok(Some(_))) {
+            break;
+        }
+    }
+    last
 }
 
 pub fn discover_now(
@@ -89,13 +106,14 @@ pub fn discover_now(
     role: &str,
     record_id: &str,
 ) -> Result<()> {
-    let brief = mailbox.read_brief(role)?;
+    let ledger = ExecutionStore::open_in(ctx)?;
+    let record = ledger.get(record_id)?;
+    let brief = mailbox.recorded_brief(&record)?;
     let agent = brief.agent()?;
     if !agent.adapter().capabilities().discovers_session() || brief.session.is_resume() {
         return Ok(());
     }
-    let ledger = ExecutionStore::open_in(ctx)?;
-    if ledger.get(record_id)?.session_id.is_none() {
+    if record.session_id.is_none() {
         discover_into_ledger(ctx, &ledger, mailbox, role, record_id, (agent, &brief))?;
     }
     Ok(())
@@ -132,7 +150,7 @@ fn discover_into_ledger(
             sessions_dir: sessions_dir.as_deref(),
         },
         record_id,
-    ) {
+    )? {
         ledger.set_session(record_id, &session_id)?;
         let _ = std::fs::remove_file(&marker);
     }
@@ -225,7 +243,8 @@ pub(crate) fn type_resumed_prompt(
     }
     let line = format!(
         "[{role}] BLOCKED: My resumed task did not reach my pane. Reason: {e:#}. \
-         Tell me to claim it again with horch tell {role} \"Run horch ledger claim.\"."
+         Tell me to claim it again with horch tell {} \"Run horch ledger claim.\".",
+        shell_word(role)
     );
     if let Err(e) = tell_orchestrator(&line) {
         eprintln!("horch worker[{role}]: telling the orchestrator failed: {e:#}");
@@ -264,26 +283,23 @@ pub(super) fn start_discovery(
     let ctx = ctx.clone();
 
     std::thread::spawn(move || {
-        for delay in POLL_SCHEDULE {
+        let search = Search {
+            ctx: &ctx,
+            agent,
+            herdr: &herdr,
+            pane: &pane,
+            ledger: &ledger,
+            workdir: &workdir,
+            since,
+            sessions_dir: sessions_dir.as_deref(),
+        };
+        let rounds = POLL_SCHEDULE.into_iter().map_while(|delay| {
             std::thread::sleep(delay);
-            if flag.load(Ordering::Relaxed) {
-                return;
-            }
-
-            let found = discover_once(
-                &Search {
-                    ctx: &ctx,
-                    agent,
-                    herdr: &herdr,
-                    pane: &pane,
-                    ledger: &ledger,
-                    workdir: &workdir,
-                    since,
-                    sessions_dir: sessions_dir.as_deref(),
-                },
-                &record_id,
-            );
-            if let Some(session_id) = found {
+            let is_stopped = flag.load(Ordering::Relaxed);
+            (!is_stopped).then(|| discover_once(&search, &record_id))
+        });
+        let cause = match first_session(rounds) {
+            Ok(Some(session_id)) => {
                 if let Err(e) = ledger.set_session(&record_id, &session_id) {
                     eprintln!("horch worker[{role}]: recording session id failed: {e:#}");
                     return;
@@ -291,7 +307,10 @@ pub(super) fn start_discovery(
                 let _ = std::fs::remove_file(&marker);
                 return;
             }
-        }
+            _ if flag.load(Ordering::Relaxed) => return,
+            Ok(None) => String::new(),
+            Err(e) => format!(". horch could not read the sessions of other workers: {e:#}"),
+        };
         if let Ok(mut file) = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -300,7 +319,7 @@ pub(super) fn start_discovery(
             let _ = writeln!(
                 file,
                 "horch worker[{role}]: could not capture the {agent} session id \
-                 (resume disabled for this session)"
+                 (resume disabled for this session){cause}"
             );
         }
     });

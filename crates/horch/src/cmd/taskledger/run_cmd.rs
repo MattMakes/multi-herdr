@@ -9,7 +9,7 @@ use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
-    MergeOutcome, RunFileKind, StepName, VerifyProfile, WorkerKind, WorkerStatus,
+    MergeOutcome, RunFileKind, RunStatus, StepName, VerifyProfile, WorkerKind, WorkerStatus,
 };
 use horch_core::taskledger::orchestrator::By;
 use horch_core::taskledger::run_merge;
@@ -18,7 +18,8 @@ use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
 use horch_core::taskledger::workers::{self, NewWorker};
-use horch_core::taskledger::{self, Store};
+use horch_core::taskledger::{self, worktree_ops, Store};
+use horch_core::workspace::paneshell::shell_word;
 
 use super::finish_cmd::{stop_holders, tools, Stopper};
 use super::{json, project_root, HerdrPanes, RunArg};
@@ -205,6 +206,9 @@ fn close_run_cmd(
     pr_declined: Option<String>,
     s: &Stopper,
 ) -> Result<ExitCode> {
+    if r.status != RunStatus::Active.as_str() {
+        remove_gate_folder(t, store, r);
+    }
     let settled = status::unsettled(store.conn(), &r.run_id)?.is_empty();
     let guards = match abandon {
         None if settled => Some(close_guards(t, r, pr_declined)?),
@@ -212,8 +216,8 @@ fn close_run_cmd(
     };
     let closed = store.immediate(|tx| {
         let closed = match &guards {
-            Some(guards) => runs::close_run_with(tx, &t.git, r, None, guards)?,
-            None => runs::close_run(tx, &t.git, r, abandon)?,
+            Some(guards) => runs::close_run_with(tx, r, None, guards)?,
+            None => runs::close_run(tx, r, abandon)?,
         };
         if closed.parked.is_empty() {
             run_state::close_open(tx, &r.run_id, &horch_core::clock::now_stamp())?;
@@ -239,6 +243,7 @@ fn close_run_cmd(
             runs::parked_message(r, &closed.parked)
         );
     }
+    remove_gate_folder(t, store, r);
     if let Err(e) = keep_decisions(store.conn(), &t.evidence_root, r) {
         eprintln!(
             "horch ledger: warning: run {} has no copy of its decisions file: {e:#}",
@@ -247,6 +252,16 @@ fn close_run_cmd(
     }
     output::println(&format!("Run {} closed as {}.", r.slug, closed.status));
     Ok(ExitCode::SUCCESS)
+}
+
+fn remove_gate_folder(t: &finish::Tools, store: &mut Store, r: &Run) {
+    if let Err(why) = worktree_ops::remove_gate_folder(store, &t.git, r) {
+        output::println(&format!(
+            "NOTE: the gate folder {} stays: {why:#}. Remove the cause, then run horch ledger run close --run {} again.",
+            runs::gate_dir(r).display(),
+            r.run_id
+        ));
+    }
 }
 
 fn keep_decisions(conn: &rusqlite::Connection, evidence_root: &Path, r: &Run) -> Result<()> {
@@ -314,7 +329,7 @@ fn gate_cmd(
         Some(c) => c.to_string(),
         None => finish::default_check(store.conn(), &r.run_id)?.with_context(|| {
             format!(
-                "run {} has no check. Pass --check \"<cmd>\", or create the run with horch ledger run new <slug> --check \"<cmd>\".{}",
+                "run {} has no check. Pass --check '<cmd>', or create the run with horch ledger run new <slug> --check '<cmd>'.{}",
                 r.slug,
                 stack_check_hint(Path::new(&r.project_root))
                     .map(|h| format!(" {h}"))
@@ -537,12 +552,32 @@ pub(super) fn report_created(r: &Run) {
         r.run_branch.as_deref().unwrap_or("(no git repository)"),
         r.finish_steps.join(", ")
     ));
+    output::println(&reviews_line(r));
     if r.workspace_id.is_none() {
         eprintln!(
-            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {slug} in the orchestrator pane.",
-            slug = r.slug
+            "horch ledger: warning: run {slug} has no workspace, because this command ran outside a herdr pane. Its wakes wait until an orchestrator takes it. Run horch ledger run claim {word} in the orchestrator pane.",
+            slug = r.slug,
+            word = shell_word(&r.slug)
         );
     }
+}
+
+fn reviews_line(r: &Run) -> String {
+    let sweeps: Vec<&str> = r
+        .finish_steps
+        .iter()
+        .map(String::as_str)
+        .filter(|step| step.ends_with("-sweep"))
+        .collect();
+    let sweeps = match sweeps.is_empty() {
+        true => "none".to_string(),
+        false => sweeps.join(", "),
+    };
+    let code_review = match r.reviews_code() {
+        true => "**Review:** in a ticket sets its code-sweep rounds.",
+        false => "No code review: the run has no code-sweep step, so a ticket with **Review:** light or full gets none. --verify full adds it.",
+    };
+    format!("Reviews: {sweeps}. {code_review}")
 }
 
 pub(super) fn run_branches(
@@ -561,7 +596,8 @@ pub(super) fn run_branches(
     } else if !git.is_ancestor(root, base, run_branch) {
         bail!(
             "branch {run_branch} exists and lacks commits of {base}. Delete it \
-             (git branch -D {run_branch}) or name another with --branch"
+             (git branch -D {}) or name another with --branch",
+            shell_word(run_branch)
         );
     }
     if let Some(remote) = remote {
@@ -674,8 +710,9 @@ pub(super) const READS: &[&str] = &["run list", "run notices"];
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::ExitCode;
+    use std::time::{Duration, Instant};
 
     use horch_core::runtime::{MapEnv, RuntimeContext};
     use horch_core::taskledger::finish;
@@ -810,7 +847,10 @@ mod tests {
                 argv.extend(["--check", c]);
             }
             let a = Cli::try_parse_from(argv).unwrap().a;
-            super::new_run_cmd(&ctx, &mut store, &root, a).unwrap();
+            assert_eq!(
+                super::new_run_cmd(&ctx, &mut store, &root, a).unwrap(),
+                ExitCode::SUCCESS
+            );
             let run = runs::of_project(store.conn(), &root)
                 .unwrap()
                 .into_iter()
@@ -820,6 +860,22 @@ mod tests {
                 horch_core::taskledger::finish::default_check(store.conn(), &run.run_id).unwrap();
             assert_eq!(got.as_deref(), want, "{slug}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_command_to_delete_a_run_branch_quotes_the_branch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let branch = "a$(b)`c`d'e";
+        git_in(root, &["init", "-q", "-b", "main"]);
+        git_in(root, &["commit", "-q", "--allow-empty", "-m", "1"]);
+        git_in(root, &["branch", branch]);
+        git_in(root, &["commit", "-q", "--allow-empty", "-m", "2"]);
+        let refused = super::run_branches(&Git::new("git"), root, branch, Some("main"), None);
+        let refused = refused.unwrap_err().to_string();
+        let command = "(git branch -D 'a$(b)`c`d'\\''e')";
+        assert!(refused.contains(command), "{refused}");
     }
 
     #[test]
@@ -947,21 +1003,112 @@ mod tests {
     fn trf_20_run_close_passes_with_a_merged_pr_and_without_gh() {
         let dir = tempfile::tempdir().unwrap();
         let (t, mut store, run) = gated_world(dir.path(), "MERGED");
-        super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
-        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        assert_eq!(
+            super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap(),
+            ExitCode::SUCCESS
+        );
         assert_eq!(status_of(&store, &run), "done");
 
         let dir = tempfile::tempdir().unwrap();
         let (mut t, mut store, run) = gated_world(dir.path(), "OPEN");
         t.gh = dir.path().join("no-such-gh");
-        super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
+        assert_eq!(
+            super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap(),
+            ExitCode::SUCCESS
+        );
         let pr = finish::pr::pr_check(&t.gh, &t.git, &run).unwrap();
         assert!(
             matches!(&pr, runs::PrCheck::NotApplicable(w) if w.contains("gh is not installed")),
             "{pr:?}"
         );
-        super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap();
+        assert_eq!(
+            super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops()).unwrap(),
+            ExitCode::SUCCESS
+        );
         assert_eq!(status_of(&store, &run), "done");
+    }
+
+    fn settled_run_with_a_gate_folder(dir: &Path) -> (finish::Tools, Store, Run, PathBuf) {
+        let (t, mut store, run) = gated_world(dir, "MERGED");
+        let gated = super::gate_cmd(&t, &mut store, &run, Some("true")).unwrap();
+        assert_eq!(gated, ExitCode::SUCCESS);
+        let folder = runs::gate_dir(&run);
+        assert!(folder.join("b").is_file());
+        (t, store, run, folder)
+    }
+
+    #[cfg(unix)]
+    fn git_whose_removal_first(dir: &Path, does: &str) -> Git {
+        let bin = dir.join("git-stand-in");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n\
+             case \" $* \" in *' worktree remove '*) {does} ;; esac\nexec git \"$@\"\n"
+        );
+        let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
+        assert!(warm.status.success());
+        Git::new(bin)
+    }
+
+    #[cfg(unix)]
+    fn write_once_it_exists(asked: &Path, ledger: &Path) -> anyhow::Result<()> {
+        let end = Instant::now() + Duration::from_secs(60);
+        while !asked.exists() {
+            anyhow::ensure!(Instant::now() < end, "horch never removed the gate folder");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut other = Store::open(ledger)?;
+        other.wait_for_lock(Duration::from_secs(1))?;
+        other.immediate(|_| Ok(()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn another_writer_does_not_wait_while_a_run_close_removes_its_gate_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut t, mut store, run, folder) = settled_run_with_a_gate_folder(dir.path());
+        let (asked, go) = (dir.path().join("asked"), dir.path().join("go"));
+        let waits = format!(
+            ": > '{}'; n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.01; n=$((n+1)); done",
+            asked.display(),
+            go.display()
+        );
+        t.git = git_whose_removal_first(dir.path(), &waits);
+        let ledger = store.path().to_path_buf();
+        let written = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                let written = write_once_it_exists(&asked, &ledger);
+                std::fs::write(&go, "").unwrap();
+                written
+            });
+            let code = super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops());
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+            writer.join().unwrap()
+        });
+        written.unwrap();
+        assert!(!folder.exists());
+        assert_eq!(status_of(&store, &run), "done");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_second_run_close_removes_the_gate_folder_that_the_first_one_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut t, mut store, run, folder) = settled_run_with_a_gate_folder(dir.path());
+        t.git = git_whose_removal_first(dir.path(), "echo 'not today' >&2; exit 1");
+        let code = super::close_run_cmd(&t, &mut store, &run, None, None, &no_stops());
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        assert!(folder.exists());
+
+        t.git = Git::new("git");
+        let closed = runs::get(store.conn(), &run.run_id).unwrap();
+        let again = super::close_run_cmd(&t, &mut store, &closed, None, None, &no_stops());
+        let refused = again.unwrap_err().to_string();
+        assert_eq!(refused, "run r1 is already done");
+        assert!(!folder.exists());
     }
 
     #[test]
@@ -1002,7 +1149,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap(),
+            ExitCode::SUCCESS
+        );
         let err = super::new_run_cmd(&ctx, &mut store, &root, new_run_args("next"))
             .unwrap_err()
             .to_string();
@@ -1016,7 +1166,10 @@ mod tests {
             .collect();
         assert_eq!(slugs, ["plan"]);
         let (other, mut store) = task_world(dir.path(), &root, Some("w8"));
-        super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&other, &mut store, &root, new_run_args("next")).unwrap(),
+            ExitCode::SUCCESS
+        );
     }
 
     fn parsed_run_args(argv: &[&str]) -> Result<super::NewRunArgs, clap::Error> {
@@ -1040,7 +1193,11 @@ mod tests {
         let (ctx, mut store) = task_world(dir, root, Some(ws));
         let mut full = vec!["run-new"];
         full.extend_from_slice(argv);
-        super::new_run_cmd(&ctx, &mut store, root, parsed_run_args(&full).unwrap())?;
+        let args = parsed_run_args(&full).unwrap();
+        assert_eq!(
+            super::new_run_cmd(&ctx, &mut store, root, args)?,
+            ExitCode::SUCCESS
+        );
         Ok(runs::of_project(store.conn(), root)?
             .into_iter()
             .find(|r| r.slug == argv[0])
@@ -1130,12 +1287,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = project(dir.path(), false);
         let (outside, mut store) = task_world(dir.path(), &root, None);
-        super::new_run_cmd(&outside, &mut store, &root, new_run_args("loose")).unwrap();
-        super::new_run_cmd(&outside, &mut store, &root, new_run_args("loose2")).unwrap();
+        for slug in ["loose", "loose2"] {
+            let code = super::new_run_cmd(&outside, &mut store, &root, new_run_args(slug));
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{slug}");
+        }
         let (ctx, mut store) = task_world(dir.path(), &root, Some("w7"));
-        task_cmd(&ctx, &mut store, task_args("t", None, None)).unwrap();
-        super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan")).unwrap();
-        task_cmd(&ctx, &mut store, task_args("t2", None, None)).unwrap();
+        let code = task_cmd(&ctx, &mut store, task_args("t", None, None));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        let code = super::new_run_cmd(&ctx, &mut store, &root, new_run_args("plan"));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        let code = task_cmd(&ctx, &mut store, task_args("t2", None, None));
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
         assert_eq!(runs::of_project(store.conn(), &root).unwrap().len(), 4);
     }
 
@@ -1162,7 +1324,8 @@ mod tests {
             "refs/heads/main"
         );
         for readable in ["fix-0123456789a", "abcdefabcdef", "r-123456-789abc"] {
-            super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable)).unwrap();
+            let code = super::new_run_cmd(&ctx, &mut store, &root, new_run_args(readable));
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{readable}");
         }
     }
 
@@ -1197,7 +1360,8 @@ mod tests {
         existing.branch = Some("fleet/had".into());
         for (args, commit) in [(new_run_args("fresh"), main), (existing, had)] {
             let slug = args.slug.clone();
-            super::new_run_cmd(&ctx, &mut store, &root, args).unwrap();
+            let code = super::new_run_cmd(&ctx, &mut store, &root, args);
+            assert_eq!(code.unwrap(), ExitCode::SUCCESS, "{slug}");
             let run = runs::resolve(store.conn(), &root, Some(&slug), None)
                 .unwrap()
                 .0;

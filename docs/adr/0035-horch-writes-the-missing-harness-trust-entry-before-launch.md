@@ -16,8 +16,17 @@ and starts again when another process changed it, and reads it once more
 after the write and fails when the workdir is still not trusted. A shape
 horch does not fully understand is an error that says why, not an edit.
 
+When the trust is not recorded, horch does not start an agent that has no
+person at its pane. That agent would wait at the dialog without a limit.
+
 ## Consequences
 
+- When such a launch stops, the orchestrator hears why and the task of the
+  worker goes back to the queue. A pane that a person starts prints the reason
+  and goes on, because the person can answer.
+- `horch fleet` checks the trust itself before it opens a workspace, and fails
+  when its stdin is no terminal. The pane cannot decide this: each pane has a
+  terminal, also when a script started the fleet.
 - horch never trusts `/`, the home directory or an ancestor of it, a
   relative path, a path that is not valid UTF-8 or a path that is not an
   existing directory. It never writes through a symlinked store, never
@@ -29,7 +38,9 @@ horch does not fully understand is an error that says why, not an edit.
 - horch holds the lock directory `<store>.lock` across the read and the
   rename, made exactly as proper-lockfile makes it. That is Claude's own
   lock on `.claude.json`, so horch's write and Claude's writes exclude each
-  other.
+  other. horch first reads the store without the lock, and waits up to 30 s for
+  it, because more than 20 sessions can start together. It never removes a lock
+  that is not stale.
 - Codex and Antigravity write their stores without a lock, so there the
   lock only serializes horch with horch. A native write that lands between
   horch's last read and its rename is lost. 2 Codex sessions have the same

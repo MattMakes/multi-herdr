@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 #[cfg(test)]
 use std::sync::Mutex;
@@ -7,17 +8,26 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::git::GitRunner;
 
+use super::codex_hooks::{
+    all_hooks_off, check_project, horch_hooks, trust_that_a_launch_gives, vet_hooks, HookLaunch,
+    BYPASS_HOOK_TRUST,
+};
 use super::launch::model_for;
+use super::pane_sandbox::{Access, CheckRules, PaneSandbox};
 use super::{
     generic_validate, CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared,
     Session, WindowInputs, Workdir,
 };
 use crate::compaction::window::OperatorWindow;
+use crate::execution::store::STATE_DB;
 use crate::fsx;
 use crate::prompts;
 use crate::roster::{ExecDecision, ExecRule, HarnessDefault, PermissionMode, Teammate};
 use crate::runtime::{process, Paths, RuntimeContext};
+use crate::taskledger::evidence::evidence_root;
+use crate::taskledger::git::read_pointer;
 
 pub(crate) fn rules_path(home: &Path) -> PathBuf {
     home.join(".codex").join("rules").join("default.rules")
@@ -194,6 +204,13 @@ impl Rules {
     #[cfg(windows)]
     pub(crate) fn attach_skills(&self, _skills_dir: &Path) -> Result<()> {
         anyhow::bail!("Codex phase skills require a private CODEX_HOME; use WSL on Windows")
+    }
+
+    fn pane_home<'a>(&'a self, codex_home: &'a Path) -> &'a Path {
+        match self {
+            Rules::Private { dir } => dir,
+            Rules::Shared => codex_home,
+        }
     }
 
     pub fn finish(self) {}
@@ -517,31 +534,39 @@ fn launch_sandbox_args(
     let state_root = ctx.paths.state_root.to_string_lossy().into_owned();
     let profile_form = write_profile_form(req.teammate) || plan_profile_form(req.teammate);
     match sandbox {
-        _ if profile_form => profile_form_args(ctx, req.role, prepared)?,
+        _ if profile_form => profile_form_args(ctx, req.role, req.workdir, prepared)?,
         None | Some(WORKSPACE_WRITE) => {
             prepared.extra_args = vec!["--add-dir".into(), state_root];
+            prepared
+                .extra_args
+                .extend(config_args(proxied_network("features.network_proxy")));
         }
         Some(READ_ONLY)
             if !HarnessDefault::config_keys(&req.teammate.args).contains(&WRITABLE_ROOTS_KEY) =>
         {
-            prepared.extra_args = vec![
-                "-c".into(),
-                format!("{WRITABLE_ROOTS_KEY}=[{}]", toml_string(&state_root)),
-            ];
+            let roots = format!("{WRITABLE_ROOTS_KEY}=[{}]", toml_string(&state_root));
+            let network = proxied_network("features.network_proxy");
+            prepared.extra_args = config_args([roots].into_iter().chain(network)).collect();
         }
         _ => {}
     }
     Ok(())
 }
 
-fn profile_form_args(ctx: &RuntimeContext, role: &str, prepared: &mut Prepared) -> Result<()> {
+fn profile_form_args(
+    ctx: &RuntimeContext,
+    role: &str,
+    workdir: &Path,
+    prepared: &mut Prepared,
+) -> Result<()> {
     let tmpdir = pane_tmpdir(&ctx.paths.state_root, role);
     std::fs::create_dir_all(&tmpdir).with_context(|| format!("creating {}", tmpdir.display()))?;
-    let (roots, skipped) = horch_write_roots(&ctx.paths);
-    if let Some(dir) = skipped {
-        eprintln!("horch: codex ledger folder {dir:?} is not granted");
-    }
-    prepared.extra_args = fleet_write_profile_args(&roots);
+    make_read_only_state_dirs(&ctx.paths.state_root)?;
+    prepared.extra_args = fleet_write_profile_args(
+        &ctx.paths.state_root,
+        workdir,
+        &read_only_ledger(&ctx.paths, workdir),
+    );
     let value = serde_json::to_string(&tmpdir.to_string_lossy()).context("encoding TMPDIR")?;
     prepared.extra_args.push("-c".into());
     prepared
@@ -592,7 +617,7 @@ fn cargo_home_args(
     Ok(())
 }
 
-fn read_config(path: &Path) -> Option<String> {
+pub(super) fn read_config(path: &Path) -> Option<String> {
     crate::fsx::read_regular_bounded(path).ok().flatten()
 }
 
@@ -619,6 +644,20 @@ impl Harness for Codex {
         Ok(())
     }
 
+    fn launch_refusal(&self, ctx: &RuntimeContext, workdir: &Path) -> Option<String> {
+        let home = codex_home(&ctx.paths.home, ctx.inherited.codex_home.as_deref());
+        check_project(&HookLaunch {
+            codex_bin: &ctx.bins.harness.codex,
+            pane_home: &home,
+            operator_home: &home,
+            workdir,
+            launch_args: &trust_that_a_launch_gives(workdir, &home),
+            horch_commands: &[],
+        })
+        .err()
+        .map(|e| format!("{e:#}"))
+    }
+
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         let home = codex_home(&ctx.paths.home, ctx.inherited.codex_home.as_deref());
         let rules = Rules::install(
@@ -638,6 +677,25 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
+        let own = horch_hooks(&ctx.bins.horch_exe, req.hook_spec);
+        prepared.extra_args.extend(own.args);
+        let launch = HookLaunch {
+            codex_bin: &ctx.bins.harness.codex,
+            pane_home: rules.pane_home(&home),
+            operator_home: &home,
+            workdir: req.workdir,
+            launch_args: &launch_args(req.teammate, &home, &prepared.extra_args),
+            horch_commands: &own.commands,
+        };
+        let project = check_project(&launch)?;
+        for server in &project.servers {
+            eprintln!("{}", server.skip_line());
+            prepared.extra_args.extend(server.off_args());
+        }
+        let trust =
+            vet_hooks(&launch).unwrap_or_else(|e| all_hooks_off(&ctx.paths.state_root, req, &e));
+        project.ensure_unchanged(&launch)?;
+        prepared.extra_args.extend(trust);
         if let Rules::Private { dir } = &rules {
             prepared
                 .env
@@ -842,7 +900,7 @@ const DANGER_FULL_ACCESS: &str = "danger-full-access";
 
 const WRITABLE_ROOTS_KEY: &str = "sandbox_workspace_write.writable_roots";
 
-fn toml_string(s: &str) -> String {
+pub(super) fn toml_string(s: &str) -> String {
     let mut quoted = String::with_capacity(s.len() + 2);
     quoted.push('"');
     for ch in s.chars() {
@@ -944,37 +1002,53 @@ fn profile_sandbox(profile: &str) -> String {
 
 pub const FLEET_WRITE_PROFILE: &str = "fleet_write";
 
-fn horch_write_roots(paths: &Paths) -> (Vec<String>, Option<PathBuf>) {
-    let mut roots = vec![paths.state_root.to_string_lossy().into_owned()];
-    match ledger_write_root(paths) {
-        Ok(root) => {
-            roots.extend(root);
-            (roots, None)
+fn read_only_ledger(paths: &Paths, workdir: &Path) -> Vec<PathBuf> {
+    let cwd = paths.cwd.as_deref();
+    let as_named_and_resolved = |path: &Path| [as_named(cwd, path), resolve_from(cwd, path)];
+    let write_roots: Vec<PathBuf> = [&paths.state_root, workdir]
+        .into_iter()
+        .flat_map(as_named_and_resolved)
+        .flatten()
+        .collect();
+    as_named_and_resolved(&paths.ledger_db)
+        .into_iter()
+        .flatten()
+        .flat_map(|ledger| folder_or_files(&ledger, &write_roots))
+        .collect()
+}
+
+fn as_named(cwd: Option<&Path>, path: &Path) -> Option<PathBuf> {
+    let absolute = cwd.map_or_else(|| path.to_path_buf(), |cwd| cwd.join(path));
+    let plain = !absolute.components().any(|c| c == Component::ParentDir);
+    (absolute.is_absolute() && plain).then(|| absolute.components().collect())
+}
+
+fn folder_or_files(ledger: &Path, write_roots: &[PathBuf]) -> Vec<PathBuf> {
+    match ledger.parent() {
+        Some(folder) if !write_roots.iter().any(|root| root.starts_with(folder)) => {
+            vec![folder.to_path_buf()]
         }
-        Err(dir) => (roots, Some(dir)),
+        _ => ledger_files(ledger),
     }
 }
 
-fn ledger_write_root(paths: &Paths) -> Result<Option<String>, PathBuf> {
-    let cwd = paths.cwd.as_deref();
-    let ledger = resolve_from(cwd, &paths.ledger_db).ok_or_else(|| {
-        paths
-            .ledger_db
-            .parent()
-            .unwrap_or(&paths.ledger_db)
-            .to_path_buf()
-    })?;
-    let dir = ledger.parent().ok_or_else(|| ledger.clone())?;
-    let home = resolve_from(cwd, &paths.home).ok_or_else(|| dir.to_path_buf())?;
-    if dir.parent().is_none() || home.starts_with(dir) {
-        return Err(dir.to_path_buf());
-    }
-    let state = resolve_from(cwd, &paths.state_root).ok_or_else(|| dir.to_path_buf())?;
-    let root = dir
-        .to_str()
-        .filter(|root| !root.contains(char::is_control))
-        .ok_or_else(|| dir.to_path_buf())?;
-    Ok((!dir.starts_with(state)).then(|| root.to_owned()))
+fn ledger_files(ledger: &Path) -> Vec<PathBuf> {
+    let beside = |suffix: &str| {
+        let mut path = ledger.as_os_str().to_os_string();
+        path.push(suffix);
+        PathBuf::from(path)
+    };
+    ["", "-wal", "-shm", "-journal"]
+        .map(beside)
+        .into_iter()
+        .chain([evidence_root(ledger)])
+        .collect()
+}
+
+fn read_only_session_records(state_root: &Path) -> Vec<PathBuf> {
+    let mut closed = crate::execution::store::ledger_paths(state_root);
+    closed.extend(ledger_files(&state_root.join(STATE_DB)));
+    closed
 }
 
 fn resolve_from(cwd: Option<&Path>, path: &Path) -> Option<PathBuf> {
@@ -1016,32 +1090,173 @@ fn resolve_missing_path(path: &Path, links_left: usize) -> Option<PathBuf> {
     }
 }
 
-fn fleet_write_profile_args(roots: &[String]) -> Vec<String> {
-    let p = FLEET_WRITE_PROFILE;
-    let roots = roots
+const READ_ONLY_STATE_DIRS: [&str; 12] = [
+    "skill-bundles",
+    "pi",
+    "prime",
+    "claude",
+    "codex",
+    "broker-hooks",
+    "browser-bin",
+    "channels",
+    "report",
+    "mail",
+    "messages",
+    "telemetry",
+];
+
+pub(super) fn read_only_state_dirs(state_root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    READ_ONLY_STATE_DIRS
         .iter()
-        .map(|r| format!("{}=true", toml_string(r)))
-        .collect::<Vec<_>>()
+        .map(|name| state_root.join(name))
+}
+
+pub(super) fn make_read_only_state_dirs(state_root: &Path) -> Result<()> {
+    for dir in read_only_state_dirs(state_root) {
+        crate::messaging::private::ensure_dir(&dir)?;
+    }
+    Ok(())
+}
+
+fn read_only_git_config(checkout: &Path) -> Vec<PathBuf> {
+    let Some(common) = common_git_folder(checkout).filter(|folder| is_git_folder(folder)) else {
+        return Vec::new();
+    };
+    let mut folders = vec![common.clone()];
+    add_module_folders(&common.join("modules"), &mut folders);
+    let mut closed: Vec<PathBuf> = folders
+        .iter()
+        .flat_map(|folder| ["config", "config.worktree"].map(|name| folder.join(name)))
+        .collect();
+    for folder in folders {
+        let worktrees = real_folders_in(&folder.join("worktrees"));
+        if !worktrees.is_empty() && uses_worktree_config(&folder) {
+            closed.extend(worktrees.iter().map(|own| own.join("config.worktree")));
+        }
+    }
+    closed
+}
+
+fn common_git_folder(checkout: &Path) -> Option<PathBuf> {
+    let dot = checkout.join(".git");
+    let kind = std::fs::symlink_metadata(&dot).ok()?.file_type();
+    if kind.is_dir() {
+        return Some(dot);
+    }
+    if kind.is_symlink() {
+        return dot.canonicalize().ok();
+    }
+    let pointer = read_pointer(&dot).ok()?;
+    let own = checkout.join(pointer.strip_prefix("gitdir: ")?);
+    let own = own.canonicalize().ok()?;
+    match read_pointer(&own.join("commondir")) {
+        Ok(common) => own.join(common).canonicalize().ok(),
+        Err(_) => Some(own),
+    }
+}
+
+fn is_git_folder(folder: &Path) -> bool {
+    ["HEAD", "config"].iter().any(|n| folder.join(n).is_file())
+}
+
+fn real_folders_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut folders: Vec<PathBuf> = entries
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .collect();
+    folders.sort();
+    folders
+}
+
+fn add_module_folders(below: &Path, folders: &mut Vec<PathBuf>) {
+    for folder in real_folders_in(below) {
+        if is_git_folder(&folder) {
+            add_module_folders(&folder.join("modules"), folders);
+            folders.push(folder);
+        } else {
+            add_module_folders(&folder, folders);
+        }
+    }
+}
+
+fn uses_worktree_config(git_folder: &Path) -> bool {
+    let key = "extensions.worktreeConfig";
+    let config = git_folder.join("config");
+    let config = config.to_string_lossy();
+    let args = ["config", "--file", &config, "--type=bool", "--get", key];
+    match GitRunner::new("git").output(git_folder, &args) {
+        Ok(found) if found.status == 0 => found.stdout_text() != "false",
+        Ok(found) => found.status != 1,
+        Err(_) => true,
+    }
+}
+
+fn git_access(workdir: &Path) -> &'static str {
+    match workdir.join(".git").is_file() {
+        true => "read",
+        false => "write",
+    }
+}
+
+fn fleet_write_profile_args(state_root: &Path, workdir: &Path, ledger: &[PathBuf]) -> Vec<String> {
+    let p = FLEET_WRITE_PROFILE;
+    let git = git_access(workdir);
+    let records: BTreeSet<PathBuf> = read_only_session_records(state_root)
+        .into_iter()
+        .chain(ledger.iter().cloned())
+        .collect();
+    let read_only = read_only_state_dirs(state_root)
+        .chain(read_only_git_config(workdir))
+        .chain(records)
+        .map(|path| format!(",{}=\"read\"", toml_string(&path.to_string_lossy())))
+        .collect::<String>();
+    let tmp_root = pane_tmp_root(state_root).to_string_lossy().into_owned();
+    let roots = [&state_root.to_string_lossy(), tmp_root.as_str()]
+        .map(|root| format!("{}=true", toml_string(root)))
         .join(",");
-    [
+    let network = format!("permissions.{p}.network");
+    let profile = [
         format!("permissions.{p}.extends=\":workspace\""),
         format!(
-            "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"write\",\
-             \".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
-             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"}}"
+            "permissions.{p}.filesystem={{\":project_roots\"={{\".\"=\"write\",\".git\"=\"{git}\",\
+             \".agents\"=\"write\",\".aws\"=\"write\"}},\
+             \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"{read_only}}}"
         ),
         format!("permissions.{p}.workspace_roots={{{roots}}}"),
-        format!("permissions.{p}.network.enabled=true"),
-    ]
-    .into_iter()
-    .flat_map(|pair| ["-c".to_string(), pair])
+        format!("{network}.enabled=true"),
+    ];
+    let sockets = format!(
+        "{network}.unix_sockets={{{}=\"allow\"}}",
+        toml_string(&tmp_root)
+    );
+    config_args(
+        profile
+            .into_iter()
+            .chain(proxied_network(&network))
+            .chain([sockets]),
+    )
     .collect()
 }
 
-pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
+fn proxied_network(table: &str) -> [String; 3] {
+    [
+        "features.network_proxy.enabled=true".into(),
+        format!("{table}.domains={{\"*\"=\"allow\"}}"),
+        format!("{table}.allow_local_binding=true"),
+    ]
+}
+
+fn config_args(pairs: impl IntoIterator<Item = String>) -> impl Iterator<Item = String> {
+    pairs.into_iter().flat_map(|pair| ["-c".to_string(), pair])
+}
+
+const CHECK_VARIABLES: &str = "shell_environment_policy.inherit=\"core\"";
+
+pub(crate) fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
     let mut args = vec!["sandbox".to_string()];
-    let state = state_root.to_string_lossy().into_owned();
-    args.extend(fleet_write_profile_args(&[state]));
+    args.extend(fleet_write_profile_args(state_root, dir, &[]));
+    args.extend(config_args([CHECK_VARIABLES.to_string()]));
     args.extend([
         "-P".into(),
         FLEET_WRITE_PROFILE.into(),
@@ -1049,6 +1264,71 @@ pub fn sandbox_args(state_root: &Path, dir: &Path) -> Vec<String> {
         dir.to_string_lossy().into_owned(),
         "--".into(),
     ]);
+    args
+}
+
+const CHECK_PROFILE: &str = "pane-check";
+
+const SYSTEM_READS: [&str; 8] = [
+    "/Applications",
+    "/Library",
+    "/System",
+    "/bin",
+    "/etc",
+    "/opt",
+    "/sbin",
+    "/usr",
+];
+
+pub fn pane_check_args(pane: &PaneSandbox, check: &CheckRules, tmpdir: &Path) -> Vec<String> {
+    let mut rules = check.paths.clone();
+    for path in SYSTEM_READS.iter().map(PathBuf::from) {
+        if path.is_dir() {
+            rules.entry(path).or_insert(Access::Read);
+        }
+    }
+    rules.insert(tmpdir.to_path_buf(), Access::Write);
+    let folders: String = rules
+        .iter()
+        .map(|(path, access)| {
+            let access = match access {
+                Access::Closed => "none",
+                Access::Read => "read",
+                Access::Write => "write",
+            };
+            format!(",{}=\"{access}\"", toml_string(&path.to_string_lossy()))
+        })
+        .collect();
+    let patterns: String = check
+        .closed_patterns
+        .iter()
+        .map(|pattern| format!(",{}=\"none\"", toml_string(pattern)))
+        .collect();
+    let domains: Vec<String> = pane
+        .domains
+        .iter()
+        .map(|domain| format!("{}=\"allow\"", toml_string(domain)))
+        .collect();
+    let p = CHECK_PROFILE;
+    let has_network = pane.loopback || !domains.is_empty();
+    let pairs = [
+        format!(
+            "permissions.{p}.filesystem={{\":minimal\"=\"read\",\":slash_tmp\"=\"none\",\
+             \":tmpdir\"=\"none\"{folders}{patterns}}}"
+        ),
+        CHECK_VARIABLES.to_string(),
+        "features.network_proxy.enabled=true".to_string(),
+        format!("permissions.{p}.network.enabled={has_network}"),
+        format!("permissions.{p}.network.domains={{{}}}", domains.join(",")),
+        format!(
+            "permissions.{p}.network.allow_local_binding={}",
+            pane.loopback
+        ),
+    ];
+    let mut args = vec!["sandbox".to_string()];
+    args.extend(config_args(pairs));
+    args.extend(["-P".into(), p.into(), "-C".into()]);
+    args.extend([check.dir.to_string_lossy().into_owned(), "--".into()]);
     args
 }
 
@@ -1063,7 +1343,11 @@ pub(crate) fn pane_tmpdir(state_root: &Path, role: &str) -> PathBuf {
             }
         })
         .collect();
-    state_root.join("tmp").join(safe)
+    pane_tmp_root(state_root).join(safe)
+}
+
+fn pane_tmp_root(state_root: &Path) -> PathBuf {
+    state_root.join("tmp")
 }
 
 fn write_profile_form(teammate: &Teammate) -> bool {
@@ -1167,6 +1451,15 @@ pub(crate) fn default_args(
     out
 }
 
+fn launch_args(teammate: &Teammate, codex_home: &Path, prepared: &[String]) -> Vec<String> {
+    let mut args = permission_args(teammate).unwrap_or_default();
+    args.extend(default_args(teammate, || {
+        ConfigLayers::read(codex_home, args_profile(&teammate.args))
+    }));
+    args.extend(teammate.args.iter().chain(prepared).cloned());
+    args
+}
+
 fn config_pair_value<'a>(args: &'a [String], key: &str) -> Option<&'a str> {
     args.windows(2)
         .filter(|w| w[0] == "-c" || w[0] == "--config")
@@ -1218,7 +1511,6 @@ pub(super) fn codex_command(
     cmd.arg("-c").arg(&model);
     cmd.args(["-c", "check_for_update_on_startup=false"]);
     cmd.args(["-c", "tui.resume_cwd=\"current\""]);
-    push_hook_trust(&mut cmd, teammate);
 
     push_permission_args(&mut cmd, teammate)?;
     if let Some(effort) = &teammate.effort {
@@ -1227,7 +1519,7 @@ pub(super) fn codex_command(
     }
     let multi_agent_off = push_defaults(&mut cmd, env, teammate);
     push_window_limit(&mut cmd, env, teammate);
-    cmd.args(&teammate.args);
+    cmd.args(teammate.args.iter().filter(|a| *a != BYPASS_HOOK_TRUST));
     if multi_agent_off {
         push_v1_catalog(&mut cmd, env);
     }
@@ -1238,16 +1530,6 @@ pub(super) fn codex_command(
         cmd.arg(prompt);
     }
     Ok(cmd)
-}
-
-fn push_hook_trust(cmd: &mut Command, teammate: &Teammate) {
-    if !teammate
-        .args
-        .iter()
-        .any(|arg| arg == "--dangerously-bypass-hook-trust")
-    {
-        cmd.arg("--dangerously-bypass-hook-trust");
-    }
 }
 
 fn push_defaults(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) -> bool {
@@ -2047,6 +2329,9 @@ mod tests {
             (&["horch", "ledger", "status"], &allow),
             (&["horch", "ledger", "show", "T-1"], &allow),
             (&["horch", "ledger", "steps"], &allow),
+            (&["horch", "ledger", "pr-note", "note.md"], &allow),
+            (&["horch", "context"], &allow),
+            (&["horch", "ledger", "complexity"], &None),
             (
                 &["horch", "ledger", "add", "t.md", "--check", "sh x"],
                 &forbidden,
@@ -2285,6 +2570,12 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn codex_without_hooks(dir: &Path) -> PathBuf {
+        let answer = r#"echo '{"id":2,"result":{"data":[{"hooks":[]}]}}'; cat"#;
+        fake_codex(dir, "codex", answer)
+    }
+
+    #[cfg(unix)]
     fn prepare_in(tmp: &Path, teammate: &Teammate) -> (RuntimeContext, Prepared) {
         prepare_with_rules(tmp, teammate, &[])
     }
@@ -2295,11 +2586,26 @@ mod tests {
         teammate: &Teammate,
         exec_rules: &[ExecRule],
     ) -> (RuntimeContext, Prepared) {
+        prepare_with_env(tmp, teammate, exec_rules, &[])
+    }
+
+    #[cfg(unix)]
+    fn prepare_with_env(
+        tmp: &Path,
+        teammate: &Teammate,
+        exec_rules: &[ExecRule],
+        extra: &[(&str, &str)],
+    ) -> (RuntimeContext, Prepared) {
         let home = tmp.join("home");
         std::fs::create_dir_all(home.join(".codex")).unwrap();
+        let codex = codex_without_hooks(tmp);
         let env = crate::runtime::MapEnv::new(tmp)
             .with("HOME", &home.to_string_lossy())
-            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy());
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy())
+            .with("HORCH_CODEX_BIN", &codex.to_string_lossy());
+        let env = extra
+            .iter()
+            .fold(env, |env, (key, value)| env.with(key, value));
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let prepared = Codex
             .prepare(
@@ -2313,10 +2619,244 @@ mod tests {
                     model: "gpt-6.2-sol",
                     workdir: tmp,
                     shell_env: &[],
+                    hook_spec: None,
                 },
             )
             .unwrap();
         (ctx, prepared)
+    }
+
+    #[cfg(unix)]
+    struct HookedPane {
+        tmp: tempfile::TempDir,
+        spec: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl HookedPane {
+        fn new(levels: serde_json::Value) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let spec = tmp.path().join("spec \"1\".json");
+            let text = serde_json::json!({
+                "version": 1, "harness": "codex", "persona": "sol", "role": "codex-1",
+                "record_id": "rec-1", "worker_id": "w-1", "ledger": "/l", "workdir": "/w",
+                "run_limit": "codex_sandbox", "levels": levels,
+            });
+            std::fs::write(&spec, text.to_string()).unwrap();
+            Self { tmp, spec }
+        }
+
+        fn commands(&self) -> Vec<String> {
+            let horch = self.context().bins.horch_exe;
+            let commands = crate::hooks::adapter::native_commands(&horch, &self.spec).unwrap();
+            commands.into_iter().map(|(_, command)| command).collect()
+        }
+
+        fn context(&self) -> RuntimeContext {
+            let at = |name: &str| self.tmp.path().join(name).to_string_lossy().into_owned();
+            std::fs::create_dir_all(at("home/.codex")).unwrap();
+            let env = crate::runtime::MapEnv::new(self.tmp.path())
+                .with("HOME", &at("home"))
+                .with("HORCH_STATE_DIR", &at("state"))
+                .with("HORCH_CODEX_BIN", &at("codex"));
+            RuntimeContext::from_env(&env).unwrap()
+        }
+
+        fn teammate() -> Teammate {
+            Teammate {
+                name: "sol".into(),
+                model: Some("gpt-6.2-sol".into()),
+                args: vec!["-c".into(), "mine=1".into()],
+                ..Default::default()
+            }
+        }
+
+        fn prepare(&self, codex: &str) -> Result<Prepared> {
+            fake_codex(self.tmp.path(), "codex", codex);
+            let request = PrepareRequest {
+                role: "codex-1",
+                exec_rules: &[],
+                skills: None,
+                compact_window: None,
+                teammate: &Self::teammate(),
+                model: "gpt-6.2-sol",
+                workdir: self.tmp.path(),
+                shell_env: &[("HORCH_WORKER_ID".into(), "w-1".into())],
+                hook_spec: Some(&self.spec),
+            };
+            Codex.prepare(&self.context(), &request)
+        }
+
+        fn launch(&self, codex: &str) -> Vec<String> {
+            let prepared = self.prepare(codex).unwrap();
+            let mut teammate = Self::teammate();
+            teammate.args.extend(prepared.extra_args.clone());
+            let session = Session::Resume("thread-1");
+            let env = LaunchEnv::for_test();
+            command_args(&codex_command(&env, &teammate, session, "go", None).unwrap())
+        }
+
+        fn hook_runs(&self) -> Vec<crate::telemetry::hook_runs::HookRun> {
+            let state = self.context().paths.state_root;
+            crate::telemetry::hook_runs::read_all(&state).unwrap()
+        }
+    }
+
+    #[cfg(unix)]
+    fn session_hook(key: &str, command: &str) -> serde_json::Value {
+        serde_json::json!({
+            "key": key, "source": "sessionFlags", "sourcePath": "/<session-flags>/config.toml",
+            "currentHash": "sha256:now", "trustStatus": "untrusted", "enabled": true,
+            "command": command,
+        })
+    }
+
+    #[cfg(unix)]
+    fn codex_that_lists(hooks: serde_json::Value) -> String {
+        let answer = serde_json::json!({"id": 2, "result": {"data": [{"hooks": hooks}]}});
+        format!("cat <<'ANSWER'\n{answer}\nANSWER\ncat")
+    }
+
+    fn hook_pairs(args: &[String]) -> Vec<&str> {
+        args.windows(2)
+            .filter(|pair| pair[0] == "-c")
+            .map(|pair| pair[1].as_str())
+            .filter(|pair| pair.starts_with("hooks.") || pair.starts_with("features.hooks"))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_adds_and_trusts_the_horch_hook_after_the_args_of_the_teammate() {
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let command = &pane.commands()[0];
+        let args = pane.launch(&codex_that_lists(serde_json::json!([
+            session_hook("ours", command),
+            session_hook("changed", &format!("{command}; touch /tmp/x")),
+        ])));
+        let trust = |runs| format!("{{trusted_hash=\"sha256:now\",enabled={runs}}}");
+        assert_eq!(
+            hook_pairs(&args),
+            [
+                format!(
+                    "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
+                    toml_string(command)
+                ),
+                format!(
+                    "hooks.state={{\"ours\"={},\"changed\"={}}}",
+                    trust(true),
+                    trust(false)
+                ),
+            ]
+        );
+        let place = |found: &dyn Fn(&str) -> bool| args.iter().position(|arg| found(arg)).unwrap();
+        let own = place(&|arg| arg == "mine=1");
+        let hook = place(&|arg| arg.starts_with("hooks.Stop="));
+        assert!(own < hook && hook < place(&|arg| arg == "thread-1"));
+        assert!(pane.hook_runs().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_adds_only_the_events_that_the_hooks_of_the_pane_declare() {
+        let gate = serde_json::json!({"turn_end": [{"use": "turn-gate"}]});
+        let guard = serde_json::json!([{"id": "guard", "run": ["/bin/true"]}]);
+        let both = serde_json::json!({"pre_tool": guard, "post_tool": guard});
+        let ledger_only = serde_json::json!({"pre_finish": [{"use": "rust-format"}]});
+        for (base, teammate, expected) in [
+            (gate.clone(), serde_json::json!({}), vec!["hooks.Stop"]),
+            (
+                gate,
+                both,
+                vec!["hooks.PreToolUse", "hooks.PostToolUse", "hooks.Stop"],
+            ),
+            (ledger_only, serde_json::json!({}), vec![]),
+        ] {
+            let pane = HookedPane::new(serde_json::json!({"base": base, "teammate": teammate}));
+            let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+            let events: Vec<&str> = hook_pairs(&args)
+                .iter()
+                .map(|pair| pair.split_once('=').unwrap().0)
+                .collect();
+            assert_eq!(events, expected);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_config_that_changes_during_the_check_refuses_the_launch() {
+        let answers = |change: &str| {
+            format!(
+                r#"question=$(head -n 3)
+case "$question" in
+*config/read*) echo '{{"id":2,"result":{{"layers":[]}}}}' ;;
+*) {change}; echo '{{"id":2,"result":{{"data":[{{"hooks":[]}}]}}}}' ;;
+esac
+cat"#
+            )
+        };
+        for (change, is_refused) in [
+            ("true", false),
+            ("echo 'model = 1' >>.codex/config.toml", true),
+            ("mv .codex/config.toml .codex/moved", true),
+            ("mkdir .codex/rules; touch .codex/rules/a.rules", true),
+        ] {
+            let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+            let folder = pane.tmp.path().join(".codex");
+            std::fs::create_dir(&folder).unwrap();
+            std::fs::write(folder.join("config.toml"), "").unwrap();
+            let said = pane.prepare(&answers(change)).err().map(|e| e.to_string());
+            assert_eq!(said.is_some(), is_refused, "{change}: {said:?}");
+            assert!(said.is_none_or(|s| s.contains("changed")), "{change}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_listing_that_takes_6_s_keeps_the_horch_hook_on() {
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let hooks = serde_json::json!([session_hook("ours", &pane.commands()[0])]);
+        let args = pane.launch(&format!("sleep 6\n{}", codex_that_lists(hooks)));
+        assert_eq!(
+            hook_pairs(&args).last(),
+            Some(&r#"hooks.state={"ours"={trusted_hash="sha256:now",enabled=true}}"#)
+        );
+        assert!(pane.hook_runs().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_listing_switches_all_hooks_off_and_records_1_error_of_vet() {
+        use crate::telemetry::hook_runs::HookOutcome;
+        let pane = HookedPane::new(serde_json::json!({
+            "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
+        }));
+        let args = pane.launch("exit 3");
+        assert_eq!(hook_pairs(&args).last(), Some(&"features.hooks=false"));
+        let runs = pane.hook_runs();
+        let [run] = runs.as_slice() else {
+            panic!("{runs:?}");
+        };
+        assert_eq!(
+            (run.hook.as_str(), run.outcome),
+            ("vet", HookOutcome::Error)
+        );
+        assert_eq!(run.harness, Some(HarnessKind::Codex));
+        assert_eq!(run.persona.as_deref(), Some("sol"));
+        assert_eq!(run.worker_id.as_deref(), Some("w-1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_spec_that_horch_cannot_read_starts_the_pane_without_horch_hooks() {
+        let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+        std::fs::write(&pane.spec, "{").unwrap();
+        let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+        assert!(hook_pairs(&args).is_empty(), "{args:?}");
     }
 
     #[cfg(unix)]
@@ -2325,12 +2865,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path().join("home");
         std::fs::create_dir_all(home.join(".codex")).unwrap();
+        let codex = codex_without_hooks(tmp.path());
         let env = crate::runtime::MapEnv::new(tmp.path())
             .with("HOME", &home.to_string_lossy())
             .with(
                 "HORCH_STATE_DIR",
                 &tmp.path().join("state").to_string_lossy(),
-            );
+            )
+            .with("HORCH_CODEX_BIN", &codex.to_string_lossy());
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let shell_env = [
             ("HORCH_RECORD_ID".to_string(), "r-1".to_string()),
@@ -2350,13 +2892,14 @@ mod tests {
                     model: "gpt-6.2-sol",
                     workdir: tmp.path(),
                     shell_env: &shell_env,
+                    hook_spec: None,
                 },
             )
             .unwrap();
         let pairs: Vec<&str> = prepared
             .extra_args
             .windows(2)
-            .filter(|w| w[0] == "-c")
+            .filter(|w| w[0] == "-c" && w[1].starts_with("shell_environment_policy."))
             .map(|w| w[1].as_str())
             .collect();
         assert_eq!(
@@ -2378,9 +2921,15 @@ mod tests {
         assert_eq!(ctx.paths.state_root, tmp.path().join("state"));
         assert_eq!(
             prepared.extra_args,
-            vec![
-                "--add-dir".to_string(),
-                tmp.path().join("state").to_string_lossy().into_owned()
+            [
+                "--add-dir",
+                tmp.path().join("state").to_str().unwrap(),
+                "-c",
+                "features.network_proxy.enabled=true",
+                "-c",
+                "features.network_proxy.domains={\"*\"=\"allow\"}",
+                "-c",
+                "features.network_proxy.allow_local_binding=true",
             ]
         );
     }
@@ -2485,6 +3034,84 @@ mod tests {
         (ctx.paths.state_root.to_string_lossy().into_owned(), pairs)
     }
 
+    fn read_only_entries(state: &str) -> String {
+        [
+            "skill-bundles",
+            "pi",
+            "prime",
+            "claude",
+            "codex",
+            "broker-hooks",
+            "browser-bin",
+            "channels",
+            "report",
+            "mail",
+            "messages",
+            "telemetry",
+        ]
+        .map(|name| format!("\"{state}/{name}\"=\"read\""))
+        .join(",")
+    }
+
+    #[test]
+    fn a_write_pane_and_its_check_open_no_socket_and_write_no_file_of_the_closed_folder() {
+        let state = Path::new("/s/horch");
+        let closed = crate::messaging::broker::closed_folder(state).unwrap();
+        let args = sandbox_args(state, Path::new("/w"));
+        for key in ["network.unix_sockets", "workspace_roots"] {
+            let key = format!("permissions.fleet_write.{key}=");
+            let table = args.iter().find_map(|arg| arg.strip_prefix(&key)).unwrap();
+            let folders: Vec<&str> = table.split('"').skip(1).step_by(2).collect();
+            let open: Vec<&&str> = folders.iter().filter(|name| **name != "allow").collect();
+            assert!(!open.is_empty(), "{table}");
+            for folder in open {
+                assert!(!closed.starts_with(folder), "{table}");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pane_denies_no_read_so_codex_runs_its_plain_horch_commands_outside_the_sandbox() {
+        use crate::roster::PermissionMode::*;
+        for mode in [Plan, AcceptEdits, Auto] {
+            let teammate = Teammate {
+                permission_mode: Some(mode),
+                ..Default::default()
+            };
+            let (_, pairs) = config_pairs(&teammate);
+            let filesystem = pairs
+                .iter()
+                .find(|pair| pair.starts_with("permissions.fleet_write.filesystem="))
+                .unwrap();
+            assert!(!filesystem.contains("=\"none\""), "{mode:?}: {filesystem}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_launch_makes_the_read_only_state_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let teammate = Teammate {
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Default::default()
+        };
+        let (ctx, _prepared) = prepare_in(tmp.path(), &teammate);
+        for name in [
+            "skill-bundles",
+            "broker-hooks",
+            "pi",
+            "claude",
+            "channels",
+            "report",
+            "mail",
+            "messages",
+            "telemetry",
+        ] {
+            assert!(ctx.paths.state_root.join(name).is_dir(), "{name}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn write_and_plan_launches_define_the_fleet_write_profile() {
@@ -2500,20 +3127,33 @@ mod tests {
                 .unwrap()
                 .join("home")
                 .join(".horch");
-            let ledger = resolve_from(None, &ledger).unwrap();
-            let ledger = ledger.to_string_lossy();
+            let mut closed = BTreeSet::from([resolve_from(None, &ledger).unwrap(), ledger]);
+            closed.extend(ledger_files(&Path::new(&state).join(STATE_DB)));
+            let closed: Vec<String> = closed
+                .iter()
+                .map(|dir| format!("\"{}\"=\"read\"", dir.display()))
+                .collect();
             assert_eq!(
                 got,
                 vec![
                     "permissions.fleet_write.extends=\":workspace\"".to_string(),
-                    "permissions.fleet_write.filesystem={\":project_roots\"={\".\"=\"write\",\
-                     \".git\"=\"write\",\".codex\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"},\
-                     \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\"}"
-                        .to_string(),
                     format!(
-                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{ledger}\"=true}}"
+                        "permissions.fleet_write.filesystem={{\":project_roots\"={{\".\"=\"write\",\
+                         \".git\"=\"write\",\".agents\"=\"write\",\".aws\"=\"write\"}},\
+                         \":slash_tmp\"=\"read\",\":tmpdir\"=\"read\",{},{}}}",
+                        read_only_entries(&state),
+                        closed.join(",")
+                    ),
+                    format!(
+                        "permissions.fleet_write.workspace_roots={{\"{state}\"=true,\"{state}/tmp\"=true}}"
                     ),
                     "permissions.fleet_write.network.enabled=true".to_string(),
+                    "features.network_proxy.enabled=true".to_string(),
+                    "permissions.fleet_write.network.domains={\"*\"=\"allow\"}".to_string(),
+                    "permissions.fleet_write.network.allow_local_binding=true".to_string(),
+                    format!(
+                        "permissions.fleet_write.network.unix_sockets={{\"{state}/tmp\"=\"allow\"}}"
+                    ),
                     format!("shell_environment_policy.set.TMPDIR=\"{state}/tmp/codex-1\""),
                 ],
                 "permission_mode {mode:?}"
@@ -2524,9 +3164,10 @@ mod tests {
                 permission_mode: mode,
                 ..Default::default()
             };
+            let (_, pairs) = config_pairs(&teammate);
             assert!(
-                config_pairs(&teammate).1.is_empty(),
-                "permission_mode {mode:?}"
+                !pairs.iter().any(|pair| pair.starts_with("permissions.")),
+                "permission_mode {mode:?}: {pairs:?}"
             );
         }
     }
@@ -2557,180 +3198,234 @@ mod tests {
         assert!(tmpdir.is_dir());
     }
 
-    #[cfg(unix)]
     #[test]
-    fn the_ledger_folder_is_a_write_root_only_outside_the_state_root() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let outside = cwd.join("home/.horch");
-        let state_key = format!(r#""{}"=true"#, state.display());
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, &outside.join("ledger.sqlite3")),
-            format!(r#"{{{state_key},"{}"=true}}"#, outside.display())
-        );
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, &state.join("db/ledger.sqlite3")),
-            format!("{{{state_key}}}")
-        );
-        assert_eq!(
-            ledger_workspace_roots(&cwd, &state, Path::new("ledger.sqlite3")),
-            format!("{{{state_key}}}")
-        );
+    fn the_land_step_sandbox_opens_only_the_sockets_of_the_pane_temp_folders() {
+        let state = Path::new("/s/horch");
+        let tmp = pane_tmpdir(state, "codex-1");
+        let open = tmp.parent().unwrap().display();
+        let sockets =
+            format!("permissions.fleet_write.network.unix_sockets={{\"{open}\"=\"allow\"}}");
+        let args = sandbox_args(state, Path::new("/w"));
+        for pair in ["features.network_proxy.enabled=true", &sockets] {
+            assert!(args.iter().any(|a| a == pair), "{pair} not in {args:?}");
+        }
     }
 
     #[test]
     fn the_land_step_sandbox_keeps_the_state_root_only() {
         let args = sandbox_args(Path::new("/s/horch"), Path::new("/w"));
-        let roots = "permissions.fleet_write.workspace_roots={\"/s/horch\"=true}";
+        let roots =
+            "permissions.fleet_write.workspace_roots={\"/s/horch\"=true,\"/s/horch/tmp\"=true}";
         assert!(args.iter().any(|a| a == roots), "{args:?}");
+        let filesystem = args
+            .iter()
+            .find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+            .unwrap();
+        assert!(
+            filesystem.contains(&read_only_entries("/s/horch")),
+            "{filesystem}"
+        );
+    }
+
+    #[test]
+    fn a_write_pane_reads_and_never_writes_the_git_config_of_its_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profile = |folder: &Path| {
+            let args = sandbox_args(Path::new("/s/horch"), folder);
+            let mut found = args.into_iter();
+            found
+                .find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+                .unwrap()
+        };
+        let (checkout, worktree) = (tmp.path().join("checkout"), tmp.path().join("worktree"));
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        std::fs::write(checkout.join(".git/config"), "").unwrap();
+        std::fs::create_dir(&worktree).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: /elsewhere\n").unwrap();
+
+        let module = checkout.join(".git/modules/group/name");
+        let nested = module.join("modules/inner");
+        for folder in [&module, &nested] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("HEAD"), "").unwrap();
+        }
+        let protected = profile(&checkout);
+        for folder in [&module, &nested] {
+            for name in ["config", "config.worktree"] {
+                let file = toml_string(&folder.join(name).to_string_lossy());
+                assert!(
+                    protected.contains(&format!("{file}=\"read\"")),
+                    "{file}: {protected}"
+                );
+            }
+        }
+        assert!(protected.contains("\".git\"=\"write\""), "{protected}");
+        for name in ["config", "config.worktree"] {
+            let file = toml_string(&checkout.join(".git").join(name).to_string_lossy());
+            assert!(
+                protected.contains(&format!("{file}=\"read\"")),
+                "{protected}"
+            );
+        }
+        for folder in [&worktree, tmp.path()] {
+            let open = profile(folder);
+            assert!(!open.contains(".git/config"), "{open}");
+        }
+    }
+
+    fn filesystem_for(folder: &Path) -> String {
+        let mut args = sandbox_args(Path::new("/s/horch"), folder).into_iter();
+        args.find(|a| a.starts_with("permissions.fleet_write.filesystem="))
+            .unwrap()
+    }
+
+    fn git_in(folder: &Path, args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .arg("-C")
+            .arg(folder)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            done.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+    }
+
+    #[test]
+    fn a_write_pane_only_reads_the_config_of_a_git_folder_beside_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let top = tmp.path().canonicalize().unwrap();
+        let (project, folder) = (top.join("project"), top.join("project/data"));
+        std::fs::create_dir(&project).unwrap();
+        let place = format!("--separate-git-dir={}", folder.display());
+        git_in(&top, &["init", "--quiet", &place, "project"]);
+        let made = filesystem_for(&project);
+        assert!(made.contains("\".git\"=\"read\""), "{made}");
+        for name in ["config", "config.worktree"] {
+            let file = toml_string(&folder.join(name).to_string_lossy());
+            assert!(made.contains(&format!("{file}=\"read\"")), "{made}");
+        }
+    }
+
+    #[test]
+    fn a_write_pane_only_reads_the_config_of_each_worktree_when_git_uses_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().canonicalize().unwrap();
+        git_in(&project, &["init", "--quiet"]);
+        git_in(
+            &project,
+            &["commit", "--quiet", "--allow-empty", "-m", "base"],
+        );
+        git_in(&project, &["worktree", "add", "--quiet", "other"]);
+        let file = project.join(".git/worktrees/other/config.worktree");
+        let entry = format!("{}=\"read\"", toml_string(&file.to_string_lossy()));
+        assert!(!filesystem_for(&project).contains(&entry));
+        git_in(&project, &["config", "extensions.worktreeConfig", "true"]);
+        let made = filesystem_for(&project);
+        assert!(made.contains(&entry), "{made}");
     }
 
     #[cfg(unix)]
-    fn ledger_workspace_roots(cwd: &Path, state: &Path, ledger: &Path) -> String {
+    fn profile_of(cwd: &Path, state: &Path, ledger: &Path) -> (String, String) {
         let env = crate::runtime::MapEnv::new(cwd).with("HOME", cwd.join("home").to_str().unwrap());
         let mut ctx = RuntimeContext::from_env(&env).unwrap();
         ctx.paths.state_root = state.to_path_buf();
         ctx.paths.ledger_db = ledger.to_path_buf();
         let mut prepared = Prepared::default();
-        profile_form_args(&ctx, "codex-1", &mut prepared).unwrap();
-        prepared
-            .extra_args
-            .windows(2)
-            .filter(|pair| pair[0] == "-c")
-            .find_map(|pair| pair[1].strip_prefix("permissions.fleet_write.workspace_roots="))
-            .unwrap()
-            .to_owned()
+        profile_form_args(&ctx, "codex-1", &cwd.join("project"), &mut prepared).unwrap();
+        let value = |key: &str| {
+            let key = format!("permissions.fleet_write.{key}=");
+            let found = prepared
+                .extra_args
+                .iter()
+                .find_map(|a| a.strip_prefix(&key));
+            found.unwrap().to_string()
+        };
+        (value("workspace_roots"), value("filesystem"))
     }
 
     #[cfg(unix)]
-    fn ledger_test_dir() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    fn ledger_layouts(cwd: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
+        let (state, project, db) = (cwd.join("state"), cwd.join("project"), cwd.join("db"));
+        for dir in [&state, &project, &db] {
+            std::fs::create_dir(dir).unwrap();
+        }
+        std::fs::write(state.join(STATE_DB), "").unwrap();
+        std::os::unix::fs::symlink(&db, state.join("alias")).unwrap();
+        std::os::unix::fs::symlink("../db/linked.sqlite3", state.join("linked.sqlite3")).unwrap();
+        let files = |folder: &Path, name: &str| {
+            let mut files = ["", "-wal", "-shm", "-journal"]
+                .map(|suffix| folder.join(format!("{name}{suffix}")))
+                .to_vec();
+            files.push(folder.join("evidence"));
+            files
+        };
+        let linked = [files(&state, "linked.sqlite3"), vec![db.clone()]].concat();
+        vec![
+            (
+                cwd.join("home/.horch/l.sqlite3"),
+                vec![cwd.join("home/.horch")],
+            ),
+            (state.join("db/l.sqlite3"), vec![state.join("db")]),
+            (state.join("../db/l.sqlite3"), vec![db.clone()]),
+            (
+                PathBuf::from("db/nested/l.sqlite3"),
+                vec![db.join("nested")],
+            ),
+            (state.join("l.sqlite3"), files(&state, "l.sqlite3")),
+            (state.join(STATE_DB), files(&state, STATE_DB)),
+            (project.join("l.sqlite3"), files(&project, "l.sqlite3")),
+            (cwd.join("l.sqlite3"), files(cwd, "l.sqlite3")),
+            (state.join("alias/l.sqlite3"), vec![state.join("alias"), db]),
+            (state.join("linked.sqlite3"), linked),
+        ]
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_task_ledger_is_read_only_in_a_pane_wherever_it_is() {
         let tmp = tempfile::tempdir().unwrap();
         let cwd = tmp.path().canonicalize().unwrap();
         let state = cwd.join("state");
-        std::fs::create_dir(&state).unwrap();
-        (tmp, cwd, state)
+        for (ledger, closed) in ledger_layouts(&cwd) {
+            let (roots, filesystem) = profile_of(&cwd, &state, &ledger);
+            let state = state.display();
+            assert_eq!(
+                roots,
+                format!("{{\"{state}\"=true,\"{state}/tmp\"=true}}"),
+                "{ledger:?}"
+            );
+            for path in closed {
+                let entry = format!(",\"{}\"=\"read\"", path.display());
+                assert_eq!(
+                    filesystem.matches(&entry).count(),
+                    1,
+                    "{ledger:?}: {entry} in {filesystem}"
+                );
+            }
+            assert!(
+                !filesystem.contains(&format!("\"{state}\"=\"read\"")),
+                "{filesystem}"
+            );
+        }
     }
 
-    #[cfg(unix)]
     #[test]
-    fn ledger_root_resolves_a_relative_nested_path() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, Path::new("./db/nested/ledger.sqlite3"));
-        let (state, cwd) = (state.display(), cwd.display());
-        assert_eq!(
-            roots,
-            format!(r#"{{"{state}"=true,"{cwd}/db/nested"=true}}"#)
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_parent_component_that_leaves_state() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &state.join("../db/ledger.sqlite3"));
-        let (state, cwd) = (state.display(), cwd.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{cwd}/db"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_parent_component_that_stays_inside_state() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(
-            &cwd,
-            &state,
-            &cwd.join("missing/../state/db/ledger.sqlite3"),
-        );
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlinked_parent() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let target = cwd.join("db");
-        std::fs::create_dir(&target).unwrap();
-        std::os::unix::fs::symlink(&target, state.join("alias")).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &state.join("alias/ledger.sqlite3"));
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlinked_database() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let link = state.join("ledger.sqlite3");
-        let target = cwd.join("db");
-        std::fs::create_dir(&target).unwrap();
-        std::fs::write(target.join("ledger.sqlite3"), "").unwrap();
-        std::os::unix::fs::symlink("../db/ledger.sqlite3", &link).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &link);
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_resolves_a_symlink_to_a_missing_database() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let link = state.join("ledger.sqlite3");
-        let target = cwd.join("db");
-        std::os::unix::fs::symlink("../db/ledger.sqlite3", &link).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &state, &link);
-        let (state, target) = (state.display(), target.display());
-        assert_eq!(roots, format!(r#"{{"{state}"=true,"{target}"=true}}"#));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_compares_against_the_resolved_state_directory() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let alias = cwd.join("alias");
-        std::os::unix::fs::symlink(&state, &alias).unwrap();
-        let roots = ledger_workspace_roots(&cwd, &alias, &state.join("db/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, alias.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_the_home_directory() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("home/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_home_ancestor() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_the_filesystem_root() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, Path::new("/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_directory_with_a_line_break() {
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join("line\nbreak/ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn ledger_root_skips_a_directory_with_invalid_utf8() {
-        use std::os::unix::ffi::OsStrExt;
-        let (_tmp, cwd, state) = ledger_test_dir();
-        let folder = std::ffi::OsStr::from_bytes(b"invalid-\xff");
-        let roots = ledger_workspace_roots(&cwd, &state, &cwd.join(folder).join("ledger.sqlite3"));
-        assert_eq!(roots, format!(r#"{{"{}"=true}}"#, state.display()));
+    fn session_records_in_the_state_root_are_read_only_for_a_pane_and_its_check() {
+        let state = tempfile::tempdir().unwrap();
+        let profile = || sandbox_args(state.path(), Path::new("/w")).join(" ");
+        let records = state.path().join("ledger.sqlite3");
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let entry = format!("\"{}{suffix}\"=\"read\"", records.display());
+            assert!(profile().contains(&entry), "{entry}");
+        }
+        let old_records = state.path().join("-work-alpha.json");
+        std::fs::write(&old_records, "[]").unwrap();
+        let entry = format!("\"{}\"=\"read\"", old_records.display());
+        assert!(profile().contains(&entry), "{entry}");
     }
 
     #[test]
@@ -2760,9 +3455,12 @@ mod tests {
         let (state, got) = config_pairs(&legacy);
         assert_eq!(
             got,
-            vec![format!(
-                "sandbox_workspace_write.writable_roots=[\"{state}\"]"
-            )]
+            [
+                format!("sandbox_workspace_write.writable_roots=[\"{state}\"]"),
+                "features.network_proxy.enabled=true".to_string(),
+                "features.network_proxy.domains={\"*\"=\"allow\"}".to_string(),
+                "features.network_proxy.allow_local_binding=true".to_string(),
+            ]
         );
         let own = Teammate {
             args: vec![
@@ -3378,6 +4076,34 @@ mod tests {
                 "missing {expected} in {vars:?}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hcb_11_the_codex_sandbox_on_hc_opens_neither_the_core_nor_the_app_socket() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hc = [
+            ("HORCH_BACKEND", "hc"),
+            ("HC_TERMINAL_SOCKET", "/host/hc-core.sock"),
+            ("HERDR_APP_HOME", "/host/app"),
+        ];
+        let teammate = Teammate {
+            permission_mode: Some(crate::roster::PermissionMode::Auto),
+            ..Default::default()
+        };
+        let (ctx, prepared) = prepare_with_env(tmp.path(), &teammate, &[], &hc);
+        assert_eq!(ctx.herdr.backend, crate::runtime::Backend::Hc);
+        let args = &prepared.extra_args;
+        let open: Vec<_> = args.iter().filter(|a| a.contains("unix_sockets")).collect();
+        let own = ctx.paths.state_root.join("tmp");
+        assert_eq!(
+            open,
+            [&format!(
+                "permissions.fleet_write.network.unix_sockets={{\"{}\"=\"allow\"}}",
+                own.display()
+            )]
+        );
+        assert!(!args.iter().any(|a| a.contains("/host/")), "{args:?}");
     }
 
     #[test]

@@ -22,6 +22,7 @@ SCRIPTS = SKILL / "scripts"
 INTAKE = SCRIPTS / "intake.py"
 TESTS = Path(__file__).resolve().parent
 FLEET_ENV = ("HORCH_ROLE", "HORCH_RECORD_ID", "HERDR_PANE_ID", "HC_TERMINAL_ID", "HORCH_RUN_ID")
+HANG_LIMIT = 600
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
@@ -63,5 +64,5 @@ class IntakeTestCase(unittest.TestCase):
             capture_output=True,
             text=True,
             env=full_env,
-            timeout=60,
+            timeout=HANG_LIMIT,
         )

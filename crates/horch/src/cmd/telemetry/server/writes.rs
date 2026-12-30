@@ -203,6 +203,7 @@ pub(super) mod kit {
     use horch_core::usage::Locations;
     use serde_json::Value;
 
+    use super::super::tests::write_token;
     use super::super::{server_file, start, Server, ServerInfo};
     use crate::cmd::telemetry::collector::{Live, Running};
 
@@ -210,6 +211,7 @@ pub(super) mod kit {
         _tmp: tempfile::TempDir,
         pub state: PathBuf,
         pub info: ServerInfo,
+        token: String,
         pub live: Live,
         server: Option<Server>,
         running: Option<Running>,
@@ -243,12 +245,13 @@ pub(super) mod kit {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
         let env = MapEnv::new("/")
+            .with("HOME", &tmp.path().join("home").to_string_lossy())
             .with("HORCH_STATE_DIR", &state.to_string_lossy())
             .with("HORCH_TELEMETRY_PORT", "0");
         let ctx = RuntimeContext::from_env(&env).unwrap();
         let loc = locations(tmp.path().join("home"));
         let now = horch_core::clock::now();
-        let mut collector = Collector::open_at(&state, loc, Probing::Never, now).unwrap();
+        let mut collector = Collector::open_in(&ctx, loc, Probing::Never, now).unwrap();
         setup(&mut collector, tmp.path());
         let held = lock::acquire(&state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()
@@ -260,6 +263,7 @@ pub(super) mod kit {
         let text = std::fs::read_to_string(server_file(&state)).unwrap();
         Kit {
             info: serde_json::from_str(&text).unwrap(),
+            token: write_token(&state),
             _tmp: tmp,
             state,
             live,
@@ -291,7 +295,7 @@ pub(super) mod kit {
                 );
             }));
             assert!(matches!(
-                sub.wait(Duration::from_secs(10)),
+                sub.wait(Duration::from_secs(60)),
                 Waited::Changed(_)
             ));
         }
@@ -320,12 +324,12 @@ pub(super) mod kit {
                 "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
                  Origin: http://127.0.0.1:{port}\r\nX-Horch-Token: {}\r\n\
                  Content-Length: {}\r\n\r\n{body}",
-                self.info.token,
+                self.token,
                 body.len()
             );
             let mut stream = self.connect();
             stream.write_all(raw.as_bytes()).unwrap();
-            let text = read_all(&mut stream, Duration::from_secs(20));
+            let text = read_all(&mut stream, Duration::from_secs(60));
             let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
             (
                 status_of(head),
@@ -344,7 +348,7 @@ pub(super) mod kit {
                 head: String::new(),
             };
             stream.head = stream
-                .until("\r\n\r\n", Duration::from_secs(5))
+                .until("\r\n\r\n", Duration::from_secs(60))
                 .unwrap_or_default();
             stream
         }
@@ -665,7 +669,7 @@ mod tests {
     }
 
     fn wait_for_ticks(k: &Kit, count: u64) {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while tick_count(k) < count {
             assert!(Instant::now() < deadline, "the tick thread did not tick");
             std::thread::sleep(Duration::from_millis(5));

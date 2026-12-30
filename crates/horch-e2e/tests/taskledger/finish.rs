@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ fn assert_feature_pr(h: &Harness) {
     assert!(body.starts_with("## What changes\n\nA feature."), "{body}");
     let gh_calls = std::fs::read_to_string(h.root.join("gh/calls")).unwrap();
     assert!(
-        gh_calls.contains("--title Add the feature --body"),
+        gh_calls.contains("--title=Add the feature --body-file"),
         "{gh_calls}"
     );
 }
@@ -483,7 +483,15 @@ fn an_outer_git_dir_reaches_no_child_of_finish() {
 }
 
 fn pane_world(name: &str, check: &str, timeout: Option<&str>) -> (Harness, String) {
-    let mut h = finish_world(name);
+    pane_world_in(finish_world(name), "check", check, timeout)
+}
+
+fn pane_world_in(
+    mut h: Harness,
+    steps: &str,
+    check: &str,
+    timeout: Option<&str>,
+) -> (Harness, String) {
     h.set("HORCH_WORKSPACE_ID", "w1");
     let herdr = |args: &[&str]| {
         let mut cmd = std::process::Command::new(h.bin.join("herdr"));
@@ -504,7 +512,7 @@ fn pane_world(name: &str, check: &str, timeout: Option<&str>) -> (Harness, Strin
     let mailbox = h.state.join("herdr-orchestration-w1");
     std::fs::create_dir_all(&mailbox).unwrap();
     std::fs::write(mailbox.join("opus-1.id"), "w1:p1").unwrap();
-    ok(&h, &["ledger", "run", "new", "alpha", "--steps", "check"]);
+    ok(&h, &["ledger", "run", "new", "alpha", "--steps", steps]);
     let p = ticket(&h, "01-a", "# 01: Feature\n");
     let p = p.to_string_lossy();
     let mut add = vec![
@@ -543,11 +551,25 @@ fn pane_world(name: &str, check: &str, timeout: Option<&str>) -> (Harness, Strin
 }
 
 fn finish_in_pane(h: &Harness, w: &str) -> Output {
+    finish_in_pane_with(h, w, &[])
+}
+
+fn finish_in_pane_with(h: &Harness, w: &str, env: &[(&str, &str)]) -> Output {
     let mut cmd = h.horch(&["ledger", "finish"]);
     cmd.env("HORCH_WORKER_ID", w)
         .env("HERDR_PANE_ID", "w1:p1")
-        .env("HORCH_ROLE", "opus-1");
+        .env("HORCH_ROLE", "opus-1")
+        .envs(env.iter().copied());
     cmd.output().unwrap()
+}
+
+fn write_env_of(h: &Harness, bin: &str, args: &str, dump: &Path) -> PathBuf {
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\ncase \" $* \" in {args}) /usr/bin/env > {};; esac\nexec {bin} \"$@\"\n",
+        dump.display()
+    );
+    let name = dump.file_name().unwrap().to_string_lossy();
+    h.write_warmed(&name, script.as_bytes())
 }
 
 fn detached_pid(o: &Output) -> String {
@@ -591,6 +613,53 @@ fn a_detached_finish_returns_at_once_and_mails_the_result() {
     detached_pid(&o);
     let mail = wait_for("the finish mail", || finish_mail(&h));
     assert!(mail.contains("every finish step passed"), "{mail}");
+}
+
+#[test]
+fn a_detached_finish_pushes_without_the_proxy_of_its_codex_pane() {
+    let mut h = finish_world("tl-detach-proxy");
+    let (push_env, gh_env) = (h.root.join("push.env"), h.root.join("gh.env"));
+    let git = h.git_bin().unwrap().to_string_lossy().into_owned();
+    let git = write_env_of(&h, &git, "*\" push \"*", &push_env);
+    let gh = h.bin.join("gh").to_string_lossy().into_owned();
+    let gh = write_env_of(&h, &gh, "*", &gh_env);
+    h.set("HORCH_GIT_BIN", git.to_string_lossy());
+    h.set("HORCH_GH_BIN", gh.to_string_lossy());
+    let (h, w) = pane_world_in(h, "check,land,pr", "/usr/bin/true", None);
+    pr_note(&h, &w);
+
+    let proxy = [
+        ("CODEX_NETWORK_PROXY_ACTIVE", "1"),
+        ("HTTPS_PROXY", "http://127.0.0.1:9"),
+        ("https_proxy", "http://127.0.0.1:9"),
+        ("ALL_PROXY", "socks5h://127.0.0.1:9"),
+        (
+            "GIT_SSH_COMMAND",
+            "CODEX_PROXY_GIT_SSH_COMMAND=1 ssh -o ProxyCommand=false",
+        ),
+    ];
+    let o = finish_in_pane_with(&h, &w, &proxy);
+    detached_pid(&o);
+    let mail = wait_for("the finish mail", || finish_mail(&h));
+    assert!(mail.contains("every finish step passed"), "{mail}");
+
+    let remote = h.root.join("remote.git");
+    assert_eq!(
+        git_in(&h, &remote, &["show", "fleet/alpha:a.txt"]),
+        "a.txt",
+        "the work is on the remote"
+    );
+    for dump in [push_env, gh_env] {
+        let env = std::fs::read_to_string(&dump)
+            .unwrap_or_else(|e| panic!("{} was not written: {e}", dump.display()));
+        for (key, _) in proxy {
+            assert!(
+                !env.lines().any(|l| l.starts_with(&format!("{key}="))),
+                "{key} is in {}:\n{env}",
+                dump.display()
+            );
+        }
+    }
 }
 
 #[test]

@@ -6,8 +6,6 @@ use horch_core::vcs::git::{GitCli, GitClient};
 use horch_marketplace::git::GitRunner;
 use tempfile::TempDir;
 
-const GIT_DATE: &str = "2026-09-28T12:00:00+00:00";
-
 fn find_git() -> Option<PathBuf> {
     let found = std::env::var_os("PATH").and_then(|path| {
         std::env::split_paths(&path)
@@ -32,30 +30,14 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Option<Self> {
-        let bin = find_git()?;
+        find_git()?;
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let temp_root = std::env::temp_dir().canonicalize().unwrap();
         assert!(root.starts_with(&temp_root), "real git only on temp repos");
-        let config = root.join("gitconfig");
-        std::fs::write(&config, "").unwrap();
-        let config = config.to_str().unwrap().to_owned();
-        let pins = [
-            ("GIT_CONFIG_GLOBAL", config.as_str()),
-            ("GIT_CONFIG_NOSYSTEM", "1"),
-            ("GIT_AUTHOR_NAME", "Horch Fixture"),
-            ("GIT_AUTHOR_EMAIL", "fixture@horch.invalid"),
-            ("GIT_COMMITTER_NAME", "Horch Fixture"),
-            ("GIT_COMMITTER_EMAIL", "fixture@horch.invalid"),
-            ("GIT_AUTHOR_DATE", GIT_DATE),
-            ("GIT_COMMITTER_DATE", GIT_DATE),
-        ];
-        let mut runner = GitRunner::new(&bin);
-        let mut git = GitCli::new(bin);
-        for (k, v) in pins {
-            runner = runner.with_env(k, v);
-            git = git.with_env(k, v);
-        }
+        let bin = common::fixture_git::fixture_git(&root);
+        let runner = GitRunner::new(&bin);
+        let git = GitCli::new(bin);
         let repo = root.join("repo");
         std::fs::create_dir(&repo).unwrap();
         let f = Fixture {
@@ -98,7 +80,7 @@ fn git_rev_parse_and_toplevel() {
 #[test]
 fn git_env_cannot_reach_another_repository() {
     let Some(bin) = find_git() else { return };
-    common::assert_decoy_untouched(&bin, "vcs::git_env_decoy_child");
+    common::child::assert_decoy_untouched(&bin, "vcs::git_env_decoy_child");
 }
 
 #[test]

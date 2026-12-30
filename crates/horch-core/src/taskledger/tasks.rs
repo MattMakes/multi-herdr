@@ -1,6 +1,9 @@
 mod board;
+mod cancel;
 mod change;
 mod claim;
+mod expand;
+mod gate;
 mod plan;
 
 use std::collections::BTreeMap;
@@ -9,6 +12,8 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
+use super::contention::grouping::WorktreeOverride;
+use super::map;
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, Origin, ProgressSource, ReviewMode, SkillStepReport,
     SkillStepStatus, TaskKind, TaskStatus, WorkKind, WorktreeMode, MAX_TASK_SKILLS,
@@ -20,7 +25,9 @@ use super::util::{self, About};
 use super::workers;
 use crate::skill_graph::Category;
 
+pub(crate) use board::waits_on;
 pub use board::{startable, waits, Wait};
+pub use cancel::{remove_empty_worktrees, CancelledWorktree, EmptyWorktreeRemoval};
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
     requeue_by_operator, set_check, Requeue,
@@ -29,6 +36,7 @@ pub use claim::{
     claim, handoff, reserve_for_group, reserve_for_worktree, skills_to_claim, ClaimOutcome,
     Claimed, PriorAttempt,
 };
+pub use gate::{GateAnswer, GateSpec};
 pub use plan::{plan_workers, spawn_refusal, PersonaPlan};
 
 pub const ONE_OFF_TICKET: &str = "(one-off: no ticket file)";
@@ -91,6 +99,22 @@ impl Task {
         self.kind == TaskKind::Review.as_str()
     }
 
+    pub fn asks_for_review(&self) -> bool {
+        let no_review = ReviewMode::NoReview.as_str();
+        self.review_mode
+            .as_deref()
+            .is_some_and(|mode| mode != no_review)
+    }
+
+    pub fn is_error_report(&self) -> bool {
+        self.kind == TaskKind::Work.as_str() && self.parent_task_id.is_some()
+    }
+
+    pub(crate) fn lands_with(&self, other: &Task) -> bool {
+        self.task_id == other.task_id
+            || (self.worktree_group.is_some() && self.worktree_group == other.worktree_group)
+    }
+
     pub fn uses_worktree(&self) -> bool {
         self.worktree_mode != WorktreeMode::Shared.as_str()
     }
@@ -107,6 +131,13 @@ impl Task {
         self.is_no_change_one_off()
             || self.is_solo_brief_without_check()
             || (self.check_none && self.work_kind.as_deref() == Some(WorkKind::Report.as_str()))
+            || self.declares_no_worktree()
+    }
+
+    pub fn declares_no_worktree(&self) -> bool {
+        let ticket = self.ticket_snapshot.as_deref().unwrap_or_default();
+        self.work_kind.as_deref() == Some(WorkKind::Report.as_str())
+            && map::ticket_facts(ticket).worktree_override == Some(WorktreeOverride::NoWorktree)
     }
 
     fn is_solo_brief_without_check(&self) -> bool {
@@ -137,7 +168,7 @@ impl Task {
                 .is_some_and(|r| r.starts_with(HeldReason::OPERATOR_PREFIX))
     }
 
-    fn is_held_for_failed_attempts(&self) -> bool {
+    pub fn is_held_for_failed_attempts(&self) -> bool {
         self.status == TaskStatus::Queued.as_str()
             && self.held_reason.is_some()
             && !self.is_parked()
@@ -228,13 +259,18 @@ pub struct NewTask {
     pub check_none: bool,
     pub skills: Vec<String>,
     pub category: Option<Category>,
-    pub gate: Option<String>,
+    pub gate: Option<GateSpec>,
     pub supersedes_task_id: Option<String>,
     pub breaks_down: Vec<String>,
     pub worktree_group: Option<String>,
 }
 
 impl NewTask {
+    pub fn asks_for_review(&self) -> bool {
+        self.review_mode
+            .is_some_and(|mode| mode != ReviewMode::NoReview)
+    }
+
     pub fn work(title: &str, task_file: &str, primary: &str) -> NewTask {
         NewTask {
             title: title.to_string(),
@@ -375,13 +411,21 @@ pub fn blockers(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
 
 pub fn dependents(conn: &Connection, task_id: &str) -> Result<Vec<Task>> {
     let mut stmt = conn.prepare(&format!(
-        "WITH RECURSIVE down(id) AS (
-            SELECT task_id FROM task_deps WHERE blocked_by = ?1
-            UNION SELECT d.task_id FROM task_deps d JOIN down ON d.blocked_by = down.id)
+        "WITH RECURSIVE waits(task_id, blocked_by) AS (
+            SELECT d.task_id, d.blocked_by FROM task_deps d
+            JOIN tasks waiting ON waiting.task_id = d.task_id
+            JOIN tasks blocker ON blocker.task_id = d.blocked_by
+            WHERE NOT (waiting.attempts > 0 AND blocker.status = {cancelled}
+                AND blocker.kind = {work} AND blocker.parent_task_id IS NOT NULL)),
+         down(id) AS (
+            SELECT task_id FROM waits WHERE blocked_by = ?1
+            UNION SELECT w.task_id FROM waits w JOIN down ON w.blocked_by = down.id)
          SELECT t.* FROM {tasks} t JOIN down ON t.task_id = down.id
          WHERE t.status NOT IN ({ended}) ORDER BY t.seq",
         tasks = task_rows(),
-        ended = sql_words::list(sql_words::TASKS_ENDED)
+        ended = sql_words::list(sql_words::TASKS_ENDED),
+        cancelled = sql_words::word(TaskStatus::Cancelled),
+        work = sql_words::word(TaskKind::Work)
     ))?;
     let rows = stmt
         .query_map([task_id], Task::from_row)?
@@ -429,10 +473,7 @@ pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<
         .collect::<Result<_>>()?;
     let id = insert(conn, run, new)?;
     for b in &blockers {
-        conn.execute(
-            "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
-            params![id, b.task_id],
-        )?;
+        gate::wait_for(conn, &id, &b.task_id)?;
     }
     let task = get(conn, &id)?;
     util::event(
@@ -518,10 +559,7 @@ fn insert_in_order(
                 Some(&j) => ids[j].clone().expect("blockers insert first"),
                 None => resolve(conn, &run.run_id, b)?.task_id,
             };
-            conn.execute(
-                "INSERT INTO task_deps (task_id, blocked_by) VALUES (?1, ?2)",
-                params![id, blocker],
-            )?;
+            gate::wait_for(conn, &id, &blocker)?;
         }
         ids[i] = Some(id);
     }
@@ -610,9 +648,9 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             primary_persona, fallback_persona, claimable_by, phase, parallel, priority, wave,
             worktree_mode, land_check, kind, parent_task_id, status, origin, created_at, updated_at,
             work_kind, review_mode, ticket_snapshot, ticket_sha, check_none, skills, category,
-            held_reason, supersedes_task_id, worktree_group)
+            supersedes_task_id, worktree_group)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
-            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+            ?18, ?19, ?20, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29)",
         params![
             id,
             run.run_id,
@@ -641,13 +679,13 @@ fn insert(conn: &Connection, run: &Run, new: &NewTask) -> Result<String> {
             new.check_none as i64,
             util::json_list(&new.skills),
             new.category.map(Category::as_str),
-            new.gate
-                .as_deref()
-                .map(|q| format!("{}{q}", HeldReason::GATE_PREFIX)),
             superseded.map(|t| t.task_id),
             new.worktree_group,
         ],
     )?;
+    if let Some(gate) = &new.gate {
+        gate::record(conn, &id, gate)?;
+    }
     for (paths, mode) in [
         (&new.own, FileMode::Own),
         (&new.no_touch, FileMode::DoNotTouch),

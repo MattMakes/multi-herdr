@@ -1,0 +1,74 @@
+{
+  "id": "characterization-tests",
+  "name": "Characterization tests",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:c9acf93f347ad0f7a9a8f76b5aee78ce83c2ea1c540e16dbdf47c2c4fb6c7e91",
+  "steps": [
+    {
+      "id": "probe_wrong_value",
+      "description": "Runs a new test that asserts a value known to be wrong, to make the code show its present behavior",
+      "required": true,
+      "detector": {
+        "description": "A test run that fails at an assertion whose expected value is an obvious placeholder, and whose output shows the actual value the unchanged code produces"
+      }
+    },
+    {
+      "id": "record_actual_values",
+      "description": "Copies the actual values from the failures or recorded files into tests named for the facts they record, and runs them to see them pass",
+      "required": true,
+      "detector": {
+        "description": "A passing test run after the test files were edited so that the expected values match what an earlier failure or recorded file showed, with test names that state the recorded behavior",
+        "after_step": "probe_wrong_value"
+      }
+    },
+    {
+      "id": "mark_suspicious",
+      "description": "For behavior that looks like a bug, keeps the actual value in an unskipped test with a suspicious_ name and leaves the production code unfixed",
+      "required": false,
+      "detector": {
+        "description": "A test written or renamed with the suspicious_ prefix that asserts the present, odd-looking output and is not skipped or ignored"
+      }
+    },
+    {
+      "id": "deliberate_break",
+      "description": "Breaks each change point of the planned change on purpose and runs the tests to confirm that they catch it",
+      "required": true,
+      "detector": {
+        "description": "A test run, made after a temporary behavior-changing edit to production code at a change point, in which a characterization test fails at an assertion about that behavior, not by a crash or timeout",
+        "after_step": "record_actual_values"
+      }
+    },
+    {
+      "id": "review_diff",
+      "description": "Reads the full diff before committing, to check that every temporary fault is removed and that only test code and test data are in the characterization commit",
+      "required": true,
+      "detector": {
+        "description": "A look at the full set of changes, made after the deliberate breaks, that shows the changed files and their content",
+        "after_step": "deliberate_break"
+      }
+    },
+    {
+      "id": "commit_tests",
+      "description": "Commits the characterization tests with test code and test data only, keeping any production seam edits in separate commits",
+      "required": true,
+      "detector": {
+        "description": "A commit that holds only test files, golden files or test modules inside source files, with no temporary fault or behavior change in production code",
+        "after_step": "review_diff"
+      }
+    },
+    {
+      "id": "coverage_table",
+      "description": "Reports a coverage table with a row for each use case and ranked effect or change point, giving the test that pins it or the reason it has none",
+      "required": true,
+      "detector": {
+        "description": "A message, report or pull request body with a table listing each use case or effect, its test, level, break check and status, including reasons for anything not pinned",
+        "after_step": "deliberate_break"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

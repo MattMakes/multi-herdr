@@ -1,0 +1,75 @@
+{
+  "id": "video-plates-compliance",
+  "name": "Video plates: exact frames, checked and described",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:8b27595d51b68a71aa64214d8a41a59068768cde4e60a230f52b5cfd0583f0f3",
+  "steps": [
+    {
+      "id": "render_lossless",
+      "description": "Render the planned count of frames to a lossless intermediate first",
+      "required": true,
+      "detector": {
+        "description": "A run of renderer/orbit.py that writes round(duration_sec times fps) frames as a PNG sequence, or a lossless FFV1 file"
+      }
+    },
+    {
+      "id": "encode_plate",
+      "description": "Encode the delivery plate once with a constant frame rate, yuv420p, BT.709 limited-range tags and no audio",
+      "required": true,
+      "detector": {
+        "description": "An ffmpeg run that writes plates/s03-orbit.mp4 from the intermediate with a constant frame rate, yuv420p, bt709 color tags and no audio",
+        "after_step": "render_lossless"
+      }
+    },
+    {
+      "id": "count_frames",
+      "description": "Count the decoded frames of the plate and read its rate and color tags",
+      "required": true,
+      "detector": {
+        "description": "An ffprobe run with frame counting on plates/s03-orbit.mp4 that shows the frame count and the frame rate",
+        "after_step": "encode_plate"
+      }
+    },
+    {
+      "id": "freeze_black_checks",
+      "description": "Check the plate for unplanned frozen or black frames",
+      "required": true,
+      "detector": {
+        "description": "An ffmpeg run with freezedetect or blackdetect, or a comparison of frame hashes, on the plate",
+        "after_step": "encode_plate"
+      }
+    },
+    {
+      "id": "determinism_probe",
+      "description": "Render the first, a middle and the last frame again from a cold start and compare them with the first render",
+      "required": true,
+      "detector": {
+        "description": "A second run of the renderer for a few frames into another place, compared with the first render by ssim or by hashes",
+        "after_step": "render_lossless"
+      }
+    },
+    {
+      "id": "write_sidecar",
+      "description": "Write the sidecar beside the plate with the measured rate and count and the moments that sound must hit",
+      "required": true,
+      "detector": {
+        "description": "A plates/s03-orbit.json file with clip, fps, frame_count, seed, build, key_actions_sec with the moment at frame 30 in seconds, pixel_facts, max_frozen_sec, render_scale and timers_forced",
+        "after_step": "encode_plate"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Report the plate path, the tool and version, the frame count and rate from ffprobe and the result of each check",
+      "required": true,
+      "detector": {
+        "description": "A final message or a horch tell or done that gives the plate path, the renderer or tool version, the frame count and rate, and 1 result for each check",
+        "after_step": "count_frames"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

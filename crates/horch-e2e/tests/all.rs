@@ -1,11 +1,17 @@
 #[path = "agy_model_check.rs"]
 mod agy_model_check;
+#[path = "base_hooks.rs"]
+mod base_hooks;
 #[path = "brief.rs"]
 mod brief;
 #[path = "broker_client.rs"]
 mod broker_client;
 #[path = "channel.rs"]
 mod channel;
+#[path = "claude_project_settings.rs"]
+mod claude_project_settings;
+#[path = "codex_hook_trust.rs"]
+mod codex_hook_trust;
 #[path = "ddd_fleet_gate1.rs"]
 mod ddd_fleet_gate1;
 #[path = "doctor_extras_reviewer.rs"]
@@ -38,8 +44,14 @@ mod heartbeat_watch;
 mod i308_fleet_steward;
 #[path = "i308_triage.rs"]
 mod i308_triage;
+#[path = "ledger_done_reports.rs"]
+mod ledger_done_reports;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "support/linux_sandbox.rs"]
+mod linux_sandbox;
+#[path = "long_launch_command.rs"]
+mod long_launch_command;
 #[path = "mail.rs"]
 mod mail;
 #[path = "mail_courier.rs"]
@@ -54,8 +66,12 @@ mod messaging;
 mod model_family;
 #[path = "orchestrator_restart.rs"]
 mod orchestrator_restart;
+#[path = "pane_commands.rs"]
+mod pane_commands;
 #[path = "pane_host_contract.rs"]
 mod pane_host_contract;
+#[path = "project_files_other_harnesses.rs"]
+mod project_files_other_harnesses;
 #[path = "quota.rs"]
 mod quota;
 #[path = "relay_first_delivery.rs"]
@@ -72,6 +88,10 @@ mod routing_provenance;
 mod run_board_api;
 #[path = "run_facts_e2e.rs"]
 mod run_facts_e2e;
+#[path = "sandboxed_finish.rs"]
+mod sandboxed_finish;
+#[path = "sandboxed_pane.rs"]
+mod sandboxed_pane;
 #[path = "sandboxed_worktree.rs"]
 mod sandboxed_worktree;
 #[path = "scenario.rs"]
@@ -98,7 +118,7 @@ mod telemetry_sigterm;
 mod telemetry_skill_graph_prop;
 #[path = "telemetry_start_handshake.rs"]
 mod telemetry_start_handshake;
-#[path = "telemetry_ui_api.rs"]
+#[path = "telemetry_ui_api/mod.rs"]
 mod telemetry_ui_api;
 #[path = "telemetry_ui_invocations.rs"]
 mod telemetry_ui_invocations;
@@ -149,7 +169,8 @@ fn folder_list_names(tests: &std::path::Path, file: &str) -> bool {
     };
     let list = std::fs::read_to_string(tests.join(folder).join("mod.rs")).unwrap_or_default();
     let line = format!("mod {};", module.trim_end_matches(".rs"));
-    list.lines().any(|l| l == line)
+    list.lines()
+        .any(|l| l.trim_start_matches("pub(crate) ") == line)
 }
 
 #[test]

@@ -10,7 +10,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from base import IntakeTestCase
+from base import HANG_LIMIT, IntakeTestCase
 
 import fixtures
 from intakelib import acquire
@@ -167,7 +167,7 @@ class GitHubCloneTest(AcquireCase):
         server = socket.socket()
         server.bind(("127.0.0.1", 0))
         server.listen(1)
-        server.settimeout(30)
+        server.settimeout(HANG_LIMIT)
         self.addCleanup(server.close)
         requests: list[bytes] = []
 

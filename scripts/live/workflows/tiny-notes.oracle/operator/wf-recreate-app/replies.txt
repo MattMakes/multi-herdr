@@ -1,0 +1,1 @@
+01=yes. I own tiny-notes. Rebuild all of its API and its page in Python 3.11 with the standard library only. Put the new program in the folder rebuild/ of this repository. It starts with sh rebuild/scripts/start.sh, and it reads PORT and DATA_FILE as README.md describes.

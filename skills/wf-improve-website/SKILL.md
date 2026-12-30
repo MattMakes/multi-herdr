@@ -17,13 +17,14 @@ from, and never runs a package manager.
 
 Use the workflow when the improvement should run as tickets for several
 workers, not as 1 guided session. It needs the repository of the site, the
-answers to the intake questions in `references/workflow.md`, and the
-analytics or conversion goals that phase 01 asks for at its operator
-gate. `horch workflow plan wf-improve-website` prints the intake
-questions and the phases. `horch workflow plan wf-improve-website --out
-<dir>` writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`.
-Each phase ticket names its own teammate, skills, check and gate, as
-`references/workflow.md` defines them.
+answers to the intake questions, and the visitor evidence that phase 01
+asks for at its operator gate. `horch workflow show wf-improve-website`
+prints the intake questions, the phases and the gates. `horch workflow plan
+wf-improve-website --answer '<question>=<text>' --request @<file> --out <dir>`,
+with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase
+for `horch ledger add-map`. The file holds the request of the user, word for
+word. Each phase ticket names its own teammate, skills and check, and a gate
+when the phase has one.
 
 ## Who answers the questions
 
@@ -56,7 +57,14 @@ Stage states used in the tracker (full rules in `references/documents.md`):
 
 ## 2. Intake (first run only)
 
-Ask these, in one message:
+The intake is 1 message, and it comes before any finding, plan or edit,
+because each stage builds on these answers. Look for an answer to each
+question in the request and in the project files. Then send the user all 7
+questions in this order. Below a question that has an answer, state the
+answer and where you found it, so that the user can correct it. Send the
+message also when all 7 have an answer, and ask the user to confirm. End your
+turn and wait for the reply. When the user wants a light process, show the
+plan and the first draft together after the reply. The intake stays.
 
 1. Which page or flow is in scope, and what one action must it get?
 2. What is wrong as you see it? Share any numbers you have.
@@ -223,5 +231,3 @@ there is none yet. Do not load or call another skill for it.
 - `references/documents.md`: the tracker format, the document skeletons
   and which stage owns which section.
 - `references/scenarios.md`: worked examples of expected behavior.
-- `references/workflow.md`: the intake, phases and phase briefs of the
-  fleet workflow.

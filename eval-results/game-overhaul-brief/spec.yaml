@@ -1,0 +1,72 @@
+{
+  "id": "game-overhaul-brief",
+  "name": "Game overhaul brief",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:13ca2f5e17a51bd6370aa19224282ab6a8dc615e1411be39baf9b8fe363f320c",
+  "steps": [
+    {
+      "id": "check_workflow",
+      "description": "Looks up the available workflows before following the skill, unless the run already has one",
+      "required": true,
+      "detector": {
+        "description": "A lookup of the workflow list, showing whether a game overhaul workflow exists"
+      }
+    },
+    {
+      "id": "read_repo_state",
+      "description": "Reads the uncommitted changes and recent commit history of the game",
+      "required": true,
+      "detector": {
+        "description": "A look at the game repository that shows its working tree status and recent commits",
+        "after_step": "check_workflow"
+      }
+    },
+    {
+      "id": "check_unfinished",
+      "description": "Lists the unfinished ledger items so each can be reopened, dismissed or put in the brief",
+      "required": true,
+      "detector": {
+        "description": "A query of the ledger for unfinished work from earlier runs"
+      }
+    },
+    {
+      "id": "ask_questions",
+      "description": "Asks the operator, in 1 message, only the scope questions the request did not answer (what changes and stays, what the player gets, the limits), each with its default",
+      "required": false,
+      "detector": {
+        "description": "A single message to the operator with at most 3 questions on change and keep, player result and limits, each with a default, and none about the kind of fun"
+      }
+    },
+    {
+      "id": "record_assumptions",
+      "description": "Records each default used for an unanswered question and carries on with the run",
+      "required": false,
+      "detector": {
+        "description": "A write to decisions.md in the run's plan folder that marks each defaulted answer as \"assumed, not confirmed\""
+      }
+    },
+    {
+      "id": "write_brief",
+      "description": "Writes the brief from the template into the run's plan folder with every slot filled",
+      "required": true,
+      "detector": {
+        "description": "A write of brief.md under ai_docs/plans/<run-slug>/ that follows the template sections (Game, Operator request, Goal, Look and sound, Limits, Fixed rules, Outputs, Assumptions), has no unfilled slot, keeps the operator's request word for word, and gives the build and start command or \"not found\"",
+        "after_step": "check_unfinished"
+      }
+    },
+    {
+      "id": "queue_reviews",
+      "description": "Starts the 3 stage 1 reviews together: gameplay, gaps and placeholders, and kind of fun with similar games",
+      "required": true,
+      "detector": {
+        "description": "Workers started for all 3 reviews without waiting between them, with the seats the skill names (replaced for a non-Godot game), each given the absolute brief path and its output file review/gameplay.md, review/gaps.md or review/fun.md",
+        "after_step": "write_brief"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -11,8 +11,8 @@ that the capture does not hold.
 Run it from the video project folder:
 
 ```sh
-node "<skill-dir>/scripts/materials.mjs" . <url>
-node "<skill-dir>/scripts/materials.mjs" . <url> --allow-network
+node "<skill-dir>/scripts/materials.mjs" . '<url>'
+node "<skill-dir>/scripts/materials.mjs" . '<url>' --allow-network
 node "<skill-dir>/scripts/materials.mjs" --check .
 ```
 

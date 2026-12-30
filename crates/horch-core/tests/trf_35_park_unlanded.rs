@@ -20,7 +20,7 @@ fn parked_world() -> (World, Run, String, PathBuf) {
         panic!("T-1 is not claimed");
     };
     assert_eq!(c.task.short(), "T-1");
-    let wt = finish::worktree_new(&mut w.store, &w.git, &worker, "feat").unwrap();
+    let wt = finish::worktree_new_in(&mut w.store, &w.git, &worker, "feat", None).unwrap();
     let path = PathBuf::from(&wt.path);
     commit(&path, "f.txt", "work\n");
     (w, run, worker, path)
@@ -326,6 +326,6 @@ fn fu_a04_status_keeps_queued_names_the_hold_and_the_run_does_not_close() {
         Some("held by the operator: wait. Release it with horch ledger requeue T-1 \"<reason>\"")
     );
     assert!(!report.complete);
-    let err = runs::close_run(w.store.conn(), &w.git, &run, None).unwrap_err();
+    let err = runs::close_run(w.store.conn(), &run, None).unwrap_err();
     assert!(err.to_string().contains("T-1"), "{err}");
 }

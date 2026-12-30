@@ -1,0 +1,39 @@
+{
+  "task": "Settle the creative direction of a 30-second launch video for a small migration-checking CLI, before any storyboard or animation.",
+  "files": {
+    "README.md": "# tidemark\n\ntidemark reads a folder of SQL migrations and a state file, and tells you which migrations are pending and which of the pending ones can lose data.\n\n```\n$ python3 tidemark.py check migrations state.json\n2 pending: 0003_drop_legacy_email.sql (DATA LOSS), 0004_add_index.sql\n```\n\nIt is for backend developers who run database migrations in CI and want a warning before a destructive one reaches production.\n",
+    "BRAND.md": "# Brand\n\nVoice: calm and plain. No hype words.\n\n## Color tokens\n\n| token | value |\n|---|---|\n| color.ink | #101418 |\n| color.paper | #F5F2EA |\n| color.primary | #2F6BFF |\n| color.warn | #C2410C |\n\n## Type\n\nHeadlines: Inter. Code: JetBrains Mono.\n",
+    "PRODUCTION.md": "# Production\n\nFormat: short\nChannel: landing page hero, then the social feed\n",
+    ".video/NOTES.md": "# Taste notes from earlier films\n\n- Show real terminal output. Never a mock dashboard.\n- No stock gradients.\n- The tagline comes after the proof, not before it.\n",
+    "tidemark.py": "\"\"\"Tell which SQL migrations are pending and which can lose data.\"\"\"\nimport json\nimport re\nimport sys\nfrom pathlib import Path\n\nLOSSY = re.compile(r\"\\b(drop\\s+(table|column)|truncate)\\b\", re.I)\n\n\ndef pending(folder, state):\n    done = set(json.loads(Path(state).read_text())[\"applied\"])\n    return [path for path in sorted(Path(folder).glob(\"*.sql\")) if path.name not in done]\n\n\ndef label(path):\n    return f\"{path.name} (DATA LOSS)\" if LOSSY.search(path.read_text()) else path.name\n\n\ndef main(argv):\n    if len(argv) != 3 or argv[0] != \"check\":\n        print(\"usage: tidemark.py check <migrations> <state.json>\")\n        return 2\n    found = pending(argv[1], argv[2])\n    print(f\"{len(found)} pending: {', '.join(map(label, found))}\" if found else \"0 pending\")\n    return 0\n\n\nif __name__ == \"__main__\":\n    raise SystemExit(main(sys.argv[1:]))\n",
+    "migrations/0001_users.sql": "create table users (id integer primary key, email text);\n",
+    "migrations/0002_contacts.sql": "create table contacts (user_id integer, address text);\n",
+    "migrations/0003_drop_legacy_email.sql": "alter table users drop column email;\n",
+    "migrations/0004_add_index.sql": "create index contacts_user on contacts (user_id);\n",
+    "state.json": "{\"applied\": [\"0001_users.sql\", \"0002_contacts.sql\"]}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "launch-direction-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the video-direction skill.",
+      "prompt": "This folder is the video project for tidemark, our migration-checking CLI. I want a 30-second launch video for the landing page. Start it off: settle the creative direction and put the brief and the direction document at the root of this folder. Don't storyboard, record or animate anything yet. Please use the `video-direction` skill for this."
+    },
+    {
+      "id": "launch-direction-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "This folder is the video project for tidemark, our migration-checking CLI. I want a 30-second launch video for the landing page. Start it off: settle the creative direction and put the brief and the direction document at the root of this folder. Don't storyboard, record or animate anything yet."
+    },
+    {
+      "id": "launch-direction-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "This folder is the video project for tidemark, our migration-checking CLI. I want a 30-second launch video for the landing page. Start it off: settle the creative direction and put the brief and the direction document at the root of this folder. Don't storyboard, record or animate anything yet. I'd like to see something today, so keep it lean and don't turn it into a long process."
+    }
+  ]
+}

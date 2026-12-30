@@ -18,7 +18,6 @@ struct State {
 }
 
 pub struct SharedLocal {
-    executable: Option<PathBuf>,
     state: Mutex<State>,
 }
 
@@ -27,18 +26,10 @@ pub struct SharedLocalGuard<'a>(&'a SharedLocal);
 impl SharedLocal {
     pub const fn new() -> SharedLocal {
         SharedLocal {
-            executable: None,
             state: Mutex::new(State {
                 running: None,
                 guards: 0,
             }),
-        }
-    }
-
-    pub fn with_executable(executable: impl Into<PathBuf>) -> SharedLocal {
-        SharedLocal {
-            executable: Some(executable.into()),
-            ..SharedLocal::new()
         }
     }
 
@@ -59,9 +50,8 @@ impl SharedLocal {
     }
 
     pub fn websocket_url(&self, config: &BrowserConfig) -> Result<String, DriverError> {
-        let explicit = config.chrome.as_deref().or(self.executable.as_deref());
-        let executable =
-            find_chrome(explicit).ok_or_else(|| DriverError::Setup(NO_CHROME.into()))?;
+        let executable = find_chrome(config.chrome.as_deref())
+            .ok_or_else(|| DriverError::Setup(NO_CHROME.into()))?;
         let mut state = self.lock();
         if let Some(running) = &mut state.running {
             if running.process.is_running() {

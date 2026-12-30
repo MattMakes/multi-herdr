@@ -23,7 +23,7 @@ Never change data shape and the code that reads it in one step. Split the change
 
 1. **Expand.** Add the new shape beside the old one: a new nullable column, a new table, a new index (built online), a new enum value. Old code ignores it.
 2. **Dual write.** Deploy code that writes both the old and the new shape. Reads still use the old one.
-3. **Backfill.** Copy existing rows into the new shape in batches (see below). Verify.
+3. **Backfill.** Copy existing rows into the new shape in batches (see below). An old writer changes only the old shape, so start the last full pass, from the first key, after the last old writer has stopped: every host, job and open transaction. Verify.
 4. **Switch reads.** Deploy code that reads the new shape. Keep writing both, so a rollback of this deploy is safe.
 5. **Stop old writes.** Deploy code that writes only the new shape.
 6. **Contract.** After a full release cycle with no reads of the old shape, drop it in its own migration.
@@ -45,17 +45,17 @@ Small changes can merge steps, but only when you can show that old and new code 
    - Do not change a column type in place on a large table. Add a new column and migrate.
    - Set a lock timeout for the migration session, so a blocked DDL fails fast instead of queueing all traffic behind it.
    - SQLite's `ALTER TABLE` can only rename a table or column, add a column and drop a column. For any other change (a type, a constraint, a default), follow SQLite's documented 12-step table rebuild, inside a transaction, with foreign keys handled.
-   Check: each statement has a note on what it locks and for how long.
+   Check: a comment above each statement in the migration file says what it locks, for how long, and which lock timeout applies.
 
-5. **Write the backfill as a batched, resumable job.** Not as one `UPDATE` over the whole table.
+5. **Handle the rows that do not fit.** Real data has nulls, duplicates, bad encodings, orphans and values outside the new type. Before you write the backfill, run a query on the existing data, or on the sample that the repo has, that counts each kind. Reading the file is not enough. Decide for each case: convert, default, quarantine to a side table, or stop and ask. Write the decision down. Send a `QUESTION:` to the orchestrator for a case where the choice loses or changes user data.
+
+6. **Write the backfill as a batched, resumable job.** Not as one `UPDATE` over the whole table, also when the table is small or triggers keep new rows in step: 1 statement holds its lock until its last row.
    - Process rows in key order, in batches small enough to finish in well under a second each (start with about 1,000 rows and measure).
-   - Commit each batch. Record progress (the last key done) so that a restart continues.
-   - Make it idempotent: running it twice gives the same result. Only touch rows that still need it (`WHERE new_col IS NULL`).
+   - Commit each batch. Save the last key done in a small table or a file, so that a restart continues from it. A variable in memory is lost. Give the job an option to start from the first key again, for the last full pass.
+   - Make it idempotent: running it twice gives the same result. When the 2 shapes differ, the old shape wins until the first deploy that writes only the new shape. From the start of that deploy the new shape wins, and the backfill never runs again. So write the converted old value into each row where the 2 differ, with a null-safe comparison (`IS DISTINCT FROM` on PostgreSQL, `NOT (a <=> b)` on MySQL, `IS NOT` on SQLite). Compare and write in 1 statement, so that a concurrent write is not overwritten. A filter that skips filled rows (`WHERE new_col IS NULL`) keeps a stale value: new code wrote both shapes, then old code wrote only the old one.
    - Throttle between batches, and stop when replica lag or error rate rises, if the repo has a way to see them.
-   - Keep it out of the schema migration when it is large, so a slow backfill does not block deploys. Run it as a job or a script with a dry-run mode that prints the count it would change.
+   - Keep it out of the schema migration, so a slow backfill does not block deploys. Run it as a job or a script with a dry-run mode that prints the count it would change.
    Check: the dry run prints the row count, and a second real run changes 0 rows.
-
-6. **Handle the rows that do not fit.** Real data has nulls, duplicates, bad encodings, orphans and values outside the new type. Query for them before you write the backfill. Decide for each case: convert, default, quarantine to a side table, or stop and ask. Write the decision down. Send a `QUESTION:` to the orchestrator for a case where the choice loses or changes user data.
 
 7. **Plan the rollback.** For each step, write what rolling back means:
    - Expand steps roll back by deploying the previous code; the extra column or table stays and is harmless.
@@ -64,11 +64,18 @@ Small changes can merge steps, but only when you can show that old and new code 
    - A destructive step (drop, truncate, irreversible transform) needs a backup or export that has been checked to restore, and goes last.
    Check: there is no point in the order where a rollback loses data written by users.
 
-8. **Test against realistic data.** Run the migrations up from the current schema on a database with representative rows, including the bad rows from step 6. Run the test suite with the old code against the expanded schema, and the new code against it. Run `down` where the tool supports it, then `up` again. Where the repo has migration tests, add one. Use `tdd` for behaviour changes in the code.
+8. **Test against realistic data.** Run the migrations up from the current schema on a database with representative rows, including the bad rows from step 5. Run the test suite with the old code against the expanded schema, and the new code against it. Run `down` where the tool supports it, then `up` again. Where the repo has migration tests, add one. Use `tdd` for behaviour changes in the code.
 
-9. **Verify the result.** After the backfill, compare: row counts, a checksum or a sample of old against new values, the count of rows still unconverted (it should be 0), and the constraint validation. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
+9. **Verify the result.** After the last backfill pass and before the switch of reads, compare: row counts, the old and the new value of every row with the null-safe comparison of step 6 (0 rows may differ), and the constraint validation. Between 2 stores, compare a checksum of all rows per key range. A sample is not a proof. When a full compare is too slow, run it range by range, on a replica or a restored copy taken after that pass, and do not switch reads until every range is compared. Write the queries into the PR or the runbook so that whoever runs the migration in production can repeat them.
 
-10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. In `DONE:` give the steps and which deploy each belongs to, the lock notes, the backfill command and its dry-run output, the verification queries, and the rollback path. If a step must wait for a release cycle (the contract step), say so; do not do it in the same change.
+10. **Report.** First go through the review checklist below. Fix each unticked item, or name it with its reason in the report. Then write the final message (`DONE:` in a fleet) with these 7 headings, 1 or 2 lines under each when the reader wants it short. A runbook file does not replace them.
+    - Steps: numbered, each with its deploy, why it is safe with the previous code running, and how to roll it back. Name a step that waits for a release cycle (the contract step), and do not do it in the same change.
+    - Locks: what each statement locks and for how long.
+    - Sizes: the row count of each table and its source.
+    - Readers and writers: the path of each one, also of those you did not change.
+    - Bad rows: each kind, its count and the decision.
+    - Backfill: the command and its dry-run output.
+    - Verification: the queries and their result.
 
 ## Non-database data
 

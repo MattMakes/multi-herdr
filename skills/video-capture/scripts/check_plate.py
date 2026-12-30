@@ -223,8 +223,35 @@ def metadata_failures(path, info, zoom_plan):
     return failures + zoom_plan_failures(path, sidecar, zoom_plan)
 
 
+def caption_min_sec(text):
+    return 1 + 0.4 * len(text.split())
+
+
+def zoomed_spans(telemetry):
+    keys = telemetry.get("zoom_keyframes", [])
+    ends = keys[1:] + [{"t_sec": telemetry.get("duration_sec", 0), "scale": 1.0}]
+    return [(a["t_sec"], b["t_sec"]) for a, b in zip(keys, ends) if max(a["scale"], b["scale"]) > 1]
+
+
+def readable_sec(caption, zoomed):
+    start, end = caption["t_sec"], caption["end_sec"]
+    return end - start - sum(max(0, min(end, b) - max(start, a)) for a, b in zoomed)
+
+
+def caption_check(caption, zoomed, fps):
+    shown, need = readable_sec(caption, zoomed), caption_min_sec(caption["text"])
+    return (shown + 1 / fps >= need, f'G8 caption "{caption["text"]}" is readable for {shown:.4g} s, needs {need:.4g} s')
+
+
+def caption_checks(sid, path, fps):
+    telemetry = telemetry_for(sid, path) or {}
+    zoomed = zoomed_spans(telemetry)
+    return [caption_check(caption, zoomed, fps) for caption in telemetry.get("captions", [])]
+
+
 def plate_failures(path, scene, meta, info, frozen, zoom_plan):
-    return (failed_checks(stream_checks(info, meta, scene, path) + picture_checks(path, frozen))
+    return (failed_checks(stream_checks(info, meta, scene, path) + picture_checks(path, frozen)
+                          + caption_checks(scene["id"], path, meta["fps"]))
             + metadata_failures(path, info, zoom_plan))
 
 
@@ -251,6 +278,9 @@ CASES = [
     {"id": "render-scale-fail", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "render_scale": 0.5, "want": ["G6 sidecar render_scale must"]},
     {"id": "zoom-plan-pass", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "render_scale": 2.0, "want": []},
     {"id": "zoom-plan-fail", "source": "testsrc2=size=320x180:rate=60", "seconds": 1.0, "width": 320, "plate": True, "render_scale": 1.0, "want": ["G6 sidecar render_scale 1x is below zoom plan required scale 2x"]},
+    {"id": "caption-pass", "source": "testsrc2=size=320x180:rate=60", "seconds": 2.0, "width": 320, "captions": [{"text": "Two words", "t_sec": 0.1, "end_sec": 1.9}], "want": []},
+    {"id": "caption-short", "source": "testsrc2=size=320x180:rate=60", "seconds": 2.0, "width": 320, "captions": [{"text": "Two words", "t_sec": 0.0, "end_sec": 1.7}], "want": ['G8 caption "Two words" is readable for 1.7 s, needs 1.8 s']},
+    {"id": "caption-zoomed", "source": "testsrc2=size=320x180:rate=60", "seconds": 2.0, "width": 320, "captions": [{"text": "Two words", "t_sec": 0.0, "end_sec": 2.0}], "zoom": [(0.0, 1.0), (1.0, 1.0), (1.5, 1.6)], "want": ['G8 caption "Two words" is readable for 1 s, needs 1.8 s']},
 ]
 
 
@@ -260,7 +290,7 @@ def case_path(case):
 
 
 def scene_for(case):
-    scene = {"id": case["id"], "kind": "capture", "duration_sec": 1.0}
+    scene = {"id": case["id"], "kind": "capture", "duration_sec": 2.0 if "captions" in case else 1.0}
     if case.get("plate"):
         scene["plate"] = case_path(case)
     return scene
@@ -288,7 +318,9 @@ def sidecar_for(case):
 
 def write_metadata(case):
     """Write the sidecar of an app plate, or the telemetry of a CDP capture."""
-    telemetry = {"width": case["width"], "height": case["width"] * 9 // 16}
+    telemetry = {"width": case["width"], "height": case["width"] * 9 // 16, "duration_sec": case["seconds"],
+                 "captions": case.get("captions", []),
+                 "zoom_keyframes": [{"t_sec": t, "scale": scale} for t, scale in case.get("zoom", [(0.0, 1.0)])]}
     data = sidecar_for(case) if case.get("plate") else telemetry
     json.dump(data, open(os.path.splitext(case_path(case))[0] + ".json", "w"))
 

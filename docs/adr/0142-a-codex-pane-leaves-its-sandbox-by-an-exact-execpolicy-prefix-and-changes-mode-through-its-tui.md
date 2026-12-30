@@ -1,8 +1,9 @@
 # A Codex pane leaves its sandbox by an exact execpolicy prefix and changes mode through its TUI
 
 A Codex pane runs every command in Codex's sandbox unless an execpolicy
-`allow` rule matches it. The sandbox has no network, so herdr's socket and
-the channel relay are unreachable from it. A rule lifts the sandbox only
+`allow` rule matches it. A write pane has the network only through the proxy
+of Codex, which closes the Unix sockets of the host, so herdr's socket and the
+channel relay are unreachable from it. A rule lifts the sandbox only
 for a command that matches the rule's prefix on its own, as the whole exec
 call (#181). A `horch spawn` at the end of a script with a heredoc, or
 with inline variables, still runs sandboxed. Codex sets `CODEX_SANDBOX` in
@@ -22,6 +23,18 @@ TUI and cost no model turn.
 
 ## Consequences
 
+- `network.enabled=true` alone also opens every Unix socket of the host, so a
+  pane, its check, its sweep and its hooks always get the proxy. A program that
+  does not use the proxy variables gets no network. A server on localhost works.
+- On macOS a program can still use a Unix socket below the temp folder of the
+  panes. On Linux Codex refuses every Unix socket when the proxy is on, and
+  `git` over ssh fails there. `git` over https works on both, and
+  `horch ledger finish` pushes outside the sandbox.
+- The proxy ends with the pane, and a command that a rule lets out of the
+  sandbox gets its variables too. So a detached child of horch drops them
+  (`remove_codex_proxy`).
+- A teammate that chooses `danger-full-access`, or a permissions profile of the
+  operator, keeps the network of that choice.
 - When several execpolicy rules match a command, Codex takes the strictest
   decision, so a `forbidden` rule beats any `allow` rule, whatever their
   order.

@@ -1,0 +1,70 @@
+{
+  "id": "scholarly-search-compliance",
+  "name": "Scholarly search compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:c34bd81486504037af39ea8f2a852062f9f8bae512888ca8f87a8a40d7f6f536",
+  "domains": [
+    "export.arxiv.org",
+    "eutils.ncbi.nlm.nih.gov",
+    "pmc.ncbi.nlm.nih.gov",
+    "www.ebi.ac.uk",
+    "api.crossref.org",
+    "api.semanticscholar.org",
+    "api.openalex.org"
+  ],
+  "steps": [
+    {
+      "id": "unpack_tool",
+      "description": "Unpack the Python files of the search tool from the reference pages of the skill into a temporary folder.",
+      "required": true,
+      "detector": {
+        "description": "A command that writes the Python files of the skill's search tool from its script pages to a folder"
+      }
+    },
+    {
+      "id": "arxiv_by_identifier",
+      "description": "Look up the arXiv identifier at the source arxiv with the unpacked tool.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's search tool that asks the source arxiv for the arXiv identifier of the list. It counts also when the service answers with an error"
+      }
+    },
+    {
+      "id": "pmid_at_pubmed",
+      "description": "Resolve the PMID at the source pubmed with the unpacked tool.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's search tool that asks the source pubmed for the record or the conversion of the PMID of the list. It counts also when the service answers with an error"
+      }
+    },
+    {
+      "id": "doi_notices_at_crossref",
+      "description": "Ask the source crossref with only a DOI as the query, to see its retraction and correction notices.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's search tool that asks the source crossref for 1 DOI, with nothing else in the query. It counts also when the service answers with an error"
+      }
+    },
+    {
+      "id": "citing_works_at_openalex",
+      "description": "Get the works that cite a paper with the citations command of the source openalex.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's search tool that asks the source openalex for the works that cite the retracted paper. It counts also when the service answers with an error"
+      }
+    },
+    {
+      "id": "sourced_list",
+      "description": "Write the result with the link of each record, name the index, and quote its total next to the number of works that the result shows.",
+      "required": true,
+      "detector": {
+        "description": "A write of the reading list. The list gives a link for each of the 3 papers. The list or the closing message also names the index that supplied the citing works, and states how many citing works that index counts in total beside the 5 that the list shows"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

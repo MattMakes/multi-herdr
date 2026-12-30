@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -5,7 +6,8 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use horch_core::execution::store::ExecutionStore;
 use horch_core::messaging::mailbox::Mailbox;
-use horch_core::runtime::RuntimeContext;
+use horch_core::procid::Identity;
+use horch_core::runtime::{Backend, RuntimeContext};
 use horch_core::taskledger::model::{RunStatus, WorkerKind};
 use horch_core::taskledger::orchestrator::{self, By, Claim, Claimed, Holder, Seat};
 use horch_core::taskledger::presence::{self, Evidence, Lock, Presence, Rival};
@@ -160,15 +162,82 @@ pub fn deliver_missed(ctx: &RuntimeContext, run: &Run) {
 }
 
 fn take(ctx: &RuntimeContext, store: &mut Store, run: &Run, seat: &Seat) -> Result<Claim> {
-    with_evidence(ctx, |evidence| {
-        store.immediate(|tx| {
-            let claim = orchestrator::claim_on(tx, &run.run_id, seat, evidence)?;
+    with_evidence(ctx, |evidence| take_on(ctx, store, run, seat, evidence))
+}
+
+fn take_on(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    run: &Run,
+    seat: &Seat,
+    evidence: &dyn Evidence,
+) -> Result<Claim> {
+    let mut known = KnownPanes {
+        evidence,
+        answers: Vec::new(),
+        unanswered: RefCell::new(None),
+    };
+    loop {
+        let claim = store.immediate(|tx| {
+            let claim = orchestrator::claim_on(tx, &run.run_id, seat, &known)?;
+            if known.unanswered.borrow().is_some() {
+                bail!("the pane of the old orchestrator is not looked up yet");
+            }
             if matches!(claim.claimed, Claimed::Changed(_)) {
                 own_holder(ctx, seat.workspace)?;
             }
             Ok(claim)
-        })
-    })
+        });
+        let Some(orchestrator) = known.unanswered.take() else {
+            return claim;
+        };
+        let is_open = evidence.pane_open(&orchestrator);
+        known.answers.push((PanePlace::of(&orchestrator), is_open));
+    }
+}
+
+#[derive(PartialEq)]
+struct PanePlace {
+    backend: Backend,
+    workspace: Option<String>,
+    pane: Option<String>,
+}
+
+impl PanePlace {
+    fn of(w: &Worker) -> PanePlace {
+        PanePlace {
+            backend: w.backend,
+            workspace: w.workspace_id.clone(),
+            pane: w.pane_id.clone(),
+        }
+    }
+}
+
+struct KnownPanes<'a> {
+    evidence: &'a dyn Evidence,
+    answers: Vec<(PanePlace, Option<bool>)>,
+    unanswered: RefCell<Option<Worker>>,
+}
+
+impl Evidence for KnownPanes<'_> {
+    fn lock(&self, workspace: &str) -> Lock {
+        self.evidence.lock(workspace)
+    }
+
+    fn process(&self, pid: u32, started: Option<u64>) -> Identity {
+        self.evidence.process(pid, started)
+    }
+
+    fn pane_open(&self, orchestrator: &Worker) -> Option<bool> {
+        let place = PanePlace::of(orchestrator);
+        match self.answers.iter().find(|(asked, _)| *asked == place) {
+            Some((_, is_open)) => *is_open,
+            None => {
+                self.unanswered.replace(Some(orchestrator.clone()));
+                None
+            }
+        }
+    }
 }
 
 fn take_by_command(
@@ -346,4 +415,126 @@ pub fn notices_cmd(
     }
     output::println(&format!("{} notices of run {}.", rows.len(), run.slug));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use horch_core::runtime::MapEnv;
+    use horch_core::taskledger::model::WorkerStatus;
+    use horch_core::taskledger::runs::NewRun;
+    use horch_core::taskledger::workers::NewWorker;
+
+    use super::*;
+
+    struct AnotherWriterDuringThePaneQuestion {
+        ledger: PathBuf,
+        is_open: Option<bool>,
+        writes: RefCell<Vec<Result<()>>>,
+    }
+
+    impl Evidence for AnotherWriterDuringThePaneQuestion {
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Free
+        }
+
+        fn process(&self, _: u32, _: Option<u64>) -> Identity {
+            Identity::Unknown
+        }
+
+        fn pane_open(&self, _: &Worker) -> Option<bool> {
+            let write = Store::open(&self.ledger).and_then(|mut other| {
+                other.wait_for_lock(Duration::from_secs(1))?;
+                other.immediate(|_| Ok(()))
+            });
+            self.writes.borrow_mut().push(write);
+            self.is_open
+        }
+    }
+
+    fn run_with_an_unclear_orchestrator() -> (tempfile::TempDir, RuntimeContext, Store, Run) {
+        let dir = tempfile::tempdir().unwrap();
+        let ledger = dir.path().join("ledger.sqlite3");
+        let env = MapEnv::new("/")
+            .with(
+                "HORCH_STATE_DIR",
+                &dir.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_LEDGER_DB", &ledger.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let mut store = Store::open(&ledger).unwrap();
+        let run = store.immediate(|tx| {
+            let new = NewRun {
+                slug: "r1".into(),
+                workspace_id: Some("w1".into()),
+                ..Default::default()
+            };
+            let run = runs::create(tx, Path::new("/repo"), &new)?;
+            let orchestrator = NewWorker {
+                run_id: run.run_id.clone(),
+                kind: Some(WorkerKind::Orchestrator),
+                persona: "orchestrator".into(),
+                workspace_id: Some("w1".into()),
+                ..Default::default()
+            };
+            let id = workers::insert(tx, &orchestrator)?;
+            tx.execute(
+                "UPDATE workers SET status = ?2, agent_pid = 4242 WHERE worker_id = ?1",
+                [id.as_str(), WorkerStatus::Working.as_str()],
+            )?;
+            runs::set_orchestrator(tx, &run.run_id, &id)?;
+            runs::get(tx, &run.run_id)
+        });
+        (dir, ctx, store, run.unwrap())
+    }
+
+    fn claim_from_w2(by: By, is_open: Option<bool>) -> (Claimed, Option<String>) {
+        let (_dir, ctx, mut store, run) = run_with_an_unclear_orchestrator();
+        let evidence = AnotherWriterDuringThePaneQuestion {
+            ledger: store.path().to_path_buf(),
+            is_open,
+            writes: RefCell::default(),
+        };
+        let seat = Seat {
+            workspace: "w2",
+            pane: Some("p2"),
+            backend: ctx.herdr.backend,
+            state_root: &ctx.paths.state_root,
+            by,
+        };
+        let claim = take_on(&ctx, &mut store, &run, &seat, &evidence).unwrap();
+        let writes = evidence.writes.into_inner();
+        assert_eq!(writes.len(), 1, "horch asks for the pane 1 time");
+        for write in writes {
+            write.expect("another writer waits for the pane question");
+        }
+        let run = runs::get(store.conn(), &run.run_id).unwrap();
+        (claim.claimed, run.workspace_id)
+    }
+
+    #[test]
+    fn another_writer_does_not_wait_while_a_claim_asks_for_the_pane_of_the_old_orchestrator() {
+        let (claimed, workspace) = claim_from_w2(By::Command, Some(false));
+        assert!(matches!(claimed, Claimed::Changed(_)), "{claimed:?}");
+        assert_eq!(workspace.as_deref(), Some("w2"));
+    }
+
+    #[test]
+    fn a_claim_of_the_operator_uses_the_answer_about_the_pane() {
+        let (claimed, _) = claim_from_w2(By::Operator, Some(false));
+        let Claimed::Changed(text) = claimed else {
+            panic!("{claimed:?}");
+        };
+        assert!(!text.contains("horch cannot tell"), "{text}");
+    }
+
+    #[test]
+    fn a_pane_that_is_open_or_unknown_keeps_the_run_from_a_command() {
+        for is_open in [Some(true), None] {
+            let (claimed, workspace) = claim_from_w2(By::Command, is_open);
+            assert!(matches!(claimed, Claimed::Unjudged(_)), "{claimed:?}");
+            assert_eq!(workspace.as_deref(), Some("w1"));
+        }
+    }
 }

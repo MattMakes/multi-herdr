@@ -649,6 +649,14 @@ must run the skill digests that the ledger recorded.
 
 It carries `comment-pruning`, written clean-room with `skill-intake` (see [docs/cleanroom/comment-pruning/](../docs/cleanroom/comment-pruning/)). It is not offered: horch spawns it for the finish step `comment-sweep` (see [docs/specs/comment-sweep.md](../docs/specs/comment-sweep.md)), and the orchestrator never picks it.
 
+## The debugger teammate
+
+| teammate | phase | agent, model, effort | fallback | use for |
+|---|---|---|---|---|
+| `debugger` | implementation | claude, opus, high | `codex-sol` | 1 error with an unknown cause: reproduce it, find the cause, fix it and prove the fix. |
+
+It carries `debug`, `tdd` and `code-standard`. A worker that meets an error outside its task queues it with `horch ledger debug`, and automatic spawning starts the debugger ([ADR 0279](../docs/adr/0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md)). The orchestrator can pick it as well. It differs from `sonnet-bugfix`, which needs repro steps, and from `root-cause-auditor`, which looks for more places with the same flaw.
+
 ## The comment-purger teammate
 
 | teammate | phase | agent, model, effort | fallback | use for |
@@ -763,6 +771,7 @@ Each teammate's `effort:` follows its role, not its model
 |---|---|---|
 | orchestrator | `orchestrator`, `orchestrator-codex` | medium |
 | reviewers and planners | `architect-reviewer`, `root-cause-auditor`, `comment-purger`, `qa-engineer`, `codex-reviewer`, `staff-engineer`, `product-lead` | high |
+| fixer of unknown causes | `debugger` | high |
 | builders and research | `backend-developer`, `frontend-developer`, `designer`, `researcher`, `sonnet`, `opus`, `codex-sol`, `codex-network`, `prime`, `spec-writer`, `ticket-writer`, `technical-writer` | medium |
 | runners | `codex-terra`, `codex-luna`, `pi` | low |
 | effort-matrix personas | `sonnet-*`, `opus-*` (effort is the role; see above) | low to max |
@@ -839,7 +848,9 @@ only repeats a default.
 To turn a switch off for 1 teammate, set the opposite value in its file
 (`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION: "true"`, `-c tui.auto_recap=true`).
 To change it for all teammates, edit `_base/harness-defaults.md`, or overlay
-it in `~/.config/horch/teammates/_base/harness-defaults.md`. The launch
+it in `~/.config/horch/teammates/_base/harness-defaults.md`. A file in
+another folder sets each entry only to an empty value or to the value that
+horch ships ([ADR 0273](../docs/adr/0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)). The launch
 oracles in `crates/horch-core/tests/oracles/launch/` freeze the Codex args
 and the OpenCode config: bless them after the change.
 
@@ -1000,3 +1011,15 @@ orchestrator is choosing from that line alone.
 - `horch teammates --check` fails on a key that is not a catalog skill, an empty `when`, and a skill that front matter does not activate and has no `body_source`.
 - It also fails when a bundled skill has no link from any built-in teammate. `audio-review` is offered by `sound-engineer`, and `complexity-sweep` by `sonnet-sweep`. A skill with only weak links (`available_skills` or `body_source`) passes and is listed in `horch skills graph gaps`.
 - `horch skills graph check --teammate <name>` checks 1 teammate. [docs/recipes/add-skill-graph.md](../docs/recipes/add-skill-graph.md) has the steps.
+
+## Hooks
+
+`hooks` is an optional front matter map from an event to a list of hooks. It is valid in a teammate and in a base. `_template.md` describes each event and field.
+
+- The levels merge in the order base, teammate, workflow, phase. A later entry with the same event and id replaces the whole earlier entry. `skip` removes it.
+- `run` is valid only in a file under `~/.config/horch/teammates`. A file from another folder, such as `HORCH_TEAMMATES_DIR`, can only name `use`. horch does not load a file that breaks this rule, and the warning names its path.
+- `horch teammates --check` fails on:
+  - a `run` hook, also from the base, on a teammate with `sandbox` or `horch_access: report`
+  - a line that repeats the base
+  - a `skip` of a hook that the base does not have in the same event
+  - a `run` hook with `on_fail: block` on `pre_tool` or `turn_end` when the harness has no native hooks (opencode, prime)

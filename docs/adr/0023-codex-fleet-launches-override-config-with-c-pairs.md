@@ -7,7 +7,8 @@ the operator wrote it. Fleet panes must reach their briefing without
 startup dialogs, so every launch switches off the update check and resumes
 in the current folder, and the permissions profile of a pane
 ([ADR 0025](0025-codex-write-panes-run-in-the-fleet-write-permissions-profile.md))
-is defined the same way.
+is defined the same way. Trust for hooks is a separate step
+([ADR 0283](0283-project-hook-files-require-vetting.md)).
 
 ## Consequences
 

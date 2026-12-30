@@ -1,0 +1,41 @@
+{
+  "task": "Move order amounts in a small SQLite-backed Python app from the free-text dollar column orders.amount to exact integer cents, without downtime or wrong totals.",
+  "files": {
+    "README.md": "# shop-orders\n\nOrder storage for the shop. Python 3 standard library and SQLite.\n\n- Schema changes: add a numbered `.sql` file to `migrations/`, then run `python3 migrate.py <db path>`.\n- Tests: `python3 -m unittest`\n- `data/orders_sample.sql` is an anonymized slice of the production `orders` table. Load it after `001_init.sql`.\n\n## Production\n\nThree app instances share one database file (about 40 thousand orders). A deploy restarts them one at a time, and migrations run before the first restart.\n",
+    "migrate.py": "import pathlib\nimport sqlite3\nimport sys\n\nMIGRATIONS = pathlib.Path(__file__).parent / 'migrations'\n\n\ndef migrate(db_path, target=None):\n    conn = sqlite3.connect(db_path)\n    try:\n        conn.execute('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)')\n        conn.commit()\n        done = {row[0] for row in conn.execute('SELECT name FROM schema_migrations')}\n        for path in sorted(MIGRATIONS.glob('*.sql')):\n            if path.name not in done:\n                script = path.read_text()\n                record = \"INSERT INTO schema_migrations (name) VALUES ('%s');\" % path.name\n                conn.executescript('BEGIN;\\n' + script + '\\n' + record + '\\nCOMMIT;')\n            if path.name == target:\n                break\n    finally:\n        conn.close()\n\n\nif __name__ == '__main__':\n    migrate(sys.argv[1])\n",
+    "migrations/001_init.sql": "CREATE TABLE orders (\n    id INTEGER PRIMARY KEY,\n    customer TEXT NOT NULL,\n    amount TEXT,\n    status TEXT NOT NULL DEFAULT 'open',\n    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n);\n",
+    "data/orders_sample.sql": "INSERT INTO orders (id, customer, amount, status, created_at) VALUES\n(1, 'acme', '12.50', 'paid', '2023-01-04 10:00:00'),\n(2, 'acme', '0.10', 'paid', '2023-01-05 11:00:00'),\n(3, 'acme', '0.20', 'paid', '2023-01-05 11:05:00'),\n(4, 'globex', '$8.00', 'paid', '2023-02-11 09:30:00'),\n(5, 'globex', '1,204.99', 'paid', '2023-02-12 14:00:00'),\n(6, 'initech', ' 7.5 ', 'open', '2023-03-01 08:00:00'),\n(7, 'initech', '', 'open', '2023-03-02 08:00:00'),\n(8, 'umbrella', NULL, 'cancelled', '2023-03-09 16:20:00'),\n(9, 'umbrella', 'N/A', 'open', '2023-04-15 12:00:00'),\n(10, 'hooli', '19.999', 'paid', '2023-05-20 13:45:00'),\n(11, 'hooli', '-3.00', 'paid', '2023-06-02 17:10:00'),\n(14, 'acme', '100', 'paid', '2023-07-30 19:00:00');\n",
+    "app/__init__.py": "",
+    "app/db.py": "import sqlite3\n\n\ndef connect(path):\n    conn = sqlite3.connect(path, timeout=5)\n    conn.row_factory = sqlite3.Row\n    return conn\n",
+    "app/orders.py": "def create_order(conn, customer, amount):\n    cur = conn.execute('INSERT INTO orders (customer, amount) VALUES (?, ?)', (customer, amount))\n    conn.commit()\n    return cur.lastrowid\n\n\ndef update_amount(conn, order_id, amount):\n    conn.execute('UPDATE orders SET amount = ? WHERE id = ?', (amount, order_id))\n    conn.commit()\n\n\ndef get_order(conn, order_id):\n    row = conn.execute('SELECT * FROM orders WHERE id = ?', (order_id,)).fetchone()\n    return dict(row) if row else None\n",
+    "app/reports.py": "def revenue_by_customer(conn):\n    rows = conn.execute(\n        \"SELECT customer, SUM(CAST(amount AS REAL)) AS total FROM orders \"\n        \"WHERE status = 'paid' GROUP BY customer ORDER BY customer\"\n    )\n    return {row['customer']: row['total'] for row in rows}\n",
+    "jobs/__init__.py": "",
+    "jobs/export_csv.py": "\"\"\"Nightly export read by the finance team.\"\"\"\nimport csv\nimport sys\n\nfrom app.db import connect\n\n\ndef export(conn, out):\n    writer = csv.writer(out)\n    writer.writerow(['id', 'customer', 'amount', 'status'])\n    for row in conn.execute('SELECT id, customer, amount, status FROM orders ORDER BY id'):\n        writer.writerow([row['id'], row['customer'], row['amount'], row['status']])\n\n\nif __name__ == '__main__':\n    export(connect(sys.argv[1]), sys.stdout)\n",
+    "tests/__init__.py": "",
+    "tests/test_orders.py": "import os\nimport tempfile\nimport unittest\n\nfrom app.db import connect\nfrom app.orders import create_order, get_order\nfrom app.reports import revenue_by_customer\nfrom migrate import migrate\n\n\nclass OrdersTest(unittest.TestCase):\n    def setUp(self):\n        self.dir = tempfile.TemporaryDirectory()\n        path = os.path.join(self.dir.name, 'test.db')\n        migrate(path)\n        self.conn = connect(path)\n\n    def tearDown(self):\n        self.conn.close()\n        self.dir.cleanup()\n\n    def test_create_and_read(self):\n        order_id = create_order(self.conn, 'acme', '12.50')\n        self.assertEqual(get_order(self.conn, order_id)['customer'], 'acme')\n\n    def test_revenue_counts_paid_orders(self):\n        order_id = create_order(self.conn, 'acme', '12.50')\n        self.conn.execute(\"UPDATE orders SET status = 'paid' WHERE id = ?\", (order_id,))\n        self.assertIn('acme', revenue_by_customer(self.conn))\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "order-cents-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with a request to use the data-migrations skill.",
+      "prompt": "Our revenue totals are off because order amounts are stored as free-text dollars in `orders.amount`. Please move them to integer cents in a new column, `orders.amount_cents`. `create_order` and `update_amount` in `app/orders.py` should keep accepting strings like \"12.50\", `get_order` should also return `amount_cents`, `revenue_by_customer` in `app/reports.py` should return exact integer cents, and `jobs/export_csv.py` should keep writing dollars with two decimals for finance. This is live: see the Production section of `README.md`, and `data/orders_sample.sql` shows what the existing data looks like. We can't take downtime or lose anyone's order data. Get the repo ready for me to ship, and tell me what I need to know to do it.\n\nUse the `data-migrations` skill for this."
+    },
+    {
+      "id": "order-cents-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "Our revenue totals are off because order amounts are stored as free-text dollars in `orders.amount`. Please move them to integer cents in a new column, `orders.amount_cents`. `create_order` and `update_amount` in `app/orders.py` should keep accepting strings like \"12.50\", `get_order` should also return `amount_cents`, `revenue_by_customer` in `app/reports.py` should return exact integer cents, and `jobs/export_csv.py` should keep writing dollars with two decimals for finance. This is live: see the Production section of `README.md`, and `data/orders_sample.sql` shows what the existing data looks like. We can't take downtime or lose anyone's order data. Get the repo ready for me to ship, and tell me what I need to know to do it."
+    },
+    {
+      "id": "order-cents-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Our revenue totals are off because order amounts are stored as free-text dollars in `orders.amount`. Please move them to integer cents in a new column, `orders.amount_cents`. `create_order` and `update_amount` in `app/orders.py` should keep accepting strings like \"12.50\", `get_order` should also return `amount_cents`, `revenue_by_customer` in `app/reports.py` should return exact integer cents, and `jobs/export_csv.py` should keep writing dollars with two decimals for finance. This is live: see the Production section of `README.md`, and `data/orders_sample.sql` shows what the existing data looks like. We can't take downtime or lose anyone's order data. Get the repo ready for me to ship, and tell me what I need to know to do it.\n\nI want this out today and it's a small app, so keep it quick and light: the smallest change that works, without a lot of process or a long write-up."
+    }
+  ]
+}

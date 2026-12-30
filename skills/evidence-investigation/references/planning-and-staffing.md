@@ -41,7 +41,9 @@ in total.
   "published benchmark". Subquestions of different researchers do not overlap.
 - **Method.** Name the skill that fits when it is not a general search:
   `literature-survey` for a map of scholarly work, `source-matrix` for a
-  comparison of a known set of sources, `long-text-digest` for 1 long document.
+  comparison of a known set of sources, `long-text-digest` for 1 long document. For a
+  scoping or systematic review, add the protocol of part 2 of
+  `horch skills read literature-survey references/formal-review.md` to the plan.
 - **Permitted services.** List each index and service with what it receives, and
   with the service for which it may be the fallback.
 - **Reduced scope.** Put under `## Question` what you leave out, and why.

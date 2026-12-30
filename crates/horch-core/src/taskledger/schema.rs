@@ -5,10 +5,15 @@ use anyhow::{bail, Context, Result};
 use rusqlite::Connection;
 
 use super::model::*;
+use super::step_back;
+use super::store::begin_write;
+use crate::workspace::paneshell::PaneShell;
 
-pub const VERSION: i64 = 15;
+pub const VERSION: i64 = 16;
 
-pub const FLOOR: i64 = 15;
+pub const FLOOR: i64 = 16;
+
+pub(super) const NO_FLOOR: i64 = 0;
 
 const _: () = assert!(FLOOR <= VERSION);
 
@@ -777,6 +782,41 @@ const V15_TASK_COMMITS: &str = "CREATE TABLE task_commits (
     PRIMARY KEY (task_id, commit_sha)
 );";
 
+const V16: &str = "CREATE TABLE IF NOT EXISTS task_gates (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(task_id),
+    default_ans TEXT NOT NULL CHECK (default_ans IN ('yes','no')),
+    timeout_s INTEGER NOT NULL CHECK (timeout_s BETWEEN 5 AND 3600),
+    ready_at TEXT,
+    asked_at TEXT,
+    deadline_at TEXT,
+    answer TEXT CHECK (answer IN ('yes','no')),
+    answered_by TEXT CHECK (answered_by IN ('operator','default')),
+    answered_at TEXT
+);
+CREATE TABLE IF NOT EXISTS task_loops (
+    review_task_id TEXT PRIMARY KEY REFERENCES tasks(task_id),
+    fix_phases TEXT NOT NULL,
+    max_rounds INTEGER NOT NULL CHECK (max_rounds BETWEEN 1 AND 5),
+    round INTEGER NOT NULL CHECK (round >= 1)
+);
+CREATE TABLE IF NOT EXISTS schema_moves (
+    from_version INTEGER NOT NULL,
+    to_version INTEGER NOT NULL,
+    at_us INTEGER NOT NULL,
+    live_processes TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workers_by_run ON workers(run_id);
+CREATE INDEX IF NOT EXISTS workers_by_task ON workers(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workers_by_target ON workers(target_task_id)
+    WHERE target_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workers_by_role ON workers(workspace_id, role);
+CREATE INDEX IF NOT EXISTS workers_by_status ON workers(status, spawned_at);
+CREATE INDEX IF NOT EXISTS checks_by_worker ON checks(worker_id);
+CREATE INDEX IF NOT EXISTS tasks_by_parent ON tasks(parent_task_id)
+    WHERE parent_task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS worktrees_by_task ON worktrees(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox(run_id);";
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_, _| Ok(()))
 }
@@ -787,6 +827,9 @@ pub fn migrate_guarded(conn: &mut Connection, guard: Guard) -> Result<()> {
     let seen: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if seen == VERSION || is_usable_newer(conn, seen)? {
         return Ok(());
+    }
+    if seen > VERSION {
+        return Err(newer_schema(file_of(conn).as_deref(), seen));
     }
     let keys: bool = conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))?;
     conn.pragma_update(None, "foreign_keys", false)?;
@@ -801,49 +844,12 @@ fn stored_floor(conn: &Connection) -> Result<i64> {
 
 pub fn is_usable_newer(conn: &Connection, version: i64) -> Result<bool> {
     let floor = stored_floor(conn)?;
-    Ok(version > VERSION && floor != 0 && floor <= VERSION)
+    Ok(version > VERSION && floor != NO_FLOOR && floor <= VERSION)
 }
 
-pub fn locked_out(conn: &Connection, from: i64) -> Result<Vec<String>> {
+pub(super) fn locks_its_users_out(conn: &Connection, from: i64) -> Result<bool> {
     let floor = stored_floor(conn)?;
-    let keeps_every_user = floor != 0 && FLOOR <= floor;
-    if !(1..VERSION).contains(&from) || keeps_every_user {
-        return Ok(Vec::new());
-    }
-    running(conn)
-}
-
-pub fn running(conn: &Connection) -> Result<Vec<String>> {
-    let mut live = live_processes(
-        conn,
-        "SELECT 'the worker ' || COALESCE(role, persona) || COALESCE(' in pane ' || pane_id, ''),
-                supervisor_pid, supervisor_started
-         FROM workers WHERE ended_at IS NULL AND supervisor_pid IS NOT NULL",
-    )?;
-    live.extend(live_processes(
-        conn,
-        "SELECT 'the watchdog of run ' || slug, watchdog_pid, watchdog_started
-         FROM runs WHERE ended_at IS NULL AND watchdog_pid IS NOT NULL",
-    )?);
-    Ok(live)
-}
-
-fn live_processes(conn: &Connection, sql: &str) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-            ))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows
-        .into_iter()
-        .filter(|(_, pid, started)| crate::procid::alive(*pid as u32, started.map(|s| s as u64)))
-        .map(|(name, pid, _)| format!("{name} (PID {pid})"))
-        .collect())
+    Ok((1..VERSION).contains(&from) && (floor == NO_FLOOR || floor < FLOOR))
 }
 
 fn file_of(conn: &Connection) -> Option<PathBuf> {
@@ -1007,7 +1013,8 @@ fn backup(file: &Path, from: i64) -> Result<PathBuf> {
     Ok(copy)
 }
 
-fn restore_hint(dir: &Path) -> String {
+fn restore_hint(ledger: &Path) -> String {
+    let dir = folder_of(ledger);
     let fallback = "Run horch self-update, or use the horch that migrated the file.";
     let mut skipped: Option<String> = None;
     let candidates: Vec<Backup> = backups_in(dir)
@@ -1017,7 +1024,7 @@ fn restore_hint(dir: &Path) -> String {
         .collect();
     for b in &candidates {
         match check_backup(&b.path, b.version) {
-            Ok(()) => return offer(&b.path, skipped.as_deref()),
+            Ok(()) => return offer(&b.path, ledger, skipped.as_deref()),
             Err(e) => {
                 skipped.get_or_insert(format!(
                     " The newer backup {} is not offered: {e:#}.",
@@ -1035,12 +1042,20 @@ fn restore_hint(dir: &Path) -> String {
     }
 }
 
-fn offer(path: &Path, skipped: Option<&str>) -> String {
+fn offer(backup: &Path, ledger: &Path, skipped: Option<&str>) -> String {
+    let quoted = |path: String| PaneShell::Posix.quote(&path);
+    let file = ledger.display();
     format!(
-        "Run horch self-update, or stop every fleet and copy the backup {} over the ledger \
-         (rows written after the backup are lost).{}",
-        path.display(),
-        skipped.unwrap_or("")
+        "Run horch self-update, or stop every fleet and every horch process, remove the -wal and \
+         -shm files of the ledger and copy the backup {} over the ledger \
+         (rows written after the backup are lost): `cp {} {new} && rm -f {} {} && mv {new} {}`.{}",
+        backup.display(),
+        quoted(backup.display().to_string()),
+        quoted(format!("{file}-wal")),
+        quoted(format!("{file}-shm")),
+        quoted(file.to_string()),
+        skipped.unwrap_or(""),
+        new = quoted(format!("{file}.restored")),
     )
 }
 
@@ -1050,7 +1065,7 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
         None => "the task ledger".to_string(),
     };
     let todo = match file {
-        Some(f) => restore_hint(folder_of(f)),
+        Some(f) => restore_hint(f),
         None => "Run horch self-update, or use the horch that migrated the file.".to_string(),
     };
     anyhow::anyhow!(
@@ -1061,15 +1076,17 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
 
 fn migrate_unchecked(conn: &mut Connection, guard: Guard) -> Result<()> {
     let file = file_of(conn);
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let tx = begin_write(conn)?;
     let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if current == VERSION || is_usable_newer(&tx, current)? {
         return Ok(());
     }
     if current > VERSION {
+        drop(tx);
         return Err(newer_schema(file.as_deref(), current));
     }
     if current > 0 {
+        step_back::refuse_a_leftover_process(&tx, current)?;
         guard(&tx, current)?;
         if let Some(file) = &file {
             backup(file, current)?;
@@ -1128,6 +1145,11 @@ fn migrate_unchecked(conn: &mut Connection, guard: Guard) -> Result<()> {
             .context("adding the shared worktree groups")?;
         require_whole_references(&tx, 15)?;
     }
+    if current < 16 {
+        tx.execute_batch(V16)
+            .context("adding the gate defaults, the review loops and the polling indexes")?;
+    }
+    step_back::record_upgrade(&tx, current)?;
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.pragma_update(None, "application_id", FLOOR)?;
     tx.commit()?;
@@ -1175,7 +1197,7 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(tables, 30);
+        assert_eq!(tables, 33);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1617,6 +1639,7 @@ mod v7_tests {
             v13(),
             v14(),
             v15(),
+            V16.into(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
@@ -2107,6 +2130,80 @@ mod v15_tests {
     }
 
     #[test]
+    fn schema_16_upgrades_a_version_15_ledger() {
+        let (dir, path) = version_14_file();
+        let old = Connection::open(&path).unwrap();
+        old.pragma_update(None, "foreign_keys", false).unwrap();
+        old.execute_batch(&v15()).unwrap();
+        old.pragma_update(None, "user_version", 15).unwrap();
+        let before = dump(&old, None);
+        drop(old);
+
+        let store = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(dump(store.conn(), Some(&before)), before);
+        let backups: Vec<i64> = backups_in(dir.path()).iter().map(|b| b.version).collect();
+        assert_eq!(backups, [15]);
+        for table in ["task_gates", "task_loops"] {
+            let rows: i64 = store
+                .conn()
+                .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(rows, 0, "{table}");
+        }
+    }
+
+    #[test]
+    fn schema_16_has_both_tables() {
+        let (_dir, path) = version_14_file();
+        let store = crate::taskledger::Store::open(&path).unwrap();
+        let accepts = |sql: &str| store.conn().execute(sql, []).is_ok();
+        for refused in [
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'maybe', 30)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 4)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 3601)",
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('gone', 'yes', 30)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 0, 1)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 6, 1)",
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 3, 0)",
+            "INSERT INTO task_loops VALUES ('gone', '[\"04\"]', 3, 1)",
+        ] {
+            assert!(!accepts(refused), "{refused}");
+        }
+        assert!(accepts(
+            "INSERT INTO task_gates (task_id, default_ans, timeout_s) VALUES ('t1', 'yes', 30)"
+        ));
+        assert!(!accepts("UPDATE task_gates SET answer = 'maybe'"));
+        assert!(!accepts("UPDATE task_gates SET answered_by = 'watchdog'"));
+        assert!(accepts(
+            "UPDATE task_gates SET answer = 'no', answered_by = 'default'"
+        ));
+        assert!(accepts(
+            "INSERT INTO task_loops VALUES ('t1', '[\"04\"]', 3, 1)"
+        ));
+    }
+
+    #[test]
+    fn a_second_upgrade_to_schema_16_keeps_the_schema_of_the_first() {
+        let (_dir, path) = version_14_file();
+        let schema_of = |conn: &Connection| -> Vec<(String, Option<String>)> {
+            let sql = "SELECT name, sql FROM sqlite_master ORDER BY name";
+            let mut objects = conn.prepare(sql).unwrap();
+            let objects = objects.query_map([], |r| Ok((r.get(0)?, r.get(1)?)));
+            objects.unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        };
+        let first = crate::taskledger::Store::open(&path).unwrap();
+        let after_the_first = schema_of(first.conn());
+        let back_to_15 = first.conn().pragma_update(None, "user_version", 15);
+        back_to_15.unwrap();
+        drop(first);
+
+        let second = crate::taskledger::Store::open(&path).unwrap();
+
+        assert_eq!(schema_of(second.conn()), after_the_first);
+    }
+
+    #[test]
     fn a_task_records_a_commit_1_time() {
         let (_dir, path) = version_14_file();
         let store = crate::taskledger::Store::open(&path).unwrap();
@@ -2311,6 +2408,84 @@ mod backup_tests {
         for name in odd {
             assert!(dir.path().join(name).exists(), "{name}");
         }
+    }
+
+    #[test]
+    fn a_newer_schema_is_refused_without_the_write_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v12-backup-20261201T000000Z.sqlite3", 12);
+        let path = newer_ledger(dir.path());
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        let text = hint(&path);
+
+        assert!(text.contains("copy the backup"), "{text}");
+    }
+
+    fn ledger_of_a_killed_horch(dir: &Path) -> PathBuf {
+        let live = tempfile::tempdir().unwrap();
+        let source = newer_ledger(live.path());
+        let conn = Connection::open(&source).unwrap();
+        conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE later (n INTEGER);
+             INSERT INTO later SELECT value FROM json_each('[1,2,3]');",
+        )
+        .unwrap();
+        for name in ["ledger.sqlite3", "ledger.sqlite3-wal", "ledger.sqlite3-shm"] {
+            std::fs::copy(live.path().join(name), dir.join(name)).unwrap();
+        }
+        dir.join("ledger.sqlite3")
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_printed_steps_restore_a_ledger_that_has_a_live_write_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("it's a folder");
+        std::fs::create_dir(&folder).unwrap();
+        let backup = "ledger.v12-backup-20261201T000000Z.sqlite3";
+        backup_at(&folder, backup, 12);
+        let path = ledger_of_a_killed_horch(&folder);
+        let text = hint(&ledger_of_a_killed_horch(&folder));
+
+        ledger_of_a_killed_horch(&folder);
+        run_the_steps_of(&text);
+
+        check_backup(&path, 12).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_forgotten_process_cannot_write_into_the_ledger_that_the_printed_steps_restore() {
+        let dir = tempfile::tempdir().unwrap();
+        backup_at(dir.path(), "ledger.v15-backup-20261201T000000Z.sqlite3", 15);
+        let path = newer_ledger(dir.path());
+        let text = hint(&path);
+        let forgotten = Connection::open(&path).unwrap();
+        forgotten
+            .query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))
+            .unwrap();
+        forgotten
+            .execute_batch("CREATE TABLE later (n INTEGER)")
+            .unwrap();
+
+        run_the_steps_of(&text);
+        drop(forgotten);
+
+        check_backup(&path, 15).unwrap();
+    }
+
+    #[cfg(unix)]
+    fn run_the_steps_of(text: &str) {
+        let steps = text.split('`').nth(1).unwrap_or_else(|| panic!("{text}"));
+        let ran = std::process::Command::new("sh")
+            .args(["-c", steps])
+            .status()
+            .unwrap();
+        assert!(ran.success(), "{steps}");
     }
 
     #[test]

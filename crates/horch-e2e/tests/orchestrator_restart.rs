@@ -1,6 +1,6 @@
 use std::process::Output;
 
-use horch_core::execution::store::ExecutionStore;
+use horch_core::execution::store::{ExecutionStore, STATE_DB};
 use horch_core::fsx::DirLockGuard;
 use horch_core::messaging::mail::Mail;
 use horch_core::runtime::Backend;
@@ -368,13 +368,17 @@ fn pane_launch_line(h: &Harness, host: Backend, terminal: &str) -> String {
 }
 
 fn session_of(h: &Harness, seat: &Seat) -> String {
-    ExecutionStore::for_project(&h.state, &h.project.to_string_lossy())
-        .read()
-        .unwrap()
-        .into_iter()
-        .find(|r| r.is_orchestrator() && r.workspace_id.as_deref() == Some(&seat.workspace))
-        .and_then(|r| r.session_id)
-        .unwrap()
+    ExecutionStore::in_db(
+        &h.state,
+        &h.state.join(STATE_DB),
+        &h.project.to_string_lossy(),
+    )
+    .read()
+    .unwrap()
+    .into_iter()
+    .find(|r| r.is_orchestrator() && r.workspace_id.as_deref() == Some(&seat.workspace))
+    .and_then(|r| r.session_id)
+    .unwrap()
 }
 
 #[test]

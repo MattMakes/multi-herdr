@@ -12,9 +12,13 @@ use horch_core::telemetry::query::run_board::types::{
     BoardParams, BoardScope, RunList, SCHEMA_VERSION,
 };
 use horch_core::telemetry::query::run_board::{
-    query_chain_dive, query_resource_dive, query_run_board, query_run_list, query_run_map,
-    query_task_dive, RunBoardMiss,
+    query_chain_dive, query_resource_dive, query_run_board, query_run_graph, query_run_list,
+    query_run_map, query_task_dive, RunBoardMiss,
 };
+use horch_core::workflows::catalog::WorkflowCatalog;
+use horch_core::workflows::graph::Edge;
+use horch_core::workflows::named::NamedWorkflows;
+use horch_core::workflows::plan::{RunGraph, RunPhase};
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -65,6 +69,7 @@ enum Route {
     List,
     Board(String),
     Map(String),
+    Workflow(String),
     Task(String, String),
     Resource(String, String),
     Chain(String, String),
@@ -119,10 +124,11 @@ fn serve(runtime: &RuntimeContext, live: &BTreeSet<String>, path: &str, query: &
         Ok(store) => store,
         Err(e) => return Reply::error(500, &format!("{e:#}")),
     };
-    let source = ListSource {
+    let source = Source {
         db: &runtime.paths.ledger_db,
         project: query.one("project"),
         live,
+        data_root: &runtime.paths.data_root,
     };
     let answer = match &store {
         Some(store) => answer(store.conn(), &route, &params, &source),
@@ -148,6 +154,7 @@ fn parse_target(rest: &str) -> Option<Target> {
         [view] if view == "file" => return Some(Target::File(slug)),
         [view] if view == "board" => Route::Board(slug),
         [view] if view == "map" => Route::Map(slug),
+        [view] if view == "workflow" => Route::Workflow(slug),
         [view] if view == "resource" => Route::Resource(slug, String::new()),
         [view, task] if view == "tasks" => Route::Task(slug, task.clone()),
         [view, chain] if view == "chains" => Route::Chain(slug, chain.clone()),
@@ -193,17 +200,18 @@ fn with_live_orchestrators(mut list: RunList, live: &BTreeSet<String>) -> RunLis
     list
 }
 
-struct ListSource<'a> {
+struct Source<'a> {
     db: &'a Path,
     project: Option<&'a str>,
     live: &'a BTreeSet<String>,
+    data_root: &'a Path,
 }
 
 fn answer(
     conn: &Connection,
     route: &Route,
     params: &BoardParams,
-    source: &ListSource<'_>,
+    source: &Source<'_>,
 ) -> Result<serde_json::Value> {
     match route {
         Route::List => {
@@ -212,9 +220,54 @@ fn answer(
         }
         Route::Board(slug) => json(query_run_board(conn, slug, params)?),
         Route::Map(slug) => json(query_run_map(conn, slug, params)?),
+        Route::Workflow(slug) => json(workflow_of_run(conn, slug, source.data_root)?),
         Route::Task(slug, task) => json(query_task_dive(conn, slug, task, params)?),
         Route::Resource(slug, path) => json(query_resource_dive(conn, slug, path, params)?),
         Route::Chain(slug, chain) => json(query_chain_dive(conn, slug, chain, params)?),
+    }
+}
+
+#[derive(Serialize)]
+struct RunWorkflow {
+    schema_version: u32,
+    workflows: Vec<WorkflowName>,
+    nodes: Vec<RunPhase>,
+    edges: Vec<Edge>,
+}
+
+#[derive(Serialize)]
+struct WorkflowName {
+    id: String,
+    name: String,
+}
+
+fn workflow_of_run(conn: &Connection, run: &str, data_root: &Path) -> Result<RunWorkflow> {
+    let RunGraph {
+        workflows,
+        nodes,
+        edges,
+    } = query_run_graph(conn, run)?;
+    let named = |id: String| WorkflowName {
+        name: name_of(&id, data_root),
+        id,
+    };
+    Ok(RunWorkflow {
+        schema_version: SCHEMA_VERSION,
+        workflows: workflows.into_iter().map(named).collect(),
+        nodes,
+        edges,
+    })
+}
+
+fn name_of(workflow: &str, data_root: &Path) -> String {
+    let named = NamedWorkflows::in_data_root(data_root);
+    match (
+        WorkflowCatalog::bundled().load(workflow),
+        named.read(workflow),
+    ) {
+        (Ok(built_in), _) => built_in.title,
+        (_, Ok(stored)) => stored.label().to_string(),
+        _ => workflow.to_string(),
     }
 }
 
@@ -230,6 +283,7 @@ fn without_ledger(route: &Route, now: DateTime<Utc>) -> Result<serde_json::Value
         }),
         Route::Board(run)
         | Route::Map(run)
+        | Route::Workflow(run)
         | Route::Task(run, _)
         | Route::Resource(run, _)
         | Route::Chain(run, _) => Err(RunBoardMiss::NoRun { run: run.clone() }.into()),
@@ -434,6 +488,45 @@ mod tests {
         assert_eq!(body["questions"]["recorded"], false);
     }
 
+    fn queue_phase(db: &Path, phase: &str) {
+        let mut store = Store::open(db).unwrap();
+        store
+            .immediate(|tx| {
+                let run = runs::of_project(tx, Path::new("/repo"))?.remove(0);
+                let task = NewTask {
+                    phase: Some(phase.into()),
+                    ..NewTask::work("Phase", "tickets/phase.md", "opus")
+                };
+                tasks::add(tx, &run, &task, Actor::Orchestrator)
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn get_workflow_names_the_workflow_of_a_run_and_is_empty_without_one() {
+        let f = fixture(true);
+        let (status, body) = call(&f, "/api/runs/board/workflow", "");
+        assert_eq!(
+            (status, &body["workflows"], &body["nodes"]),
+            (200, &serde_json::json!([]), &serde_json::json!([]))
+        );
+        queue_phase(&f.db, "wf-video/01");
+        queue_phase(&f.db, "deleted-one/01");
+        let (_, body) = call(&f, "/api/runs/board/workflow", "");
+        let title = WorkflowCatalog::bundled().load("wf-video").unwrap().title;
+        assert_eq!(
+            body["workflows"],
+            serde_json::json!([
+                {"id": "deleted-one", "name": "deleted-one"},
+                {"id": "wf-video", "name": title},
+            ])
+        );
+        assert_eq!(body["nodes"][1]["id"], "wf-video/01");
+        assert_eq!(body["nodes"][1]["state"], "queued");
+        assert_eq!(body["nodes"][1]["task"], "T-2");
+        assert_eq!(call(&f, "/api/runs/nope/workflow", "").0, 404);
+    }
+
     #[test]
     fn get_refuses_bad_parameters_with_400_and_names_the_field() {
         let f = fixture(true);
@@ -591,8 +684,8 @@ mod tests {
         let f = fixture(true);
         let before = std::fs::read(&f.db).unwrap();
         let state = f.runtime.paths.state_root.clone();
-        let collector = Collector::open_at(
-            &state,
+        let collector = Collector::open_in(
+            &f.runtime,
             locations(state.join("home")),
             Probing::Never,
             clock::now(),

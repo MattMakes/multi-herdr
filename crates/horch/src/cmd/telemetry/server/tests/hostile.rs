@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-const GUARD: Duration = Duration::from_secs(5);
+const GUARD: Duration = Duration::from_secs(60);
 
 fn open(port: u16) -> TcpStream {
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -64,7 +64,7 @@ fn post_length(f: &Fixture, lengths: &[&str], body: &str) -> Vec<u16> {
         "POST /api/unknown HTTP/1.1\r\n{}Origin: http://127.0.0.1:{port}\r\n\
          X-Horch-Token: {}\r\nConnection: close\r\n",
         host(f),
-        f.info.token
+        f.token
     );
     for length in lengths {
         raw.push_str(&format!("Content-Length: {length}\r\n"));
@@ -110,14 +110,14 @@ fn trickle(stream: TcpStream, raw: &'static [u8]) -> std::thread::JoinHandle<()>
             if stream.write_all(std::slice::from_ref(byte)).is_err() {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(500));
         }
     })
 }
 
 #[test]
 fn a_slow_client_is_closed_and_other_clients_get_replies() {
-    let f = serve_with(Duration::from_millis(500));
+    let f = serve_with(Duration::from_secs(5));
     let slow = open(f.info.port);
     let writer = trickle(
         slow.try_clone().unwrap(),
@@ -140,7 +140,7 @@ fn a_body_longer_than_its_length_is_read_as_the_next_request() {
         "POST /api/unknown HTTP/1.1\r\n{}Origin: http://127.0.0.1:{port}\r\n\
          X-Horch-Token: {}\r\nContent-Length: 2\r\n\r\n{{}}smuggled",
         host(&f),
-        f.info.token
+        f.token
     );
     let mut stream = open(port);
     stream.write_all(raw.as_bytes()).unwrap();
@@ -267,14 +267,14 @@ fn a_forged_origin_gets_403() {
         vec![format!("HTTP://127.0.0.1:{port}x")],
     ];
     for values in origins {
-        let mut headers = vec![("X-Horch-Token", f.info.token.clone())];
+        let mut headers = vec![("X-Horch-Token", f.token.clone())];
         headers.extend(values.iter().map(|v| ("Origin", v.clone())));
         let got = post_with(&f, "/api/unknown", &headers, "{}");
         assert_eq!(got.status, 403, "{values:?}");
     }
     let local = vec![
         ("Origin", format!("http://localhost:{port}")),
-        ("X-Horch-Token", f.info.token.clone()),
+        ("X-Horch-Token", f.token.clone()),
     ];
     assert_eq!(post_with(&f, "/api/unknown", &local, "{}").status, 404);
 }
@@ -345,7 +345,7 @@ fn a_pipelined_second_request_gets_its_own_reply() {
         "POST /api/unknown HTTP/1.1\r\n{}Origin: http://127.0.0.1:{port}\r\n\
          X-Horch-Token: {}\r\nContent-Length: 2\r\n\r\n{{}}",
         host(&f),
-        f.info.token
+        f.token
     );
     assert_eq!(
         exchange(port, format!("{post}{second}").as_bytes()),

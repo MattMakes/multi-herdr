@@ -9,12 +9,18 @@ to read a failure, and the rules for oracles, goldens and fakes.
 HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate
 ```
 
-`just gate` runs `scripts/phase-gate.sh` (16 steps). It stops at the first failure and
+`just gate` runs `scripts/phase-gate.sh` (18 steps). It stops at the first failure and
 prints `GATE GREEN` at the end. On a full machine it takes about 4 minutes.
 
 The first line is a warning when the local `rustc` is not the version in
 `rust-toolchain.toml`. CI uses that version, so a clippy result can differ. A
-`rustc` from Homebrew ignores the file. The gate goes on.
+`rustc` from Homebrew ignores the file. The gate goes on. `rustup run` does not
+help, because cargo then still starts the clippy of Homebrew. To run the clippy
+of the pinned version, put its folder first on `PATH`:
+
+```bash
+PATH="$(dirname "$(rustup which rustc)"):$PATH" cargo clippy --workspace --all-targets -- -D warnings
+```
 
 Warning: never run the gate or a test under `git rebase -x`, or from a git
 hook. Rebase first, then run the gate as its own command. On 2026-10-03 a gate
@@ -33,35 +39,66 @@ of defence. Do not depend on it.
 | 1 | `no_spec_todo` (`git grep` for an unresolved spec marker: the spec-todo token in any file, or a Markdown line that starts with a `PENDING:` placeholder) | a file holds an unresolved spec marker; the step prints each hit | the file and line in the output; close the marker |
 | 2 | `comment_ban` (`scripts/comments/comment_lint.py check`) | a file holds more comment lines than `scripts/comments/baseline.json` allows; a file the baseline does not name may hold none ([ADR 0004](adr/0004-no-comments-in-code.md)) | the `file:line` list in the output; delete those comments. Never raise the baseline to pass |
 | 3 | `dead_code` (`scripts/deadcode/dead_lint.py check`) | an item nothing uses, in a place the compiler does not judge: a `pub` item of a library crate, an item under `allow(dead_code)`, a script definition, a fixture, or a test file that no suite runs; or an entry of `scripts/deadcode/keep.json` that matches nothing ([ADR 0198](adr/0198-dead-code-the-compiler-cannot-see-fails-a-text-check.md)) | the `FAIL dead-lint:` lines; delete the item or give it a caller. Add it to `keep.json` only when it must stay unused, with the reason |
-| 4 | `cargo fmt --all --check` | the formatting differs | run `cargo fmt --all` |
-| 5 | `cargo build --workspace --all-targets` | code or a test does not compile | the first `error[...]` in the output |
-| 6 | `cargo build --workspace --bins` | a binary does not compile (the e2e tests need all of them) | the same |
-| 7 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error | the first `warning:` in the output |
-| 8 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 7; `just install` builds release | the first `warning:` in the output |
-| 9 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
-| 10 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
-| 11 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
-| 12 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
-| 13 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed, or `Cargo.lock` holds a package that no release target builds | the `Cargo.toml` you changed |
-| 14 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
-| 15 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
-| 16 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
+| 4 | `skill_evals` (`scripts/skill-evals/evals.py check`) | the content of a skill differs from `origin/main` and no evaluation record has its new digest; or a record breaks the format, leaves a gap in the numbers, or was edited or deleted (see [Evaluation records](#evaluation-records)) | the `FAIL skill-evals:` lines; evaluate the skill and write the record that the line names. A `pending:` line is not a failure |
+| 5 | `scripts/check-changelog-fragments.sh` | `## Unreleased` in `CHANGELOG.md` is not empty, or a `changelog.d/` fragment breaks the format | the named file; rules in `changelog.d/README.md` |
+| 6 | `cargo fmt --all --check` | the formatting differs | run `cargo fmt --all` |
+| 7 | `cargo build --workspace --all-targets` | code or a test does not compile | the first `error[...]` in the output |
+| 8 | `cargo build --workspace --bins` | a binary does not compile (the e2e tests need all of them) | the same |
+| 9 | `cargo clippy --workspace --all-targets -- -D warnings` | a clippy warning; every warning is an error. CI runs this step in the job `test (ubuntu-latest, unit)` | the first `warning:` in the output |
+| 10 | `cargo clippy --workspace --bins --release -- -D warnings` | a clippy warning in the release build only, for example in code that `cfg(debug_assertions)` hides from step 9; `just install` builds release | the first `warning:` in the output |
+| 11 | `env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace` | a rustdoc warning, for example a public doc that links to a private or renamed item | the first `-->` location; make the link plain code or point it at the current item |
+| 12 | `cargo test --workspace --no-fail-fast` | a test failed; every test runs, so read the summary at the end | the failing test file |
+| 13 | `env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check` | a file in `teammates/` breaks a roster rule | the named teammate file; rules in `crates/horch-core/src/roster/validation.rs` |
+| 14 | `scripts/check-req-coverage.sh` | a requirement ID has no test | the ID's requirement table in `docs/specs/` |
+| 15 | `scripts/check-deps.sh` | a crate has a dependency that is not allowed, or `Cargo.lock` holds a package that no release target builds | the `Cargo.toml` you changed |
+| 16 | `scripts/verify-telemetry-e2e.sh` | the hermetic telemetry story changed | `crates/horch-e2e/tests/scenario.rs` |
+| 17 | `scripts/script-tests.sh` (every suite that is not Rust: the Python tests of `scripts/` and of the skills that ship tests, and the `node --test` suite of the telemetry page; the Godot check tests also run the 4 GW9 gameplay scenarios headless when Godot is present) | a script test or a gameplay scenario failed. The slow suites run only when their files change (see [Slow script suites](#slow-script-suites)); if not, the step prints a `skipped:` line. When the hark engine tests run, `skills/hark/scripts/check_deps.py` checks the python of `HARK_PYTHON` (default the hark venv) for the base and `dev` packages of `skills/hark/engine/pyproject.toml`, before pytest starts. A gap prints 1 line `hark-deps-missing: <what> in <python>. Fix: <command>` and fails the step; with `CI` set, the same line is a `skipped:` line. The gate installs nothing. `scripts/script-tests.sh hark-deps` runs only this check; `crates/horch-core/tests/nfr.rs` (`script_tests_hark_step_*`) tests it | the failing suite in the output. A worker sends a `hark-deps-missing:` line to the orchestrator, which asks the operator before anyone runs the fix |
+| 18 | `godot_skills` (the Python checks in `scripts/godot/`) | a Godot skill names an unknown engine API, a code block does not parse or compile, a cross-reference does not resolve, or a copied file has more failing blocks or deprecated names than `scripts/godot/copied-baseline.json` allows; the Godot and dotnet checks skip when those tools are absent | the first failing script in the output, then the named file in `skills/godot-*/` |
 
 `HORCH_REQUIRE_GIT=1` and `HORCH_REQUIRE_SQLITE=1` turn a skip into a
 failure. Without them, a test that cannot find `git` (for example in
-`crates/horch-core/tests/vcs.rs`, `coordinator.rs`, `promotion.rs`,
+`crates/horch-core/tests/vcs.rs`,
 `crates/horch-marketplace/tests/marketplace.rs`, `crates/horch/tests/skills_cli.rs`,
 `crates/horch-e2e/src/harness.rs`) or a working `sqlite3`
 (`crates/horch-e2e/tests/fakes.rs`) returns early and passes. Always set
 both on a development Mac.
 
+## Evaluation records
+
+`eval-results/<skill>/ER-<nnn>.md` holds 1 evaluation of 1 skill.
+[eval-results/README.md](../eval-results/README.md) has the format and says when
+to run an evaluation. `scripts/skill-evals/evals.py check` compares the content of
+each skill with the commit where the branch left `origin/main`. Name another
+commit with `--base <ref>`. A change of `graph/` alone needs no record.
+
+The check exits 2 when the checkout does not have the base, or has no common
+commit with it: run `git fetch origin`. An old `origin/main` makes the check
+compare too much, and a fetch corrects that too. The CI job `scripts` uses the
+base of the slow suites, `HEAD^1`. A manual run of the workflow has no such base:
+it checks out the full history and compares with `origin/main`.
+
+The digest is the `content_digest` of `crates/horch-core/src/skills/catalog.rs`,
+written again in Python because the CI job `scripts` builds no Rust.
+`tests/skills/skill-evals/` compares it with a value that horch printed, and with
+the built `target/debug/horch` when that file exists, as it does in the gate. A
+change of the Rust rule changes both.
+
 ## Slow script suites
 
 `scripts/script-tests.sh` runs a slow suite only when a file that the suite
 reads differs from the base ([ADR 0244](adr/0244-a-slow-script-suite-runs-only-when-its-files-change.md)).
-The suites are `skill-intake`, `app-recreate`, `godot`, `ddd` and the hark
-engine. The file list of each suite is in the script. When a suite starts to
+The suites are `skill-intake`, `app-recreate`, `godot`, `resume`, `ddd` and the
+hark engine. The file list of each suite is in the script. When a suite starts to
 read a new file, add the file to its list.
+
+The script finds each folder under `tests/skills/` that holds a `test_*.py`
+file, and runs it as 1 suite. A new suite needs no line in the script. The
+suite `tests/skills/<id>/` runs only when `skills/<id>/`, `tests/skills/<id>/`
+or the runner differs from the base. When it reads another file, write the path
+in `tests/skills/<id>/reads.txt`, 1 path on each line. A suite with no folder
+`skills/<id>/` always runs. A file in a `fixtures/` folder is not a suite.
+`scripts/deadcode/dead_lint.py check` fails on a test file that no suite runs,
+for example `tests/skills/<id>/tool_test.py`.
 
 The base is `SCRIPT_TESTS_BASE`, else the merge base with `main`. A base that
 git cannot read runs every suite. A change to `scripts/script-tests.sh` runs
@@ -97,6 +134,9 @@ targets with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Those tests start the debug
 runs the unit and doc tests at level 0, because they gain less than the
 optimised compile costs. Debug assertions and overflow checks stay on in both.
 
+Each part runs all its tests with `--no-fail-fast`, and a red step does not skip
+the doc tests or clippy, so 1 CI round shows every failure.
+
 Only a push to `main` saves the build cache. Every pull request restores it.
 
 ## Test threads in CI
@@ -108,21 +148,34 @@ per core, a 4-core Linux runner was about 72 % idle during the test run. With
 further gain. `just test-linux` uses the same value in a 4-CPU container (see
 [live-checks/linux.md](live-checks/linux.md)).
 
+The macOS integration tests use 4 threads. That number fits the size of the
+runner, which has 3 cores and 7 GB of memory, and hides no bad test: every test
+still runs. On 2026-12-29, 3 of 3 macOS runners that took the integration job of
+1 pull request stopped answering at 16 threads. `main` passed at 16 threads on
+the same day, so the thread count is the suspected cause, not a proven one.
+While these tests run, the job uploads the artifacts
+`macos-integration-trace-<n>` with the test log, the load and the memory of the
+machine. They stay when the runner is lost.
+
 A test that needs a quiet machine to pass is a bug in the test. Do not lower
 the thread count to hide it.
 
 ## The app-recreate suite
 
 `scripts/script-tests.sh` runs `tests/skills/app-recreate` with
-`python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate`.
+`python3 -B scripts/skill-intake/run_recreate_tests.py --start tests/skills/app-recreate --jobs <n>`.
 `--start` defaults to that folder. The runner finds the
 same `test_*.py` files as `python3 -m unittest discover`, and runs each file
-in its own `python3 -B -m unittest` process with its own `TMPDIR`. The pool
-has 1 process per core. `--jobs <n>` sets the pool size and `--timeout <s>`
+in its own `python3 -B -m unittest` process with its own `TMPDIR`. `--jobs`
+sets the pool size (default 1 process per core) and `--timeout <s>`
 sets the limit for 1 file (default 900 s, at most 86400 s; a value that is
 not finite is refused). On SIGTERM the runner ends the process group of each
-test file and removes its temporary folders. On 18 cores the suite takes about
-4 minutes. The serial command takes about 20 minutes.
+test file and removes its temporary folders.
+
+`scripts/script-tests.sh` sets `--jobs` to a fifth of the CPUs, and to 4 at
+least. `SCRIPT_TESTS_JOBS` sets another number. More processes do not make the
+suite faster on macOS: on 32 cores the 29 `test_gap_*` files took 84 s with 6
+processes and 113 s with 32, and the system time went from 145 s to 844 s.
 
 The runner fails when a file fails, has an import error, runs 0 tests, ends by
 a signal, or passes its time limit. It prints the full output of each failed
@@ -216,7 +269,8 @@ user-visible behavior changed.
 | `crates/horch-core/tests/fixtures/harness/` | launch snapshots from before the harness move | `crates/horch-core/tests/harness.rs` |
 
 `arc_01_baseline_oracles_present` in `baseline_oracles.rs` counts the oracle
-files. It expects 33 launch oracles (`TEAMMATES_AT_A0`).
+files. It holds the expected count of each folder, from `TEAMMATES_AT_A0` and
+the other constants of that file.
 
 ## HORCH_BLESS
 
@@ -240,7 +294,7 @@ The rules:
 - After you bless, run `git status` and `git diff --stat`. Only the files your
   plan names may change. Put the diff summary in your report.
 - A new teammate gets no oracle file. A new launch oracle file makes
-  `arc_01_baseline_oracles_present` fail, because it counts exactly 33.
+  `arc_01_baseline_oracles_present` fail, because it counts the files.
 - The briefing goldens (`worker-*.txt`, `fleet-orchestrator.txt`,
   `orchestration-*.txt` in `crates/horch-core/tests/golden/`) hold the text
   of today. When you change a line in `teammates/_base/`, bless the matching

@@ -1,6 +1,6 @@
 {
-  "analyzer": "/Users/matthewscott/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js",
-  "command": "node /Users/matthewscott/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none _py.mjs check.mjs prefill.mjs",
+  "analyzer": "~/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js",
+  "command": "node ~/.claude/plugins/cache/skill-marketplace/software/1.0.0/skills/complexity-sweep/code/cli/dist/index.js --format json --threshold-action none _py.mjs check.mjs prefill.mjs",
   "how": "Run on copies of the 3 area files in a folder with no .static-analysisrc*, so the strict default thresholds apply.",
   "strict_count_start": 195,
   "start_commit": "ed41b6de2",

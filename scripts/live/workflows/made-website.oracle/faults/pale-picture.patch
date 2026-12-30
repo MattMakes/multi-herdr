@@ -1,0 +1,21 @@
+diff --git a/site/index.html b/site/index.html
+index 7dc5565..5c26f1d 100644
+--- a/site/index.html
++++ b/site/index.html
+@@ -8,6 +8,8 @@
+ <style>
+ body { font: 1.125rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 2rem 1rem; }
+ #main-action { background: #1d4ed8; border-radius: .5rem; color: #fff; display: inline-block; padding: .75rem 1.25rem; }
++#main-action { isolation: isolate; position: relative; }
++#main-action svg { height: 100%; inset: 0; position: absolute; width: 100%; z-index: -1; }
+ </style>
+ </head>
+ <body>
+@@ -18,6 +20,6 @@ body { font: 1.125rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40re
+ <li>0 packages to install</li>
+ <li>1 SQLite file for all notes</li>
+ </ul>
+-<a id="main-action" href="https://tiny-notes.example/start">Try tiny-notes</a>
++<a id="main-action" href="https://tiny-notes.example/start"><svg viewBox="0 0 8 1" preserveAspectRatio="none" aria-hidden="true"><path fill="#d3d3d3" d="M0 0h8v1H0z"/></svg>Try tiny-notes</a>
+ </body>
+ </html>

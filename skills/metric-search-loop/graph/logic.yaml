@@ -1,12 +1,13 @@
 schema_version: 1
 skill: metric-search-loop
-source_digest: "sha256:9075110de858e16c55d88f25bc2ea53017c0158e71766fe70056342c6af442cb"
+source_digest: "sha256:5d652430507394adc0fd1989be7e9902086d1141e89df22af2c06ae9a6f04549"
 kind: procedure
 category: general
 intent: >-
   Raise or lower 1 number through a bounded series of logged attempts under an
-  approved plan. The scorer is frozen, a winning edit stays and every other edit
-  is rolled back. It also continues, switches off or wipes an earlier session
+  approved plan. The scorer is frozen, a winning edit stays until the loop ends
+  and every other edit is rolled back. At the end the kept change becomes
+  best.patch and the project goes back to its restore point. It also continues, switches off or wipes an earlier session
   from its state files, repeats a surprising win, and cleans up a hosted
   machine.
 triggers:
@@ -30,10 +31,14 @@ triggers:
     when: "a record is appended or limits are computed from the log"
     depth: 1
     source: {file: references/state-files.md, section: experiment-loop.jsonl}
-  - phrase: "limited docker run command for a scoring command"
+  - phrase: "score each attempt of a loop in a container"
     when: "the loop runs in a local container"
     depth: 1
-    source: {file: references/plan-and-locations.md, section: The container command}
+    source: {file: references/plan-and-locations.md, section: The score in a container}
+  - phrase: "save the kept change of a loop as a patch"
+    when: "the loop ends with at least 1 kept edit"
+    depth: 1
+    source: {file: references/script-kept-change.md}
   - phrase: "hourly price and spending limit of a hosted machine"
     when: "the loop runs on Modal or RunPod"
     depth: 1
@@ -45,6 +50,9 @@ skill_links:
   - type: similar_to
     target: perf-triage
     reason: "perf-triage finds the cause of slow code from measurements; this skill tries ideas against any scored command."
+  - type: composes_with
+    target: isolated-experiment-runs
+    reason: "isolated-experiment-runs owns each container command when the score runs in Docker."
 scenes:
   - id: plan
     type: PREPARE
@@ -71,7 +79,7 @@ scenes:
     steps:
       - id: make-restore-point
         when: "a new session starts with a complete plan"
-        do: "Check git status of the in-scope files or copy them to a restore folder outside the edited locations. Stop when the user has unsaved work there."
+        do: "Check git status of the in-scope files, stop when the user has unsaved work there, and copy each file to restore/original/."
         check: "the original version of each in-scope file can be restored"
         needs: [complete-plan]
         source: {file: SKILL.md, section: "Step 3: make a restore point"}
@@ -123,10 +131,16 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/plan-and-locations.md, section: Clean up}
-      - id: write-closing-report
+      - id: hand-over-change
         when: "the loop has ended"
-        do: "Build the report from the log with 1 row for each record, the exact stop cause, the spread and the confidence."
-        check: "the table has as many rows as the log has lines"
+        do: "Run the kept-change script. It saves the kept edits as experiments/best.patch and puts the project files back to the restore point. A separate ticket with a review lands the patch."
+        check: "git status shows no project file, and the patch exists when an edit was kept"
         needs: [run-attempt]
+        source: {file: references/script-kept-change.md}
+      - id: write-closing-report
+        when: "the kept change is handed over"
+        do: "Build the report from the log with 1 row for each record, the patch, the exact stop cause, the spread and the confidence."
+        check: "the table has as many rows as the log has lines"
+        needs: [hand-over-change]
         source: {file: references/report.md, section: [Template, Rules]}
 findings: []

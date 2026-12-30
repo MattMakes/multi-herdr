@@ -1,6 +1,6 @@
 ---
 name: wf-improve-code-quality
-description: Use when someone wants tests before a refactor, is scared to edit an app that runs fine, wants a production-readiness pass, or wants to pick up an earlier plan whose tracker file is on disk. Brings a new codebase with thin or missing tests (often a quick prototype or an AI-built app) to where edits are low-risk and production use is sound, in 9 confirmed stages - from tests that pin current behavior, through readability, refactors, deeper modules and a framework boundary, to team habits, resilience, load sizing and data correctness. Every decision is asked and recorded in markdown files in the project docs folder, so a later session can resume.
+description: Use when someone wants to restructure code of a live app with few or no tests and is nervous about breaking it, wants tests before a refactor, is scared to edit an app that runs fine, wants a production-readiness pass, or wants to pick up an earlier plan whose tracker file is on disk. Brings a new codebase with thin or missing tests (often a quick prototype or an AI-built app) to where edits are low-risk and production use is sound, in 9 confirmed stages - from tests that pin current behavior, through readability, refactors, deeper modules and a framework boundary, to team habits, resilience, load sizing and data correctness. Every decision is asked and recorded in markdown files in the project docs folder, so a later session can resume. Load it before you edit the code, also when the change is small or urgent.
 ---
 
 # Improve code quality, stage by stage
@@ -13,11 +13,12 @@ method of this skill.
 
 ## As a fleet workflow
 
-`references/workflow.md` holds the same work as 9 fleet phases, each with its
-persona, skills, artifact, check and operator gates.
-`horch workflow plan wf-improve-code-quality` prints the plan, and
-`horch workflow plan wf-improve-code-quality --out <dir>` writes a `MAP.md`
-and 1 ticket per phase for a ledger run.
+`horch workflow show wf-improve-code-quality` prints the same work as fleet
+phases, with the intake questions and the operator gates.
+`horch workflow plan wf-improve-code-quality --answer '<question>=<text>'
+--request @<file> --out <dir>`, with 1 `--answer` for each question, writes a
+`MAP.md` and 1 ticket per phase for a ledger run. The file holds the request
+of the operator, word for word.
 
 - Use the workflow when the fleet improves the codebase in a ledger run. Use
   the stages below when 1 worker improves it in 1 session.
@@ -35,7 +36,10 @@ alone, and never treat silence as a yes.
 
 1. Find the docs folder (`docs/` or the folder the project already uses). If
    none exists, ask before you create one.
-2. Look for the tracker `IMPROVE-CODE-QUALITY-PLAN.md` in it.
+2. Run the project test command once before any code change. If it does not
+   run or it fails, report it, note it in `TESTING.md`, and change no code
+   until the requester says how to proceed.
+3. Look for the tracker `IMPROVE-CODE-QUALITY-PLAN.md` in it.
    - **Found:** read it, plus each record file already on disk. Run the `stages`
      command of `references/script-record-sections.md` to list the stage
      rows. Summarize the state in 3 to 5 lines (done, active, next, open risks)
@@ -43,14 +47,15 @@ alone, and never treat silence as a yes.
      rewrite, replace or restart the tracker.
    - **Found but the stage table does not parse:** show what you found and
      ask how to go on. Do not overwrite the file.
-   - **Not found:** run the intake of `references/plan.md`. Record an
-     unanswered question as `unknown` and mark the stages that need that
-     fact `awaiting-evidence`. Propose a status for each stage, show the
-     plan, and create the tracker from its full skeleton only after the
-     requester accepts it.
-3. Run the project test command once before any code change. If it does not
-   run or it fails, report it, note it in `TESTING.md`, and change no code
-   until the requester says how to proceed.
+   - **Not found:** run the intake of `references/plan.md`. It is 1 message,
+     and it comes before any test or edit. Send all 7 questions in their
+     order. Below a question that the request or the project answers, state
+     the answer and where you found it. Record an unanswered question as
+     `unknown` and mark the stages that need that fact `awaiting-evidence`.
+     In the same message, propose a status for each stage. Then end your turn
+     and wait. A small or urgent change gets fewer stages, and 1 reply can
+     accept all of it, but the message stays. Create the tracker from its full
+     skeleton only after the requester accepts the plan.
 
 ## The stages
 

@@ -13,7 +13,7 @@ fn quota_captures() -> PathBuf {
 
 fn worker() -> String {
     let r = Roster::builtin().unwrap();
-    prompts::worker_prompt(
+    crate::common::worker_prompt(
         &r,
         r.require("sonnet").unwrap(),
         "s-1",

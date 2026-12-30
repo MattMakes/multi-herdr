@@ -236,6 +236,34 @@ fn no_search_command_writes_the_query_text() {
 }
 
 #[test]
+fn a_search_or_a_skill_read_does_not_upgrade_an_older_ledger() {
+    let w = World::new();
+    let args: [&[&str]; 3] = [
+        &["skills", "search", QUERY, "--json"],
+        &["teammates", "search", QUERY, "--json"],
+        &["skills", "read", "tdd"],
+    ];
+    let with_a_current_ledger = args.map(|args| w.ok(args));
+    let conn = rusqlite::Connection::open(w.db()).unwrap();
+    conn.execute_batch(
+        "DROP TABLE task_loops; DROP TABLE task_gates; DROP TABLE schema_moves;
+         PRAGMA user_version = 15;",
+    )
+    .unwrap();
+
+    for (args, expected) in args.into_iter().zip(with_a_current_ledger) {
+        let out = w.run_with(args, &[]);
+        assert!(out.success, "{args:?}: {}", out.stderr);
+        assert_eq!(out.stdout, expected, "{args:?}");
+        assert!(out.stderr.contains("schema version 15"), "{}", out.stderr);
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 15, "{args:?}");
+    }
+}
+
+#[test]
 fn a_teammate_search_records_the_ranked_teammates_and_then_the_fallbacks() {
     let w = World::new();
     std::fs::write(w.root.join("proj/Cargo.toml"), "").unwrap();

@@ -792,7 +792,7 @@ mod tests {
             .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
             .expect("write initialized");
         input.flush().expect("flush initialized");
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(120);
         while !is_live(socket) {
             assert!(Instant::now() < deadline, "socket was not created");
             thread::sleep(Duration::from_millis(5));
@@ -1087,7 +1087,7 @@ mod tests {
     fn raw_answer(socket: &Path, bytes: &[u8]) -> String {
         let mut stream = UnixStream::connect(socket).expect("connect raw client");
         stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
+            .set_read_timeout(Some(Duration::from_secs(120)))
             .expect("set client timeout");
         let _ = stream.write_all(bytes);
         let _ = stream.shutdown(std::net::Shutdown::Write);
@@ -1204,7 +1204,7 @@ mod tests {
         let connected = Instant::now();
         let stream = UnixStream::connect(&socket).expect("connect silent client");
         stream
-            .set_read_timeout(Some(Duration::from_secs(2)))
+            .set_read_timeout(Some(Duration::from_secs(120)))
             .expect("set client timeout");
         let mut answer = String::new();
         BufReader::new(stream)

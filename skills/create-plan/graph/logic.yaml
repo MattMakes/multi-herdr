@@ -1,6 +1,6 @@
 schema_version: 1
 skill: create-plan
-source_digest: "sha256:4ac13091b190842cc7ae7af7f89dc073c4a84de24678990098928aa449d939e0"
+source_digest: "sha256:77924e087aa465f7be04f0db487f19257155c28f98f2ad7cdcbaa2993f930708"
 kind: procedure
 category: general
 intent: >-

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: scholarly-search
-source_digest: "sha256:d753de1dd1f4c67eb9d2e473b80f8f57e2a069092a4512f1d4973439e6095c43"
+source_digest: "sha256:c34bd81486504037af39ea8f2a852062f9f8bae512888ca8f87a8a40d7f6f536"
 kind: procedure
 category: general
 intent: >-
@@ -30,6 +30,10 @@ triggers:
     when: "a query needs a command or a setting of its index"
     depth: 1
     source: {file: references/queries.md}
+  - phrase: "next page of an OpenAlex search, or title and abstract only"
+    when: "a search has more works than 1 run returns, or finds works on other subjects"
+    depth: 1
+    source: {file: references/queries.md, section: openalex}
   - phrase: "allow a second index after a time-out"
     when: "the named index fails or is rate limited"
     depth: 1
@@ -77,6 +81,14 @@ scenes:
         check: "the exit code is 0, or the error type is known"
         needs: [unpack-tool, choose-index]
         source: {file: SKILL.md, section: 3. Run it}
+      - id: get-next-page
+        when: "the task needs more works than 1 page, and the result has a next_page"
+        do: "Run the same OpenAlex query again with page= and the number in next_page, until it is null. Join the pages by identifier."
+        check: "the joined identifiers have no duplicate, and total is reported beside them"
+        needs: [run-query]
+        optional: true
+        report_skip_reason: true
+        source: {file: references/queries.md, section: openalex}
       - id: use-second-index
         when: "the named index fails and the task permits another service"
         do: "Run again with --fallback and the name of the index from the error. Ask the orchestrator first when the query is confidential."

@@ -1,8 +1,46 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::Result;
+use horch_core::execution::SessionMode;
+use horch_core::prompts::{worker_prompt_with_context, PromptContext};
+use horch_core::roster::{Roster, Teammate};
 use horch_core::runtime::bins::{self, BinOverrides};
-use horch_core::runtime::{process, EnvSource, ProcessEnv};
+use horch_core::runtime::{process, EnvSource, MapEnv, ProcessEnv, RuntimeContext};
+use horch_core::skills::SkillActivationPlan;
+use horch_core::telemetry::collect::{Collector, Probing};
+use horch_core::telemetry::store::{Store, Table};
+use horch_core::telemetry::Event;
 use horch_core::usage::Locations;
+
+#[path = "../../../horch-marketplace/tests/support/child.rs"]
+pub mod child;
+#[path = "../../../horch-marketplace/tests/support/fixture_git.rs"]
+pub mod fixture_git;
+mod insert_teammate;
+
+pub(crate) use insert_teammate::insert_teammate;
+
+pub fn insert_user_teammate(roster: &mut Roster, home: &Path, teammate: Teammate) {
+    let folder = home.join(".config/horch/teammates");
+    insert_teammate::overlay_teammate(roster, &folder, teammate);
+}
+
+pub fn activated_ids(plan: &SkillActivationPlan) -> Vec<&str> {
+    plan.activated.iter().map(|r| r.id.as_str()).collect()
+}
+
+pub fn stored(events: &[Event]) -> Table {
+    let folder = tempfile::tempdir().unwrap();
+    let now = horch_core::clock::parse("2026-12-01T18:00:00Z").unwrap();
+    let mut store = Store::open(folder.path(), now, 35).unwrap();
+    assert_eq!(store.append(events.to_vec()).unwrap(), events.len());
+    let table = store.shared_table();
+    drop(store);
+    std::sync::Arc::into_inner(table)
+        .unwrap()
+        .into_inner()
+        .unwrap()
+}
 
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/telemetry")
@@ -34,6 +72,39 @@ pub fn locations(home: &Path) -> Locations {
         opencode_db: home.join(".local/share/opencode/opencode.db"),
         sqlite3: sqlite3_bin(),
     }
+}
+
+pub fn worker_prompt(
+    roster: &Roster,
+    teammate: &Teammate,
+    role: &str,
+    task: &str,
+    session: &SessionMode,
+) -> Result<String> {
+    let host = horch_core::project_notes::host_line(None);
+    worker_prompt_with_context(
+        roster,
+        teammate,
+        role,
+        task,
+        session,
+        &PromptContext {
+            host: &host,
+            ..PromptContext::default()
+        },
+    )
+}
+
+pub fn open_collector(
+    state: &Path,
+    loc: Locations,
+    now: horch_core::clock::civil::DateTime<horch_core::clock::civil::Utc>,
+) -> Collector {
+    let env = MapEnv::new("/")
+        .with("HOME", &loc.home.to_string_lossy())
+        .with("HORCH_STATE_DIR", &state.to_string_lossy());
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    Collector::open_in(&ctx, loc, Probing::Never, now).unwrap()
 }
 
 pub fn targets(home: &Path, state: &Path) -> Vec<(PathBuf, PathBuf)> {
@@ -156,29 +227,4 @@ pub fn prime_sid(state: &Path) -> String {
         .join("prime/prime-1-4444/sessions/44444444-4444-4444-8444-444444444444.jsonl")
         .to_string_lossy()
         .into_owned()
-}
-
-pub fn assert_decoy_untouched(git: &Path, child: &str) {
-    use horch_marketplace::git::{repo_state, GitRunner};
-    let tmp = tempfile::tempdir().unwrap();
-    let decoy = tmp.path().join("decoy");
-    std::fs::create_dir(&decoy).unwrap();
-    GitRunner::new(git)
-        .with_env("GIT_CONFIG_GLOBAL", tmp.path().join("gitconfig"))
-        .run(&decoy, &["init", "--quiet", "-b", "trunk"])
-        .unwrap();
-    let before = repo_state(&decoy.join(".git"));
-    let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", child, "--ignored", "--test-threads=1"])
-        .env("GIT_DIR", decoy.join(".git"))
-        .env("GIT_WORK_TREE", &decoy)
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && stdout.contains("1 passed"),
-        "{child}: {stdout}\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(repo_state(&decoy.join(".git")), before, "the decoy changed");
 }

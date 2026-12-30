@@ -82,7 +82,7 @@ Standing rules for Unreal work:
 5. "Compiles" is not done. A `DONE:` names the target and configuration you
    built, and the automation filter you ran with its result.
 6. Binary assets are in Git LFS and are lockable. Change a lockable file only
-   when the orchestrator assigned it to you, and run `git lfs lock <path>`
+   when the orchestrator assigned it to you, and run `git lfs lock '<path>'`
    first. Report a lock held by someone else as `BLOCKED:`. Never run
    `git lfs unlock --force`. A read-only lockable file means you hold no
    lock: report it, and never `chmod` it. In a new worktree, run

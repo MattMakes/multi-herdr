@@ -1,5 +1,6 @@
 pub mod own;
 pub mod report;
+pub mod workflow_fields;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -8,10 +9,13 @@ use anyhow::{bail, Context, Result};
 use horch_marketplace::yaml;
 
 use self::report::ParallelismReport;
+use self::workflow_fields::LoopSpec;
 use super::contention::git_history::GodFileHistory;
 use super::contention::god_files::GodFileJudgement;
 use super::contention::grouping::{WorktreeGroupJudgement, WorktreeOverride};
+use super::git::Git;
 use super::model::{ReviewMode, SearchHitClass, TaskKind, WorkKind, WorktreeMode, MAX_TASK_SKILLS};
+use super::runs::Run;
 use super::searches::NewHit;
 use super::tasks::NewTask;
 use crate::roster::{offered_in, Phase, ProjectFacts, Roster, Teammate};
@@ -21,9 +25,10 @@ use crate::skill_graph::search::{SearchRequest, SearchResponse, Searcher};
 use crate::skill_graph::{Category, Inputs, SkillsFrom, TeammatesFrom};
 use crate::skills::{reading, SkillCatalog};
 
+pub const PRIVATE: &str = "Private:";
 pub const AUTO_PERSONA_ENABLED: bool = false;
 const SHORTLIST_LEN: usize = 3;
-const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
+pub(crate) const GENERIC_LADDER: [&str; 3] = ["sonnet", "codex-luna", "opus"];
 
 #[derive(Debug, Clone)]
 pub struct MapItem {
@@ -281,10 +286,75 @@ impl Selector {
 #[derive(Debug, Clone)]
 pub struct Map {
     pub spec_ref: Option<String>,
+    pub private: Option<PrivateFiles>,
     pub items: Vec<MapItem>,
     pub god_file_judgements: BTreeMap<String, GodFileJudgement>,
     pub worktree_group_judgements: BTreeMap<String, WorktreeGroupJudgement>,
     pub unread_worktree_group_notes: Vec<String>,
+}
+
+impl Map {
+    pub fn push_problem(&self, run: &Run, git: &Git, project: &Path) -> Result<Option<Problem>> {
+        let (Some(private), Some(remote), Some(branch)) =
+            (&self.private, &run.remote, &run.run_branch)
+        else {
+            return Ok(None);
+        };
+        for file in &private.files {
+            if !is_ignored_on(git, project, branch, file)? {
+                return Ok(Some(private.problem(format!(
+                    "the files of this map must stay out of the remote, but git does not ignore {file} on {branch}, and run {} pushes that branch to {remote} each time a task lands. \
+                     Make a run that stays local with horch ledger run new <slug> --no-push and queue the map with --run <slug>, or plan the workflow again with --answer private=no",
+                    run.slug
+                ))));
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn is_ignored_on(git: &Git, project: &Path, branch: &str, file: &str) -> Result<bool> {
+    if !git
+        .try_run(project, &["check-ignore", "-q", "--", file])?
+        .ok
+    {
+        return Ok(false);
+    }
+    let rule = git.run(project, &["check-ignore", "-v", "--", file])?;
+    let mut parts = rule.splitn(3, ':');
+    let source = Path::new(parts.next().unwrap_or_default());
+    if source.is_absolute() || !source.ends_with(".gitignore") {
+        return Ok(true);
+    }
+    let pattern = parts.nth(1).and_then(|rest| rest.rsplit_once('\t'));
+    let committed = git.try_run(
+        project,
+        &["show", &format!("{branch}:{}", source.display())],
+    )?;
+    Ok(committed.ok
+        && pattern.is_some_and(|(pattern, _)| {
+            committed
+                .stdout
+                .lines()
+                .any(|line| line.trim_end() == pattern)
+        }))
+}
+
+#[derive(Debug, Clone)]
+pub struct PrivateFiles {
+    map_file: String,
+    line: usize,
+    files: Vec<String>,
+}
+
+impl PrivateFiles {
+    fn problem(&self, problem: String) -> Problem {
+        Problem {
+            file: self.map_file.clone(),
+            line: self.line,
+            problem,
+        }
+    }
 }
 
 pub(crate) fn cells(line: &str) -> Option<Vec<String>> {
@@ -437,6 +507,11 @@ pub struct TicketFacts {
     pub review: Option<ReviewMode>,
     pub check_none: bool,
     pub skills: Vec<String>,
+    pub workflow_phase: Option<String>,
+    pub reviewers: Vec<String>,
+    pub fan_out: Option<String>,
+    pub team: Vec<String>,
+    pub review_loop: Option<LoopSpec>,
 }
 
 impl TicketFacts {
@@ -531,6 +606,7 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         }
         read_own_fields(&mut f, l, &lower);
     }
+    workflow_fields::read(&mut f, text);
     f
 }
 
@@ -550,7 +626,7 @@ fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
     }
 }
 
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 15] = [
     "Persona",
     "Kind",
     "Category",
@@ -561,6 +637,11 @@ const FIELDS: [&str; 10] = [
     "Breaks down",
     "Worktree",
     "Do not touch",
+    "Phase",
+    "Reviewers",
+    "Fan-out",
+    "Team",
+    "Loop",
 ];
 const PERSONA: usize = 0;
 const KIND: usize = 1;
@@ -596,9 +677,13 @@ pub fn derive_category(named: &[Option<Category>]) -> Option<Category> {
 }
 
 pub fn skill_category(catalog: &SkillCatalog, id: &str) -> Option<Category> {
+    Some(skill_logic(catalog, id)?.category())
+}
+
+pub fn skill_logic(catalog: &SkillCatalog, id: &str) -> Option<LogicGraph> {
     let bytes = reading::read(catalog, id, LOGIC_FILE).ok()?;
     let text = String::from_utf8(bytes).ok()?;
-    Some(yaml::from_str::<LogicGraph>(&text).ok()?.category())
+    yaml::from_str(&text).ok()
 }
 
 fn resolve_category(
@@ -687,6 +772,7 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Own" => own::parse_own_line(line).err(),
         "Breaks down" => own::parse_breaks_down_line(line).err(),
         "Worktree" => own::parse_worktree_line(line).err(),
+        name if workflow_fields::NAMES.contains(&name) => workflow_fields::value_problem(line),
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -775,13 +861,7 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             continue;
         };
         if seen.last().is_some_and(|&last| idx <= last) {
-            out.push((
-                i + 1,
-                format!(
-                    "field '{name}' is out of order or repeated; the order is {}",
-                    FIELDS.join(", ")
-                ),
-            ));
+            out.push((i + 1, order_problem(name, l, seen.contains(&idx))));
             continue;
         }
         seen.push(idx);
@@ -798,7 +878,19 @@ fn format_problems(text: &str, catalog: &SkillCatalog) -> Vec<(usize, String)> {
             out.push((start + 1, missing_field(idx)));
         }
     }
+    out.extend(workflow_fields::pair_problem(text));
     out
+}
+
+fn order_problem(name: &str, line: &str, is_repeated: bool) -> String {
+    workflow_fields::second_line_problem(line)
+        .filter(|_| is_repeated)
+        .unwrap_or_else(|| {
+            format!(
+                "field '{name}' is out of order or repeated; the order is {}",
+                FIELDS.join(", ")
+            )
+        })
 }
 
 fn missing_field(idx: usize) -> String {
@@ -831,6 +923,7 @@ enum Mode {
 
 struct Table {
     spec_ref: Option<String>,
+    private: Option<(usize, Vec<String>)>,
     header: Option<(usize, Vec<String>)>,
     rows: Vec<(usize, Vec<String>)>,
 }
@@ -861,12 +954,16 @@ impl Table {
 fn scan_table(text: &str) -> Table {
     let mut t = Table {
         spec_ref: None,
+        private: None,
         header: None,
         rows: Vec::new(),
     };
     for (i, l) in text.lines().map(str::trim).enumerate() {
         if t.spec_ref.is_none() {
             t.spec_ref = l.strip_prefix("Spec:").map(spec_ref_of);
+        }
+        if t.private.is_none() {
+            t.private = l.strip_prefix(PRIVATE).map(|l| (i + 1, ticked_list(l)));
         }
         match cells(l) {
             Some(c) => t.add(i + 1, c),
@@ -900,16 +997,6 @@ fn columns(header: &[String]) -> Option<Columns> {
         parallel: col("parallel"),
         gate: col("gate"),
     })
-}
-
-fn gate_question(cell: &str) -> Option<String> {
-    let text = plain(cell);
-    let question = match text.get(..9) {
-        Some(head) if head.eq_ignore_ascii_case("operator:") => &text[9..],
-        _ => text.as_str(),
-    };
-    let question = question.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!question.is_empty() && !question.eq_ignore_ascii_case("none")).then_some(question)
 }
 
 struct RowContext<'a> {
@@ -1053,6 +1140,10 @@ fn map_item(
     };
     let (category, category_defaulted) =
         resolve_category(facts.category, &facts.skills, ctx.catalog);
+    let gate = workflow_fields::gate_question(&cell(row.cells, cols.gate)).unwrap_or_else(|p| {
+        problems.extend(map_problem(&ctx.map_file, row.line, p));
+        None
+    });
     let task = NewTask {
         title,
         task_file: file,
@@ -1060,7 +1151,7 @@ fn map_item(
         spec_ref: None,
         primary,
         fallback,
-        phase: None,
+        phase: facts.workflow_phase.clone(),
         parallel,
         priority: 100,
         wave: plain(&cell(row.cells, cols.wave)).parse::<i64>().ok(),
@@ -1077,7 +1168,7 @@ fn map_item(
         check_none: facts.check_none,
         skills: facts.skills.clone(),
         category: Some(category),
-        gate: gate_question(&cell(row.cells, cols.gate)),
+        gate,
         supersedes_task_id: None,
         breaks_down: facts.breaks_down.clone(),
         worktree_group: None,
@@ -1140,12 +1231,19 @@ fn chosen_personas(
             ),
         )]);
     };
-    let unknown = ctx
+    let line = persona_line(text);
+    let unknown: Vec<(usize, String)> = ctx
         .selector
-        .persona_problems(key, Some(&primary), fallback.as_deref());
+        .persona_problems(key, Some(&primary), fallback.as_deref())
+        .into_iter()
+        .map(|p| (line, p))
+        .chain(workflow_fields::teammate_problems(
+            text,
+            &ctx.selector.roster,
+        ))
+        .collect();
     if !unknown.is_empty() {
-        let line = persona_line(text);
-        return Err(unknown.into_iter().map(|p| (line, p)).collect());
+        return Err(unknown);
     }
     list.persona = Some(primary.clone());
     Ok((primary, fallback, list))
@@ -1263,8 +1361,14 @@ fn parse(
         .with_context(|| format!("reading the ticket map {}", path.display()))?;
     let map_file = project_path(path, relative_to);
     let table = scan_table(&text);
+    let private = table.private.as_ref().map(|(line, files)| PrivateFiles {
+        map_file: map_file.clone(),
+        line: *line,
+        files: files.clone(),
+    });
     let map_of = |items| Map {
         spec_ref: table.spec_ref.clone(),
+        private: private.clone(),
         items,
         god_file_judgements: own::parse_god_file_judgements(&text),
         worktree_group_judgements: own::parse_worktree_group_judgements(&text),
@@ -1321,6 +1425,9 @@ fn parse(
         &mut problems,
     );
     order_problems(&rows, &ctx, &mut problems);
+    for (at, problem) in workflow_fields::waited_default_problems(&rows.items) {
+        problems.extend(map_problem(&ctx.map_file, rows.lines[at], problem));
+    }
     if rows.items.is_empty() && problems.is_empty() {
         problems = map_problem(
             &ctx.map_file,
@@ -1329,6 +1436,9 @@ fn parse(
         );
     }
     let map = map_of(rows.items);
+    if let Some(private) = map.private.as_ref().filter(|p| p.files.is_empty()) {
+        problems.push(private.problem("Private names no backticked path".into()));
+    }
     let report = report::analyze_map(&map, history);
     problems.extend(own_problems(&map, relative_to));
     problems.extend(report::worktree_group_problems(&map, &report));
@@ -1395,6 +1505,8 @@ pub fn check_with_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::taskledger::runs::{self, NewRun};
+    use crate::taskledger::Store;
 
     fn selector_with(roster: Roster) -> Selector {
         Selector::new(SkillCatalog::bundled().unwrap(), roster, None).unwrap()
@@ -2154,5 +2266,122 @@ mod tests {
             ..list
         };
         assert_eq!(auto_persona(&empty, true), None);
+    }
+
+    struct PushingRun {
+        _tmp: tempfile::TempDir,
+        root: PathBuf,
+        git: Git,
+        run: Run,
+    }
+
+    impl PushingRun {
+        fn new() -> PushingRun {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().canonicalize().unwrap().join("repo");
+            std::fs::create_dir(&root).unwrap();
+            let git = Git::new("git");
+            git.run(&root, &["init", "-q", "-b", "fleet/r1"]).unwrap();
+            for (key, value) in [("user.name", "t"), ("user.email", "t@t")] {
+                git.run(&root, &["config", key, value]).unwrap();
+            }
+            git.run(&root, &["commit", "-q", "--allow-empty", "-m", "init"])
+                .unwrap();
+            let mut store = Store::open(&tmp.path().join("ledger.sqlite3")).unwrap();
+            let new = NewRun {
+                slug: "r1".into(),
+                run_branch: Some("fleet/r1".into()),
+                remote: Some("origin".into()),
+                ..NewRun::default()
+            };
+            let run = store.immediate(|tx| runs::create(tx, &root, &new)).unwrap();
+            PushingRun {
+                _tmp: tmp,
+                root,
+                git,
+                run,
+            }
+        }
+
+        fn write(&self, file: &str, text: &str) {
+            let path = self.root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+
+        fn commit(&self, file: &str) {
+            self.git.run(&self.root, &["add", "--", file]).unwrap();
+            self.git
+                .run(&self.root, &["commit", "-q", "-m", file])
+                .unwrap();
+        }
+
+        fn refusal_of(&self, private: &str) -> Option<String> {
+            let text =
+                format!("# Map\n{private}\n\n| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n");
+            let path = write_map(&self.root, &text, &[("a.md", PERSONA)]);
+            let map = read(&path, &self.root).unwrap();
+            let problem = map.push_problem(&self.run, &self.git, &self.root).unwrap();
+            problem.map(|p| p.to_string())
+        }
+
+        fn refuses(&self) -> bool {
+            self.refusal_of("Private: `notes/a.md`").is_some()
+        }
+    }
+
+    #[test]
+    fn a_private_file_that_git_does_not_ignore_cannot_go_into_a_run_that_pushes() {
+        let mut w = PushingRun::new();
+        w.write(".git/info/exclude", "notes/\n");
+        let refusal = w.refusal_of("Private: `notes/a.md`, `docs/b.md`").unwrap();
+        assert!(
+            refusal.starts_with("tickets/MAP.md:2: ")
+                && refusal.contains("git does not ignore docs/b.md on fleet/r1"),
+            "{refusal}"
+        );
+        assert_eq!(w.refusal_of(""), None);
+        w.run.remote = None;
+        assert_eq!(w.refusal_of("Private: `docs/b.md`"), None);
+    }
+
+    #[test]
+    fn a_private_file_can_go_into_a_run_that_pushes_when_the_run_branch_ignores_it() {
+        let w = PushingRun::new();
+        w.write("notes/.gitignore", "*.md\n");
+        assert!(w.refuses(), "the rule is not in a commit");
+        w.git
+            .run(&w.root, &["checkout", "-q", "-b", "main"])
+            .unwrap();
+        w.commit("notes/.gitignore");
+        assert!(w.refuses(), "the rule is only on main");
+        w.git.run(&w.root, &["checkout", "-q", "fleet/r1"]).unwrap();
+        w.git
+            .run(&w.root, &["merge", "-q", "--ff-only", "main"])
+            .unwrap();
+        assert!(!w.refuses(), "the rule is on the run branch");
+    }
+
+    #[test]
+    fn a_private_file_that_git_tracks_in_spite_of_a_rule_cannot_go_into_a_run_that_pushes() {
+        let w = PushingRun::new();
+        w.write("notes/a.md", "old\n");
+        w.commit("notes/a.md");
+        w.write(".git/info/exclude", "notes/\n");
+        assert!(w.refuses());
+    }
+
+    #[test]
+    fn a_private_line_that_names_no_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = write_map(
+            dir.path(),
+            "Private: yes\n\n| # | Title |\n|---|---|\n| 01 | [A](a.md) |\n",
+            &[("a.md", PERSONA)],
+        );
+        assert_eq!(
+            read(&p, dir.path()).unwrap_err().to_string(),
+            "tickets/MAP.md:1: Private names no backticked path"
+        );
     }
 }

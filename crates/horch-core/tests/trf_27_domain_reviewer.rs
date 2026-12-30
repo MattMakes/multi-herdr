@@ -105,6 +105,7 @@ impl World {
             reviewers_down: Vec::new(),
             codex: CodexSandbox::default(),
             broker: None,
+            hooks: None,
         };
         let mut t = NewTask::work("feature", "t.md", "opus");
         t.review_mode = Some(ReviewMode::Full);
@@ -127,7 +128,7 @@ impl World {
                 Ok(id)
             })
             .unwrap();
-        let wt = finish::worktree_new(&mut store, &tools.git, &worker, "feat").unwrap();
+        let wt = finish::worktree_new_in(&mut store, &tools.git, &worker, "feat", None).unwrap();
         let wt = PathBuf::from(&wt.path);
         for file in files {
             commit(

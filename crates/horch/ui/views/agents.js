@@ -1,4 +1,4 @@
-import { colorClass, duration, esc, knownTime, money, pageHeading, projectNames } from '../format.js';
+import { clock, colorClass, duration, esc, knownTime, money, pageHeading, projectNames } from '../format.js';
 import { matchesFilters } from '../live.js';
 import { table } from '../tables.js';
 
@@ -84,18 +84,27 @@ function group([state, title, tone], rows, ctx, now) {
 const groupOf = (rows, ctx, now) => entry => inState(rows, entry[0]).length ? group(entry, inState(rows, entry[0]), ctx, now) : '';
 const countText = rows => ([state, , tone, words]) => `<span class="swatch-${tone}">${inState(rows, state).length} ${words}</span>`;
 const summary = rows => `<p class="agent-summary" role="status">${GROUPS.map(countText(rows)).join(' · ')}</p>`;
-const emptyCard = () => `<section class="card"><p class="note">${esc(EMPTY)}</p></section>`;
-const groups = (rows, ctx, now) => rows.length ? GROUPS.map(groupOf(rows, ctx, now)).join('') : emptyCard();
+const hiddenText = count => `The filters hide ${count} live pane${count === 1 ? '' : 's'}.`;
+const emptyText = data => data?.rows?.length ? hiddenText(data.rows.length) : EMPTY;
+const emptyCard = text => `<section class="card"><p class="note">${esc(text)}</p></section>`;
+const groups = (data, ctx, now) => rowsOf(data, ctx).length ? GROUPS.map(groupOf(rowsOf(data, ctx), ctx, now)).join('') : emptyCard(emptyText(data));
 
-const body = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(rowsOf(data, ctx), ctx, now)}</div>`;
+const rowsPart = (data, ctx, now) => `${summary(rowsOf(data, ctx))}<div class="stack">${groups(data, ctx, now)}</div>`;
+const staleNote = readAt => `<p class="form-error" role="status">Could not refresh: the present state is not known. Last read at ${clock(readAt)}Z.</p>`;
+const staleRows = (data, ctx, now) => rowsOf(data, ctx).length ? `<div>${rowsPart(data, ctx, now)}</div>` : '';
+const staleBody = (store, data, ctx, now) => `<div class="stack">${staleNote(store.readAt)}${staleRows(data, ctx, now)}</div>`;
+const body = (store, data, ctx, now) => store.stale ? staleBody(store, data, ctx, now) : rowsPart(data, ctx, now);
+
+const keepRead = (store, data) => Object.assign(store, { data, readAt: Date.now(), stale: false });
 
 async function load(store, { api }, signal) {
-  store.data = await api.agents(signal);
+  store.seq += 1;
+  keepRead(store, await api.agents(signal));
   return store.data;
 }
 
 function render(store, data, ctx) {
-  store.markup = body(store.data ?? data, ctx, Date.now());
+  store.markup = body(store, store.data ?? data, ctx, Date.now());
   return `${pageHeading(HEAD.title, HEAD.intro)}<div data-part="agents">${store.markup}</div>`;
 }
 
@@ -112,18 +121,19 @@ function rewrite(store, box, markup) {
   refocus(box, record);
 }
 
-function show(store, seq, ctx, root, data) {
-  if (seq !== store.seq) return;
-  store.data = data;
+function repaint(store, ctx, root) {
   const box = root.querySelector('[data-part="agents"]');
-  rewrite(store, box, body(data, ctx, Date.now()));
+  rewrite(store, box, body(store, store.data, ctx, Date.now()));
 }
 
-const keepShown = () => undefined;
+const markStale = store => Object.assign(store, { stale: true });
+
+const show = (store, seq, ctx, root, change, answer) => seq === store.seq && repaint(change(store, answer), ctx, root);
 
 function live(store, ctx, root) {
   store.seq += 1;
-  return ctx.api.agents().then(show.bind(null, store, store.seq, ctx, root), keepShown);
+  const shown = show.bind(null, store, store.seq, ctx, root);
+  return ctx.api.agents().then(shown.bind(null, keepRead), shown.bind(null, markStale));
 }
 
 const jumped = (ctx, answer) => ctx.toast(`Herdr focused pane ${answer.pane_id}. Switch to your terminal window.`);
@@ -131,11 +141,11 @@ const jumpFailed = (ctx, error) => ctx.toast(`Jump failed: ${error.message}`);
 const jump = (element, ctx) =>
   ctx.api.focus({ record_id: element.dataset.record }).then(jumped.bind(null, ctx), jumpFailed.bind(null, ctx));
 
-const diveOf = dataset => dataset.task ? [`task:${dataset.task}`] : [];
-const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: diveOf(element.dataset) });
+export const taskDive = dataset => dataset.task ? [`task:${dataset.task}`] : [];
+const openRun = (element, ctx) => ctx.navigateToRun({ run: element.dataset.run, mode: 'checkin', dive: taskDive(element.dataset) });
 
 export function createAgentsView() {
-  const store = { data: null, markup: '', seq: 0 };
+  const store = { data: null, markup: '', seq: 0, readAt: null, stale: false };
   return {
     ...HEAD,
     load: load.bind(null, store),

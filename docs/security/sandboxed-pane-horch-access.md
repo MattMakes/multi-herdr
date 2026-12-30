@@ -24,6 +24,10 @@ adds these entries to every Claude teammate that has a `sandbox:` block:
 The grant is the same for every sandboxed teammate. It is not limited to
 skill-intake roles, to one workspace, to one run or to one project.
 
+These are the grants of the review date. R1 to R10 describe them. No pane has
+them now: C1 to C3 closed them for a `report` pane, and T-992 for a `full` pane
+(see "The task ledger is closed to a sandboxed Claude pane").
+
 Method: static analysis of `crates/` and `herdr-docs/`, plus the T-2
 re-probe evidence in `docs/live-checks/skill-intake.md`. No exploit ran
 against a live pane. No new pane was started for this review.
@@ -329,6 +333,8 @@ T-28 (`d22e110d`): a sandboxed `full` pane gets `<state>/skill-bundles` in `deny
 
 T-35 (`0b69bb56`): a sandboxed `full` pane reads the roster folders `horch spawn` loads (`$HORCH_TEAMMATES_DIR`, `~/.config/horch/teammates`) through `allowRead` and `additionalDirectories`, and cannot write them (`denyWrite`, `Edit` deny).
 
+T-991 (run `ecc-adoption`): a sandboxed `full` pane gets each folder in `READ_ONLY_STATE_DIRS` in `denyWrite` and `Edit`/`Write` deny rules, and horch makes these folders before the pane starts. horch checks a brief that it reads again, and the pane of a role, against the session record ([ADR 0273](../adr/0273-a-record-about-a-pane-is-checked-before-horch-uses-it.md)). The session record is in the task ledger, which is closed to a Codex pane (T-858) and to a sandboxed Claude pane (T-992), so this check is complete for both.
+
 **Proposed change (C3).** For `horch_access: report`, do not add the state
 root to `allowRead` or `allowWrite`. With C1 the pane writes nothing there.
 
@@ -554,8 +560,8 @@ a planted hook was not tested.
 `19c2d53f` and the brief controller field in `e0e2e12e`. Live check:
 `docs/live-checks/skill-intake.md`, "Re-probe after ticket 21".
 
-`skill-importer` needs `horch spawn`, so it keeps `horch_access: full` and
-R1 to R10 apply to it if it is steered. It reads only `intake` output and
+`skill-importer` needs `horch spawn`, so it keeps `horch_access: full`. When
+C6 was built, R1 to R10 applied to it if it was steered. It reads only `intake` output and
 status files through `intake role-result` (spec 6.3, 6.6), so hostile text
 reaches it only through a gap in those commands.
 
@@ -577,11 +583,11 @@ As built:
   the only `tell` target of a `report` pane. `horch done` still reports to
   the orchestrator, as `report_to` says.
 
-Limit: a steered controller still has `full` access. It can unset
-`HERDR_PANE_ID`, delete its brief, or call the herdr socket directly, and
-`horch spawn` then sees no caller. C6 stops a steered controller that uses
-`horch spawn` as written. C4 (caller identity from herdr, not the
-environment) and a `report`-like mode for the controller close the rest.
+Limit at that date: a steered controller could reach the host without
+`horch spawn`, or hide who it was. T-992 closed this for a sandboxed
+controller. Its parent runs `horch spawn --exact`, and takes the caller, the
+roster folder and the environment from the brief. The pane reaches no pane host
+and does not write its brief or its session record.
 
 ## Git writes from a sandboxed pane (T-9, run `external-imports`)
 
@@ -596,15 +602,18 @@ Claude, `horch_access: full` (`overlay_horch_paths`, `harness/claude.rs`):
 | path | access | why |
 |---|---|---|
 | the persona's own `sandbox.filesystem.allowWrite` entries | write | the persona's work folder |
-| state root (`~/.local/state/horch`), except `skill-bundles/` | write | mail, briefs, run files of `horch` commands |
-| ledger folder (`~/.horch`) | write | `horch ledger progress`, `claim`, `finish` write the ledger |
-| git common directory (`git rev-parse --git-common-dir` in the project) | write; denied for a pane with a broker | objects and refs of a commit |
-| `<repository root>/.worktrees` | write, and `permissions.additionalDirectories`; denied for a pane with a broker | the files of the ledger worktrees |
-| `<state root>-worktrees/<key of the record>` | only for a pane with a broker: write, and `permissions.additionalDirectories` | the files of its own ledger worktree (see "Worktree root of a pane") |
-| `<state root>-worktrees/<key of the run and the group>` | only for a pane with a broker whose task is in a worktree group: write, and `permissions.additionalDirectories` | the files of the shared worktree of that group (see "Worktree root of a group") |
+| state root (`~/.local/state/horch`) | read only. Edit and Write tools denied for the mail, the messaging folder of the workspace and the folders in `READ_ONLY_STATE_DIRS` of `harness/codex.rs` | the pane reads messages and evidence; its parent writes |
+| `<state root>/handoffs/<workspace>` | write | the handoff file of a compaction |
+| ledger folder (`~/.horch`) | read only | `horch ledger complexity` reads the ledger in the pane; its parent writes |
+| git common directory (`git rev-parse --git-common-dir` in the project) | denied | the parent makes the commits |
+| `<repository root>/.worktrees` | denied | the worktrees of other workers |
+| `<state root>-worktrees/<key of the record>` | only for a pane with a ledger task: write, and `permissions.additionalDirectories` | the files of its own ledger worktree (see "Worktree root of a pane") |
+| `<state root>-worktrees/<key of the run and the group>` | only for a pane whose task is in a worktree group: write, and `permissions.additionalDirectories` | the files of the shared worktree of that group (see "Worktree root of a group") |
 | the project folder (the cwd of the pane) | write: Claude Code lets a pane write its cwd | not a grant of horch |
 | the roster folder and the skill bundle | read only | the pane reads them; it must not change them |
 | `<state root>/messages` | Read tool (`permissions.additionalDirectories`), Edit and Write tools denied | the pane reads a truncated horch message from its spool file; Bash already reads the state root |
+
+The only Unix socket of the pane is the broker of its parent.
 
 Claude, `horch_access: report`: only the persona's own entries. The report
 socket is the only way out (C1 to C3).
@@ -699,7 +708,9 @@ and the parent never runs code from the worktree.
 
 The parent starts a broker when all of these are true:
 
-- the brief has a ledger worker id (`brief.worker_id`);
+- the brief has a ledger worker id (`brief.worker_id`). Since T-992 this is not
+  needed: a pane with no ledger task gets a broker that runs its `horch`
+  commands and refuses each git request;
 - the teammate runs Claude and has a `sandbox:` block;
 - the teammate has `horch_access: full`. A `report` pane does no ledger work.
 
@@ -740,6 +751,9 @@ questions").
 | `worktree_remove` | none | remove its own landed worktree (cleanup step) | none |
 | `clean_copy_new` | `of` (`head` or `own_commits`) | make a detached copy of the shared worktree of its group in the evidence folder of its own task | `path`, or `conflict` |
 | `clean_copy_remove` | none | remove that copy | none |
+
+T-992 changed this part: the parent now runs the whole finish, see "The task
+ledger is closed to a sandboxed Claude pane". The design of T-21 was:
 
 The finish steps that run code (`check`, `recheck`, the check inside
 `land`) stay in the agent's sandbox. With `HORCH_BROKER_SOCKET` set,
@@ -792,11 +806,11 @@ of its findings (see "Adversarial review (2026-11-30)").
 
 | threat | mitigation | residual | verdict |
 |---|---|---|---|
-| code runs outside the sandbox through git in the parent (hooks, `core.fsmonitor`, filters, a forged `.git` file) | hooks off, fsmonitor off, explicit `--git-dir` from the ledger with the back-pointer check, no submodules, no agent environment, no user or system configuration (F4) | a driver that the configuration of the repository names; both harnesses deny `.git/config` writes. A pane that writes the ledger selects the repository (F1). A new git feature that runs a program from a tracked file needs a new `-c` switch | holds with the ledger intact; broken by a pane that writes the ledger (F1) |
-| the parent runs worktree code | the broker never runs a check, a build or a script; those stay in the sandbox | a driver of the repository configuration reads worktree content (F4) | holds for checks and scripts; the configured drivers are trusted |
-| a pane acts on another worker's task or branch | 1 socket per record outside the state root; identity from the socket; only rows of its own worker; write access to its own worktree root only (F3) | a `full` pane can still write the ledger (R4, F1) | broken by a pane that writes the ledger (F1); holds for the worktree files of other workers with the ledger intact |
-| a pane moves the run branch or `main` | `land_advance` fast-forwards only the base of its own task, only to the named head of its own branch; the sandbox denies the git common directory | the parent takes the base and the claim that the head passed from the pane's side (F1, F2) | direct ref writes: holds. Through the broker: broken (F1, F2) |
-| a pane forges a passed check | none in the broker | check evidence is in the ledger folder, which a `full` pane can write (R4), and the parent trusts the named commit (F2) | broken (F2) |
+| code runs outside the sandbox through git in the parent (hooks, `core.fsmonitor`, filters, a forged `.git` file) | hooks off, fsmonitor off, explicit `--git-dir` from the ledger with the back-pointer check, no submodules, no agent environment, no user or system configuration (F4) | a driver that the configuration of the repository names; both harnesses deny `.git/config` writes. A new git feature that runs a program from a tracked file needs a new `-c` switch | holds |
+| the parent runs worktree code | the parent starts a check, a build or a script of the worktree only in the sandbox of the pane (T-992) | a driver of the repository configuration reads worktree content (F4) | holds for checks and scripts; the configured drivers are trusted |
+| a pane acts on another worker's task or branch | 1 socket per record outside the state root; identity from the socket; only rows of its own worker; write access to its own worktree root only (F3); no write access to the ledger (T-992) | see "F3" | holds |
+| a pane moves the run branch or `main` | `land_advance` fast-forwards only the base of its own task, only to the named head of its own branch; the sandbox denies the git common directory; `PaneExecutor` refuses `land_advance` from the pane (T-992) | none | holds |
+| a pane forges a passed check | the parent runs the check in the sandbox of the pane and names the commit itself; the check evidence is in the ledger folder, which the pane cannot write (T-992) | the check is a command of the ticket that runs on the code of the worker, so a worker can still weaken its own tests; the review covers that | holds |
 | argument injection | field checks above, paths after `--` | none | holds |
 | denial of service | size limit, read timeout, 1 request at a time, a time limit for each git, push outside the land lock (F5) | a land can hold the land lock for at most 18 minutes | bounded |
 
@@ -1039,8 +1053,7 @@ When the run row names a remote, the parent pushes the run branch after
 runner allows.
 
 - The remote name and the branch come from the ledger, never from the
-  request. A `full` pane can write the ledger (R4), so the parent also
-  refuses a name that is empty, starts with `-`, or is not a remote that the
+  request. The parent also refuses a name that is empty, starts with `-`, or is not a remote that the
   repository configures. A URL in the run row gets no push.
 - The command is `git push --no-verify --no-signed --no-follow-tags
   --recurse-submodules=no -- <remote> refs/heads/<branch>:refs/heads/<branch>`,
@@ -1066,11 +1079,9 @@ Residual: the URL, `core.sshCommand`, the credential helpers and
 sandbox denies `.git/config` writes. A pane that can write that file
 (an agy pane, R11) can make the push run a command. The hooks of a remote
 with a local path run in that remote. A proxy from the environment of the
-parent is not passed to git. A `full` pane that forges its run row and its
-worktree row in the ledger (R4) can name any local branch, so it can make
-the parent push that branch, or first land its own commits on it. The push
-stays a fast-forward to a remote that the repository configures. Closing R4
-closes this.
+parent is not passed to git. The push stays a fast-forward to a remote that the
+repository configures, and the pane cannot write the rows that name the branch
+(T-992).
 
 ### Git configuration of the parent
 
@@ -1202,8 +1213,8 @@ case and for another worktree.
   push lock.
 - A killed parent leaves its socket file. The next start of the same record
   removes it.
-- A `full` pane can still write the ledger (R4), so the threat "a pane forges
-  a passed check" is open.
+- A `full` pane does not write the ledger, and its parent runs the check. So the
+  threat "a pane forges a passed check" is closed (T-992).
 
 ### Tests
 
@@ -1256,8 +1267,8 @@ ran no exploit. "Threat model" above has the verdict for each threat.
 
 | finding | severity | status | residual |
 |---|---|---|---|
-| F1 a worker can write the authority data of the broker | Critical | open | see "F1 and F2" |
-| F2 a land trusts the claim of the worker that the head passed | High | open | see "F1 and F2" |
+| F1 a worker can write the authority data of the broker | Critical | fixed, T-992 | none known on macOS; Linux is not verified |
+| F2 a land trusts the claim of the worker that the head passed | High | fixed, T-992 | none known on macOS; Linux is not verified |
 | F3 a pane can write the worktree files of other workers | High | fixed for the worktrees, `545a4ef3` (root and takeover), `7378c1b5` (launch settings), `706a7be9` (list, triage, import, restore) | see "F3" |
 | F4 the hardened runner can start configured git drivers | High | fixed for the user and system configuration, `49d4b33d` | the configuration of the repository stays trusted, see "Git configuration of the parent" |
 | F5 a broker request can delay other workers | Medium | fixed, `db358959`; test follow-ups `f3587f6e`, `9b91aaae` and `f8e6666a` | a land holds the land lock for at most 18 minutes, see "Time limits and shutdown" |
@@ -1265,17 +1276,14 @@ ran no exploit. "Threat model" above has the verdict for each threat.
 
 ### F1 and F2
 
-The broker moves the git writes of a sandboxed pane to its parent. It is not a
-security boundary against a steered pane with `horch_access: full`. Such a pane
-writes the ledger and the check evidence. The parent reads the task, the
-repository, the worktree path and the base branch from that ledger, and it
-takes the tested commit from the request. So a steered pane can make its parent
-act on the task of another worker, or land a commit that no check passed.
-Unsandboxed finish processes also take shell check commands from the ledger
-(R4).
+At the date of the review the parent trusted a ledger that the pane could write,
+and a check result that the pane stated.
 
-Closing this needs 2 changes: ledger writes through the parent, and a check
-result that the parent can trust.
+T-992 closed both. The ledger folder is read-only for the pane, and its parent
+writes the ledger. The parent also runs the finish: it runs the check in a
+sandbox with the rights of the pane, and it lands only the commit that passed
+there. `PaneExecutor` refuses the requests of a pane that only a finish needs.
+See "The task ledger is closed to a sandboxed Claude pane".
 
 ### F3
 
@@ -1288,8 +1296,6 @@ for macOS, with the ledger intact. Residual:
   `app-release-preparer` writes `build/` in the project and a task without a
   worktree would fail, and the pane could not write its handoff file
   (`ai_docs/handoffs/<role>-whats-next.md`), so compaction would fail.
-- F1: a pane that changes the ledger row of another task can make its parent
-  move that worktree into its own root.
 - The Edit and Write tools are not in the OS sandbox. For them the claim
   depends on the Edit deny rules of Claude Code. The rules cover the roots
   under the same `<state root>-worktrees` folder. A root of another state root
@@ -1298,9 +1304,8 @@ for macOS, with the ledger intact. Residual:
   billion for each pair of records.
 - A pane can replace a folder of its own root with a symlink between the check
   of the parent and the git command.
-- A pane without a broker and an agy `auto` pane are not limited by this
-  change: an unsandboxed worker writes every file of the user, a sandboxed
-  worker without a broker still writes `.worktrees`, and R11 is open.
+- An unsandboxed worker and an agy `auto` pane are not limited by this change:
+  an unsandboxed worker writes every file of the user, and R11 is open.
 - Linux is not verified.
 
 ## Ranked list
@@ -1313,13 +1318,13 @@ for macOS, with the ledger intact. Residual:
 | 4 | R8 clean-room wall breach | High | C1 + C3, `horch_access: report` on the 5 intake roles | done, `f5bfc2eb` |
 | 5 | R2 type into any pane, forged or untagged sender | High | C1 | done, `f5bfc2eb` |
 | 6 | R7 forge or hide mail and relay messages | High | C1 + C3 | done, `f5bfc2eb` |
-| 7 | R5 environment-asserted identity in `horch` | High | C4 caller from herdr pane | follow-up (out of the role threat model after C1 and C2) |
+| 7 | R5 environment-asserted identity in `horch` | High | C4 caller from herdr pane | done for sandboxed Claude panes, C1 and T-992: the parent takes the identity from the brief; follow-up for an unsandboxed worker |
 | 8 | R3 read any pane | Medium | C1 | done, `f5bfc2eb` |
 | 9 | R9 read other sessions' state and ledger data | Medium | C2 + C3 | done, `f5bfc2eb` |
 | 10 | R10 stop or block fleet work | Medium | C1 + C2 + C3 | done, `f5bfc2eb` |
 | 11 | R11 an agy pane in `auto` mode writes `.git/hooks` and the home folder | Critical | remove `--dangerously-skip-permissions` from agy `auto` (untested), or accept | open, the operator decides |
-| 12 | F1 a pane with a broker writes the ledger that the parent trusts | Critical | ledger writes through the parent | open |
-| 13 | F2 a land trusts the claim of the pane that the check passed | High | a check result that the parent can trust | open |
+| 12 | F1 a pane with a broker writes the ledger that the parent trusts | Critical | ledger writes through the parent | done, T-858 for Codex panes and T-992 for sandboxed Claude panes |
+| 13 | F2 a land trusts the claim of the pane that the check passed | High | the parent runs the check in the sandbox of the pane | done for sandboxed Claude panes, T-992 |
 | 14 | F3 a pane with a broker writes the worktrees of other workers | High | 1 worktree root for each pane, outside the project | done for the worktrees, `545a4ef3`, `7378c1b5`, `706a7be9`; the main checkout stays writable |
 | 15 | F4 the parent starts a git driver of the user | High | no user or system configuration | done, `49d4b33d` |
 | 16 | F5 a broker request delays other workers | Medium | time limits, push outside the land lock | done, `db358959` |
@@ -1338,6 +1343,10 @@ has the same reach as an unsandboxed worker.
 ## Host CLIs and long tells in a sandboxed pane
 
 ### FU-A28: a `full` pane runs the host CLIs of its backend
+
+T-992 removed this grant. No sandboxed pane runs a host CLI now: the parent of a
+`full` pane runs its `horch` commands and calls the host. The text below is the
+record of the earlier state.
 
 Cause: the shell of a sandboxed Claude pane could not run `hc` or
 `herdr-app` (exit 127, "Operation not permitted"), although the overlay
@@ -1403,12 +1412,89 @@ Threat model:
 - The 2 deny rules on `messages/` stay. The test
   `a_full_sandboxed_launch_lets_the_read_tool_open_spooled_messages` proves
   it. An agent tool still cannot change a spooled message of another pane.
-- A `full` pane can already write `<state>/mail` (R7) and forge a whole
-  mail line. A message file in `mail/<workspace>/messages/` gives it no
-  reach that it did not have.
-- Rejected: removing the 2 deny rules (it widens the write grant without the
-  operator), and sending long tells over a socket to the unsandboxed parent
-  (it works only in a pane with a broker).
+- Since T-992 the parent of a `full` pane runs `horch tell`, so it writes the
+  spool. The pane does not write `<state>/mail` any more, and the 2nd folder is
+  only for a sandbox that horch did not make.
+- Rejected: removing the 2 deny rules, because it widens the write grant without
+  the operator.
+
+## Codex panes: the network goes through the proxy (T-857, run `ecc-adoption`)
+
+The risks above are about a sandboxed Claude pane. A Codex pane has the
+sandbox of Codex, and horch gives it no socket of a pane host.
+
+| part of horch | network | Unix sockets on macOS | Unix sockets on Linux |
+|---|---|---|---|
+| a write pane | through the proxy of Codex, every domain | below `<state root>/tmp` only | none |
+| its check, its sweep and its `run` hooks | the same | the same | none |
+| a teammate with its own `workspace-write` args | the same | none | none |
+| a teammate with `danger-full-access` or a profile of the operator | as that choice says | as that choice says | as that choice says |
+
+- `<state root>/channels` and `<state root>/report` are read-only in the
+  profile, and `<state root>/tmp` cannot be moved or replaced.
+- A command that an execpolicy rule allows, for example `horch tell`, runs
+  outside the sandbox and reaches the pane host as before.
+- The decision and its limits are in
+  [ADR 0142](../adr/0142-a-codex-pane-leaves-its-sandbox-by-an-exact-execpolicy-prefix-and-changes-mode-through-its-tui.md).
+  The live results are in
+  [hooks-codex.md](../live-checks/hooks-codex.md).
+- Not closed here: R6 for a Codex pane. The state root stays writable, except
+  the folders in `READ_ONLY_STATE_DIRS`, which also hold the mail, the messages
+  and the telemetry.
+
+## The task ledger is closed to a Codex pane (T-858, run `ecc-adoption`)
+
+| pane | the ledger folder |
+|---|---|
+| Codex, `fleet_write` profile, with its check, its sweep and its `run` hooks | read only |
+| Claude with `sandbox:` and `horch_access: report` | closed |
+| Claude with `sandbox:` and `horch_access: full`: `app-recreator`, `app-release-preparer`, `skill-importer` | read only (T-992, next section) |
+
+- A Codex pane writes the ledger only with a plain `horch` command that an
+  execpolicy rule allows. A `horch` command in a script that needs the ledger
+  is refused, and the message gives the plain command.
+- For every pane, horch refuses a session id and a model that start with `-`,
+  and writes no log file of the ledger through a link.
+- The decision and its limits are in
+  [ADR 0270](../adr/0270-the-ledger-folder-is-outside-the-write-roots-of-a-codex-pane.md).
+
+## The task ledger is closed to a sandboxed Claude pane (T-992, run `ecc-adoption`)
+
+This is the state of a pane with `sandbox:` and `horch_access: full`:
+`app-recreator`, `app-release-preparer` and `skill-importer`.
+
+| part of horch | the pane | its unsandboxed parent |
+|---|---|---|
+| ledger folder, session records | reads | writes, for a command of the closed list |
+| state root: mail, briefs, skill bundles, sockets | reads | writes |
+| handoff folder of its workspace | writes | - |
+| pane host: its sockets and its programs | closed | reaches it for `tell`, `spawn` and `done` |
+| `.git` and `.worktrees` of the project | reads | writes, with the hardened git |
+| check and sweeps of a finish | - | starts them in `codex sandbox` with the rights of the pane |
+
+- The parent knows the pane by its socket. The role, the worker and the
+  environment come from the brief, and nothing in a request names them.
+- Of the 3 teammates, `app-recreator` and `skill-importer` can spawn, and only
+  the roles of their `spawn_only` list.
+- The live check of 2026-12-28 ran the 3 real teammates from claim to done:
+  claim, progress, tell, worktree, commit, finish and done work, and each session
+  goes on after `horch ledger worktree new` moved its worktree. The closed folders
+  are measured in a pane with the same launch code, and in the panes of
+  `app-release-preparer` and `skill-importer`. Not measured:
+  - the closed folders in the pane of `app-recreator`;
+  - `horch tell` to an orchestrator that runs;
+  - an interactive pane: the sessions were `claude -p`;
+  - Linux.
+- No finding of this review is open for these 3 teammates on macOS. What stays,
+  by decision:
+  - The pane reads the state root and the ledger, so it reads data of other
+    sessions (R9).
+  - It writes the main checkout, except `.git` and `.worktrees` (F3), and the
+    handoff folder of its workspace.
+  - A pane that an older horch started keeps its old grants until it ends.
+- The decision and its limits are in
+  [ADR 0275](../adr/0275-a-sandboxed-claude-pane-writes-the-ledger-through-its-parent.md).
+  The live results are in [sandbox-broker.md](../live-checks/sandbox-broker.md).
 
 ## Limits of this review
 

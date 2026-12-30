@@ -22,33 +22,41 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    at most 12 KiB; the whole directory at most 160 KiB. Check:
    `skills_bundled_size_budget` and `skills_bundled_text_only` in
    `crates/horch-core/tests/skills_catalog/budget.rs`. A skill that must ship
-   scripts is added by name to `EXEMPT_FROM_TEXT_ONLY`, and a licence
-   file by its exact path to `ALLOWED_LICENCE_FILES` (today only the
-   `elkjs` licence of `ddd-orchestrate`), both in
-   `crates/horch-core/tests/skills_catalog.rs`. Ask before you edit either
-   list.
+   scripts gets its own file
+   `crates/horch-core/tests/skills_catalog/not_text_only/<id>.txt`: 1 path
+   per line, relative to `skills/<id>/`, or `*` for every file. A line that
+   covers no file fails. A licence file is added by its exact path to
+   `ALLOWED_LICENCE_FILES` in `crates/horch-core/tests/skills_catalog.rs`
+   (today only the `elkjs` licence of `ddd-orchestrate`). Ask before you add
+   either exemption.
 2. Do not register it in Rust. `crates/horch-core/build.rs` embeds every file
    under `skills/` on the next build. Check:
    `cargo build --workspace --bins && ./target/debug/horch skills show <id>`
    prints the id, a `bundled+` version and the description.
-3. Add an entry to `skills/copied.json`, in alphabetical order by name:
-   `name`, `copied_files` (the copied files, relative to `skills/<id>/`) and
-   `verbatim` (`false` unless the directory is an unchanged copy). A skill
-   written here has `"copied_files": []`. Check:
-   `skl_01_bundled_catalog_versions_and_digests`. It fails when the entry is
-   missing, when a listed file does not exist, and when a skill with no
-   copied files is not in `REPO_ORIGINAL`. A new own-text skill therefore
-   also needs its id in `REPO_ORIGINAL` in
-   `crates/horch-core/tests/skills_catalog.rs`; ask before you edit it.
-   A skill over the size budget in step 1 that is not verbatim (renamed,
-   adapted or combined) states why in `"budget_exempt": "<reason>"`; see the
-   `format` string at the top of `skills/copied.json`. Set it only on a skill
-   over the budget, because a test fails a stale reason.
-   To copy a skill verbatim instead, see
-   [Copy a skill verbatim](#copy-a-skill-verbatim).
-4. Add a row to `skills/README.md`, in alphabetical order: "Process skills"
-   for a process skill, "Design skills" for a design skill. The second column
-   is the kind (see the list at the top of that file). Check: read it.
+3. Declare where the text comes from.
+   - **Every file was written here.** Do nothing. A skill with no entry in
+     `skills/copied.json` is own text, and it needs no row in
+     `skills/README.md` and no line in `REPO_ORIGINAL`.
+   - **A file came from elsewhere**, unchanged or edited. Add an entry to
+     `skills/copied.json`, in alphabetical order by name: `name`,
+     `copied_files` (the copied files, relative to `skills/<id>/`) and
+     `verbatim` (`false` unless the directory is an unchanged copy). No test
+     can see that a file came from elsewhere: without the entry, horch
+     reports the skill as own text. To copy a skill verbatim, see
+     [Copy a skill verbatim](#copy-a-skill-verbatim).
+
+   A skill over the size budget in step 1 that is not verbatim states why in
+   `"budget_exempt": "<reason>"` in its entry. An own-text skill gets an entry
+   with `"copied_files": []` only for this reason. A test fails a reason on a
+   skill within the budget. Check:
+   `cargo test -p horch-core --lib skills::catalog::` and
+   `cargo test -p horch-core --test all skills_origin`. They fail when an
+   entry names a skill or a file that does not exist, and when the entry and
+   the row of step 4 do not agree.
+4. For a skill with copied files, add a row to `skills/README.md`, in the
+   table of its subject and in alphabetical order. The second column is the
+   kind (see the list at the top of that file). An own-text skill needs no
+   row. Check: `cargo test -p horch-core --test all skills_origin`.
 5. Attach the skill. Choose 1:
    - By name, to specific teammates: add `<id>` to their `skills:` list.
      This is how the design skills and `orchestrate` attach. `orchestrate`,
@@ -68,7 +76,15 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
    `./target/debug/horch skills graph check --skill <id>` and
    `./target/debug/horch teammates --check`. The second fails on a skill that
    no built-in teammate links.
-7. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
+7. Evaluate the skill, and write the record to the path that
+   `python3 scripts/skill-evals/evals.py next <id>` prints. Do this for a new
+   skill and for each change of its content. A change of `graph/` alone needs
+   no record. The format is in
+   [eval-results/README.md](../../eval-results/README.md). Do this step after
+   the last edit of the skill, because the record holds its digest. Check:
+   `python3 scripts/skill-evals/evals.py check`. It fails when no record has
+   the current digest.
+8. Run the gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`.
 
 ## Code rules, book skills and workflows
 
@@ -86,14 +102,10 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
   informational link, never in `skills` or `skills_when`. No bundled file
   holds a shop, affiliate or referral link. Checks: `fu_c03_*`, `fu_c04_*`
   and `fu_c05_*` in `crates/horch-core/tests/skills_catalog/books.rs`.
-- **Workflows.** A skill is a workflow when it ships
-  `references/workflow.md`, which starts with `<!-- horch-workflow: 1 -->`
-  and holds an intake, a table of phases and 1 brief for each phase
-  ([ADR 0227](../adr/0227-workflows-are-marked-by-references-workflow-md.md)).
-  Its id starts with `wf-` (`fu_c02_*`). It links to its phase skills only
-  with informational links. Check: `./target/debug/horch workflow plan <id>`
-  prints the intake and the phases, and `horch skills graph check --skill
-  <id>` validates the file.
+- **Workflows.** A workflow lives in the folder `workflows/`, not in a skill:
+  follow [add-workflow.md](add-workflow.md). A `wf-*` skill is the guided
+  journey for 1 person without a fleet, and it points to
+  `horch workflow show <id>` for the phases.
 - **Gating links.** A `skill_links` entry with `class: gating` that is not
   `conflicts_with` adds its target to every bundle that holds the skill, as
   an offered skill, transitively
@@ -121,12 +133,33 @@ In the steps, `<id>` is the skill id, for example `ui-taste`.
 | `skills/<id>/SKILL.md` | the skill | required |
 | `skills/<id>/references/*.md` | deep material | optional |
 | `skills/<id>/graph/logic.yaml` | the logic graph | required |
-| `skills/copied.json` | 1 entry | required |
-| `skills/README.md` | 1 row | required |
+| `eval-results/<id>/spec.yaml` | the compliance spec | required |
+| `eval-results/<id>/ER-<nnn>.md` | 1 new evaluation record | required |
+| `crates/horch-core/tests/skills_catalog/not_text_only/<id>.txt` | the files that are not `.md` or `.txt` | when the skill ships scripts |
+| `skills/copied.json` | 1 entry | when a file came from elsewhere, or for a `budget_exempt` reason |
+| `skills/README.md` | 1 row | when a file came from elsewhere |
 | `teammates/<name>.md` | `skills:` entry | when attached by name |
 | `crates/horch-core/src/skills/selection.rs` | `phase_skills` | when attached to a phase |
 | `docs/phase-skills.md` | phase table | when attached to a phase |
-| `crates/horch-core/tests/skills_catalog.rs` | `REPO_ORIGINAL` | when an own-text skill |
+| `crates/horch-core/tests/<name>.rs` | the tests of the skill, such as its scripts | optional |
+| `crates/horch-core/tests/all.rs` | the `#[path]` and `mod` pair of a new test file | with a new test file |
+
+### 2 tasks that each add a skill
+
+2 tasks that each add an own-text skill and a test file can run at the same
+time. The 2 files that they can both change are these:
+
+- `crates/<crate>/tests/all.rs` gets 1 `#[path]` and `mod` pair for each new
+  test file. Do not list `all.rs` in the `Own` of the ticket, because 2
+  tickets with the same `Own` path run one after the other. Name the line in
+  the steps of the ticket, and set `**Worktree:** isolated`: horch refuses a
+  commit outside `Own` in a shared worktree, and only reports it in an
+  isolated one. Do not add the path later with `horch ledger task-own add`:
+  it refuses a path that another task owns, and an owned `all.rs` makes the
+  next ticket wait. `.gitattributes` sets `merge=union` for these files, so git
+  keeps the pairs of both tasks.
+- `teammates/<name>.md`, when both skills go to the same teammate. Give the 2
+  tickets an order, or attach the skills in 1 later ticket.
 
 ## Copy a skill verbatim
 
@@ -137,7 +170,8 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
    licence or notice file. The directory name must equal `name:` in
    `SKILL.md`.
 2. Add the `copied.json` entry with `"verbatim": true` and every copied file
-   in `copied_files`. That flag exempts the skill from the 12 KB and 160 KB
+   in `copied_files`, and the README row of step 4 with the kind `verbatim`.
+   Without both, the copy counts as own text. The flag exempts the skill from the 12 KB and 160 KB
    size budget. It does not exempt it from the text-only rule.
 3. Check: `cargo test -p horch-core --test all skills_catalog::` and
    `horch skills show <id>` prints `verbatim:     true`.
@@ -147,9 +181,10 @@ A verbatim skill is an unchanged copy. Use it when a skill is good as it is
 ## Tests and oracles
 
 - `crates/horch-core/tests/skills_catalog.rs` checks the catalog against the
-  directories, the digests and `copied.json`. It also holds the lists that a
-  new skill can edit. `skills_catalog/budget.rs` checks the size budget and
-  the text-only rule.
+  directories, the digests, `copied.json` and the rows of `skills/README.md`.
+  `skills_catalog/budget.rs` checks the size budget and the text-only rule.
+- Do not add a new skill to `REPO_ORIGINAL` in `skills_catalog.rs`. The list
+  stays because the installer of `skill-intake` writes into it.
 - `horch skills` and `horch skills --json` oracles
   (`crates/horch/tests/oracles/skills/skills.txt`, `skills-json.txt`) do not
   change for a new skill: `oracle_cli_skills_match` in

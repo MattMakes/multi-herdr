@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn repo() -> PathBuf {
@@ -101,4 +102,36 @@ fn no_core_type_is_named_plain_ledger() {
         found.is_empty(),
         "name the store (ExecutionStore, taskledger::store::Store): {found:?}"
     );
+}
+
+#[test]
+fn adr_numbers_are_unique() {
+    let files = adr_files_by_number();
+    assert!(files.len() > 200, "docs/adr has {} numbers", files.len());
+    let next_free = files.keys().max().unwrap() + 1;
+    let reused: Vec<String> = files
+        .iter()
+        .filter(|(_, names)| names.len() > 1)
+        .map(|(number, names)| format!("{number:04}: {}", names.join(", ")))
+        .collect();
+    assert!(
+        reused.is_empty(),
+        "a new file in docs/adr/ has a number that is already used, so a reference such as \
+         \"ADR 0042\" does not say which one it means. Give the new file the next free number, \
+         {next_free:04}:\n{}",
+        reused.join("\n")
+    );
+}
+
+fn adr_files_by_number() -> BTreeMap<u32, Vec<String>> {
+    let mut files: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+    for entry in std::fs::read_dir(repo().join("docs/adr")).unwrap() {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let number = name.split_once('-').and_then(|(n, _)| n.parse().ok());
+        if let Some(number) = number {
+            files.entry(number).or_default().push(name);
+        }
+    }
+    files.values_mut().for_each(|names| names.sort());
+    files
 }

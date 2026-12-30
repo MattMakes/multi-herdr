@@ -12,6 +12,10 @@ intent: >-
   and Sync) and the FFI and GDExtension boundary checklist (layout, ownership,
   nulls, strings, panics, threads, gdext object validity and bind guards).
 triggers:
+  - phrase: "undefined behavior"
+    when: "unsafe code can break an invariant"
+    depth: 0
+    source: {file: SKILL.md}
   - phrase: "Rust diff adds or changes an unsafe block, unsafe fn, unsafe trait or unsafe impl"
     when: "the task adds, changes or reviews Rust unsafe code"
     depth: 0

@@ -1,6 +1,6 @@
 ---
 name: code-standard
-description: Use when you write, change or review code in any language. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
+description: Use when you write, change or review code in any language, also when the change is small or urgent. Load it before you edit the code. States the fleet's 9 code rules and the order of authority between the project's own AGENTS.md and linters, these rules, the craft skills and the books.
 ---
 
 # Code standard
@@ -18,7 +18,9 @@ A higher source wins over a lower one. When the project's `AGENTS.md` or a linte
 
 ## 1. Newspaper order
 
-A file tells its story from the top: the headline (the public or highest-level function) first, the details below it. 1 level of abstraction in each function. A reader can stop early and still know what the code does.
+A file tells its story from the top: the headline (the public or highest-level function) first, the details below it. A test file too: the tests first, then the helpers that they call. A reader can stop early and still know what the code does.
+
+1 level of abstraction in each function: it calls named steps, or it does 1 detail, such as a comparison, a parse or a text format. It does not do both.
 
 ## 2. No comments
 
@@ -27,6 +29,8 @@ A name, a type, a test or an ADR says it. Exception: text that a program reads (
 ## 3. Expressive names
 
 A name says what the thing is for. No abbreviation that the domain does not use. A boolean reads as a fact.
+
+This holds for each name, also for a local variable and in a test: `config`, not `cfg`, and `file`, not `f`. An idiom of the language stays, such as `i` for an index.
 
 ## 4. Function shape
 
@@ -40,13 +44,21 @@ A small interface hides much work. Many small functions inside a module are good
 
 Remove a repeated decision. Two pieces of code that look the same and change for different reasons stay apart.
 
+Do not write again what the project or its packages already have:
+
+- Run 1 search for each part of the work. Never cut a search result: narrow the search instead.
+- Before you add a package, list what the present packages offer for the need.
+- Your report has 1 line for each near match that you read: used, extended or refused, and why.
+
 ## 7. Errors
 
 Handle an error where the code can act on it. Never hide one. Write no handling for a case that cannot occur.
 
+After each write to an outside system, read the status in the answer, not only the exit code, before the next write.
+
 ## 8. Tests
 
-Each test fails on a fault that you can name. It runs real code, checks 1 behavior and reads as a statement of that behavior. No test that repeats the implementation, checks a mock, or exists for coverage.
+Each test fails on a fault that you can name. It runs real code, checks 1 behavior and reads as a statement of that behavior. When its name needs "and", write 2 tests. No test that repeats the implementation, checks a mock, or exists for coverage.
 
 ## 9. Change size
 

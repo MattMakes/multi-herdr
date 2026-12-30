@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import * as state from '../ui/state.js';
+import runs from '../ui/views/runs.js';
 import dives from '../ui/views/runs/dives.js';
 import fileViewer from '../ui/views/runs/file-viewer.js';
 import { ApiError } from '../ui/api.js';
@@ -140,6 +142,14 @@ test('the Task deep dive offers Jump only for a pane that the Agents list can re
   assert.match(reachable, /data-action="run-jump" data-record="rec-9"[^>]*>Jump p7</);
   assert.doesNotMatch(closed, /data-action="run-jump"/);
   assert.match(closed, /Pane p7 is not open/);
+});
+
+test('a worker with a record opens its session and a worker without one is plain text', () => {
+  const [worker] = TASK_DIVE.workers;
+  const workers = [worker, { ...worker, role: 'opus-2', record_id: null }];
+  const markup = dives.render(partOf(['task:T-9'], { data: { ...TASK_DIVE, workers } }), fakeContext());
+  assert.match(markup, /<button[^>]* data-session="rec-9"[^>]*>frontend-developer-3<\/button>/);
+  assert.match(markup, /<td class="meta">opus-2<\/td>/);
 });
 
 test('the persona name opens the Teammate drawer', () => {
@@ -283,6 +293,15 @@ test('Open fetches the file with its task and source and writes the viewer into 
   assert.deepEqual(ctx.calls[0].slice(0, 3), ['runFile', 'run-board', { path: 'a.md', task: 'T-9', source: 'snapshot' }]);
   assert.ok(element.panel.innerHTML.includes(ESCAPED));
   assert.ok(fileViewer.panel('run-board', 'T-9').includes(ESCAPED));
+});
+
+test('Open asks for the run on the screen when the URL names no run', async () => {
+  const ctx = fakeContext({ runFile: () => Promise.resolve({ path: 'a.md', kind: 'ticket', source: 'disk', content: 'the ticket', truncated: false, total_bytes: 10 }) });
+  ctx.state.runs.run = '';
+  dives.render(partOf(['task:T-9'], { data: TASK_DIVE }), ctx);
+  await fileViewer.actions['run-file-open'](fakeElement({ path: 'a.md', task: 'T-9', source: '' }), ctx);
+  assert.deepEqual(ctx.calls[0].slice(0, 2), ['runFile', 'run-board']);
+  assert.match(fileViewer.panel('run-board', 'T-9'), /the ticket/);
 });
 
 test('Open shows a refusal from the server in the panel', async () => {
@@ -490,3 +509,21 @@ test('the Task deep dive says that a check which passed on round 2 did not pass 
   assert.match(firstCheckText(false), /First check:\s+not passed on round 1/);
   assert.match(firstCheckText(true), /First check:\s+passed\s/);
 });
+
+const divedState = () => state.pushDive(state.openRun(state.decode('?view=runs'), { run: 'run-board' }), 'task:T-9');
+
+const forgetfulStorage = { setItem: () => undefined };
+
+function clickTab(board) {
+  const patches = [];
+  const ctx = { storage: forgetfulStorage, setRuns: patches.push.bind(patches) };
+  runs.actions['run-tab']({ dataset: { board } }, ctx);
+  return state.setRuns(divedState(), patches[0]).runs;
+}
+
+for (const board of ['verdict', 'map']) {
+  test(`a click on the ${board} tab closes the deep dive and shows that board`, () => {
+    const shown = clickTab(board);
+    assert.deepEqual([shown.board, shown.dive], [board, []]);
+  });
+}

@@ -11,6 +11,7 @@
 | `reverse` refused | the design keeps recordings in their real direction; find a recording with that shape |
 | a comment key inside `buses` refused | comment keys must start with `_`; other bus keys must be `sfx`, `amb` or `music` |
 | `N recording(s) missing; nothing written` | every missing file is listed with its kind and name; download it or fix the path |
+| `music: no bar grid` | run step 4 with `arrange.py --out` and set `music.grid`; for a track with no steady beat, or an old film with a finished edit, set `music.grid_ok` to the reason |
 | no cue file with rules | pass `--cues`, or set `cues` in the design |
 | no duration and no cue total | set `duration` in the design or `total` in the cues |
 | `rubberband failed` | ffmpeg lacks the Rubber Band filter; use `stretch: none` (tempo within about 0.2 %) or another ffmpeg build |

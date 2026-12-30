@@ -23,6 +23,10 @@ every model, which is the conservative choice.
 - The google probe spends no quota: a slash command in `agy` print mode runs
   no model turn. The field names of its output are undocumented: the
   parser reads what `agy` 1.4.3 printed.
+- `agy -p` without a login opens a Google sign-in page in the browser, and
+  `agy models` does not. So `agy models` runs before each `agy -p` that no
+  person started. When it reports no login, or does not answer, `agy -p` does
+  not run.
 - Some plans count the Argon models in their own group and others count
   them against the Gemini buckets, so a Gemini bucket also limits Argon when
   no Argon group exists. The model family is tested for Argon before Gemini,

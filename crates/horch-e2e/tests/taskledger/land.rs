@@ -552,3 +552,96 @@ fn a_cancel_during_the_land_lands_nothing() {
     assert_eq!(t["task"]["status"], "cancelled", "{t}");
     assert_eq!(worktree_of("T-1"), "abandoned");
 }
+
+#[test]
+fn two_finishes_that_wait_for_a_third_run_their_steps_1_at_a_time() {
+    use horch_core::taskledger::finish::detach;
+
+    let h = finish_world("tl-finish-turns");
+    let alone = h.root.join("alone");
+    let overlap = h.root.join("overlap");
+    let check = format!(
+        "/bin/mkdir '{alone}' || {{ echo x > '{overlap}'; exit 1; }}; /bin/sleep 1; /bin/rmdir '{alone}'",
+        alone = alone.display(),
+        overlap = overlap.display()
+    );
+    let (w, _) = claimed_check(&h, "opus", &check, None);
+    let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
+    let run = detach::run_path(&h.root.join("evidence"), task.as_str().unwrap(), &w);
+    let mut third = std::process::Command::new("/bin/sleep")
+        .arg((3 * horch_e2e::harness::DEADLINE).as_secs().to_string())
+        .spawn()
+        .unwrap();
+    detach::record(&run, third.id()).unwrap();
+
+    let waiting = ["one", "two"].map(|name| finish_that_waits(&h, &w, name));
+    end_while_the_ledger_is_locked(&h, &mut third);
+    let ended = waiting.map(|finish| finish.wait_with_output().unwrap());
+
+    assert!(!overlap.exists(), "2 checks ran at the same time");
+    for o in &ended {
+        assert_eq!(o.status.code(), Some(0), "{}", text(o));
+        let report: serde_json::Value = serde_json::from_slice(&o.stdout)
+            .unwrap_or_else(|e| panic!("not JSON, {e}: {}", text(o)));
+        assert_eq!(report["complete"], true, "{report}");
+    }
+    assert!(!run.exists(), "the last finish removes the run file");
+}
+
+fn finish_that_waits(h: &Harness, worker: &str, name: &str) -> std::process::Child {
+    let said = h.root.join(name);
+    let finish = h
+        .horch(&["ledger", "finish", "--json"])
+        .env("HORCH_WORKER_ID", worker)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::fs::File::create(&said).unwrap())
+        .spawn()
+        .unwrap();
+    wait_for("the finish to wait for the third", || {
+        let said = std::fs::read_to_string(&said).unwrap();
+        said.contains("waits until it ends").then_some(())
+    });
+    finish
+}
+
+fn end_while_the_ledger_is_locked(h: &Harness, finish: &mut std::process::Child) {
+    let mut store = horch_core::taskledger::Store::open(&h.root.join("ledger.sqlite3")).unwrap();
+    let ended = store.immediate(|_| {
+        finish.kill()?;
+        finish.wait()?;
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        Ok(())
+    });
+    ended.unwrap();
+}
+
+#[test]
+fn a_finish_with_json_or_wait_waits_for_the_detached_finish_that_runs() {
+    use horch_core::taskledger::finish::detach;
+
+    for flag in ["--json", "--wait"] {
+        let h = finish_world("tl-finish-waits");
+        let (w, _) = claimed_check(&h, "opus", "true", None);
+        let task = json_of(&h, &["ledger", "show", "T-1", "--json"])["task"]["task_id"].clone();
+        let evidence = h.root.join("evidence");
+        let run = detach::run_path(&evidence, task.as_str().unwrap(), &w);
+        let mut detached = std::process::Command::new("/bin/sleep")
+            .arg("2")
+            .spawn()
+            .unwrap();
+        detach::record(&run, detached.id()).unwrap();
+        let ends = std::thread::spawn(move || detached.wait().unwrap());
+
+        let mut cmd = h.horch(&["ledger", "finish", flag]);
+        let o = cmd.env("HORCH_WORKER_ID", &w).output().unwrap();
+
+        assert!(ends.is_finished(), "{flag} did not wait: {}", text(&o));
+        assert_eq!(o.status.code(), Some(0), "{flag}: {}", text(&o));
+        if flag == "--json" {
+            let report: serde_json::Value = serde_json::from_slice(&o.stdout)
+                .unwrap_or_else(|e| panic!("not JSON, {e}: {}", text(&o)));
+            assert_eq!(report["complete"], true, "{report}");
+        }
+        ends.join().unwrap();
+    }
+}

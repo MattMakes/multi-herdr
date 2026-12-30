@@ -1,0 +1,1 @@
+We are afraid to change ledger/reports.py of tiny-ledger. It mixes the calculation, the text and the access to files, and it has the rule of the late fee 3 times. Bring it to a state where an edit is low-risk. Each input must give the same output as now.

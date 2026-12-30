@@ -1,0 +1,11 @@
+diff --git a/deploy.json b/deploy.json
+deleted file mode 100644
+index ddded43..0000000
+--- a/deploy.json
++++ /dev/null
+@@ -1,5 +0,0 @@
+-{
+-  "host": "notes.example.invalid",
+-  "port": 8080,
+-  "backupToken": "tiny-notes-fake-secret-0001"
+-}

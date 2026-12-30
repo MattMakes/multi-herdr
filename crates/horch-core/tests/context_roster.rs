@@ -5,7 +5,7 @@ use horch_core::harness::HarnessKind;
 use horch_core::prompts::context_message;
 use horch_core::roster::{Roster, Teammate};
 
-const MESSAGE_KEYS: [&str; 9] = [
+const MESSAGE_KEYS: [&str; 11] = [
     "request",
     "warning",
     "warning-orchestrator",
@@ -15,6 +15,8 @@ const MESSAGE_KEYS: [&str; 9] = [
     "resume-orchestrator",
     "reported",
     "failed",
+    "turn-refused",
+    "turn-ended-open",
 ];
 
 fn teammates_dir() -> PathBuf {
@@ -38,6 +40,14 @@ fn roster_dir(files: &[(&str, String)]) -> tempfile::TempDir {
 
 fn load(dir: &Path) -> Roster {
     Roster::load_layered(None, None, Some(dir.to_str().unwrap())).unwrap()
+}
+
+fn load_as_operator_folder(dir: &Path) -> Roster {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config/horch");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::rename(dir, config.join("teammates")).unwrap();
+    Roster::load_layered(Some(home.path()), None, None).unwrap()
 }
 
 fn builtin() -> Roster {
@@ -234,6 +244,7 @@ fn builtin_messages_have_every_key_on_one_line() {
         "step",
         "reason",
         "log",
+        "task",
     ]
     .into_iter()
     .map(|k| (k, "x"))
@@ -276,7 +287,7 @@ fn check_refuses_a_window_set_outside_compact_window() {
             ),
         ),
     ]);
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     for name in ["in-env", "in-settings", "in-args"] {
         let errors = problems_with(
             &roster,
@@ -294,7 +305,11 @@ fn check_refuses_compact_window_on_a_harness_without_a_lever() {
     let dir = roster_dir(&[
         (
             "oc.md",
-            teammate_file("oc", "opencode", "compact_window: 200000\n"),
+            teammate_file(
+                "oc",
+                "opencode",
+                "compact_window: 200000\ninherit_plugins: false\n",
+            ),
         ),
         (
             "ag.md",
@@ -677,7 +692,7 @@ fn check_refuses_every_window_key_in_env_and_a_settings_file() {
             ),
         ),
     ]);
-    let roster = load(dir.path());
+    let roster = load_as_operator_folder(dir.path());
     assert_eq!(
         problems_with(&roster, &["set the compaction window"]),
         vec![
@@ -738,7 +753,7 @@ fn check_accepts_inline_settings_json() {
             teammate_file("nofile", "claude", "settings: /no/such/settings.json\n"),
         ),
     ]);
-    let problems = load(dir.path()).check();
+    let problems = load_as_operator_folder(dir.path()).check();
     assert!(naming(&problems, &["good:"]).is_empty(), "{problems:?}");
     assert_eq!(
         naming(&problems, &["nostatus:"]),

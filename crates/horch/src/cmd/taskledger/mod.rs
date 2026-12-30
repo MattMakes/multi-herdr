@@ -1,11 +1,14 @@
 mod autospawn_cmd;
 mod claim_cmd;
+mod debug_cmd;
 mod finish_cmd;
+mod gate_cmd;
 mod group_cmd;
 mod map_cmd;
 mod queue_cmd;
 mod read_cmd;
 mod run_cmd;
+mod step_back_cmd;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,9 +29,13 @@ use crate::output;
 
 use autospawn_cmd::{auto_spawn_cmd, AutoSpawnCommand};
 use claim_cmd::{claim, progress, step_cmd, worker_cmd, StepReport, WorkerCommand};
-use finish_cmd::{done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd};
+use debug_cmd::{debug_cmd, DebugArgs};
+use finish_cmd::{
+    deliver_findings, done_exit, reap_cmd, steps_cmd, stop_cmd, stop_targets, worktree_cmd,
+};
+use gate_cmd::{run_gate, GateCommand};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
-use map_cmd::{add_map, add_map_dry_run};
+use map_cmd::{add_map, answer_dry_run, AddMapArgs};
 use queue_cmd::{
     add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
     set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange, RequeueWhy,
@@ -37,11 +44,12 @@ use read_cmd::{
     dismiss_cmd, events_cmd, import_cmd, reopen_cmd, show, status_cmd, unfinished_cmd, ReopenTicket,
 };
 use run_cmd::{run_cmd, RunCommand};
+use step_back_cmd::step_back_cmd;
 
 pub(super) use claim_cmd::{add_ticket_skills, note_handoff_warning, progress_from_worker};
 pub(super) use finish_cmd::{
     codex_personas, done_cmd, evidence_root, handoff_cmd, is_ledger_worker, print_created,
-    reviewers_down, tools, WorktreeCommand,
+    reviewers_down, tools, tools_with_hooks, WorktreeCommand,
 };
 pub(super) use queue_cmd::{queue_one_off, slug, TaskArgs};
 
@@ -81,20 +89,7 @@ pub enum LedgerCommand {
     /// Queue every ticket of a ticket map (MAP.md) in 1 transaction.
     /// `--dry-run` checks the map and every ticket against the ticket
     /// format (C1) and writes nothing.
-    AddMap {
-        map: PathBuf,
-        #[command(flatten)]
-        run: RunArg,
-        /// Check the map and its tickets; queue nothing. Exit 1 on a problem.
-        #[arg(long)]
-        dry_run: bool,
-        /// Queue a ticket again that is already a task in the run.
-        #[arg(long)]
-        again: bool,
-        /// With --dry-run: print the problems and the shortlists as JSON.
-        #[arg(long)]
-        json: bool,
-    },
+    AddMap(AddMapArgs),
     /// The files that a task may change.
     TaskOwn {
         #[command(subcommand)]
@@ -104,6 +99,11 @@ pub enum LedgerCommand {
     Group {
         #[command(subcommand)]
         command: GroupCommand,
+    },
+    /// The operator gates that have a default answer.
+    Gate {
+        #[command(subcommand)]
+        command: GateCommand,
     },
     /// Per persona: how many workers to spawn now.
     PlanWorkers {
@@ -239,6 +239,9 @@ pub enum LedgerCommand {
         #[arg(long, hide = true)]
         run_steps: bool,
     },
+    /// (worker) Queue an error outside your task for a debugger, then
+    /// continue your task. horch sends you a NOTE when the fix is done.
+    Debug(DebugArgs),
     /// (worker) Give the text of your task's section in the run's pull
     /// request, before the pr step. FILE holds 3 parts: `## What changes`
     /// (the final state), `## Why` and `## Gotchas` (or none).
@@ -275,6 +278,10 @@ pub enum LedgerCommand {
         /// `ai_docs/`. horch keeps a copy. Repeat it for each file.
         #[arg(long, value_name = "PATH")]
         output: Vec<PathBuf>,
+        /// (code-sweep reviewer) Read the findings from stdin and write the
+        /// findings file. The summary is `Critical <n>, Important <n>, Minor <n>`.
+        #[arg(long, conflicts_with = "unlanded")]
+        findings: bool,
     },
     /// (worker) Hand the running task off: this worker ends `handed_off`,
     /// the task is queued again first with its worktree, and the next claim
@@ -398,6 +405,11 @@ pub enum LedgerCommand {
     },
     /// Print the task ledger's file path.
     Path,
+    /// (operator) Set the ledger from schema 16 back to 15, so that horch
+    /// 0.7.16 can use it again. Every record stays. It refuses while a
+    /// process of this horch runs. The order of the commands is in
+    /// docs/ledger-schema-change.md.
+    StepBack,
     /// The run board: the Check-in headline line first, then the stage
     /// line, the time to land and the run summary. With --records, the
     /// recorded facts of the run instead. Read-only.
@@ -415,11 +427,12 @@ impl LedgerCommand {
                 | C::Events { .. }
                 | C::Facts(_)
                 | C::Path
+                | C::StepBack
                 | C::PlanWorkers { .. }
                 | C::Steps { .. }
                 | C::Complexity { .. }
                 | C::Unfinished { .. }
-                | C::AddMap { dry_run: true, .. }
+                | C::AddMap(AddMapArgs { dry_run: true, .. })
                 | C::Import { dry_run: true, .. }
                 | C::AutoSpawn {
                     command: AutoSpawnCommand::Status { .. }
@@ -445,6 +458,33 @@ pub fn report_request(command: &LedgerCommand) -> Option<horch_core::messaging::
         _ => None,
     }
 }
+
+pub(crate) fn words_and_files(command: &LedgerCommand) -> Option<(Vec<String>, Vec<PathBuf>)> {
+    let words = |name: &str| vec!["ledger".to_string(), name.to_string()];
+    match command {
+        LedgerCommand::Debug(args) => Some(args.words_and_files()),
+        LedgerCommand::Handoff { path } => Some((words("handoff"), vec![path.clone()])),
+        LedgerCommand::PrNote { file, no_section } => {
+            let mut words = words("pr-note");
+            words.extend(no_section.iter().map(|why| format!("--no-section={why}")));
+            Some((words, file.iter().cloned().collect()))
+        }
+        LedgerCommand::Done {
+            summary,
+            unlanded,
+            output,
+            findings: false,
+        } => {
+            let mut words = words("done");
+            words.extend(unlanded.iter().map(|why| format!("--unlanded={why}")));
+            words.push("--".into());
+            words.extend(summary.iter().cloned());
+            Some((words, output.clone()))
+        }
+        _ => None,
+    }
+}
+
 #[derive(Args, Clone, Default)]
 pub struct RunArg {
     /// The run: an id or a slug. Default: the 1 active run of this project.
@@ -497,10 +537,14 @@ fn worker_run(ctx: &RuntimeContext, store: &Store) -> Result<Option<Run>> {
 }
 
 fn orchestrator_only(ctx: &RuntimeContext, store: &Store, what: &str) -> Result<()> {
+    refuse_a_worker(ctx, store, &format!("horch ledger {what}"))
+}
+
+pub(crate) fn refuse_a_worker(ctx: &RuntimeContext, store: &Store, command: &str) -> Result<()> {
     if let Some(wid) = worker_id_opt(ctx) {
         if let Some(w) = workers::find(store.conn(), &wid)? {
             if w.kind == WorkerKind::Worker.as_str() {
-                bail!("horch ledger {what} is for the orchestrator, not a worker");
+                bail!("{command} is for the orchestrator, not a worker");
             }
         }
     }
@@ -537,7 +581,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Run { .. }
             | C::Add(_)
             | C::Task(_)
-            | C::AddMap { .. }
+            | C::AddMap(_)
             | C::PlanWorkers { .. }
             | C::Events { .. }
     ) {
@@ -557,15 +601,16 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::Reap { .. }
             | C::TaskOwn { .. }
             | C::Group { .. }
+            | C::Gate { .. }
     ) {
         Group::Control
     } else if matches!(
         command,
         C::Claim { .. }
             | C::Worktree { .. }
+            | C::Debug(_)
             | C::Finish { .. }
             | C::PrNote { .. }
-            | C::Complexity { .. }
             | C::Steps { .. }
             | C::Done { .. }
             | C::Handoff { .. }
@@ -586,6 +631,9 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::Gc = command {
         return super::worktree::gc(ctx).map(|()| ExitCode::SUCCESS);
     }
+    if let LedgerCommand::StepBack = command {
+        return step_back_cmd(ctx);
+    }
     if let LedgerCommand::Path = command {
         output::println(&ctx.paths.ledger_db.display().to_string());
         return Ok(ExitCode::SUCCESS);
@@ -593,18 +641,12 @@ pub fn run(ctx: &RuntimeContext, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::Facts(args) = &command {
         return super::taskledger_facts::facts_cmd(ctx, args);
     }
-    if let LedgerCommand::AddMap {
-        map: path,
-        dry_run,
-        json: as_json,
-        ..
-    } = &command
-    {
-        if *dry_run {
-            return add_map_dry_run(ctx, path, *as_json);
-        }
-        if *as_json {
-            bail!("horch ledger add-map --json needs --dry-run");
+    if let LedgerCommand::Complexity { json: as_json } = command {
+        return super::taskledger_complexity::complexity_cmd(ctx, as_json);
+    }
+    if let LedgerCommand::AddMap(args) = &command {
+        if let Some(checked) = answer_dry_run(ctx, args)? {
+            return Ok(checked);
         }
     }
     if let Some(done) = super::taskledger_broker::run(ctx, &command)? {
@@ -634,7 +676,7 @@ fn changes_waits(command: &LedgerCommand) -> bool {
     matches!(
         command,
         C::Add(_)
-            | C::AddMap { .. }
+            | C::AddMap(_)
             | C::Task(_)
             | C::Run { .. }
             | C::AutoSpawn { .. }
@@ -647,11 +689,13 @@ fn changes_waits(command: &LedgerCommand) -> bool {
             | C::Stop { .. }
             | C::Unblock { .. }
             | C::Claim { .. }
+            | C::Debug(_)
             | C::Finish { .. }
             | C::Handoff { .. }
             | C::Reopen { .. }
             | C::TaskOwn { .. }
             | C::Group { .. }
+            | C::Gate { .. }
     )
 }
 
@@ -695,19 +739,8 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
     if let LedgerCommand::Task(args) = command {
         return task_cmd(ctx, &mut store, args);
     }
-    if let LedgerCommand::AddMap {
-        map: path,
-        run,
-        dry_run,
-        again,
-        ..
-    } = command
-    {
-        debug_assert!(
-            !dry_run,
-            "run() answers a dry run before it opens the ledger"
-        );
-        return add_map(ctx, &mut store, &path, &run, again);
+    if let LedgerCommand::AddMap(args) = command {
+        return add_map(ctx, &mut store, &args);
     }
     if let LedgerCommand::PlanWorkers { run, json: as_json } = command {
         return plan_workers_cmd(ctx, &store, &run, as_json);
@@ -721,6 +754,9 @@ fn board_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> 
 fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -> Result<ExitCode> {
     if let LedgerCommand::AutoSpawn { command } = command {
         return auto_spawn_cmd(ctx, &mut store, command);
+    }
+    if let LedgerCommand::Gate { command } = command {
+        return run_gate(ctx, &mut store, command);
     }
     if let LedgerCommand::Fallback { task, reason, run } = command {
         return fallback_cmd(ctx, &mut store, &task, &reason, &run);
@@ -816,6 +852,9 @@ fn worker_side_cmd(
     if let LedgerCommand::Worktree { command } = command {
         return worktree_cmd(ctx, &mut store, command);
     }
+    if let LedgerCommand::Debug(args) = command {
+        return debug_cmd(ctx, &mut store, &args);
+    }
     if let LedgerCommand::Finish {
         json: as_json,
         rereview,
@@ -839,9 +878,6 @@ fn worker_side_cmd(
             no_section.as_deref(),
         );
     }
-    if let LedgerCommand::Complexity { json: as_json } = command {
-        return super::taskledger_complexity::complexity_cmd(ctx, &store, as_json);
-    }
     if let LedgerCommand::Steps {
         task,
         run,
@@ -854,10 +890,15 @@ fn worker_side_cmd(
         summary,
         unlanded,
         output,
+        findings,
     } = command
     {
+        let summary = summary.join(" ");
+        if findings {
+            deliver_findings(ctx, &store, &summary)?;
+        }
         drop(store);
-        return done_exit(ctx, &summary.join(" "), unlanded.as_deref(), &output);
+        return done_exit(ctx, &summary, unlanded.as_deref(), &output);
     }
     if let LedgerCommand::Handoff { path } = command {
         return handoff_cmd(ctx, store, &path).map(|()| ExitCode::SUCCESS);
@@ -967,22 +1008,48 @@ impl HerdrPanes {
     pub fn new(ctx: &RuntimeContext) -> HerdrPanes {
         HerdrPanes(ctx.clone())
     }
+
+    pub fn host(&self, backend: horch_core::runtime::Backend) -> horch_core::workspace::PaneHost {
+        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
+        within_the_answer_limit(&self.0, host)
+    }
+}
+
+const PANE_ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+pub fn within_the_answer_limit(
+    ctx: &RuntimeContext,
+    host: horch_core::workspace::PaneHost,
+) -> horch_core::workspace::PaneHost {
+    let limit = ctx.settings.faults.indexed("pane-answer-ms");
+    host.with_timeout(
+        limit
+            .and_then(|ms| ms.parse().ok())
+            .map_or(PANE_ANSWERS_WITHIN, std::time::Duration::from_millis),
+    )
+}
+
+pub fn is_timeout(e: &anyhow::Error) -> bool {
+    e.chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|io| io.kind() == std::io::ErrorKind::TimedOut)
 }
 
 impl stop::Panes for HerdrPanes {
     fn exists(&self, pane: &str) -> bool {
-        horch_core::workspace::PaneHost::of(&self.0).pane_exists(pane)
+        self.exists_on(self.0.herdr.backend, pane)
     }
     fn close(&self, pane: &str) -> Result<()> {
-        let host = horch_core::workspace::PaneHost::of(&self.0);
-        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
+        self.close_on(self.0.herdr.backend, pane)
     }
     fn exists_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> bool {
-        horch_core::workspace::PaneHost::for_backend(&self.0, backend).pane_exists(pane)
+        match self.host(backend).pane_get(pane) {
+            Ok(_) => true,
+            Err(e) => is_timeout(&e),
+        }
     }
     fn close_on(&self, backend: horch_core::runtime::Backend, pane: &str) -> Result<()> {
-        let host = horch_core::workspace::PaneHost::for_backend(&self.0, backend);
-        horch_core::workspace::arrange::close_worker_pane(&self.0, &host, pane)
+        horch_core::workspace::arrange::close_worker_pane(&self.0, &self.host(backend), pane)
     }
 }
 
@@ -990,8 +1057,8 @@ impl stop::Panes for HerdrPanes {
 mod tests {
     use super::finish_cmd::Stopper;
     use super::{
-        autospawn_cmd, claim_cmd, finish_cmd, group_cmd, map_cmd, queue_cmd, read_cmd, run_cmd,
-        Git, LedgerCommand, Run,
+        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, gate_cmd, group_cmd, map_cmd, queue_cmd,
+        read_cmd, run_cmd, step_back_cmd, Git, LedgerCommand, Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1082,15 +1149,22 @@ mod tests {
             group_cmd::CLAIMS,
             group_cmd::WRITES_WITHOUT_A_CLAIM,
             group_cmd::READS,
+            gate_cmd::CLAIMS,
+            gate_cmd::WRITES_WITHOUT_A_CLAIM,
+            gate_cmd::READS,
             claim_cmd::CLAIMS,
             claim_cmd::WRITES_WITHOUT_A_CLAIM,
             claim_cmd::READS,
+            debug_cmd::CLAIMS,
+            debug_cmd::WRITES_WITHOUT_A_CLAIM,
+            debug_cmd::READS,
             finish_cmd::CLAIMS,
             finish_cmd::WRITES_WITHOUT_A_CLAIM,
             finish_cmd::READS,
             read_cmd::CLAIMS,
             read_cmd::WRITES_WITHOUT_A_CLAIM,
             read_cmd::READS,
+            step_back_cmd::WRITES_WITHOUT_A_CLAIM,
         ]
         .concat();
         listed.sort();
@@ -1113,7 +1187,8 @@ mod tests {
         argv.extend(options.flat_map(|arg| [format!("--{}", arg.get_long().unwrap()), "1".into()]));
         for arg in leaf.get_positionals() {
             argv.extend(arg.is_last_set().then(|| "--".to_string()));
-            argv.push("1".into());
+            let words = arg.get_possible_values();
+            argv.push(words.first().map_or("1", |w| w.get_name()).into());
         }
         argv
     }
@@ -1134,7 +1209,7 @@ mod tests {
             claim_cmd::READS,
             finish_cmd::READS,
             read_cmd::READS,
-            &["unfinished", "watch"],
+            &["unfinished", "watch", "step-back"],
         ]
         .concat();
         let ledger = LedgerCommand::augment_subcommands(clap::Command::new("ledger"));

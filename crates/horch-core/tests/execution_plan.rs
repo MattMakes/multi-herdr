@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{bail, Result};
 use horch_core::clock::civil::TimeDelta;
@@ -9,7 +10,9 @@ use horch_core::execution::plan::{
     finish_plan, needs_gate, plan_launch, GateInputs, MintedIds, PlanError, PlanInputs,
 };
 use horch_core::execution::service::{ExecutionService, SpawnError};
-use horch_core::execution::store::{from_execution, to_execution, ExecutionStore, ABANDONED_AFTER};
+use horch_core::execution::store::{
+    from_execution, to_execution, ExecutionStore, ABANDONED_AFTER, STATE_DB,
+};
 use horch_core::execution::{
     ExecutionKind, ExecutionPlan, ExecutionStatus, FailureKind, LaunchStage, SessionMode,
     SpawnRequest, TilingMode,
@@ -24,6 +27,9 @@ use horch_core::routing::policy::{BalanceMode, Policy};
 use horch_core::routing::quota::{QuotaFile, QuotaView};
 use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SupportCheck};
+use horch_core::taskledger::runs::{self, NewRun};
+use horch_core::taskledger::workers::{self, NewWorker};
+use horch_core::taskledger::Store;
 use horch_core::workspace::client::WorkspaceClient;
 use horch_core::workspace::model::{Direction, NewWorkspace, Pane};
 use horch_core::workspace::testing::FakeWorkspace;
@@ -201,9 +207,7 @@ fn row(result: Result<ExecutionPlan, PlanError>) -> Row {
             SessionMode::Resume(id) => format!("resume:{id}"),
         },
         mode: Some(routing.mode),
-        skills: p
-            .skills
-            .activated_ids()
+        skills: crate::common::activated_ids(&p.skills)
             .into_iter()
             .map(str::to_owned)
             .collect(),
@@ -601,7 +605,7 @@ fn invalid_selection_is_refused_before_spawn_side_effects() {
     let mut roster = roster();
     let mut t = roster.require("opus").unwrap().clone();
     t.skills = vec!["missing-bundle".into()];
-    roster.insert_for_test(t);
+    crate::common::insert_teammate(&mut roster, t);
     let skills = bundled_skills();
     let view = view("all-ok");
     let ids = ids();
@@ -630,7 +634,8 @@ fn operator_only(name: &str, ops: &Path) -> Roster {
         "---\nname: mine\ndescription: An operator skill.\n---\nbody\n",
     )
     .unwrap();
-    let mut roster = roster();
+    let shipped = core_dir().join("../../teammates");
+    let mut roster = Roster::load_layered(Some(ops), Some(&shipped), None).unwrap();
     let mut t = roster.require(name).unwrap().clone();
     t.phase = None;
     t.skills.clear();
@@ -641,7 +646,7 @@ fn operator_only(name: &str, ops: &Path) -> Roster {
         dir: ops.to_string_lossy().into_owned(),
         names: vec!["mine".into()],
     });
-    roster.insert_for_test(t);
+    crate::common::insert_user_teammate(&mut roster, ops, t);
     roster
 }
 
@@ -684,7 +689,7 @@ fn skl_12_spawn_plan_rejects_an_operator_only_teammate_the_launch_rejects() {
     assert!(e.to_string().contains("cannot load skills here"), "{e}");
 
     let plan = plan_skills_of(&roster, "sonnet", harness_support).unwrap();
-    assert_eq!(plan.skills.activated_ids(), ["mine"]);
+    assert_eq!(crate::common::activated_ids(&plan.skills), ["mine"]);
 }
 
 #[cfg(windows)]
@@ -750,14 +755,20 @@ fn world(faults: Option<&str>) -> World {
     let tmp = tempfile::tempdir().unwrap();
     let project = tmp.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    let mut env = MapEnv::new(&project)
-        .with(
-            "HORCH_STATE_DIR",
-            &tmp.path().join("state").to_string_lossy(),
-        )
-        .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
-        .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
-        .with_exe("/opt/horch/bin/horch");
+    let mut env = MapEnv {
+        exe: Some("/opt/horch/bin/horch".into()),
+        ..MapEnv::new(&project)
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with(
+                "HORCH_LEDGER_DB",
+                &tmp.path().join("ledger.sqlite3").to_string_lossy(),
+            )
+            .with("HORCH_PROJECT_DIR", &project.to_string_lossy())
+            .with("TMPDIR", &tmp.path().join("tmp").to_string_lossy())
+    };
     if let Some(f) = faults {
         env = env.with("HORCH_FAULT", f);
     }
@@ -824,12 +835,14 @@ fn arc_16_service_apply_order() {
     assert_eq!(r.pane_id.as_deref(), Some("p2"));
     assert_eq!(r.role, "sonnet-1");
     assert!(!r.skills.is_empty(), "SKL-04: the skill refs are recorded");
-    let brief = w.mailbox.read_brief("sonnet-1").unwrap();
+    let brief = w.mailbox.recorded_brief(&r).unwrap();
     assert_eq!(brief.record_id, r.record_id);
     assert_eq!(brief.task, "build");
+    let written = std::fs::read(w.mailbox.dir().join("sonnet-1.brief.json")).unwrap();
+    let digest = horch_core::digest::sha256_bytes(&written);
     let run = &w.fake.calls()[2];
     assert!(
-        run.args[1].contains("worker") && run.args[1].contains("sonnet-1"),
+        run.args[1].ends_with(&format!("'worker' 'sonnet-1' '--brief' '{digest}'")),
         "{run:?}"
     );
 }
@@ -905,6 +918,136 @@ fn arc_16_run_failure_closes_pane() {
     }
 }
 
+fn hold_write_lock(db: &Path) -> Store {
+    let holder = Store::open(db).unwrap();
+    holder.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+    holder
+}
+
+fn world_that_waits(ledger_wait: Duration) -> World {
+    let mut w = world(None);
+    w.ctx.settings.ledger_wait = Some(ledger_wait);
+    w.store = ExecutionStore::open_in(&w.ctx).unwrap();
+    w
+}
+
+#[test]
+fn a_spawn_waits_for_a_locked_ledger_as_long_as_its_context_allows() {
+    let w = world_that_waits(Duration::from_millis(50));
+    let holder = hold_write_lock(w.store.db());
+    let (out, _) = w.spawn(req("sonnet", "build"));
+    assert!(matches!(out, Err(SpawnError::Store(_))), "{out:?}");
+    assert_eq!(w.calls(), [""; 0], "no pane opens before the record exists");
+    drop(holder);
+
+    let w = world_that_waits(Duration::from_secs(60));
+    let db = w.store.db().to_path_buf();
+    let (locked, is_locked) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let holder = hold_write_lock(&db);
+        locked.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        drop(holder);
+    });
+    is_locked.recv().unwrap();
+    let (out, _) = w.spawn(req("sonnet", "build"));
+    holder.join().unwrap();
+    assert_eq!(out.unwrap(), "p2");
+}
+
+#[test]
+fn a_spawn_that_cannot_record_its_pane_closes_it_and_starts_no_worker() {
+    let w = world_that_waits(Duration::from_millis(50));
+    let holder = RefCell::new(None);
+    let open = |_: &ExecutionPlan| {
+        let pane = w.fake.pane_split("p1", Direction::Right)?;
+        *holder.borrow_mut() = Some(hold_write_lock(w.store.db()));
+        Ok(pane)
+    };
+    let service = ExecutionService {
+        ctx: &w.ctx,
+        store: &w.store,
+        workspace: &w.fake,
+        mailbox: &w.mailbox,
+        tile: &|_, _| {},
+        open_pane: Some(&open),
+        ledger_worker: None,
+    };
+    let plan = plan(&req("sonnet", "build"), "all-ok", None).unwrap();
+    let out = service.spawn(plan, None);
+    assert!(
+        matches!(
+            out,
+            Err(SpawnError::LaunchFailed {
+                stage: LaunchStage::Run,
+                ..
+            })
+        ),
+        "{out:?}"
+    );
+    assert_eq!(w.calls(), ["pane_split", "pane_close"]);
+    assert_eq!(w.fake.pane_ids(), ["p1"], "the ledger knows every pane");
+}
+
+fn spawning_worker(ledger: &mut Store) -> String {
+    ledger
+        .immediate(|tx| {
+            let new = NewRun {
+                slug: "demo".into(),
+                ..Default::default()
+            };
+            let run = runs::create(tx, Path::new("/repo"), &new)?;
+            let worker = NewWorker {
+                run_id: run.run_id,
+                persona: "sonnet".into(),
+                ..Default::default()
+            };
+            workers::insert(tx, &worker)
+        })
+        .unwrap()
+}
+
+fn spawn_for(w: &World, worker: &str) -> Result<String, SpawnError> {
+    let service = ExecutionService {
+        ctx: &w.ctx,
+        store: &w.store,
+        workspace: &w.fake,
+        mailbox: &w.mailbox,
+        tile: &|_, _| {},
+        open_pane: None,
+        ledger_worker: Some(worker),
+    };
+    let mut req = req("sonnet", "build");
+    req.from_pane = Some("p1".into());
+    service
+        .spawn(plan(&req, "all-ok", None).unwrap(), None)
+        .map(|out| out.pane)
+}
+
+#[test]
+fn the_ledger_knows_the_pane_of_a_worker_before_the_worker_runs() {
+    let w = world(None);
+    let mut ledger = Store::open(&w.ctx.paths.ledger_db).unwrap();
+    let worker = spawning_worker(&mut ledger);
+    w.fake.fail_next("pane_run", "pane closed");
+    let out = spawn_for(&w, &worker);
+    assert!(out.is_err(), "{out:?}");
+    let row = workers::get(ledger.conn(), &worker).unwrap();
+    assert_eq!(row.pane_id.as_deref(), Some("p2"));
+    assert_eq!(w.only_record().pane_id.as_deref(), Some("p2"));
+}
+
+#[test]
+fn a_spawn_starts_no_worker_when_its_ledger_row_ended_in_the_meantime() {
+    let w = world(None);
+    let mut ledger = Store::open(&w.ctx.paths.ledger_db).unwrap();
+    let worker = spawning_worker(&mut ledger);
+    workers::launch_failed(ledger.conn(), &worker, "no horch worker checked in").unwrap();
+    let out = spawn_for(&w, &worker);
+    assert!(out.is_err(), "{out:?}");
+    assert_eq!(w.calls(), ["pane_split", "pane_close"]);
+}
+
 struct FastWorker<'a> {
     inner: &'a FakeWorkspace,
     store: &'a ExecutionStore,
@@ -924,8 +1067,11 @@ impl WorkspaceClient for FastWorker<'_> {
     fn pane_run(&self, pane: &str, command: &str) -> Result<()> {
         self.inner.pane_run(pane, command)?;
         let id = self.store.read()?[0].record_id.clone();
-        self.store.set_state(&id, ExecutionStatus::Running)?;
-        self.store.set_state(&id, self.worker.clone())
+        self.store.mark_running(&id)?;
+        if self.worker.is_terminal() {
+            self.store.end_live(&id, self.worker.clone())?;
+        }
+        Ok(())
     }
     fn pane_close(&self, pane: &str) -> Result<()> {
         self.inner.pane_close(pane)
@@ -1137,7 +1283,7 @@ impl WorkerSteps for Steps<'_> {
     fn set_running(&mut self, b: &Brief) -> Result<()> {
         self.calls.push("set_running".into());
         match self.store {
-            Some(s) => s.set_state(&b.record_id, ExecutionStatus::Running),
+            Some(s) => s.mark_running(&b.record_id),
             None => Ok(()),
         }
     }
@@ -1189,7 +1335,7 @@ fn arc_18_worker_startup_order() {
 
 fn store_with(record: LedgerRecordV1) -> (tempfile::TempDir, ExecutionStore) {
     let tmp = tempfile::tempdir().unwrap();
-    let store = ExecutionStore::for_project(tmp.path(), "/p");
+    let store = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
     store
         .update(|records| {
             records.push(record);
@@ -1429,7 +1575,7 @@ fn a_teammate_file_on_fable_is_still_refused_without_the_flag() {
     t.name = "fable-worker".into();
     t.model = Some("fable".into());
     t.effort = Some("medium".into());
-    r.insert_for_test(t);
+    crate::common::insert_teammate(&mut r, t);
     let skills = bundled_skills();
     let ids = ids();
     let v = view("all-ok");

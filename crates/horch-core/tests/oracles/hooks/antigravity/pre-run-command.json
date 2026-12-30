@@ -1,0 +1,24 @@
+{
+  "artifactDirectoryPath": "/work/home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000",
+  "conversationId": "00000000-0000-0000-0000-000000000000",
+  "cwd": "/work/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Run 1 command.",
+  "modelName": "gemini-4-hydrogen-medium",
+  "rootConversationId": "00000000-0000-0000-0000-000000000000",
+  "stepIdx": 10,
+  "toolCall": {
+    "args": {
+      "CommandLine": "echo x > '/work/project/ran.txt'",
+      "WaitMsBeforeAsync": 3000,
+      "toolSummary": "live check"
+    },
+    "id": "00000000-0000-0000-0000-000000000000",
+    "name": "run_command"
+  },
+  "transcriptPath": "/work/home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/work/project",
+    "/work/add"
+  ]
+}

@@ -53,7 +53,7 @@ orchestrator only queues work, and workers claim it:
 | write the spec and the tickets | spec-writer, ticket-writer | `ai_docs/plans/<slug>/spec.md`, `ai_docs/plans/<slug>/tickets/` (format: `docs/specs/ticket-format.md`) |
 | check the tickets | orchestrator | `horch ledger add-map --dry-run <MAP.md>` |
 | create the run and its run branch | orchestrator | `horch ledger run new <slug> [--check "<cmd>"] [--no-push]` |
-| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --out <dir>` |
+| plan a workflow's tickets | orchestrator | `horch workflow list`, `horch workflow plan <id> --scope <s> --request "<text>" --out <dir>` (also prints the `horch ledger run new` line for the map) |
 | queue the tickets | orchestrator | `horch ledger add-map <MAP.md>` or `horch ledger add --file <ticket> --primary <persona>` |
 | queue a one-off | orchestrator | `horch ledger task "<title>" --persona <p> [--file <ticket>] [--check "<cmd>"\|none]` |
 | spawn exactly the workers needed | the watchdog; the orchestrator when automatic spawning is paused or refuses | `horch ledger auto-spawn status`, `horch ledger plan-workers`, then `horch spawn <persona>` |
@@ -65,6 +65,7 @@ orchestrator only queues work, and workers claim it:
 | hand the task to a fresh worker | worker | `horch ledger handoff <path>` |
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
 | hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
+| ask and answer a workflow gate with a default answer | orchestrator | `horch ledger gate ask <T-n>`, `horch ledger gate answer <T-n> yes\|no` |
 | repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
 | let a task change 1 more path | orchestrator | `horch ledger task-own add <T-n> <path> --reason "<why>"` |
 | land a group whose last open task was cancelled | orchestrator | `horch ledger group land <group>` |
@@ -139,6 +140,24 @@ tree with `horch ledger worktree drop <name> --reason "<why>"`; use
 A worktree that no step takes to an outcome is decided in a worktree triage
 (see "Worktree triage").
 
+### The variables of a check
+
+The check of a Codex pane, and of a sandboxed Claude pane with
+`horch_access: full`, runs in the Codex sandbox. It gets only these variables:
+
+- `HOME`, `LANG`, `LC_ALL`, `LC_CTYPE`, `LOGNAME`, `PATH`, `SHELL`, `TEMP`,
+  `TMP` and `USER`, when horch has them
+- the variables that Codex sets for its sandbox and its network proxy
+- the variables that horch sets: `TMPDIR`. For a Codex pane also
+  `UV_CACHE_DIR`, and `CARGO_HOME` when the state root has a `cargo` folder. For
+  a Claude pane also `GIT_CONFIG_GLOBAL`
+
+A check that needs another variable sets it in its command, for example
+`JAVA_HOME=/opt/jdk ./gradlew test`. Put no secret there, because the ledger and
+the log keep the command. The complexity sweep of these panes gets the same
+variables. A `run` hook of a Codex pane gets them too, but not `UV_CACHE_DIR`
+and `CARGO_HOME`. The check of another pane gets the environment of its worker.
+
 ## Worktree triage
 
 A worktree is *parked* when no step takes it to an outcome: its worker did
@@ -148,6 +167,9 @@ that the ledger does not. A parked worktree is often the only copy of work
 that cost real time, and each one holds a full checkout and its build output.
 The operator decides what happens to each one. Code collects the facts and
 applies the decisions; the `worktree-steward` teammate adds judgement.
+A worktree whose task is queued, running or landing is not parked. An open
+worktree with no task, such as a scratch worktree, is not parked while its run
+is active.
 
 | step | who | command |
 |---|---|---|
@@ -160,7 +182,10 @@ applies the decisions; the `worktree-steward` teammate adds judgement.
 
 `horch fleet` runs the triage at start. When it finds 1 or more parked
 worktrees, it spawns `worktree-steward` in a worker tab.
-With none, no steward starts. The orchestrator does not run the triage.
+With none, no steward starts. The orchestrator does not run the triage. When
+a worktree with work in it is parked later and no steward runs, the
+orchestrator gives the operator its path and the command
+`horch worktree triage`.
 
 Each row of `horch worktree triage` has an ID (`W1`, `W2`, ... in name order)
 and: the task, findings and origin; the branch, path and base; the created,
@@ -170,6 +195,11 @@ modified, staged and untracked counts, with the 3 largest untracked files;
 `superseded` (every commit has a patch-equivalent commit in the base, from
 `git cherry`); the conflict count of a merge into the base (`git merge-tree`);
 the last finish step; and why it is parked.
+
+A folder that is not the root of a git worktree has the mark `not a worktree`
+with the reason (`not_a_worktree` in the JSON). Its row shows no git facts and
+suggests `KEEP`. `apply` refuses each other decision for it and changes
+nothing.
 
 The reply is a markdown table with the columns `ID`, `Worktree`, `Suggested`,
 `Decision` and `Direction`. Code parses it, never a model. `apply` refuses the
@@ -256,7 +286,8 @@ fresh clone has no `ai_docs/`. A run keeps its notes there, in `ai_docs/plans/<r
 |---|---|
 | `00-conventions.md` (or `00-common.md`) | the rules every unit follows: sources, the branch mode, shared files, the gate, hard rules |
 | `decisions.md` | the operator's decisions, their reasons and the rejected options |
-| `brief.md` | the operator's idea in their words, the decisions settled in the `grill` interview and what is out of scope; the input of the spec-writer task |
+| `prd.md` | optional: the product requirements that the `grill` skill writes before the interview when the need is not clear yet: problem, evidence, users, hypothesis, metrics, scope, milestones and risks |
+| `brief.md` | the operator's idea in their words, a link to the PRD, the decisions settled in the `grill` interview and what is out of scope; the input of the spec-writer task |
 | `<unit>-impl.md` | optional: a detailed implementation plan a planner wrote for an executor |
 
 ## Session start, friction notes and retros
@@ -269,7 +300,7 @@ first message already names the work.
 
 | option | what runs | result |
 |---|---|---|
-| grill | the orchestrator, with the `grill` skill | `ai_docs/plans/<slug>/brief.md`, then spec and tickets |
+| grill | the orchestrator, with the `grill` skill | `ai_docs/plans/<slug>/brief.md`, with a `prd.md` when the need is not clear yet, then spec and tickets |
 | retro | a `staff-engineer` task, with the `retro` skill | `ai_docs/reflections/<run>/retro.md` |
 | ideas | a `staff-engineer` task, with the `decision-options` skill | `ai_docs/plans/next/options.md` |
 
@@ -415,9 +446,12 @@ the branch and reports it to the orchestrator. In a ledger run it parks the
 task with its worktree; its dependents wait, and `horch ledger requeue`
 resumes it on the same worktree.
 
-Shared files (for example `skills/README.md`, `skills/copied.json`,
-`SKIP_NEW_TEAMMATES`) get lines from several units. Each unit adds its lines
-in alphabetical order and keeps both sides at a rebase conflict.
+Shared files (for example `skills/copied.json` and `skills/README.md` for a
+copied skill) get lines from several units. Each unit
+adds its lines in alphabetical order and keeps both sides at a rebase conflict.
+A new own-text skill changes neither of the 2 skill files. In
+`crates/*/tests/all.rs`, git keeps both sides itself (`merge=union` in
+`.gitattributes`).
 
 ## Reports
 

@@ -2,14 +2,18 @@ pub mod auto_spawn;
 pub mod catch_up;
 pub mod compactions;
 pub mod contention;
+pub mod debug;
 pub mod evidence;
 pub mod facts;
 pub mod finish;
+pub mod gates;
+pub mod gh;
 pub mod git;
 pub mod group;
 pub mod handoffs;
 pub mod idle_nudge;
 pub mod import;
+pub mod loops;
 pub mod map;
 pub mod model;
 pub mod orchestrator;
@@ -20,10 +24,12 @@ pub mod prestage;
 pub mod run_merge;
 pub mod run_state;
 pub mod runs;
+pub mod safeguard;
 pub mod schema;
 pub mod searches;
 pub mod sql_words;
 pub mod status;
+pub mod step_back;
 pub mod stop;
 pub mod store;
 pub mod supervisor;
@@ -44,7 +50,11 @@ use anyhow::Result;
 use crate::runtime::RuntimeContext;
 
 pub fn open(ctx: &RuntimeContext) -> Result<Store> {
-    Store::open(&ctx.paths.ledger_db)
+    let store = Store::open(&ctx.paths.ledger_db)?;
+    if let Some(wait) = ctx.settings.ledger_wait {
+        store.wait_for_lock(wait)?;
+    }
+    Ok(store)
 }
 
 pub fn open_existing(ctx: &RuntimeContext) -> Result<Option<Store>> {

@@ -14,7 +14,7 @@ Read this file when you merge a moving base into a worktree, edit a file with a 
 4. Make no commit while `MERGE_HEAD` exists, because the commit completes that merge.
 5. Check that the merge commit holds none of your draft.
 6. Import, run the parse check, the focused tests and the full suite on the merged head.
-7. Re-apply the patch per file: `git apply --3way --include=<file>`. A whole-patch apply
+7. Re-apply the patch per file: `git apply --3way --include='<file>'`. A whole-patch apply
    fails on 1 file and applies nothing.
 8. If the base moves again, list the new commits that touch your files. Dry-run with
    `git merge-tree` instead of a second merge.
@@ -57,7 +57,7 @@ The current `horch` forms are:
 
 | Need | Outside a ledger run | In a `horch ledger` run |
 | --- | --- | --- |
-| Land the branch | `horch worktree land --check "<check command>"` | `horch ledger finish` (its land step) |
+| Land the branch | `horch worktree land --check '<check command>'` | `horch ledger finish` (its land step) |
 | End with an unlanded branch | `horch done --unlanded "<reason>" "<summary>"` | `horch ledger worktree drop <name> --reason "<why>" --keep-branch` |
 | Report done | `horch done "<summary>"` | `horch ledger done "<summary>"` |
 

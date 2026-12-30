@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +10,7 @@ use horch_core::browser::guard::Guard;
 use horch_core::browser::OsRuntime;
 use horch_core::clock::civil::{DateTime, Utc};
 use horch_core::exeid::exe_identity;
+use horch_core::fsx::FileAtPath;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::review::store::active_reviews;
@@ -15,15 +18,19 @@ use horch_core::roster::Roster;
 use horch_core::routing::policy::Policy;
 use horch_core::routing::quota::pool_for;
 use horch_core::routing::snapshot::{self, QuotaEnv};
-use horch_core::runtime::process::PANE_IDENTITY_ENV;
+use horch_core::runtime::process::{self, PANE_IDENTITY_ENV};
 use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
+use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::cleanup;
+use horch_core::taskledger::gates;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::model::StopRequester;
+use horch_core::taskledger::model::{OutboxEvent, StopRequester};
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::outbox::Wake;
+use horch_core::taskledger::presence::Lock;
 use horch_core::taskledger::run_state::Observed;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
@@ -35,10 +42,12 @@ use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::invocations::InvokedBy;
 use horch_core::workspace::PaneHost;
 
-use super::taskledger::{stop_grace, HerdrPanes};
+use super::taskledger::{is_timeout, stop_grace, within_the_answer_limit, HerdrPanes};
 use super::taskledger_spawn::{spawn_outcome, ReviewSpawn, CLAIM_TARGET_ENV};
 use super::taskledger_wake;
 use crate::output;
+
+const SPAWN_ENDS_WITHIN: Duration = Duration::from_secs(600);
 
 const DEMAND_POLL: Duration = Duration::from_secs(2);
 
@@ -66,6 +75,14 @@ fn sleep_unless_term(d: Duration) {
     }
 }
 
+fn backend_host(ctx: &RuntimeContext, backend: Backend) -> PaneHost {
+    within_the_answer_limit(ctx, PaneHost::for_backend(ctx, backend))
+}
+
+fn workspace_host(ctx: &RuntimeContext, workspace: &str) -> PaneHost {
+    within_the_answer_limit(ctx, PaneHost::for_workspace(ctx, workspace))
+}
+
 enum Live<'a> {
     Context(&'a RuntimeContext),
     #[cfg(test)]
@@ -75,7 +92,7 @@ enum Live<'a> {
 impl Live<'_> {
     fn host_for(&self, backend: horch_core::runtime::Backend) -> PaneHost {
         match self {
-            Live::Context(ctx) => PaneHost::for_backend(ctx, backend),
+            Live::Context(ctx) => backend_host(ctx, backend),
             #[cfg(test)]
             Live::Fixed(host) => host.clone(),
         }
@@ -86,11 +103,15 @@ impl Observer for Live<'_> {
     fn observe(&self, w: &Worker) -> Observation {
         let agent_alive = agent_alive(w);
         let herdr = self.host_for(w.backend);
-        let pane = w.pane_id.as_deref().and_then(|p| herdr.pane_get(p).ok());
+        let pane = w.pane_id.as_deref().map(|p| herdr.pane_get(p));
+        let mut no_answer = matches!(&pane, Some(Err(e)) if is_timeout(e));
         let screen = w
             .pane_id
             .as_deref()
-            .and_then(|p| herdr.pane_read(p, "visible").ok());
+            .filter(|_| !no_answer)
+            .map(|p| herdr.pane_read(p, "visible"));
+        no_answer |= matches!(&screen, Some(Err(e)) if is_timeout(e));
+        let pane = pane.and_then(Result::ok);
         let (transcript_bytes, transcript_mtime) = transcript_facts(w);
         Observation {
             agent_alive,
@@ -98,7 +119,8 @@ impl Observer for Live<'_> {
             herdr_seq: pane.as_ref().and_then(|p| p.state_change_seq),
             transcript_bytes,
             transcript_mtime,
-            screen,
+            screen: screen.and_then(Result::ok),
+            no_answer,
         }
     }
 }
@@ -142,6 +164,7 @@ fn pass(
     seen: &mut Option<Sighting>,
     guard: &mut Guard,
 ) -> Result<Vec<watchdog::Checked>> {
+    taskledger_wake::settle_gates(ctx, store, run);
     taskledger_wake::drain_run(ctx, store, run, None);
     let me = std::process::id();
     watchdog::checkin(
@@ -150,14 +173,9 @@ fn pass(
         me,
         horch_core::procid::start_time(me),
     )?;
+    super::taskledger_finish::tell_lost(ctx, store, run);
     let live = Live::Context(ctx);
-    if let Some(workspace) = run.workspace_id.as_deref() {
-        horch_core::taskledger::workers::sync_questions(
-            store.conn(),
-            &ctx.paths.state_root,
-            workspace,
-        )?;
-    }
+    let are_questions_known = are_questions_read(ctx, store, run);
     let checked = watchdog::check_run(store, run, &live, force)?;
     let push_budget = || {
         horch_core::messaging::delivery::start_push_budget(
@@ -166,7 +184,9 @@ fn pass(
     };
     let checks_budget = push_budget();
     for c in &checked {
-        act_on(ctx, store, run, c);
+        if are_questions_known || !is_live_reap(store, c)? {
+            act_on(ctx, store, run, c);
+        }
     }
     taskledger_wake::after_watch(ctx, store, run);
     drop(checks_budget);
@@ -175,7 +195,10 @@ fn pass(
     match spawned {
         Ok(pass) => settle_spawns(ctx, store, run, &pass),
         Err(e) => {
-            eprintln!("horch ledger watch: automatic spawning failed: {e:#}");
+            let text = format!(
+                "automatic spawning does not run: {e:#}. No task gets a worker until the cause is fixed."
+            );
+            tell_fault(ctx, store, run, "auto-spawn", &text);
             reconcile_run(ctx, store, &run.run_id);
         }
     }
@@ -195,10 +218,10 @@ fn pass(
         })
         .map(|o| o.backend);
     let herdr = match orch_backend {
-        Some(b) => PaneHost::for_backend(ctx, b),
+        Some(b) => backend_host(ctx, b),
         None => match run.workspace_id.as_deref() {
-            Some(ws) => PaneHost::for_workspace(ctx, ws),
-            None => PaneHost::of(ctx),
+            Some(ws) => workspace_host(ctx, ws),
+            None => backend_host(ctx, ctx.herdr.backend),
         },
     };
     let open = |ws: &str| {
@@ -224,6 +247,41 @@ fn pass(
     taskledger_wake::wake_as(ctx, store, run, |_| Ok(beat));
     taskledger::orchestrator_heartbeat::drop_unsent(store.conn(), run)?;
     Ok(checked)
+}
+
+fn are_questions_read(ctx: &RuntimeContext, store: &Store, run: &Run) -> bool {
+    let Some(workspace) = run.workspace_id.as_deref() else {
+        return true;
+    };
+    let state_root = &ctx.paths.state_root;
+    let Err(e) = workers::sync_questions(store.conn(), state_root, workspace) else {
+        return true;
+    };
+    let folder = state_root.join("mail").join(workspace).join("questions");
+    let text = format!(
+        "the questions of the workers were not read: {e:#}. The watchdog reaps no worker whose process runs until it can read them. \
+         Look for a damaged file in {}.",
+        folder.display()
+    );
+    tell_fault(ctx, store, run, "questions", &text);
+    false
+}
+
+fn is_live_reap(store: &Store, c: &watchdog::Checked) -> Result<bool> {
+    Ok(c.verdict == "dead" && agent_alive(&workers::get(store.conn(), &c.worker_id)?))
+}
+
+fn tell_fault(ctx: &RuntimeContext, store: &Store, run: &Run, part: &str, text: &str) {
+    eprintln!("horch ledger watch: {text}");
+    let now = horch_core::taskledger::util::now();
+    let day = now.split('T').next().unwrap_or_default();
+    let wake = Wake::new(
+        OutboxEvent::Held,
+        format!("watchdog-fault:{part}"),
+        format!("[horch] NOTE: {text}"),
+    )
+    .on_board(format!("{day} {text}"));
+    taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
 }
 
 fn auto_spawn_at(
@@ -314,15 +372,50 @@ struct CliSpawn<'a> {
     roster: &'a Roster,
 }
 
+fn output_within(
+    mut command: std::process::Command,
+    limit: Duration,
+) -> std::io::Result<std::process::Output> {
+    let (mut stdout, mut stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
+    command
+        .stdout(stdout.try_clone()?)
+        .stderr(stderr.try_clone()?);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn()?;
+    let deadline = std::time::Instant::now() + limit;
+    let Some(status) = process::wait_until(&mut child, deadline, Duration::from_millis(50))? else {
+        process::kill_group(&mut child);
+        child.wait()?;
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            format!("it did not end within {} s", limit.as_secs()),
+        ));
+    };
+    Ok(std::process::Output {
+        status,
+        stdout: written(&mut stdout)?,
+        stderr: written(&mut stderr)?,
+    })
+}
+
+fn written(file: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    file.seek(std::io::SeekFrom::Start(0))?;
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 impl Spawner for CliSpawn<'_> {
     fn spawn(&self, request: &SpawnRequest<'_>) -> SpawnOutcome {
-        let output =
-            std::env::current_exe().and_then(|exe| spawn_command(self.ctx, &exe, request).output());
+        let output = std::env::current_exe().and_then(|exe| {
+            output_within(spawn_command(self.ctx, &exe, request), SPAWN_ENDS_WITHIN)
+        });
         let output = match output {
             Ok(output) => output,
             Err(e) => {
                 return SpawnOutcome::Failed {
-                    reason: format!("starting horch spawn: {e}"),
+                    reason: format!("running horch spawn: {e}"),
                 }
             }
         };
@@ -345,9 +438,10 @@ impl Spawner for CliSpawn<'_> {
 }
 
 fn failed_launch(ctx: &RuntimeContext, run: &Run, reason: String) -> SpawnOutcome {
-    let is_gone = run.workspace_id.as_deref().is_some_and(|workspace| {
-        lists_no_workspace(&PaneHost::for_workspace(ctx, workspace), workspace)
-    });
+    let is_gone = run
+        .workspace_id
+        .as_deref()
+        .is_some_and(|workspace| lists_no_workspace(&workspace_host(ctx, workspace), workspace));
     if is_gone {
         SpawnOutcome::WorkspaceGone { reason }
     } else {
@@ -418,7 +512,7 @@ fn spawn_command(
     command.args(["spawn", request.persona, "--run", &run.slug]);
     let caller = ctx.herdr.workspace.as_ref().map(WorkspaceId::as_str);
     if let Some(workspace) = run.workspace_id.as_deref().or(caller) {
-        let herdr = PaneHost::for_workspace(ctx, workspace);
+        let herdr = workspace_host(ctx, workspace);
         command
             .env("HORCH_WORKSPACE_ID", workspace)
             .env("HORCH_BACKEND", herdr.backend().as_str());
@@ -447,7 +541,7 @@ fn reconcile_at(
     match watchdog::unclaimed_spawns(store.conn(), run, now) {
         Ok(late) => {
             for u in &late {
-                let herdr = PaneHost::for_backend(ctx, u.worker.backend);
+                let herdr = backend_host(ctx, u.worker.backend);
                 let status = u
                     .worker
                     .pane_id
@@ -475,9 +569,7 @@ fn orchestrator_at(
     probe: &dyn orchestrator::Probe,
     launch: &dyn Fn(&orchestrator::Respawn) -> Result<()>,
 ) {
-    let checked = match store
-        .immediate(|tx| orchestrator::check(tx, &run.run_id, now, probe, &ctx.paths.state_root))
-    {
+    let checked = match check_orchestrator(store, run, now, probe, &ctx.paths.state_root) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("horch ledger watch: the orchestrator check failed: {e:#}");
@@ -507,6 +599,54 @@ fn orchestrator_at(
     taskledger_wake::drain_run(ctx, store, run, checked.wake_id.as_deref());
 }
 
+fn check_orchestrator(
+    store: &mut Store,
+    run: &Run,
+    now: &str,
+    probe: &dyn orchestrator::Probe,
+    state_root: &Path,
+) -> Result<orchestrator::Checked> {
+    let mut known = KnownWorkspace {
+        probe,
+        answer: None,
+        unanswered: RefCell::new(None),
+    };
+    let checked =
+        store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, &known, state_root))?;
+    let Some(workspace) = known.unanswered.take() else {
+        return Ok(checked);
+    };
+    let is_open = probe.workspace_open(&workspace);
+    known.answer = Some((workspace, is_open));
+    store.immediate(|tx| orchestrator::check(tx, &run.run_id, now, &known, state_root))
+}
+
+struct KnownWorkspace<'a> {
+    probe: &'a dyn orchestrator::Probe,
+    answer: Option<(String, Option<bool>)>,
+    unanswered: RefCell<Option<String>>,
+}
+
+impl orchestrator::Probe for KnownWorkspace<'_> {
+    fn lock(&self, workspace: &str) -> Lock {
+        self.probe.lock(workspace)
+    }
+
+    fn alive(&self, pid: u32, started: Option<u64>) -> bool {
+        self.probe.alive(pid, started)
+    }
+
+    fn workspace_open(&self, workspace: &str) -> Option<bool> {
+        match &self.answer {
+            Some((asked, is_open)) if asked == workspace => *is_open,
+            _ => {
+                self.unanswered.replace(Some(workspace.to_string()));
+                None
+            }
+        }
+    }
+}
+
 fn inherit_harness(store: &Store, r: &orchestrator::Respawn) -> Result<usize> {
     Ok(store.conn().execute(
         "UPDATE workers SET
@@ -522,7 +662,10 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
     if c.nudge {
         taskledger_wake::nudge_idle(ctx, run, who);
     }
-    if let Some(wake) = watchdog::permission_wake(c) {
+    for wake in [watchdog::permission_wake(c), watchdog::notice_wake(c)]
+        .into_iter()
+        .flatten()
+    {
         taskledger_wake::wake_as(ctx, store, run, |_| Ok(Some(wake)));
     }
     match c.verdict.as_str() {
@@ -539,6 +682,14 @@ fn act_on(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Chec
 
 fn reap_dead(ctx: &RuntimeContext, store: &mut Store, run: &Run, c: &watchdog::Checked) {
     let who = c.role.as_deref().unwrap_or(&c.worker_id);
+    match watchdog::recheck_dead(store, run, &Live::Context(ctx), &c.worker_id) {
+        Ok(None) => {}
+        Ok(Some(alive)) => return act_on(ctx, store, run, &alive),
+        Err(e) => {
+            eprintln!("horch ledger watch: {who} is not reaped, the second look failed: {e:#}");
+            return;
+        }
+    }
     let panes = HerdrPanes::new(ctx);
     let reaped = stop::reap(
         store,
@@ -563,6 +714,10 @@ pub fn watch(
     force: bool,
     as_json: bool,
 ) -> Result<ExitCode> {
+    let path = store.path().to_path_buf();
+    let opened = std::fs::metadata(&path)
+        .with_context(|| format!("reading the task ledger {}", path.display()))?;
+    let ledger = FileAtPath::new(path, &opened);
     let _guard = take_lock(ctx, run)?;
     if once {
         let checked = pass(
@@ -576,7 +731,7 @@ pub fn watch(
         print_checked(&checked, as_json)?;
         return Ok(ExitCode::SUCCESS);
     }
-    watch_loop(ctx, &mut store, run)
+    watch_loop(ctx, &mut store, run, &ledger)
 }
 
 fn take_lock(ctx: &RuntimeContext, run: &Run) -> Result<horch_core::fsx::DirLockGuard> {
@@ -624,11 +779,19 @@ fn print_checked(checked: &[watchdog::Checked], as_json: bool) -> Result<()> {
     Ok(())
 }
 
-fn watch_loop(ctx: &RuntimeContext, store: &mut Store, run: &Run) -> Result<ExitCode> {
+fn watch_loop(
+    ctx: &RuntimeContext,
+    store: &mut Store,
+    run: &Run,
+    ledger: &FileAtPath,
+) -> Result<ExitCode> {
     exit_between_passes();
     let mut seen = None;
     let mut guard = Guard::default();
     loop {
+        if ledger.is_deleted_or_replaced() {
+            return Ok(ExitCode::SUCCESS);
+        }
         let run_now = runs::get(store.conn(), &run.run_id)?;
         if run_now.status != "active" || TERM.load(Ordering::SeqCst) {
             return Ok(ExitCode::SUCCESS);
@@ -651,10 +814,16 @@ fn sleep_until_new_demand(store: &Store, run: &Run, served: &SpawnDemand, tick: 
         }
         sleep_unless_term(left.min(DEMAND_POLL));
         let demand = watchdog::spawn_demand(store.conn(), &run.run_id);
-        if demand.is_ok_and(|demand| demand != *served) {
+        if demand.is_ok_and(|demand| demand != *served) || is_gate_due(store, run) {
             return;
         }
     }
+}
+
+fn is_gate_due(store: &Store, run: &Run) -> bool {
+    let now = horch_core::taskledger::util::now();
+    let next = gates::next_deadline(store.conn(), run);
+    next.is_ok_and(|deadline| deadline.is_some_and(|deadline| deadline <= now))
 }
 
 pub fn ensure(ctx: &RuntimeContext) {
@@ -697,16 +866,9 @@ fn keep_or_replace(
     h: &watchdog::LockHolder,
     exe: &Path,
 ) {
-    if !h.binary_replaced() {
-        return;
+    if h.binary_replaced() {
+        replace(ctx, store, run, root, h, exe, true);
     }
-    let target = h
-        .exe
-        .as_ref()
-        .map(|e| PathBuf::from(&e.path))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| exe.to_path_buf());
-    replace(ctx, store, run, root, h, &target, true);
 }
 
 fn restart(ctx: &RuntimeContext, store: &Store, run: &Run, root: &Path, exe: &Path) {
@@ -836,10 +998,7 @@ fn start_detached(
         .parent()
         .map(|p| p.join(format!("watchdog-{}.log", run.run_id)))
         .unwrap_or_else(|| PathBuf::from("watchdog.log"));
-    let log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)?;
+    let log = evidence::append_to_log(&log_path)?;
     let mut cmd = std::process::Command::new(exe);
     cmd.args(["ledger", "watch", "--run", &run.run_id])
         .current_dir(root)
@@ -914,7 +1073,7 @@ mod tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        PaneHost::herdr_bin(bin)
+        crate::test_support::herdr_at(&bin)
     }
 
     #[test]
@@ -1083,7 +1242,7 @@ mod reconcile_tests {
 
     use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
-    use horch_core::taskledger::model::Actor;
+    use horch_core::taskledger::model::{Actor, EventKind, ProgressSource};
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::tasks::{self, NewTask};
     use horch_core::taskledger::workers::{self, NewWorker};
@@ -1153,7 +1312,49 @@ mod reconcile_tests {
             pane_id: Some("p-4".into()),
             nudge: false,
             permission: Some(command.into()),
+            notice: None,
         }
+    }
+
+    fn with_notice(notice: watchdog::Notice) -> watchdog::Checked {
+        watchdog::Checked {
+            permission: None,
+            notice: Some(notice),
+            ..waiting_at("")
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_log_of_a_watchdog_is_never_written_through_a_link() {
+        let (dir, ctx, store, run) = world();
+        let other = dir.path().join("other.txt");
+        std::fs::write(&other, "kept").unwrap();
+        let log = dir.path().join(format!("watchdog-{}.log", run.run_id));
+        std::os::unix::fs::symlink(&other, &log).unwrap();
+        let echo = Path::new("/bin/echo");
+        start_detached(&ctx, &store, &run, dir.path(), echo).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_usage_limit_wakes_the_orchestrator_once_for_each_time_without_progress() {
+        let (_dir, ctx, mut store, run) = world();
+        let limit_since = |since: &str| {
+            with_notice(watchdog::Notice::UsageLimit {
+                since: since.into(),
+            })
+        };
+        for _ in 0..3 {
+            act_on(&ctx, &mut store, &run, &limit_since("2026-01-01T10:00:00Z"));
+        }
+        let r = rows(&store, &run, "held");
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("rust-developer-3 on T-11 is at a usage limit in pane p-4"));
+        assert!(r[0].contains("for 6 h after its last progress"), "{r:?}");
+
+        act_on(&ctx, &mut store, &run, &limit_since("2026-01-01T16:00:00Z"));
+        assert_eq!(rows(&store, &run, "held").len(), 2);
     }
 
     #[test]
@@ -1254,7 +1455,7 @@ mod reconcile_tests {
             &["warm"],
         );
         assert!(warm.status.success());
-        let herdr = PaneHost::herdr_bin(bin);
+        let herdr = crate::test_support::herdr_at(&bin);
         let mailbox = Mailbox::under(&ctx.paths.state_root, "w9");
         std::fs::create_dir_all(mailbox.dir()).unwrap();
         let orchestrator = mailbox.dir().join("orchestrator.id");
@@ -1274,7 +1475,7 @@ mod reconcile_tests {
             assert!(crate::test_support::write_warmed(&bin, &script, &["warm"])
                 .status
                 .success());
-            PaneHost::herdr_bin(bin)
+            crate::test_support::herdr_at(&bin)
         };
         let lists_w9 = herdr_that(
             "lists",
@@ -1355,6 +1556,244 @@ mod reconcile_tests {
         assert_eq!(rows(&store, &run, "startable").len(), 2);
     }
 
+    struct Sleeper(std::process::Child);
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn working_worker(store: &mut Store, run: &Run) -> (Sleeper, String) {
+        let agent = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let started = horch_core::procid::start_time(agent.id());
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            role: Some("dev-1".into()),
+            ..Default::default()
+        };
+        let worker = store
+            .immediate(|tx| {
+                let worker = workers::insert(tx, &new)?;
+                workers::agent_started(tx, &worker, agent.id(), started)?;
+                tasks::claim(tx, &worker)?;
+                Ok(worker)
+            })
+            .unwrap();
+        (Sleeper(agent), worker)
+    }
+
+    fn judged_dead(store: &mut Store, run: &Run, worker: &str) -> watchdog::Checked {
+        let one_round = Run {
+            stall_rounds: 1,
+            ..run.clone()
+        };
+        store
+            .conn()
+            .execute(
+                "UPDATE workers SET claimed_at = ?2, last_progress_at = ?2 WHERE worker_id = ?1",
+                [worker, "2026-01-01T00:00:00Z"],
+            )
+            .unwrap();
+        let no_panes = crate::test_support::herdr_at(Path::new("/no/herdr"));
+        let checked = watchdog::check_run(store, &one_round, &Live::Fixed(no_panes), false)
+            .unwrap()
+            .remove(0);
+        assert_eq!(checked.verdict, "dead", "{checked:?}");
+        checked
+    }
+
+    fn status_of(store: &Store, worker: &str) -> String {
+        workers::get(store.conn(), worker).unwrap().status
+    }
+
+    #[test]
+    fn a_worker_that_recovers_after_its_dead_verdict_is_not_reaped() {
+        let (_dir, ctx, mut store, run) = world();
+        let (_agent, worker) = working_worker(&mut store, &run);
+        let checked = judged_dead(&mut store, &run, &worker);
+        store
+            .immediate(|tx| {
+                let source = ProgressSource::Agent;
+                workers::progress(tx, &worker, source, EventKind::Progress, "tests pass")
+            })
+            .unwrap();
+        act_on(&ctx, &mut store, &run, &checked);
+        assert_eq!(status_of(&store, &worker), "working");
+        assert_eq!(rows(&store, &run, "reaped"), [""; 0]);
+    }
+
+    fn stalled_herdr(dir: &Path) -> RuntimeContext {
+        let bin = dir.join("herdr");
+        let script = "#!/bin/sh\n[ \"$1\" = warm ] || exec sleep 600\n";
+        assert!(crate::test_support::write_warmed(&bin, script, &["warm"])
+            .status
+            .success());
+        RuntimeContext::from_env(
+            &MapEnv::new("/")
+                .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
+                .with(
+                    "HORCH_LEDGER_DB",
+                    dir.join("ledger.sqlite3").to_str().unwrap(),
+                )
+                .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
+                .with("HORCH_FAULT", "pane-answer-ms:200"),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pane_host_that_does_not_answer_is_no_stall_and_is_told_once() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let (_agent, worker) = working_worker(&mut store, &run);
+        store
+            .conn()
+            .execute("UPDATE workers SET pane_id = 'p1'", [])
+            .unwrap();
+        let one_round = Run {
+            stall_rounds: 1,
+            ..run.clone()
+        };
+        let asked = std::time::Instant::now();
+        for _ in 0..3 {
+            let live = Live::Context(&ctx);
+            let checked = watchdog::check_run(&mut store, &one_round, &live, true).unwrap();
+            assert_eq!(checked[0].verdict, "no_progress", "{checked:?}");
+            act_on(&ctx, &mut store, &one_round, &checked[0]);
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(300),
+            "3 calls of 600 s"
+        );
+        assert_eq!(status_of(&store, &worker), "working");
+        let told = rows(&store, &run, "held");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("does not answer"), "{told:?}");
+    }
+
+    #[test]
+    fn a_pane_that_does_not_answer_is_never_recorded_as_gone() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let (agent, worker) = working_worker(&mut store, &run);
+        drop(agent);
+        store
+            .conn()
+            .execute("UPDATE workers SET pane_id = 'p1'", [])
+            .unwrap();
+        let panes = HerdrPanes::new(&ctx);
+        let by = StopRequester::Watchdog;
+        let grace = Duration::ZERO;
+        stop::reap(&mut store, &worker, by, "gone", &panes, &stop::Os, grace).unwrap();
+        let pane_result: String = store
+            .conn()
+            .query_row("SELECT result FROM stops WHERE target = 'pane'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(pane_result, "error", "unknown is not already_gone");
+    }
+
+    #[test]
+    fn a_slow_claim_in_a_pane_that_does_not_answer_keeps_its_worker() {
+        let (dir, _ctx, mut store, run) = world();
+        let ctx = stalled_herdr(dir.path());
+        let me = std::process::id();
+        let new = NewWorker {
+            run_id: run.run_id.clone(),
+            persona: "dev".into(),
+            role: Some("dev-1".into()),
+            ..Default::default()
+        };
+        let worker = store
+            .immediate(|tx| {
+                let worker = workers::insert(tx, &new)?;
+                let started = horch_core::procid::start_time(me);
+                workers::supervisor_started(tx, &worker, me, started)?;
+                workers::agent_started(tx, &worker, me, started)?;
+                tx.execute(
+                    "UPDATE workers SET pane_id = 'p1', status = 'claiming',
+                        started_at = '2026-01-01T00:00:00Z'",
+                    [],
+                )?;
+                Ok(worker)
+            })
+            .unwrap();
+        let asked = std::time::Instant::now();
+        taskledger_wake::sweep_preclaim(&ctx, &mut store, &run);
+        assert!(
+            asked.elapsed() < Duration::from_secs(300),
+            "1 call of 600 s"
+        );
+        assert_eq!(status_of(&store, &worker), "claiming");
+        let told: String = store
+            .conn()
+            .query_row("SELECT group_concat(text) FROM outbox", [], |r| r.get(0))
+            .unwrap();
+        assert!(told.contains("unknown"), "{told}");
+    }
+
+    fn shell(script: &str) -> std::process::Command {
+        let mut command = std::process::Command::new("sh");
+        command
+            .args(["-c", script])
+            .stdin(std::process::Stdio::null());
+        command
+    }
+
+    #[test]
+    fn a_spawn_that_hangs_is_ended_with_its_children() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("pid");
+        let script = format!("sleep 600 & echo $! > {}; wait", pidfile.display());
+        let started = std::time::Instant::now();
+        let ended = output_within(shell(&script), Duration::from_secs(30));
+        assert_eq!(
+            ended.map_err(|e| e.kind()).map(|o| o.status),
+            Err(std::io::ErrorKind::TimedOut)
+        );
+        assert!(started.elapsed() < Duration::from_secs(300));
+        let child: u32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while horch_core::procid::alive(child, None) && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            !horch_core::procid::alive(child, None),
+            "PID {child} still runs"
+        );
+    }
+
+    #[test]
+    fn a_spawn_that_ends_gives_its_output_though_a_child_keeps_the_pipe() {
+        let started = std::time::Instant::now();
+        let script = "sleep 600 & echo spawned; echo why >&2; exit 3";
+        let ended = output_within(shell(script), Duration::from_secs(120)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(300));
+        assert_eq!(ended.status.code(), Some(3));
+        assert_eq!(ended.stdout, b"spawned\n");
+        assert_eq!(ended.stderr, b"why\n");
+    }
+
+    #[test]
+    fn a_worker_that_stays_silent_after_its_dead_verdict_is_reaped() {
+        let (_dir, ctx, mut store, run) = world();
+        let (_agent, worker) = working_worker(&mut store, &run);
+        let checked = judged_dead(&mut store, &run, &worker);
+        act_on(&ctx, &mut store, &run, &checked);
+        assert_eq!(status_of(&store, &worker), "incomplete");
+    }
+
     #[test]
     fn trf_23_passes_flag_a_spawned_worker_with_no_claim_once() {
         let (_dir, ctx, mut store, run) = world();
@@ -1409,7 +1848,7 @@ mod trf_51_tests {
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::{Actor, TaskKind};
     use horch_core::taskledger::runs::NewRun;
-    use horch_core::taskledger::tasks::{self, NewTask, Task};
+    use horch_core::taskledger::tasks::{self, GateAnswer, GateSpec, NewTask, Task};
     use horch_core::taskledger::workers::{self, NewWorker};
 
     use super::*;
@@ -1516,6 +1955,34 @@ mod trf_51_tests {
                 )
             })
             .unwrap();
+    }
+
+    #[test]
+    fn a_due_gate_ends_the_sleep_of_the_watchdog() {
+        let (_dir, _ctx, mut store, run) = world();
+        let mut gated = NewTask::work("g", "g.md", "dev");
+        gated.gate = Some(GateSpec {
+            question: "Go?".into(),
+            default: Some(GateAnswer::Yes),
+            timeout_s: Some(5),
+        });
+        store
+            .immediate(|tx| tasks::add(tx, &run, &gated, Actor::Orchestrator))
+            .unwrap();
+        assert!(!is_gate_due(&store, &run), "no pass opened the gate");
+        gates::open_ready(&store, &run, "2031-01-01T10:00:00Z").unwrap();
+        assert!(!is_gate_due(&store, &run), "the time did not end");
+        store
+            .conn()
+            .execute(
+                "UPDATE task_gates SET deadline_at = '2020-01-01T00:00:00Z'",
+                [],
+            )
+            .unwrap();
+        let served = watchdog::spawn_demand(store.conn(), &run.run_id).unwrap();
+        let start = std::time::Instant::now();
+        sleep_until_new_demand(&store, &run, &served, Duration::from_secs(60));
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
@@ -1673,14 +2140,12 @@ mod trf_51_tests {
 
 #[cfg(test)]
 mod orchestrator_tests {
-    use std::cell::{Cell, RefCell};
-    use std::path::Path;
+    use std::cell::Cell;
 
     use horch_core::clock::civil::TimeDelta;
     use horch_core::runtime::MapEnv;
     use horch_core::taskledger::model::WorkerKind;
     use horch_core::taskledger::orchestrator::{Holder, Probe, Respawn};
-    use horch_core::taskledger::presence::Lock;
     use horch_core::taskledger::runs::NewRun;
     use horch_core::taskledger::workers::{self, NewWorker};
 
@@ -1789,6 +2254,63 @@ mod orchestrator_tests {
             .orchestrator_worker_id
             .unwrap();
         workers::get(store.conn(), &id).unwrap()
+    }
+
+    fn herdr_that_waits_for(go: &Path, asked: &Path) -> PaneHost {
+        let bin = go.with_file_name("herdr");
+        let script = format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = warm ] && exit 0\n\
+             : > '{}'\n\
+             n=0; while [ ! -e '{}' ] && [ $n -lt 6000 ]; do sleep 0.01; n=$((n+1)); done\n\
+             echo '{{\"result\":{{\"workspaces\":[{{\"workspace_id\":\"w1\"}}]}}}}'\n",
+            asked.display(),
+            go.display()
+        );
+        let warm = crate::test_support::write_warmed(&bin, &script, &["warm"]);
+        assert!(warm.status.success());
+        crate::test_support::herdr_at(&bin)
+    }
+
+    fn write_once_it_exists(asked: &Path, ledger: &Path) -> Result<()> {
+        let end = std::time::Instant::now() + Duration::from_secs(60);
+        while !asked.exists() {
+            ensure!(std::time::Instant::now() < end, "horch never asked Herdr");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut other = Store::open(ledger)?;
+        other.wait_for_lock(Duration::from_secs(1))?;
+        other.immediate(|_| Ok(()))
+    }
+
+    #[test]
+    fn another_writer_does_not_wait_while_a_slow_herdr_lists_its_workspaces() {
+        let (dir, ctx, mut store, run) = world();
+        let (asked, go) = (dir.path().join("asked"), dir.path().join("go"));
+        let herdr = herdr_that_waits_for(&go, &asked);
+        let open = |ws: &str| Some(!lists_no_workspace(&herdr, ws));
+        let probe = orchestrator::Os {
+            lock_dir: dir.path(),
+            herdr_open: &open,
+        };
+        let launched = Cell::new(0);
+        let launch = |_: &Respawn| {
+            launched.set(launched.get() + 1);
+            Ok(())
+        };
+        let ledger = store.path().to_path_buf();
+        let now = at(&horch_core::clock::now(), 0);
+        let written = std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                let written = write_once_it_exists(&asked, &ledger);
+                std::fs::write(&go, "").unwrap();
+                written
+            });
+            orchestrator_at(&ctx, &mut store, &run, &now, &probe, &launch);
+            writer.join().unwrap()
+        });
+        written.unwrap();
+        assert_eq!(launched.get(), 1, "the answer of Herdr still counts");
     }
 
     #[test]
@@ -2081,13 +2603,13 @@ mod child_tests {
     fn world(dir: &Path) -> (RuntimeContext, Store, Run) {
         let db = dir.join("ledger.sqlite3");
         let no_herdr = dir.join("no-herdr");
-        let ctx = RuntimeContext::from_env(
-            &MapEnv::new("/")
+        let ctx = RuntimeContext::from_env(&MapEnv {
+            exe: Some(courier_that_ends_at_once(dir)),
+            ..MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.to_str().unwrap())
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", no_herdr.to_str().unwrap())
-                .with_exe(courier_that_ends_at_once(dir)),
-        )
+        })
         .unwrap();
         let mut store = Store::open(&db).unwrap();
         let new_run = NewRun {

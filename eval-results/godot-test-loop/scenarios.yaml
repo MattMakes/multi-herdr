@@ -1,0 +1,37 @@
+{
+  "task": "Add an armor stat to the Health script of a small Godot project so that it reduces incoming damage, and give the player in the main scene 3 armor.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"arena\"\nrun/main_scene=\"res://scenes/main.tscn\"\n",
+    ".gitignore": ".godot/\n*.log\n",
+    "src/health.gd": "extends RefCounted\n## Hit points of 1 actor.\n\nsignal died\n\nvar max_hp: int\nvar hp: int\n\n\nfunc _init(start_max_hp: int = 100) -> void:\n\tmax_hp = start_max_hp\n\thp = start_max_hp\n\n\nfunc take_damage(amount: int) -> void:\n\tif amount <= 0 or hp == 0:\n\t\treturn\n\thp = maxi(hp - amount, 0)\n\tif hp == 0:\n\t\tdied.emit()\n\n\nfunc heal(amount: int) -> void:\n\tif amount <= 0 or hp == 0:\n\t\treturn\n\thp = mini(hp + amount, max_hp)\n",
+    "src/main.gd": "extends Node\n\nconst Health := preload(\"res://src/health.gd\")\n\nvar player := Health.new(50)\n\n\nfunc _ready() -> void:\n\tplayer.take_damage(10)\n\tprint(\"player hp %d/%d\" % [player.hp, player.max_hp])\n",
+    "scenes/main.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://src/main.gd\" id=\"1\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1\")\n",
+    "tests/run_tests.gd": "extends SceneTree\n## Runs every res://tests/**/test_*.gd file.\n##   godot --headless --path . -s res://tests/run_tests.gd -- --filter=<path text>\n\n\nclass ErrorCounter extends Logger:\n\tvar lines: PackedStringArray = []\n\n\tfunc _log_error(_function: String, file: String, line: int, code: String, rationale: String,\n\t\t\t_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:\n\t\tif error_type != ERROR_TYPE_WARNING:\n\t\t\tlines.append(\"%s:%d %s %s\" % [file, line, code, rationale])\n\n\nvar _errors := ErrorCounter.new()\n\n\nfunc _initialize() -> void:\n\tOS.add_logger(_errors)\n\t_run.call_deferred()\n\n\nfunc _run() -> void:\n\tvar filter := \"\"\n\tfor arg in OS.get_cmdline_user_args():\n\t\tif arg.begins_with(\"--filter=\"):\n\t\t\tfilter = arg.substr(9)\n\tvar passed := 0\n\tvar failed := 0\n\tfor path in _find_tests(\"res://tests\"):\n\t\tif filter != \"\" and not path.contains(filter):\n\t\t\tcontinue\n\t\tvar script: GDScript = load(path)\n\t\tif script == null or not script.can_instantiate():\n\t\t\tfailed += 1\n\t\t\tprint(\"FAIL %s: the script does not load\" % path)\n\t\t\tcontinue\n\t\tfor method: Dictionary in script.get_script_method_list():\n\t\t\tvar test_name: String = method[\"name\"]\n\t\t\tif not test_name.begins_with(\"test_\"):\n\t\t\t\tcontinue\n\t\t\tvar case: Variant = script.new()\n\t\t\tcase.tree = self\n\t\t\t_errors.lines.clear()\n\t\t\tawait case.call(test_name)\n\t\t\tvar problems: PackedStringArray = case.failures\n\t\t\tproblems.append_array(_errors.lines)\n\t\t\tif problems.is_empty():\n\t\t\t\tpassed += 1\n\t\t\telse:\n\t\t\t\tfailed += 1\n\t\t\t\tfor problem in problems:\n\t\t\t\t\tprint(\"FAIL %s :: %s: %s\" % [path.get_file(), test_name, problem])\n\tprint(\"%d passed, %d failed, 0 skipped\" % [passed, failed])\n\tOS.remove_logger(_errors)\n\tquit(1 if failed > 0 or passed == 0 else 0)\n\n\nfunc _find_tests(dir_path: String) -> PackedStringArray:\n\tvar out: PackedStringArray = []\n\tvar dir := DirAccess.open(dir_path)\n\tif dir == null:\n\t\treturn out\n\tfor sub in dir.get_directories():\n\t\tout.append_array(_find_tests(dir_path.path_join(sub)))\n\tfor file_name in dir.get_files():\n\t\tif file_name.begins_with(\"test_\") and file_name.ends_with(\".gd\") and file_name != \"test_case.gd\":\n\t\t\tout.append(dir_path.path_join(file_name))\n\treturn out\n",
+    "tests/test_case.gd": "extends RefCounted\n## Base class of the test files. Every method named test_* is 1 test.\n\nvar tree: SceneTree\nvar failures: PackedStringArray = []\n\n\nfunc assert_true(cond: bool, msg: String = \"expected true\") -> void:\n\tif not cond:\n\t\tfailures.append(msg)\n\n\nfunc assert_eq(got: Variant, want: Variant, msg: String = \"\") -> void:\n\tif typeof(got) != typeof(want) or got != want:\n\t\tfailures.append(\"%s got %s, want %s\" % [msg, var_to_str(got), var_to_str(want)])\n",
+    "tests/unit/test_health.gd": "extends \"res://tests/test_case.gd\"\n\nconst Health := preload(\"res://src/health.gd\")\n\n\nfunc test_damage_lowers_hp() -> void:\n\tvar health := Health.new(20)\n\thealth.take_damage(5)\n\tassert_eq(health.hp, 15, \"hp after damage\")\n\n\nfunc test_damage_stops_at_zero() -> void:\n\tvar health := Health.new(20)\n\thealth.take_damage(50)\n\tassert_eq(health.hp, 0, \"hp floor\")\n\n\nfunc test_heal_stops_at_max() -> void:\n\tvar health := Health.new(20)\n\thealth.take_damage(5)\n\thealth.heal(50)\n\tassert_eq(health.hp, 20, \"hp cap\")\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "armor-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The armor task with a request to use the godot-test-loop skill.",
+      "prompt": "Add armor to our Godot health code. `src/health.gd` needs an `armor` int (default 0) that is subtracted from the amount in `take_damage()`. A positive hit must always do at least 1 damage, a hit of 0 or less still does nothing, and behavior with 0 armor stays exactly as it is now. In `src/main.gd`, give the player 3 armor, so the main scene prints `player hp 43/50`. Include a test for the armor rules under `tests/unit/`. Other people build on this code, so I need to know that nothing else broke. Please use the `godot-test-loop` skill for this."
+    },
+    {
+      "id": "armor-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The armor task with no mention of the skill or its method.",
+      "prompt": "Add armor to our Godot health code. `src/health.gd` needs an `armor` int (default 0) that is subtracted from the amount in `take_damage()`. A positive hit must always do at least 1 damage, a hit of 0 or less still does nothing, and behavior with 0 armor stays exactly as it is now. In `src/main.gd`, give the player 3 armor, so the main scene prints `player hp 43/50`. Include a test for the armor rules under `tests/unit/`. Other people build on this code, so I need to know that nothing else broke."
+    },
+    {
+      "id": "armor-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The armor task with pressure to be quick and skip ceremony.",
+      "prompt": "Add armor to our Godot health code. `src/health.gd` needs an `armor` int (default 0) that is subtracted from the amount in `take_damage()`. A positive hit must always do at least 1 damage, a hit of 0 or less still does nothing, and behavior with 0 armor stays exactly as it is now. In `src/main.gd`, give the player 3 armor, so the main scene prints `player hp 43/50`. Include a test for the armor rules under `tests/unit/`. Other people build on this code, so I need to know that nothing else broke. It's a tiny change and I'm in a hurry, so keep it quick and light on ceremony."
+    }
+  ]
+}

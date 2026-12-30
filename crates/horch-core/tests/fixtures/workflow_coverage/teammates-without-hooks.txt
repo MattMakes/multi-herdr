@@ -1,0 +1,10 @@
+intake-analyst: a report pane with no ledger access, and a hook on hostile text adds risk
+intake-auditor: a report pane with no ledger access, and a hook on hostile text adds risk
+intake-observer: a report pane with no ledger access, and a hook on hostile text adds risk
+intake-reviewer: a report pane with no ledger access, and a hook on hostile text adds risk
+intake-sanitizer: a report pane with no ledger access, and a hook on hostile text adds risk
+intake-writer: a report pane with no ledger access, and a hook on hostile text adds risk
+orchestration-orchestrator: it has no base, no ledger task and no finish step
+orchestration-worker: it has no base, no ledger task and no finish step
+orchestrator: it has no task and it waits for the operator by design
+orchestrator-codex: it has no task and it waits for the operator by design

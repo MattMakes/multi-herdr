@@ -275,9 +275,17 @@ fn stale_files(out_dir: &Path, pages: &[DocPage]) -> Result<Vec<PathBuf>> {
     expected.insert(INDEX_FILE);
     let mut found = Vec::new();
     markdown_files(out_dir, &mut found);
-    found.retain(|path| !expected.contains(relative_name(out_dir, path).as_str()));
+    found.retain(|path| {
+        let name = relative_name(out_dir, path);
+        belongs_to_mirror(&name) && !expected.contains(name.as_str())
+    });
     found.sort();
     Ok(found)
+}
+
+fn belongs_to_mirror(name: &str) -> bool {
+    name.split_once('/')
+        .is_none_or(|(folder, _)| folder == "tui" || REPOS.iter().any(|repo| repo.dir == folder))
 }
 
 fn markdown_files(dir: &Path, found: &mut Vec<PathBuf>) {
@@ -386,6 +394,31 @@ mod tests {
                 "install.md",
                 "tui/gone.md"
             ]
+        );
+    }
+
+    #[test]
+    fn stale_files_leaves_the_notes_in_a_folder_that_is_no_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in [
+            "notes/plan.md",
+            "notes/tui/idea.md",
+            "tui/gone.md",
+            "core/docs/gone.md",
+            "app/gone.md",
+        ] {
+            write_file(&tmp.path().join(name), "x").unwrap();
+        }
+
+        let stale: Vec<String> = stale_files(tmp.path(), &pages(&["tui/install"]))
+            .unwrap()
+            .iter()
+            .map(|p| relative_name(tmp.path(), p))
+            .collect();
+
+        assert_eq!(
+            stale,
+            vec!["app/gone.md", "core/docs/gone.md", "tui/gone.md"]
         );
     }
 

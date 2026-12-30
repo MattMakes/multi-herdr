@@ -61,8 +61,8 @@ runtime runs of `observe-run`, and DOM, console and storage evidence.
 
 ## Use
 
-1. Acquire each revision as its own task: `recreate acquire <source> --ref
-   <old ref>`, then `recreate acquire <source> --ref <new ref>`.
+1. Acquire each revision as its own task: `recreate acquire '<source>' --ref
+   '<old ref>'`, then `recreate acquire '<source>' --ref '<new ref>'`.
 2. Run `graph` in both tasks to compare import edges. Run `web capture` in
    both tasks to compare web evidence. A section without input in both tasks
    is `unknown`.

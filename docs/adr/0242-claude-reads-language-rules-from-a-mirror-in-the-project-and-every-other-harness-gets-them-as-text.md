@@ -65,6 +65,10 @@ keeps a file in that folder without the key `horch-rule`.
 - **A mirror can be older than the store** until the next launch, the next
   worktree or `horch rules sync`. Every `horch rules` command that changes a
   store syncs the mirror of the current project.
+- **A launch writes the mirror in the checkout where the worker starts,**
+  because Claude Code in a worktree loads no rules of the main checkout.
+  `horch rules` commands write only the main checkout, so `sync --remove` leaves
+  the copies of a worktree until the worktree goes.
 - **A native file channel for Codex and for agy is later work.** Neither is
   verified live. The capability makes each of them a change in 1 place.
 - **A delivery error is a `NOTE` line** and never fails a launch or a claim.

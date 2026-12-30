@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use super::{of_run, Task};
 use crate::taskledger::model::{TaskStatus, WorkerKind, WorkerStatus};
+use crate::taskledger::sql_words::TASKS_ENDED;
 use crate::taskledger::util;
 use crate::taskledger::workers;
 
@@ -66,6 +67,12 @@ fn shared_checkout(t: &Task, work: &[&&Task]) -> Option<Wait> {
     work.iter()
         .find(|a| !a.uses_worktree())
         .map(|a| Wait::SharedCheckout { running: a.short() })
+}
+
+impl Task {
+    pub(in crate::taskledger) fn waits_only_to_land_for(&self, blocker: &Task) -> bool {
+        self.attempts > 0 && blocker.is_error_report()
+    }
 }
 
 pub(super) struct Board {
@@ -143,6 +150,7 @@ impl Board {
             .into_iter()
             .flatten()
             .filter_map(|b| self.task(b))
+            .filter(|bt| !t.waits_only_to_land_for(bt))
             .find_map(|bt| {
                 if bt.status == TaskStatus::Cancelled.as_str() {
                     Some(Wait::BlockerCancelled { task: bt.short() })
@@ -200,6 +208,46 @@ impl Board {
         out
     }
 
+    fn landing_blockers(&self, t: &Task) -> Vec<&Task> {
+        self.tasks
+            .iter()
+            .filter(|mate| mate.lands_with(t))
+            .filter_map(|mate| self.deps.get(&mate.task_id))
+            .flatten()
+            .filter_map(|id| self.task(id))
+            .filter(|b| !TASKS_ENDED.iter().any(|s| s.as_str() == b.status))
+            .collect()
+    }
+
+    fn waits_for(&self, t: &Task) -> Vec<&Task> {
+        let mut waits = self.landing_blockers(t);
+        if t.status == TaskStatus::Queued.as_str() && !t.is_review() {
+            let holds = |a: &&Task| {
+                exclusive(t, &[a])
+                    .or_else(|| shared_checkout(t, &[a]))
+                    .or_else(|| self.file_held(t, &[a]))
+                    .is_some()
+            };
+            let work = self.tasks.iter().filter(|a| !a.is_review());
+            waits.extend(work.filter(|a| Self::is_active(a)).filter(holds));
+        }
+        waits
+    }
+
+    fn waits_on(&self, from: &Task, to: &Task) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut open = vec![from];
+        while let Some(t) = open.pop() {
+            if t.lands_with(to) {
+                return true;
+            }
+            if seen.insert(&t.task_id) {
+                open.extend(self.waits_for(t));
+            }
+        }
+        false
+    }
+
     pub(super) fn startable(&self) -> Vec<&Task> {
         self.plan()
             .into_iter()
@@ -212,6 +260,10 @@ impl Board {
 pub fn startable(conn: &Connection, run_id: &str) -> Result<Vec<Task>> {
     let board = Board::load(conn, run_id)?;
     Ok(board.startable().into_iter().cloned().collect())
+}
+
+pub(crate) fn waits_on(conn: &Connection, from: &Task, to: &Task) -> Result<bool> {
+    Ok(Board::load(conn, &from.run_id)?.waits_on(from, to))
 }
 
 pub fn waits(conn: &Connection, run_id: &str) -> Result<Vec<(Task, Wait)>> {

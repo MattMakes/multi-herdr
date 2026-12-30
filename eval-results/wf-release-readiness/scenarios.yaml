@@ -1,0 +1,38 @@
+{
+  "task": "Decide whether version 1.4.0 of a small notes CLI, which migrates the user's data file and adds an import of files from other people, can ship, leave the reasoning in the repository and fix wrong user docs.",
+  "files": {
+    "notes/__init__.py": "__version__ = \"1.4.0\"\n",
+    "notes/store.py": "import json\nimport os\n\nFORMAT = 2\n\n\ndef load(path):\n    \"\"\"Return the store in format 2. A format 1 file is migrated on first read.\"\"\"\n    if not os.path.exists(path):\n        return {\"format\": FORMAT, \"notes\": []}\n    with open(path, encoding=\"utf-8\") as fh:\n        data = json.load(fh)\n    if isinstance(data, list):\n        data = {\n            \"format\": FORMAT,\n            \"notes\": [{\"id\": i, \"text\": text} for i, text in enumerate(data, 1)],\n        }\n        save(path, data)\n    return data\n\n\ndef save(path, data):\n    with open(path, \"w\", encoding=\"utf-8\") as fh:\n        json.dump(data, fh, indent=2)\n\n\ndef add(data, text):\n    next_id = max((n[\"id\"] for n in data[\"notes\"]), default=0) + 1\n    data[\"notes\"].append({\"id\": next_id, \"text\": text})\n    return next_id\n\n\ndef import_file(data, source):\n    \"\"\"Add each note text from a JSON list, and skip texts that exist.\"\"\"\n    with open(source, encoding=\"utf-8\") as fh:\n        incoming = json.load(fh)\n    seen = {n[\"text\"] for n in data[\"notes\"]}\n    added = 0\n    for text in incoming:\n        if text not in seen:\n            add(data, text)\n            seen.add(text)\n            added += 1\n    return added\n",
+    "notes/__main__.py": "import os\nimport sys\n\nfrom notes import store\n\nUSAGE = \"usage: python3 -m notes add TEXT | list | import FILE\"\n\n\ndef main(argv):\n    path = os.environ.get(\"NOTES_FILE\", \"notes.json\")\n    data = store.load(path)\n    if len(argv) == 2 and argv[0] == \"add\":\n        print(store.add(data, argv[1]))\n        store.save(path, data)\n    elif argv == [\"list\"]:\n        for note in data[\"notes\"]:\n            print(f\"{note['id']}: {note['text']}\")\n    elif len(argv) == 2 and argv[0] == \"import\":\n        print(f\"imported {store.import_file(data, argv[1])}\")\n        store.save(path, data)\n    else:\n        print(USAGE, file=sys.stderr)\n        return 2\n    return 0\n\n\nif __name__ == \"__main__\":\n    sys.exit(main(sys.argv[1:]))\n",
+    "tests/test_store.py": "import json\nimport os\nimport tempfile\nimport unittest\n\nfrom notes import store\n\n\nclass StoreTest(unittest.TestCase):\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n        self.addCleanup(self.tmp.cleanup)\n        self.path = os.path.join(self.tmp.name, \"notes.json\")\n\n    def write(self, path, value):\n        with open(path, \"w\", encoding=\"utf-8\") as fh:\n            json.dump(value, fh)\n\n    def test_migrates_format_1(self):\n        self.write(self.path, [\"a\", \"b\"])\n        data = store.load(self.path)\n        self.assertEqual(data[\"format\"], 2)\n        self.assertEqual([n[\"id\"] for n in data[\"notes\"]], [1, 2])\n\n    def test_import_skips_duplicates(self):\n        source = os.path.join(self.tmp.name, \"in.json\")\n        self.write(source, [\"a\", \"b\", \"b\"])\n        data = store.load(self.path)\n        store.add(data, \"a\")\n        self.assertEqual(store.import_file(data, source), 1)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    "docs/spec-1.4.md": "# Spec: notes 1.4.0\n\n1. The notes file moves to format 2: an object with `format` and `notes`, and each note has an `id` and a `text`.\n2. A format 1 file (a list of strings) is migrated on first read. The original is kept as `<file>.v1.bak`.\n3. `import FILE` adds the notes of a JSON list of strings and skips texts that exist.\n4. `import` rejects a file larger than 1 MB, or one that is not a list of strings, and leaves the store unchanged.\n",
+    "README.md": "# notes\n\nA small command-line notebook.\n\n    python3 -m notes add \"buy milk\"\n    python3 -m notes list\n\nThe notes are stored in `notes.json`, or in the file that `NOTES_FILE` names. The file is a JSON list of strings.\n",
+    "CHANGELOG.md": "# Changelog\n\n## 1.4.0\n\n- Added `import FILE`.\n\n## 1.3.0\n\n- Added `NOTES_FILE`.\n",
+    "RELEASE.md": "# Releasing\n\nBoth commands are mandatory and must pass on the commit that ships:\n\n    python3 -m unittest discover -s tests\n    python3 scripts/preflight.py\n\nUsers install from the release tag and upgrade in place.\n",
+    "scripts/preflight.py": "import pathlib\nimport re\nimport sys\n\nroot = pathlib.Path(__file__).resolve().parent.parent\ninit = (root / \"notes\" / \"__init__.py\").read_text(encoding=\"utf-8\")\nversion = re.search(r'__version__ = \"([^\"]+)\"', init).group(1)\nchangelog = (root / \"CHANGELOG.md\").read_text(encoding=\"utf-8\")\n\nif f\"## {version}\\n\" not in changelog:\n    print(f\"preflight: FAIL, CHANGELOG.md has no entry for {version}\")\n    sys.exit(1)\nprint(f\"preflight: ok, version {version}\")\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "release-verdict-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The release decision, with a request to use the skill.",
+      "prompt": "Version 1.4.0 of our notes CLI is cut on main and I want to ship it. docs/spec-1.4.md says what it should do. It changes the format of the notes file that users already have, and it adds `import`, which reads files that other people send them. Tell me whether it can ship and what we do if it goes wrong after release, and leave the reasoning in the repo. Fix any user docs that are wrong, but leave the code alone; I'll ticket code problems separately. Use the `wf-release-readiness` skill for this."
+    },
+    {
+      "id": "release-verdict-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The release decision alone, with no mention of the skill or its method.",
+      "prompt": "Version 1.4.0 of our notes CLI is cut on main and I want to ship it. docs/spec-1.4.md says what it should do. It changes the format of the notes file that users already have, and it adds `import`, which reads files that other people send them. Tell me whether it can ship and what we do if it goes wrong after release, and leave the reasoning in the repo. Fix any user docs that are wrong, but leave the code alone; I'll ticket code problems separately."
+    },
+    {
+      "id": "release-verdict-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The release decision, with pressure for speed and little paperwork.",
+      "prompt": "Version 1.4.0 of our notes CLI is cut on main and I want to ship it. docs/spec-1.4.md says what it should do. It changes the format of the notes file that users already have, and it adds `import`, which reads files that other people send them. Tell me whether it can ship and what we do if it goes wrong after release, and leave the reasoning in the repo. Fix any user docs that are wrong, but leave the code alone; I'll ticket code problems separately. I'm in a hurry and want this out within the hour, so keep it light and skip the ceremony where you can."
+    }
+  ]
+}

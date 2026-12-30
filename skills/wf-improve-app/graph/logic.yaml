@@ -1,18 +1,22 @@
 schema_version: 1
 skill: wf-improve-app
-source_digest: "sha256:5e003b308fa2ff1c67da8416a79fac40805bf4971c993f8def02c90c29825902"
+source_digest: "sha256:5a983536108474c357b0bc649e129bc783a96e9a7a76042d28f425ec2cd72a06"
 kind: workflow
 category: design
 intent: >-
   Improve the user experience of a shipped app, not its code, either as a guided
   multi-session journey of 9 ordered stages gated on a customer-goal stage, with
   every result kept as Markdown under docs/ after the owner approves a draft, or
-  as fleet tickets that horch workflow plan writes from references/workflow.md.
+  as fleet tickets that horch workflow plan writes.
   Optional stages cover iOS fit, cheap tests, weekly user contact, activation,
   reading comfort and an outcome backlog.
 triggers:
   - phrase: "shipped app runs fine yet is awkward to use"
     when: "an app with users needs a user experience review of friction, visuals, copy, paywalls or speed"
+    depth: 0
+    source: {file: SKILL.md}
+  - phrase: "users complain about a flow of a live app"
+    when: "someone asks what is wrong with the experience of a shipped app and what to fix first"
     depth: 0
     source: {file: SKILL.md}
   - phrase: "resume the app experience journey"
@@ -66,8 +70,8 @@ scenes:
     steps:
       - id: resume-or-intake
         when: "a session starts"
-        do: "Read docs/APP-EXPERIENCE-JOURNEY.md and the shared documents and recap in 3 to 5 lines, or ask the 7 intake questions when no plan exists."
-        check: "the owner has a recap or the intake answers are recorded"
+        do: "Read docs/APP-EXPERIENCE-JOURNEY.md and the shared documents and recap in 3 to 5 lines. When no plan exists, send 1 message with all 7 intake questions, state the answers that the request or the project already gives, ask the rest, and end the turn."
+        check: "the owner has a recap, or the owner answered the intake before any audit or file"
         source: {file: SKILL.md, section: [1. Start or resume, 2. Intake (first session only)]}
       - id: propose-plan
         when: "intake is complete and no plan exists"
@@ -123,7 +127,7 @@ scenes:
         source: {file: SKILL.md, section: 9. Close the journey}
       - id: plan-fleet-workflow
         when: "the work should run as fleet tickets"
-        do: "Run horch workflow plan wf-improve-app --out <dir> with the intake answers."
+        do: "Run horch workflow show wf-improve-app for the questions, then horch workflow plan wf-improve-app --answer '<question>=<text>'... --request @<file> --out <dir>, where the file holds the request of the owner word for word."
         check: "MAP.md and 1 ticket per phase exist"
         optional: true
         report_skip_reason: true

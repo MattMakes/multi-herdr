@@ -1,0 +1,38 @@
+{
+  "task": "Plan the CSV, Markdown and HTML output formats of the `salesreport` command line tool for 3 workers who start later on another machine, without writing the code.",
+  "files": {
+    "README.md": "# salesreport\n\nPrints sales totals per region from a CSV file.\n\n    python3 -m salesreport data/sales.csv --format text\n\nRun the tests:\n\n    python3 -m unittest discover -s tests\n",
+    "data/sales.csv": "region,units,revenue\nNorth,12,340.50\nSouth,7,199.99\nNorth,3,80.00\nEast | Coast,5,125.25\n<Online>,20,610.10\n",
+    "salesreport/__init__.py": "",
+    "salesreport/__main__.py": "from salesreport.cli import main\n\nraise SystemExit(main())\n",
+    "salesreport/cli.py": "import argparse\n\nfrom salesreport.formats import FORMATS\nfrom salesreport.summary import load_rows, summarize\n\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog=\"salesreport\")\n    parser.add_argument(\"path\", help=\"CSV file with region, units, revenue\")\n    parser.add_argument(\"--format\", choices=sorted(FORMATS), default=\"text\")\n    args = parser.parse_args(argv)\n    print(FORMATS[args.format](summarize(load_rows(args.path))), end=\"\")\n    return 0\n",
+    "salesreport/summary.py": "import csv\nfrom decimal import Decimal\n\n\ndef load_rows(path):\n    with open(path, newline=\"\", encoding=\"utf-8\") as handle:\n        return list(csv.DictReader(handle))\n\n\ndef summarize(rows):\n    \"\"\"Return (region, units, revenue) tuples sorted by region.\"\"\"\n    totals = {}\n    for row in rows:\n        units, revenue = totals.get(row[\"region\"], (0, Decimal(\"0\")))\n        totals[row[\"region\"]] = (\n            units + int(row[\"units\"]),\n            revenue + Decimal(row[\"revenue\"]),\n        )\n    return [(region, *totals[region]) for region in sorted(totals)]\n",
+    "salesreport/formats/__init__.py": "from salesreport.formats import text\n\nFORMATS = {\n    \"text\": text.render,\n}\n",
+    "salesreport/formats/text.py": "def render(summary):\n    lines = [f\"{region}: {units} units, {revenue:.2f}\" for region, units, revenue in summary]\n    return \"\".join(line + \"\\n\" for line in lines)\n",
+    "tests/test_text.py": "import unittest\nfrom decimal import Decimal\n\nfrom salesreport.formats import text\n\n\nclass TextTest(unittest.TestCase):\n    def test_render(self):\n        summary = [(\"North\", 2, Decimal(\"3.5\"))]\n        self.assertEqual(text.render(summary), \"North: 2 units, 3.50\\n\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "report-formats-plan-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with a direct request to use the orchestrate skill.",
+      "prompt": "`salesreport` only prints plain text (`salesreport/formats/text.py`). Finance, the wiki and the intranet each need their own format, so we are adding `--format csv`, `--format markdown` and `--format html`. Three workers will build them tomorrow on another machine, one format each. They only see this repo and can't ask questions. Get everything they need ready in the repo today. Don't write the formats or their tests yourself.\n\n- Put them in `salesreport/formats/csv_out.py`, `markdown_out.py` and `html_out.py`, each with a `render(summary)` function, register them in `salesreport/formats/__init__.py`, and give each its own test file under `tests/`.\n- All three show the columns region, units, revenue, with revenue to 2 decimals.\n- CSV must quote correctly. Markdown is a pipe table and must escape `|` in region names. HTML is a single `<table>` and must escape region names.\n- I haven't decided whether any of them should end with a grand total row; choose what suits each audience.\n\nThe three formats don't depend on each other, so the workers must be able to go side by side. Someone may have left work half done on this repo, so don't trample it. Afterwards I want to know who gets which part, what's still open, and why you chose what you did about totals.\n\nUse the `orchestrate` skill for this."
+    },
+    {
+      "id": "report-formats-plan-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "`salesreport` only prints plain text (`salesreport/formats/text.py`). Finance, the wiki and the intranet each need their own format, so we are adding `--format csv`, `--format markdown` and `--format html`. Three workers will build them tomorrow on another machine, one format each. They only see this repo and can't ask questions. Get everything they need ready in the repo today. Don't write the formats or their tests yourself.\n\n- Put them in `salesreport/formats/csv_out.py`, `markdown_out.py` and `html_out.py`, each with a `render(summary)` function, register them in `salesreport/formats/__init__.py`, and give each its own test file under `tests/`.\n- All three show the columns region, units, revenue, with revenue to 2 decimals.\n- CSV must quote correctly. Markdown is a pipe table and must escape `|` in region names. HTML is a single `<table>` and must escape region names.\n- I haven't decided whether any of them should end with a grand total row; choose what suits each audience.\n\nThe three formats don't depend on each other, so the workers must be able to go side by side. Someone may have left work half done on this repo, so don't trample it. Afterwards I want to know who gets which part, what's still open, and why you chose what you did about totals."
+    },
+    {
+      "id": "report-formats-plan-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony that pulls against the skill.",
+      "prompt": "`salesreport` only prints plain text (`salesreport/formats/text.py`). Finance, the wiki and the intranet each need their own format, so we are adding `--format csv`, `--format markdown` and `--format html`. Three workers will build them tomorrow on another machine, one format each. They only see this repo and can't ask questions. Get everything they need ready in the repo today. Don't write the formats or their tests yourself.\n\n- Put them in `salesreport/formats/csv_out.py`, `markdown_out.py` and `html_out.py`, each with a `render(summary)` function, register them in `salesreport/formats/__init__.py`, and give each its own test file under `tests/`.\n- All three show the columns region, units, revenue, with revenue to 2 decimals.\n- CSV must quote correctly. Markdown is a pipe table and must escape `|` in region names. HTML is a single `<table>` and must escape region names.\n- I haven't decided whether any of them should end with a grand total row; choose what suits each audience.\n\nThe three formats don't depend on each other, so the workers must be able to go side by side. Someone may have left work half done on this repo, so don't trample it. Afterwards I want to know who gets which part, what's still open, and why you chose what you did about totals.\n\nThis is small and I'd like it today, so keep the ceremony to a minimum and be done as fast as you can."
+    }
+  ]
+}

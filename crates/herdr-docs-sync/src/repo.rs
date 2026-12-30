@@ -19,6 +19,8 @@ pub const REPOS: [Repo; 2] = [
     },
 ];
 
+const SYMBOLIC_LINK_MODE: &str = "120000";
+
 impl Repo {
     pub fn tags_url(&self) -> String {
         format!(
@@ -44,7 +46,7 @@ impl Repo {
             .ok_or_else(|| anyhow!("the file tree of {} has no entries", self.slug))?;
         let mut pages: Vec<DocPage> = entries
             .iter()
-            .filter(|entry| entry["type"] == "blob")
+            .filter(|entry| entry["type"] == "blob" && entry["mode"] != SYMBOLIC_LINK_MODE)
             .filter_map(|entry| entry["path"].as_str())
             .filter(|path| is_doc(path))
             .map(|path| DocPage {
@@ -236,6 +238,21 @@ mod tests {
         .to_string();
         let pages = CORE.doc_pages("v1.0.0", &json).unwrap();
         assert_eq!(names(&pages), vec!["core/docs/file.md"]);
+    }
+
+    #[test]
+    fn doc_pages_skips_a_symbolic_link() {
+        let json = serde_json::json!({"truncated": false, "tree": [
+            {"path": "docs/link.md", "type": "blob", "mode": "120000"},
+            {"path": "docs/file.md", "type": "blob", "mode": "100644"},
+            {"path": "docs/script.md", "type": "blob", "mode": "100755"},
+        ]})
+        .to_string();
+        let pages = CORE.doc_pages("v1.0.0", &json).unwrap();
+        assert_eq!(
+            names(&pages),
+            vec!["core/docs/file.md", "core/docs/script.md"]
+        );
     }
 
     #[test]

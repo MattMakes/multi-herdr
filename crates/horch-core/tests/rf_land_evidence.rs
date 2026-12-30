@@ -10,6 +10,7 @@ use horch_core::messaging::broker::{
 };
 use horch_core::messaging::report::Server;
 use horch_core::runtime::MapEnv;
+use horch_core::taskledger::finish::claim::claim_task;
 use horch_core::taskledger::finish::{self, CodexSandbox, FinishReport, Step, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, StepName, WorktreeMode};
@@ -94,7 +95,8 @@ impl World {
 
     fn with_worktree(steps: &[StepName]) -> (World, PathBuf) {
         let mut w = World::new(steps, WorktreeMode::Worktree);
-        let row = finish::worktree_new(&mut w.store, &w.tools.git, &w.worker, "feat").unwrap();
+        let row =
+            finish::worktree_new_in(&mut w.store, &w.tools.git, &w.worker, "feat", None).unwrap();
         (w, PathBuf::from(row.path))
     }
 
@@ -118,7 +120,7 @@ impl World {
         let identity = Identity {
             worker_id: self.worker.clone(),
         };
-        self.tools.broker = Some(socket.clone());
+        self.tools.broker = Some(broker::Broker::Socket(socket.clone()));
         broker::serve(socket, identity, exec).unwrap()
     }
 
@@ -295,6 +297,7 @@ fn tools(top: &Path) -> Tools {
         reviewers_down: Vec::new(),
         codex: CodexSandbox::default(),
         broker: None,
+        hooks: None,
     }
 }
 
@@ -443,12 +446,44 @@ fn a_second_land_of_a_task_adds_its_files_to_the_first() {
     assert_eq!(w.changed_files(), ["first.txt", "second.txt"]);
 }
 
-#[test]
-fn a_shared_checkout_land_leaves_out_the_files_of_a_merge_from_main() {
+fn claimed_in_the_shared_checkout() -> World {
     let mut w = World::new(&[StepName::Land], WorktreeMode::Shared);
     git(&w.root, &["switch", "--quiet", RUN_BRANCH]);
-    let task = tasks::get(w.store.conn(), &w.task_id()).unwrap();
-    finish::shared_claim(&w.tools, &w.run, &task).unwrap();
+    claim_task(
+        &mut w.store,
+        &w.tools.git,
+        &w.tools.evidence_root,
+        &w.worker,
+    )
+    .unwrap();
+    w
+}
+
+#[test]
+fn a_shared_checkout_land_pushes_the_run_branch_with_the_git_of_a_parent() {
+    let mut w = claimed_in_the_shared_checkout();
+    let remote = w.top().join("remote.git");
+    let remote_path = remote.to_string_lossy().into_owned();
+    git(&w.root, &["init", "--quiet", "--bare", &remote_path]);
+    git(&w.root, &["remote", "add", "origin", &remote_path]);
+    let set_remote = "UPDATE runs SET remote = 'origin'";
+    w.store.conn().execute(set_remote, []).unwrap();
+    let env = MapEnv::default()
+        .with("PATH", &std::env::var("PATH").unwrap())
+        .with("HOME", "/nonexistent");
+    let hooks = w.top().join("hooks");
+    w.tools.git = Git::hardened("git", &w.root, &hooks, &env, Default::default()).unwrap();
+    let head = commit(&w.root, &["work.txt"], "task\n");
+
+    let r = w.finish();
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(git(&remote, &["rev-parse", RUN_BRANCH]), head);
+}
+
+#[test]
+fn a_shared_checkout_land_leaves_out_the_files_of_a_merge_from_main() {
+    let mut w = claimed_in_the_shared_checkout();
     commit(&w.root, &["before.txt"], "task\n");
     git(&w.root, &["switch", "--quiet", "main"]);
     commit(&w.root, &["main.txt"], "main\n");

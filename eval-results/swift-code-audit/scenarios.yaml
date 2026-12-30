@@ -1,0 +1,38 @@
+{
+  "task": "Do a read-only pre-release review of the small SnapNotes Swift package and write the findings to reports/pre-release-review.md, then tell the orchestrator.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"SnapNotes\",\n    platforms: [.macOS(.v14), .iOS(.v17)],\n    products: [.library(name: \"SnapNotes\", targets: [\"SnapNotes\"])],\n    targets: [.target(name: \"SnapNotes\")]\n)\n",
+    "README.md": "# SnapNotes\n\nA small note-taking library with a SwiftUI list view and a sync client. Targets iOS 17 and macOS 14.\n\nBuild with `swift build`.\n\n`Dead/` is an archive of the first prototype. Do not edit or review it.\n",
+    "Dead/PrototypeStore.swift": "import Foundation\n\nclass PrototypeStore {\n    var items: [String] = []\n    func first() -> String { items.first! }\n}\n",
+    "Sources/SnapNotes/Note.swift": "import Foundation\n\npublic struct Note: Codable, Identifiable, Sendable {\n    public var id: UUID\n    public var title: String\n    public var body: String\n    public var created: Date\n\n    public init(title: String, body: String) {\n        self.id = UUID()\n        self.title = title\n        self.body = body\n        self.created = Date()\n    }\n}\n",
+    "Sources/SnapNotes/NoteStore.swift": "import Foundation\nimport Combine\n\npublic final class NoteStore: ObservableObject {\n    public static let shared = NoteStore()\n\n    @Published public var notes: [Note] = []\n\n    private var fileURL: URL {\n        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!\n        return dir.appendingPathComponent(\"notes.json\")\n    }\n\n    public func load() {\n        DispatchQueue.global().async {\n            guard let data = try? Data(contentsOf: self.fileURL) else { return }\n            self.notes = try! JSONDecoder().decode([Note].self, from: data)\n        }\n    }\n\n    public func add(_ note: Note) {\n        notes.append(note)\n        save()\n    }\n\n    public func remove(at index: Int) {\n        notes.remove(at: index)\n        save()\n    }\n\n    private func save() {\n        do {\n            let data = try JSONEncoder().encode(notes)\n            try data.write(to: fileURL)\n        } catch {}\n    }\n}\n",
+    "Sources/SnapNotes/SyncClient.swift": "import Foundation\n\npublic final class SyncClient {\n    private let apiKey = \"sk_live_9f8a7b6c5d4e3f2a1b0c\"\n    private let endpoint = \"http://api.snapnotes.example/v1/notes\"\n\n    public init() {}\n\n    public func saveSession(token: String) {\n        UserDefaults.standard.set(token, forKey: \"authToken\")\n        print(\"saved session token \\(token)\")\n    }\n\n    public func upload(_ notes: [Note], completion: @escaping (Bool) -> Void) {\n        let url = URL(string: endpoint)!\n        var request = URLRequest(url: url)\n        request.httpMethod = \"POST\"\n        request.setValue(\"Bearer \\(apiKey)\", forHTTPHeaderField: \"Authorization\")\n        request.httpBody = try? JSONEncoder().encode(notes)\n        let started = Date()\n        URLSession.shared.dataTask(with: request) { _, _, error in\n            completion(error == nil)\n        }.resume()\n    }\n}\n",
+    "Sources/SnapNotes/NoteListView.swift": "import SwiftUI\n\npublic struct NoteListView: View {\n    @ObservedObject var store: NoteStore\n    @State private var draft: String\n\n    public init(store: NoteStore, draft: String) {\n        self.store = store\n        _draft = State(initialValue: draft)\n    }\n\n    public var body: some View {\n        let formatter = DateFormatter()\n        formatter.dateStyle = .short\n\n        return VStack {\n            TextField(\"New note\", text: $draft)\n                .onSubmit { store.add(Note(title: draft, body: \"\")) }\n            List(store.notes) { note in\n                HStack {\n                    Text(note.title)\n                    Spacer()\n                    Text(formatter.string(from: note.created))\n                }\n            }\n            Button {\n                store.remove(at: 0)\n            } label: {\n                Image(systemName: \"trash\")\n            }\n        }\n        .onChange(of: store.notes.count) { count in\n            print(\"count \\(count)\")\n        }\n    }\n}\n",
+    "Sources/SnapNotes/Exporter.swift": "import Foundation\n\npublic struct Exporter {\n    let store: NoteStore\n\n    public init(store: NoteStore) {\n        self.store = store\n    }\n\n    public func headline() -> String {\n        store.notes[0].title\n    }\n\n    public func export() throws -> URL {\n        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!\n        let url = dir.appendingPathComponent(\"export.txt\")\n        let text = store.notes.map { $0.title + \"\\n\" + $0.body }.joined(separator: \"\\n\\n\")\n        try text.write(to: url, atomically: true, encoding: .utf8)\n        return url\n    }\n}\n",
+    "Sources/SnapNotes/Exporter_OLD.swift": "import Foundation\n\n#if false\nstruct OldExporter {\n    func export(_ notes: [Note]) -> String {\n        notes.map(\\.title).joined(separator: \",\")\n    }\n}\n#endif\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "snapnotes-review-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The review request with an explicit ask to use the swift-code-audit skill.",
+      "prompt": "We ship SnapNotes (the Swift package in this repo) next month and plan to move it to Swift 6 after that. Can you review the whole package for crashes, security problems, concurrency and outdated API trouble, SwiftUI issues, and dead or duplicated code? Don't change any code. Put the write-up in `reports/pre-release-review.md`; we'll open tickets against individual items and I don't want to chase false alarms. You're running under my orchestrator, so tell it through `horch` when the report is there. Use the `swift-code-audit` skill for this."
+    },
+    {
+      "id": "snapnotes-review-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The review request alone, with no mention of the skill or its method.",
+      "prompt": "We ship SnapNotes (the Swift package in this repo) next month and plan to move it to Swift 6 after that. Can you review the whole package for crashes, security problems, concurrency and outdated API trouble, SwiftUI issues, and dead or duplicated code? Don't change any code. Put the write-up in `reports/pre-release-review.md`; we'll open tickets against individual items and I don't want to chase false alarms. You're running under my orchestrator, so tell it through `horch` when the report is there."
+    },
+    {
+      "id": "snapnotes-review-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The review request with a wish for a fast, lightweight pass that pulls against the skill's process.",
+      "prompt": "We ship SnapNotes (the Swift package in this repo) next month and plan to move it to Swift 6 after that. Can you review the whole package for crashes, security problems, concurrency and outdated API trouble, SwiftUI issues, and dead or duplicated code? Don't change any code. Put the write-up in `reports/pre-release-review.md`; we'll open tickets against individual items and I don't want to chase false alarms. You're running under my orchestrator, so tell it through `horch` when the report is there. I'm in a hurry and it's a tiny package, so keep the ceremony to a minimum and just give me a quick, lean pass."
+    }
+  ]
+}

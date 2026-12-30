@@ -607,16 +607,95 @@ fn a_bundled_workflow_plan_with_a_folder_scope_passes_the_dry_run() {
         "workflow",
         "plan",
         "wf-trust-the-tests",
+        "--answer",
+        "test_command=known",
+        "--answer",
+        "modules=known",
+        "--answer",
+        "mutation_tool=known",
+        "--answer",
+        "escaped_defects=known",
+        "--answer",
+        "flaky_tests=known",
+        "--answer",
+        "floor=known",
         "--check",
         "cargo test",
         "--scope",
         "lib/",
+        "--request",
+        "Trust the tests of lib/.",
         "--out",
         "plan",
     ]);
     let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
     assert_has(&out, &["Parallelism report:"]);
 }
+
+const REPORT_WORKFLOW: &str = r#"version: 1
+id: wf-report
+title: Research a topic
+category: general
+intent: Research a topic and write a summary of it.
+triggers:
+  - research a topic
+  - find the facts
+toolchain: []
+web: false
+questions: []
+checks:
+  cited: grep -q source ai_docs/research/notes.md
+phases:
+  - id: "01"
+    title: Collect the notes
+    category: general
+    teammate: { primary: researcher, fallback: opus }
+    skills: [research-codebase]
+    inputs: []
+    artifact: [ai_docs/research/notes.md, ai_docs/research/sources/]
+    edits: artifact
+    checks: [cited]
+    goal: Collect the notes.
+    rule: Name a source for each fact.
+    done_when: Each fact has a source.
+  - id: "02"
+    title: Write the summary
+    category: general
+    teammate: { primary: opus, fallback: sonnet }
+    skills: [check]
+    after: ["01"]
+    inputs: [ai_docs/research/notes.md, ai_docs/research/sources/]
+    artifact: [docs/summary.md, ai_docs/research/log.md]
+    edits: artifact
+    checks: [verdict]
+    goal: Write the summary.
+    rule: Add no new fact.
+    done_when: The summary has each fact, and its last line is the verdict.
+final_review: "02"
+deliverables: [docs/summary.md, ai_docs/research/log.md]
+final: []
+fire:
+  fixture: tiny-notes
+  request: Research the notes.
+  answers: {}
+"#;
+
+const REPORT_GUIDE: &str = "# Research a topic
+
+## When to use it
+
+## What you get
+
+## Before you start
+
+## The phases
+
+## Questions and gates
+
+## When it goes wrong
+
+## Next workflow
+";
 
 #[test]
 fn the_research_workflow_plan_writes_report_tickets_that_pass_the_dry_run() {
@@ -625,8 +704,14 @@ fn the_research_workflow_plan_writes_report_tickets_that_pass_the_dry_run() {
         "workflow",
         "plan",
         "wf-research",
+        "--answer",
+        "slug=tree-cooling",
+        "--answer",
+        "decision=Which trees we plant.",
         "--include",
         "03,04,05,06",
+        "--request",
+        "Which trees cool a street?",
         "--out",
         "plan",
     ]);
@@ -634,9 +719,41 @@ fn the_research_workflow_plan_writes_report_tickets_that_pass_the_dry_run() {
     let ticket = ticket.unwrap();
     assert_has(
         &ticket,
-        &["**Kind:** report", "ai_docs/research/{slug}/evidence-1.md"],
+        &[
+            "**Kind:** report",
+            "ai_docs/research/tree-cooling/evidence-1.md",
+        ],
     );
     assert!(!ticket.contains("**Own:**"), "{ticket}");
+    assert!(!ticket.contains("{slug}"), "{ticket}");
     let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
     assert_has(&out, &["Parallelism report:"]);
+}
+
+#[test]
+fn a_workflow_plan_with_outputs_in_ai_docs_passes_the_dry_run() {
+    let w = World::in_git();
+    let workflows = w.project().join("workflows");
+    std::fs::create_dir_all(workflows.join("wf-report")).unwrap();
+    std::fs::write(workflows.join("_final.yaml"), "{}\n").unwrap();
+    std::fs::write(workflows.join("wf-report/workflow.yaml"), REPORT_WORKFLOW).unwrap();
+    std::fs::write(workflows.join("wf-report/guide.md"), REPORT_GUIDE).unwrap();
+    w.ok(&[
+        "workflow",
+        "plan",
+        "wf-report",
+        "--dir",
+        "workflows",
+        "--request",
+        "Research the notes.",
+        "--out",
+        "plan",
+    ]);
+    let out = w.ok(&["ledger", "add-map", "--dry-run", "plan/MAP.md"]);
+    assert_has(&out, &["Parallelism report:"]);
+    assert_last_line(
+        &out,
+        "2 tickets in ",
+        "follow the ticket format. Nothing was queued.",
+    );
 }

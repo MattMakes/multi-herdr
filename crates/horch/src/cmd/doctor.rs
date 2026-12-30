@@ -30,9 +30,6 @@ pub fn doctor(ctx: &RuntimeContext, clean: bool) -> Result<()> {
                     "warning: the Herdr app window is closed: a new fleet cannot start, a running one continues"
                 );
             }
-            println!(
-                "note: on hc, a sandboxed agent can reach the herdr-core socket, which can run programs outside the sandbox"
-            );
         }
     }
     let mut roster = super::load_roster_unwarned(ctx, None)?;
@@ -428,22 +425,28 @@ mod tests {
             .cloned()
             .collect();
         for holder in holders {
-            r.insert_for_test(Teammate {
-                offered: false,
-                ..holder
-            });
+            crate::test_support::insert_teammate(
+                &mut r,
+                Teammate {
+                    offered: false,
+                    ..holder
+                },
+            );
         }
         r
     }
 
     fn roster_with_humanize_code() -> Roster {
         let mut r = roster_without_humanize_code();
-        r.insert_for_test(Teammate {
-            name: "humanize-test".into(),
-            brief_description: "Humanize".into(),
-            available_skills: vec!["humanize-code".into()],
-            ..Teammate::default()
-        });
+        crate::test_support::insert_teammate(
+            &mut r,
+            Teammate {
+                name: "humanize-test".into(),
+                brief_description: "Humanize".into(),
+                available_skills: vec!["humanize-code".into()],
+                ..Teammate::default()
+            },
+        );
         r
     }
 
@@ -466,10 +469,12 @@ mod tests {
     }
 
     fn skill_tool_lines(roster: &Roster, host: &Path) -> Vec<String> {
-        let env = horch_core::runtime::MapEnv::new(host)
-            .with_exe(host.join("horch"))
-            .with("HOME", &host.to_string_lossy())
-            .with("PATH", &host.to_string_lossy());
+        let env = horch_core::runtime::MapEnv {
+            exe: Some(host.join("horch")),
+            ..horch_core::runtime::MapEnv::new(host)
+                .with("HOME", &host.to_string_lossy())
+                .with("PATH", &host.to_string_lossy())
+        };
         let ctx = RuntimeContext::from_env(&env).unwrap();
         skill_tool_warnings(&ctx, roster, &HostTools::from_context(&ctx))
     }
@@ -686,7 +691,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = sweep_ctx(dir.path());
         let state = dir.path().join("state");
-        let ledger = horch_core::execution::store::ExecutionStore::for_project(&state, "/proj");
+        let ledger = horch_core::execution::store::ExecutionStore::in_db(
+            &state,
+            &state.join(horch_core::execution::store::STATE_DB),
+            "/proj",
+        );
         for (id, pane) in [("done-1", "p1"), ("closed-1", "p7")] {
             ledger
                 .start(horch_core::execution::legacy::Record {

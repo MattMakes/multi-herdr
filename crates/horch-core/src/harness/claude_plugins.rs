@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use horch_marketplace::integrity::is_python_cache;
 use horch_marketplace::yaml;
 use serde::Deserialize;
 use serde_json::Value;
@@ -339,6 +340,8 @@ fn filtered_copy(
     to: &Path,
     pinned: impl Fn(&str) -> Option<String>,
 ) -> Result<()> {
+    horch_marketplace::fsx::refuse_copy_into_itself(&plugin.root, to, "HORCH_STATE_DIR")
+        .map_err(|e| anyhow::anyhow!("plugin '{}': {e}", plugin.name))?;
     write_filtered_manifest(plugin, to)?;
     copy_top_level(plugin, to)?;
     skill_dirs(&plugin.root)?
@@ -423,7 +426,9 @@ fn copy_entry(from: &Path, to: &Path) -> Result<()> {
     let kind = std::fs::symlink_metadata(from)
         .with_context(|| format!("reading {}", from.display()))?
         .file_type();
-    if kind.is_symlink() {
+    if is_python_cache(from, kind.is_dir())? {
+        Ok(())
+    } else if kind.is_symlink() {
         copy_symlink(from, to)
     } else if kind.is_dir() {
         copy_dir(from, to)
@@ -614,6 +619,71 @@ mod tests {
 
     fn digest_of(dir: &Path) -> String {
         horch_marketplace::integrity::tree_digest(dir).unwrap()
+    }
+
+    fn plugin_with_files(root: &Path, files: &[&str]) -> PathBuf {
+        let src = plugin(root, "code", &[("review", "R.")]);
+        for file in files {
+            let path = src.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        }
+        src
+    }
+
+    #[test]
+    fn a_filtered_copy_leaves_the_python_cache_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = plugin_with_files(
+            tmp.path(),
+            &[
+                "hooks/h.py",
+                "hooks/h.pyc",
+                "hooks/__pycache__/h.cpython-314.pyc",
+                "skills/review/a.py",
+                "skills/review/__pycache__/a.cpython-314.pyc",
+            ],
+        );
+        let to = tmp.path().join("out");
+
+        filtered_copy(&resolved(&src), &wanted(&["review"]), &to, |_| None).unwrap();
+
+        assert!(to.join("hooks/h.py").is_file());
+        assert!(to.join("skills/review/a.py").is_file());
+        for cache in [
+            "hooks/h.pyc",
+            "hooks/__pycache__",
+            "skills/review/__pycache__",
+        ] {
+            assert!(!to.join(cache).exists(), "{cache}");
+        }
+    }
+
+    #[test]
+    fn a_filtered_copy_refuses_bytecode_that_has_no_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = plugin_with_files(tmp.path(), &["hooks/only.pyc"]);
+        let to = tmp.path().join("out");
+
+        let err = filtered_copy(&resolved(&src), &wanted(&["review"]), &to, |_| None).unwrap_err();
+
+        assert!(
+            format!("{err:#}").contains("only.pyc' is Python bytecode with no .py source"),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn a_filtered_copy_refuses_a_target_inside_the_plugin_and_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = plugin_with_files(tmp.path(), &["hooks/h.py"]);
+        let to = src.join("state/plugins/code");
+        let err = filtered_copy(&resolved(&src), &wanted(&["review"]), &to, |_| None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("plugin 'code': "), "{err}");
+        assert!(err.contains("HORCH_STATE_DIR"), "{err}");
+        assert!(!src.join("state").exists());
     }
 
     #[test]

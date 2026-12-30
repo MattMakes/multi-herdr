@@ -6,7 +6,7 @@ pub mod mail;
 pub mod mailbox;
 pub mod message;
 pub mod post;
-mod private;
+pub(crate) mod private;
 pub mod report;
 
 pub(crate) fn file_safe(s: &str) -> String {

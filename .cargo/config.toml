@@ -1,0 +1,2 @@
+[env]
+GIT_TEMPLATE_DIR = { value = ".cargo/git-template", relative = true }

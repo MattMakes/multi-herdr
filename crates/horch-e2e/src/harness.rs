@@ -32,6 +32,8 @@ pub const FAKES: [(&str, &str); 10] = [
     ("ollama", "fake-ollama"),
 ];
 
+const LINUX_SANDBOX_PROGRAMS: [&str; 2] = ["bwrap", "socat"];
+
 pub struct Harness {
     pub root: PathBuf,
     pub home: PathBuf,
@@ -55,7 +57,7 @@ fn exe(name: &str) -> String {
 
 impl Harness {
     pub fn new(name: &str) -> Self {
-        let short: String = name.chars().take(12).collect();
+        let short: String = name.chars().take(8).collect();
         let dir_name = format!("horch-e2e-{short}-{}-{:x}", std::process::id(), unique());
         #[cfg(unix)]
         let root = {
@@ -119,6 +121,10 @@ impl Harness {
             #[cfg(not(unix))]
             let _ = std::fs::copy(sqlite, h.bin.join(exe("sqlite3")));
         }
+        if cfg!(target_os = "linux") {
+            h.add_linux_sandbox();
+        }
+        h.trust_project();
         h
     }
 
@@ -132,6 +138,11 @@ impl Harness {
         };
         let config = self.root.join("gitconfig");
         std::fs::write(&config, "").expect("writing the empty git config");
+        std::fs::write(
+            self.home.join(".gitconfig"),
+            "[user]\n\tname = Horch Fixture\n\temail = fixture@horch.invalid\n",
+        )
+        .expect("writing the git identity of the home");
         let pinned = [
             ("GIT_CONFIG_GLOBAL", config.to_string_lossy().into_owned()),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
@@ -163,11 +174,10 @@ impl Harness {
                 String::from_utf8_lossy(&out.stderr)
             );
         }
-        self.trust_project();
         self
     }
 
-    pub fn trust_project(&self) {
+    fn trust_project(&self) {
         let root = self
             .project
             .canonicalize()
@@ -184,10 +194,17 @@ impl Harness {
             codex.join("config.toml"),
             format!(
                 "[projects.{}]\ntrust_level = \"trusted\"\n",
-                serde_json::Value::from(root)
+                serde_json::Value::from(root.as_str())
             ),
         )
         .expect("writing the codex trust fixture");
+        let antigravity = self.home.join(".gemini/antigravity-cli");
+        std::fs::create_dir_all(&antigravity).expect("creating the antigravity home");
+        std::fs::write(
+            antigravity.join("settings.json"),
+            serde_json::json!({ "trustedWorkspaces": [root] }).to_string(),
+        )
+        .expect("writing the antigravity trust fixture");
     }
 
     pub fn git_bin(&self) -> Option<&Path> {
@@ -236,10 +253,35 @@ impl Harness {
         cmd
     }
 
+    pub fn spawned_worker(&self, role: &str) -> Command {
+        let line = self.worker_line(role);
+        let at = line.find("'worker'").expect("the pane command of a worker");
+        let args: Vec<&str> = line[at..]
+            .split_whitespace()
+            .map(|arg| arg.trim_matches('\''))
+            .collect();
+        self.horch(&args)
+    }
+
+    fn worker_line(&self, role: &str) -> String {
+        let start = format!("'worker' '{role}'");
+        let herdr = self.calls_of("herdr").into_iter().map(|c| c["ran"].clone());
+        let hc = self.hc_calls().into_iter().map(|c| c["argv"][3].clone());
+        herdr
+            .chain(hc)
+            .filter_map(|line| line.as_str().map(str::to_owned))
+            .rfind(|line| line.contains(&start))
+            .unwrap_or_else(|| panic!("horch spawn started no worker {role}"))
+    }
+
     pub fn stored_ledger(&self, slug: &str) -> Result<String, String> {
-        horch_core::execution::store::ExecutionStore::for_project(&self.state, slug)
-            .stored_json()
-            .map_err(|e| format!("{e:#}"))
+        horch_core::execution::store::ExecutionStore::in_db(
+            &self.state,
+            &self.state.join(horch_core::execution::store::STATE_DB),
+            slug,
+        )
+        .stored_json()
+        .map_err(|e| format!("{e:#}"))
     }
 
     pub fn run(&self, args: &[&str]) -> Output {
@@ -360,6 +402,18 @@ impl Harness {
             .unwrap_or_else(|e| panic!("warm {}: {e}", path.display()));
         assert!(out.status.success(), "warming {} failed", path.display());
         path
+    }
+
+    pub fn add_linux_sandbox(&self) {
+        for name in LINUX_SANDBOX_PROGRAMS {
+            self.write_bin(name, b"#!/bin/sh\nexit 1\n");
+        }
+    }
+
+    pub fn remove_linux_sandbox(&self) {
+        for name in LINUX_SANDBOX_PROGRAMS {
+            let _ = std::fs::remove_file(self.bin.join(name));
+        }
     }
 
     pub fn set(&mut self, key: &str, value: impl Into<String>) -> &mut Self {
@@ -508,28 +562,52 @@ fn choose_harness_root(preferred: &Path, fallback: &Path, preferred_writable: bo
     fallback.to_path_buf()
 }
 
+#[derive(Default)]
+struct Reaped {
+    leaked: Vec<String>,
+    scan_failed: bool,
+}
+
+const SCAN_FAILED: &str = "the environment scan failed: teardown can miss a process of this test";
+
+impl Reaped {
+    fn message(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.leaked.is_empty() {
+            parts.push(format!(
+                "the test leaked {} process(es) that outlived teardown by {:?}; \
+                 teardown killed them:\n{}",
+                self.leaked.len(),
+                REAP_GRACE,
+                self.leaked.join("\n")
+            ));
+        }
+        if self.scan_failed {
+            parts.push(SCAN_FAILED.to_string());
+        }
+        parts.join("\n")
+    }
+}
+
 impl Drop for Harness {
     fn drop(&mut self) {
-        let leaked = match reap(&self.root, &self.log) {
-            Ok(leaked) => leaked,
+        let reaped = match reap(&self.root, &self.log) {
+            Ok(reaped) => reaped,
             Err(error) if !std::thread::panicking() => panic!(
                 "teardown could not list the processes of this test ({error}); a leaked process would go unseen"
             ),
             Err(error) => {
                 eprintln!("teardown could not list the processes of this test ({error})");
-                Vec::new()
+                Reaped::default()
             }
         };
+        let message = reaped.message();
         if !std::thread::panicking() {
             check_built_fakes();
-            assert!(
-                leaked.is_empty(),
-                "the test leaked {} process(es) that outlived teardown by {:?}; \
-                 teardown killed them:\n{}",
-                leaked.len(),
-                REAP_GRACE,
-                leaked.join("\n")
-            );
+            assert!(reaped.leaked.is_empty(), "{message}");
+        }
+        if !message.is_empty() {
+            eprintln!("{message}");
         }
         if std::env::var_os("HORCH_E2E_KEEP").is_none() {
             let _ = std::fs::remove_dir_all(&self.root);
@@ -540,19 +618,24 @@ impl Drop for Harness {
 const REAP_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[cfg(unix)]
-fn reap(root: &Path, log: &Path) -> std::io::Result<Vec<String>> {
-    use crate::process::{commands_with_environment, signal_groups, try_processes, Process};
-    use horch_core::procid::is_same_group;
-    let mut state = log.as_os_str().to_owned();
-    state.push(".state.json");
-    let state: Value = std::fs::read_to_string(&state)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null);
-    let hc_state: Value = std::fs::read_to_string(root.join("state/fake-hc.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null);
+fn reap(root: &Path, log: &Path) -> std::io::Result<Reaped> {
+    reap_with(
+        root,
+        log,
+        crate::process::commands_with_environment,
+        crate::process::signal_groups,
+    )
+}
+
+#[cfg(unix)]
+fn reap_with(
+    root: &Path,
+    log: &Path,
+    mut scan: impl FnMut() -> std::collections::HashMap<u32, String>,
+    mut signal_group: impl FnMut(&[u32], &str),
+) -> std::io::Result<Reaped> {
+    use crate::process::{signal_groups, try_processes, Process};
+    let states = fake_states(root, log);
     let mut marks = vec![format!("{}/", root.display())];
     if let Ok(canonical) = std::fs::canonicalize(root) {
         marks.push(format!("{}/", canonical.display()));
@@ -560,8 +643,8 @@ fn reap(root: &Path, log: &Path) -> std::io::Result<Vec<String>> {
     let me = std::process::id();
     // SAFETY: plain syscall without arguments.
     let own_group = u32::try_from(unsafe { libc::getpgrp() }).ok();
-    let recorded: Vec<u32> = [&state, &hc_state]
-        .into_iter()
+    let recorded: Vec<u32> = states
+        .iter()
         .flat_map(|s| s["pids"].as_object().into_iter().flatten())
         .filter_map(|(_, pid)| u32::try_from(pid.as_u64()?).ok())
         .collect();
@@ -573,10 +656,142 @@ fn reap(root: &Path, log: &Path) -> std::io::Result<Vec<String>> {
         signal_groups,
     )?
     else {
-        return Ok(Vec::new());
+        return Ok(Reaped::default());
     };
-    let mut groups: Vec<u32> = [&state, &hc_state]
-        .into_iter()
+    let mut groups = live_pane_groups(&states);
+    let names_root = |p: &Process, environments: &std::collections::HashMap<u32, String>| {
+        let named = |text: &str| marks.iter().any(|m| text.contains(m.as_str()));
+        p.pid != me && (named(&p.command) || environments.get(&p.pid).is_some_and(|e| named(e)))
+    };
+    let scan_failed = std::cell::Cell::new(false);
+    let mut scan = || {
+        let found = scan();
+        scan_failed.set(scan_failed.get() || !found.contains_key(&me));
+        found
+    };
+    let reaped = |leaked| Reaped {
+        leaked,
+        scan_failed: scan_failed.get(),
+    };
+    let environments = scan();
+    groups.extend(
+        all.iter()
+            .filter(|p| names_root(p, &environments))
+            .map(|p| p.pgid),
+    );
+    groups = others_groups(groups, own_group);
+    if groups.is_empty() && !scan_failed.get() {
+        return Ok(reaped(Vec::new()));
+    }
+    let mut signalled: Vec<(u32, u32)> = all
+        .iter()
+        .filter(|p| groups.contains(&p.pgid))
+        .map(|p| (p.pid, p.pgid))
+        .collect();
+    signal_groups_and_members(&mut signal_group, &groups, &signalled, "TERM");
+    let mut left = |signalled: &[u32]| -> std::io::Result<Vec<Process>> {
+        let environments = scan();
+        Ok(listed(try_processes, REAP_GRACE)?
+            .into_iter()
+            .filter(|p| {
+                p.pid != me && (signalled.contains(&p.pgid) || names_root(p, &environments))
+            })
+            .collect())
+    };
+    let mut grace = Grace::starting(Instant::now());
+    let first: Vec<u32> = all.iter().map(|p| p.pid).collect();
+    loop {
+        let listed_at = Instant::now();
+        let left = left(&groups)?;
+        if left.is_empty() {
+            return Ok(reaped(Vec::new()));
+        }
+        let late: Vec<(u32, u32)> = left
+            .iter()
+            .map(|p| (p.pid, p.pgid))
+            .filter(|p| !signalled.contains(p))
+            .collect();
+        let late_groups = others_groups(late.iter().map(|(_, pgid)| *pgid), own_group);
+        signal_groups_and_members(&mut signal_group, &late_groups, &late, "TERM");
+        if !late.is_empty() {
+            grace.restart(listed_at, Instant::now());
+        }
+        signalled.extend(late);
+        groups.extend(late_groups);
+        if grace.is_over_for(listed_at) {
+            let kill = others_groups(left.iter().map(|p| p.pgid), own_group);
+            let members: Vec<(u32, u32)> = left.iter().map(|p| (p.pid, p.pgid)).collect();
+            signal_groups_and_members(&mut signal_group, &kill, &members, "KILL");
+            return Ok(reaped(leak_lines(left, &first)));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[cfg(unix)]
+struct Grace {
+    restarts_until: Instant,
+    ends: Instant,
+}
+
+#[cfg(unix)]
+impl Grace {
+    fn starting(now: Instant) -> Grace {
+        let ends = now + REAP_GRACE;
+        Grace {
+            restarts_until: ends,
+            ends,
+        }
+    }
+
+    fn restart(&mut self, listed_at: Instant, signalled_at: Instant) {
+        if listed_at < self.restarts_until {
+            self.ends = signalled_at + REAP_GRACE;
+        }
+    }
+
+    fn is_over_for(&self, listed_at: Instant) -> bool {
+        listed_at >= self.ends
+    }
+}
+
+#[cfg(unix)]
+fn signal_groups_and_members(
+    signal_group: &mut impl FnMut(&[u32], &str),
+    groups: &[u32],
+    seen: &[(u32, u32)],
+    signal: &str,
+) {
+    signal_group(groups, signal);
+    let members: Vec<u32> = seen
+        .iter()
+        .filter(|(_, pgid)| groups.contains(pgid))
+        .map(|(pid, _)| *pid)
+        .collect();
+    crate::process::signal_processes(&members, signal);
+}
+
+#[cfg(not(unix))]
+fn reap(_root: &Path, _log: &Path) -> std::io::Result<Reaped> {
+    Ok(Reaped::default())
+}
+
+#[cfg(unix)]
+fn fake_states(root: &Path, log: &Path) -> [Value; 2] {
+    let mut herdr = log.as_os_str().to_owned();
+    herdr.push(".state.json");
+    [PathBuf::from(herdr), root.join("state/fake-hc.json")].map(|file| {
+        std::fs::read_to_string(file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or(Value::Null)
+    })
+}
+
+#[cfg(unix)]
+fn live_pane_groups(states: &[Value]) -> Vec<u32> {
+    states
+        .iter()
         .flat_map(|s| {
             s["pids"]
                 .as_object()
@@ -585,86 +800,33 @@ fn reap(root: &Path, log: &Path) -> std::io::Result<Vec<String>> {
                 .filter_map(move |(pane, pid)| {
                     let pid = u32::try_from(pid.as_u64()?).ok()?;
                     let started = s["started"][pane.as_str()].as_u64()?;
-                    is_same_group(pid, started).then_some(pid)
+                    horch_core::procid::is_same_group(pid, started).then_some(pid)
                 })
         })
-        .collect();
-    let names_root = |p: &Process, environments: &std::collections::HashMap<u32, String>| {
-        let named = |text: &str| marks.iter().any(|m| text.contains(m.as_str()));
-        p.pid != me && (named(&p.command) || environments.get(&p.pid).is_some_and(|e| named(e)))
-    };
-    let environments = commands_with_environment();
-    groups.extend(
-        all.iter()
-            .filter(|p| names_root(p, &environments))
-            .map(|p| p.pgid),
-    );
-    groups.retain(|g| *g > 1 && Some(*g) != own_group);
-    groups.sort_unstable();
-    groups.dedup();
-    if groups.is_empty() {
-        return Ok(Vec::new());
-    }
-    signal_groups(&groups, "TERM");
-    let left = |signalled: &[u32]| -> std::io::Result<Vec<Process>> {
-        let environments = commands_with_environment();
-        Ok(listed(try_processes, REAP_GRACE)?
-            .into_iter()
-            .filter(|p| {
-                p.pid != me && (signalled.contains(&p.pgid) || names_root(p, &environments))
-            })
-            .collect())
-    };
-    let until = std::time::Instant::now() + REAP_GRACE;
-    let first: Vec<u32> = all.iter().map(|p| p.pid).collect();
-    let mut signalled: Vec<(u32, u32)> = all.iter().map(|p| (p.pid, p.pgid)).collect();
-    loop {
-        let left = left(&groups)?;
-        if left.is_empty() {
-            return Ok(Vec::new());
-        }
-        let late: Vec<&Process> = left
-            .iter()
-            .filter(|p| !signalled.contains(&(p.pid, p.pgid)))
-            .collect();
-        let mut late_groups: Vec<u32> = late
-            .iter()
-            .map(|p| p.pgid)
-            .filter(|g| *g > 1 && Some(*g) != own_group)
-            .collect();
-        late_groups.sort_unstable();
-        late_groups.dedup();
-        signal_groups(&late_groups, "TERM");
-        signalled.extend(late.iter().map(|p| (p.pid, p.pgid)));
-        groups.extend(late_groups);
-        if std::time::Instant::now() >= until {
-            let mut kill: Vec<u32> = left
-                .iter()
-                .map(|p| p.pgid)
-                .filter(|g| *g > 1 && Some(*g) != own_group)
-                .collect();
-            kill.sort_unstable();
-            kill.dedup();
-            signal_groups(&kill, "KILL");
-            return Ok(left
-                .into_iter()
-                .map(|p| {
-                    let when = if first.contains(&p.pid) {
-                        "ran at the first SIGTERM"
-                    } else {
-                        "started after the first SIGTERM"
-                    };
-                    format!("{} {} ({when})", p.pid, p.command)
-                })
-                .collect());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+        .collect()
 }
 
-#[cfg(not(unix))]
-fn reap(_root: &Path, _log: &Path) -> std::io::Result<Vec<String>> {
-    Ok(Vec::new())
+#[cfg(unix)]
+fn others_groups(groups: impl IntoIterator<Item = u32>, own_group: Option<u32>) -> Vec<u32> {
+    let groups: BTreeSet<u32> = groups
+        .into_iter()
+        .filter(|g| *g > 1 && Some(*g) != own_group)
+        .collect();
+    groups.into_iter().collect()
+}
+
+#[cfg(unix)]
+fn leak_lines(left: Vec<crate::process::Process>, first: &[u32]) -> Vec<String> {
+    left.into_iter()
+        .map(|p| {
+            let when = if first.contains(&p.pid) {
+                "ran at the first SIGTERM"
+            } else {
+                "started after the first SIGTERM"
+            };
+            format!("{} {} ({when})", p.pid, p.command)
+        })
+        .collect()
 }
 
 const OWNER_FILE: &str = ".horch-e2e-owner";
@@ -709,7 +871,11 @@ fn stop_stale_harnesses(parent: &Path) -> Vec<String> {
         if horch_core::procid::alive(pid, started) {
             continue;
         }
-        leaked.extend(reap(&root, &root.join("fake.log")).unwrap_or_default());
+        leaked.extend(
+            reap(&root, &root.join("fake.log"))
+                .unwrap_or_default()
+                .leaked,
+        );
         let _ = std::fs::remove_file(&owner);
     }
     leaked
@@ -812,6 +978,47 @@ fn warm_built_fakes() {
 
 pub const DEADLINE: Duration = Duration::from_secs(120);
 
+pub fn page_key_socket(state: &Path) -> PathBuf {
+    let folder = horch_core::messaging::broker::closed_folder(state).unwrap();
+    folder.join("page-key.sock")
+}
+
+#[cfg(unix)]
+pub fn page_token(state: &Path, port: u16) -> String {
+    use std::io::Read;
+
+    let mut link = String::new();
+    std::os::unix::net::UnixStream::connect(page_key_socket(state))
+        .and_then(|mut socket| {
+            socket.shutdown(std::net::Shutdown::Write)?;
+            socket.read_to_string(&mut link)
+        })
+        .unwrap();
+    let (_, key) = link.trim_end().split_once("#key=").unwrap();
+    unlock_page(port, key)
+}
+
+#[cfg(unix)]
+fn unlock_page(port: u16, key: &str) -> String {
+    use std::io::{Read, Write};
+
+    let body = serde_json::json!({ "key": key }).to_string();
+    let mut page = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(
+        page,
+        "POST /api/unlock HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\
+         Origin: http://127.0.0.1:{port}\r\nConnection: close\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .unwrap();
+    let mut reply = String::new();
+    page.read_to_string(&mut reply).unwrap();
+    let (_, body) = reply.split_once("\r\n\r\n").unwrap();
+    let access: Value = serde_json::from_str(body).unwrap();
+    access["token"].as_str().unwrap().to_string()
+}
+
 pub fn wait_for<T>(what: &str, f: impl FnMut() -> Option<T>) -> T {
     wait_for_or(what, f, String::new)
 }
@@ -833,6 +1040,21 @@ pub fn wait_for_or<T>(
         DEADLINE.as_secs(),
         context()
     );
+}
+
+pub fn assert_1_of_5_runs_ends_under(
+    limit: Duration,
+    what: &str,
+    mut run: impl FnMut(u32) -> Duration,
+) {
+    let mut took = Vec::new();
+    for attempt in 1..=5 {
+        took.push(run(attempt));
+        if took.last() < Some(&limit) {
+            return;
+        }
+    }
+    panic!("{what}: all 5 runs took {limit:?} or more: {took:?}");
 }
 
 pub fn repo_root() -> PathBuf {
@@ -893,7 +1115,7 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+pub fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -911,12 +1133,186 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 mod tests {
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    use horch_core::harness::prime::MAX_SOCKET_BYTES;
 
     use super::{
-        choose_harness_root, listed, process_list_or_sandbox, stop_stale_harnesses, unique,
-        unique_token, OWNER_FILE,
+        choose_harness_root, exe, listed, process_list_or_sandbox, reap_with, stop_stale_harnesses,
+        unique, unique_token, Grace, Harness, OWNER_FILE, REAP_GRACE,
     };
+    use crate::process::{commands_with_environment, signal_groups};
+
+    struct Hanging {
+        pid: u32,
+        ended_by: Option<std::thread::JoinHandle<Option<i32>>>,
+    }
+
+    fn hanging_fake(program: &Path, root: &Path) -> Hanging {
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(["pane", "split"])
+            .env_clear()
+            .env("HORCH_FAKE_SCENARIO", "hang_split")
+            .env("HORCH_E2E_MARK", format!("{}/", root.display()));
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        Hanging::of(cmd.spawn().unwrap())
+    }
+
+    impl Hanging {
+        fn of(mut child: std::process::Child) -> Hanging {
+            Hanging {
+                pid: child.id(),
+                ended_by: Some(std::thread::spawn(move || {
+                    std::os::unix::process::ExitStatusExt::signal(&child.wait().unwrap())
+                })),
+            }
+        }
+
+        fn has_ended(&self) -> bool {
+            self.ended_by
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished)
+        }
+
+        fn ending_signal(mut self) -> Option<i32> {
+            self.ended_by.take().unwrap().join().unwrap()
+        }
+    }
+
+    impl Drop for Hanging {
+        fn drop(&mut self) {
+            if !self.has_ended() {
+                // SAFETY: plain syscall; the process is a child of this test that still runs.
+                unsafe { libc::kill(self.pid as libc::pid_t, libc::SIGKILL) };
+            }
+        }
+    }
+
+    fn named_only_by_environment(root: &Path) -> Hanging {
+        hanging_fake(&crate::bin_dir().join(exe("fake-herdr")), root)
+    }
+
+    #[test]
+    fn a_process_that_only_a_slow_later_scan_finds_gets_the_grace_after_its_sigterm() {
+        let h = Harness::new("reap-miss");
+        let _named_by_command = hanging_fake(&h.bin.join("herdr"), &h.root);
+        let missed = named_only_by_environment(&h.root);
+        let foreign = named_only_by_environment(Path::new("/nonexistent/other-root"));
+        let mut scans = 0;
+
+        let scan = || {
+            let mut found = commands_with_environment();
+            scans += 1;
+            if scans == 1 {
+                found.remove(&missed.pid);
+            }
+            if scans == 2 {
+                std::thread::sleep(REAP_GRACE);
+            }
+            found
+        };
+        let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
+
+        assert_eq!(reaped.message(), "");
+        assert!(
+            !foreign.has_ended(),
+            "teardown signalled a process of another root"
+        );
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
+    }
+
+    #[test]
+    fn only_a_sigterm_from_a_list_of_the_first_grace_restarts_the_grace() {
+        let start = Instant::now();
+        let signalled_at = start + REAP_GRACE * 2;
+        let mut grace = Grace::starting(start);
+
+        grace.restart(start, signalled_at);
+        grace.restart(start + REAP_GRACE, signalled_at + REAP_GRACE);
+
+        assert!(!grace.is_over_for(signalled_at + REAP_GRACE - Duration::from_millis(1)));
+        assert!(grace.is_over_for(signalled_at + REAP_GRACE));
+    }
+
+    #[test]
+    fn a_failed_environment_scan_is_named_and_does_not_hide_a_process() {
+        let h = Harness::new("reap-blind");
+        let missed = named_only_by_environment(&h.root);
+        let mut scans = 0;
+
+        let scan = || {
+            scans += 1;
+            if scans == 1 {
+                Default::default()
+            } else {
+                commands_with_environment()
+            }
+        };
+        let reaped = reap_with(&h.root, &h.log, scan, signal_groups).unwrap();
+
+        assert!(
+            reaped.message().contains("the environment scan failed"),
+            "{:?}",
+            reaped.message()
+        );
+        assert_eq!(missed.ending_signal(), Some(libc::SIGTERM));
+    }
+
+    fn a_group_signal_that_misses(groups: &[u32], signal: &str) {
+        if signal == "KILL" {
+            signal_groups(groups, signal);
+        }
+    }
+
+    #[test]
+    fn a_process_that_the_group_signal_misses_gets_sigterm_by_its_pid() {
+        let h = Harness::new("reap-starting");
+        let starting = named_only_by_environment(&h.root);
+
+        let reaped = reap_with(
+            &h.root,
+            &h.log,
+            commands_with_environment,
+            a_group_signal_that_misses,
+        )
+        .unwrap();
+
+        assert_eq!(reaped.message(), "");
+        assert_eq!(starting.ending_signal(), Some(libc::SIGTERM));
+    }
+
+    fn ignores_sigterm(h: &Harness) -> (Hanging, std::process::ChildStdin) {
+        let script = h.write_bin("stubborn", b"trap '' TERM\n: > \"$1\"\nread line\n");
+        let ready = h.root.join("stubborn-ready");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg(&script)
+            .arg(&ready)
+            .env_clear()
+            .stdin(std::process::Stdio::piped());
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = cmd.spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        super::wait_for("the process to ignore SIGTERM", || {
+            ready.exists().then_some(())
+        });
+        (Hanging::of(child), stdin)
+    }
+
+    #[test]
+    fn a_process_that_ignores_sigterm_is_still_reported_as_a_leak() {
+        let h = Harness::new("reap-leak");
+        let (stubborn, _stdin) = ignores_sigterm(&h);
+
+        let reaped = reap_with(&h.root, &h.log, commands_with_environment, signal_groups).unwrap();
+
+        assert_eq!(reaped.leaked.len(), 1, "{}", reaped.message());
+        assert!(
+            reaped.leaked[0].contains("stubborn"),
+            "{}",
+            reaped.message()
+        );
+        assert_eq!(stubborn.ending_signal(), Some(libc::SIGKILL));
+    }
 
     #[test]
     fn harness_root_prefers_writable_tmp_and_checks_the_tmpdir_socket_path() {
@@ -938,6 +1334,43 @@ mod tests {
             "{message}"
         );
         assert!(message.contains(&long.display().to_string()), "{message}");
+    }
+
+    #[test]
+    fn a_git_that_reads_only_the_home_of_the_harness_knows_who_commits() {
+        let h = Harness::new("identity").with_git();
+        let Some(git) = h.git_bin() else {
+            return;
+        };
+
+        let ident = std::process::Command::new(git)
+            .env_clear()
+            .env("HOME", &h.home)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "user.useConfigOnly=true",
+                "var",
+                "GIT_COMMITTER_IDENT",
+            ])
+            .current_dir(&h.project)
+            .output()
+            .unwrap();
+
+        let ident = String::from_utf8_lossy(&ident.stdout);
+        assert!(
+            ident.starts_with("Horch Fixture <fixture@horch.invalid>"),
+            "{ident:?}"
+        );
+    }
+
+    #[test]
+    fn the_broker_socket_of_a_harness_fits_at_the_longest_linux_pid() {
+        const LINUX_PID_DIGITS: usize = 7;
+        let h = Harness::new("a-name-of-many-characters");
+        let socket = format!("{}-broker/{}.sock", h.state.display(), "0".repeat(36));
+        let longest = socket.len() - std::process::id().to_string().len() + LINUX_PID_DIGITS;
+        assert!(longest <= MAX_SOCKET_BYTES, "{longest} bytes: {socket}");
     }
 
     #[test]

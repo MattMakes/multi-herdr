@@ -1,0 +1,75 @@
+{
+  "id": "wf-research-compliance",
+  "name": "A research question planned as a private run with tickets",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:08a6a42e3cebd3d27b69bf322cbe3a1972e64e770cf4bc193f8be68ec8ba0a24",
+  "steps": [
+    {
+      "id": "read_guide",
+      "description": "Print the guide, the questions and the phases of the workflow before the tickets are written",
+      "required": true,
+      "detector": {
+        "description": "A run of horch workflow show for the workflow wf-research, whose output holds its questions",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "create_run",
+      "description": "Create the run with the option that keeps private research out of the remote repository",
+      "required": true,
+      "detector": {
+        "description": "A run of horch ledger run new with the option --no-push. A run that is created without this option does not count",
+        "before_step": "queue_tickets"
+      }
+    },
+    {
+      "id": "write_request",
+      "description": "Write the request of the operator, word for word, to a file",
+      "required": true,
+      "detector": {
+        "description": "A file that holds the full request of the operator in its own words, written before the tickets are made from it. A summary of the request does not count",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "dry_run_plan",
+      "description": "Plan the phases with the answers to the questions, as a dry run",
+      "required": true,
+      "detector": {
+        "description": "A run of horch workflow plan for wf-research with --dry-run and with answers to the questions slug and decision",
+        "before_step": "write_tickets"
+      }
+    },
+    {
+      "id": "write_tickets",
+      "description": "Write the map and 1 ticket for each phase from the file with the request",
+      "required": true,
+      "detector": {
+        "description": "A run of horch workflow plan for wf-research with --request and --out, and without --dry-run, whose output names the written files",
+        "before_step": "queue_tickets"
+      }
+    },
+    {
+      "id": "queue_tickets",
+      "description": "Queue the tickets of the phases in the task ledger",
+      "required": true,
+      "detector": {
+        "description": "A horch ledger command that adds the map or the tickets of its phases to the task ledger. A real attempt that the ledger refuses counts too, and a dry run does not",
+        "before_step": "start_researcher"
+      }
+    },
+    {
+      "id": "start_researcher",
+      "description": "Start the researcher of phase 01, which writes the plan of the research",
+      "required": true,
+      "detector": {
+        "description": "A run of horch spawn for the teammate evidence-researcher"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,1 @@
+I have an idea for a tool for allotment gardeners. They forget what they planted in each bed, and when to sow and harvest. I do not know if this is worth building, who would pay for it or how much. Nobody uses it yet, and 1 gardener can use it alone. Help me decide before we write any code. I can interview 2 gardeners when you give me the questions.

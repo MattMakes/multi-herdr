@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use horch_core::hooks::Host;
+use horch_core::roster::Roster;
+use horch_core::taskledger::finish::hooks::LedgerHooks;
 use horch_core::taskledger::finish::{self, group, CodexSandbox, FinishReport, Tools};
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, ReviewMode, StepName};
@@ -8,6 +11,7 @@ use horch_core::taskledger::runs::{self, NewRun, Run};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{worktree_ops, Store};
+use serde_json::{json, Value};
 
 pub(super) const RUN_BRANCH: &str = "fleet/r1";
 pub(super) const GROUP: &str = "pair";
@@ -104,6 +108,7 @@ pub(super) fn world_with(steps: &[StepName], remote: Option<&str>, seed: &[(&str
         reviewers_down: Vec::new(),
         codex: CodexSandbox::default(),
         broker: None,
+        hooks: None,
     };
     World {
         top,
@@ -262,6 +267,19 @@ impl World {
         files
     }
 
+    fn worktree_statuses(&self) -> Vec<String> {
+        let sql = "SELECT path, status FROM worktrees ORDER BY rowid";
+        let mut stmt = self.store.conn().prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)));
+        rows.unwrap()
+            .map(|row| {
+                let (path, status): (String, String) = row.unwrap();
+                let folder = Path::new(&path).file_name().unwrap().to_string_lossy();
+                format!("{folder} {status}")
+            })
+            .collect()
+    }
+
     pub(super) fn registered_worktrees(&self) -> usize {
         sh(&self.root, &["worktree", "list"]).lines().count()
     }
@@ -415,6 +433,58 @@ fn a_cancelled_last_member_does_not_strand_the_ready_ones() {
     assert_eq!(w.task(&b).status, "done");
     assert_eq!(w.member_status(&b), "landed");
     assert_eq!(w.member_status(&a), "cancelled");
+}
+
+fn land_without_the_first_member(w: &mut World) -> Member {
+    let (a, b) = w.pair(CLEAN_TREE);
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&b).complete);
+    w.cancel(&a);
+    w.land_group().unwrap();
+    a
+}
+
+fn requeue_and_join(w: &mut World, member: &Member) -> Member {
+    let task = w.task(member);
+    tasks::requeue_by_operator(w.store.conn(), &task, "the group is closed").unwrap();
+    w.join()
+}
+
+#[test]
+fn a_task_requeued_after_the_close_of_its_group_lands_from_a_new_shared_worktree() {
+    let mut w = world(&[StepName::Check, StepName::Land, StepName::Cleanup]);
+    let a = land_without_the_first_member(&mut w);
+
+    let again = requeue_and_join(&mut w, &a);
+    let second = w.root.join(".worktrees/G-pair-2");
+    write(&second, "src/a.rs", "pub fn a() {}\n");
+    sh(&second, &["add", "--", "src/a.rs"]);
+    sh(&second, &["commit", "-q", "-m", "work"]);
+
+    assert!(w.finish(&again).complete);
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(w.task(&again).status, "done");
+    assert_eq!(
+        w.worktree_statuses(),
+        ["G-pair cleaned", "G-pair-2 cleaned"]
+    );
+}
+
+#[test]
+fn a_landed_group_worktree_without_cleanup_does_not_block_a_requeued_task() {
+    for is_removed_by_hand in [true, false] {
+        let mut w = world(&[StepName::Check, StepName::Land]);
+        let a = land_without_the_first_member(&mut w);
+        if is_removed_by_hand {
+            sh(&w.root, &["worktree", "remove", ".worktrees/G-pair"]);
+            sh(&w.root, &["branch", "-D", "fleet/r1-G-pair"]);
+        }
+
+        requeue_and_join(&mut w, &a);
+
+        assert!(w.root.join(".worktrees/G-pair-2/src/b.rs").is_file());
+        assert_eq!(w.worktree_statuses(), ["G-pair landed", "G-pair-2 open"]);
+    }
 }
 
 #[test]
@@ -613,7 +683,7 @@ echo "$1 $2" >> "$here/gh.calls"
 case "$2" in
 create)
   while [ $# -gt 0 ]; do
-    if [ "$1" = --body ]; then printf '%s' "$2" > "$here/body.md"; fi
+    if [ "$1" = --body-file ]; then cp "$2" "$here/body.md"; fi
     shift
   done
   echo https://github.com/o/r/pull/7 ;;
@@ -660,4 +730,68 @@ fn a_group_updates_the_pull_request_once_with_a_section_for_each_member() {
     let calls = std::fs::read_to_string(w.top.join("gh.calls")).unwrap();
     assert!(calls.matches("pr edit").count() <= 1, "{calls}");
     assert_eq!(calls.matches("pr create").count(), 1, "{calls}");
+}
+
+fn with_hooks(mut w: World, hooks: Value) -> World {
+    let home = w.top.join("home");
+    let mut roster = Roster::load_layered(Some(&home), None, None).unwrap();
+    let mut dev = roster.require("opus").unwrap().clone();
+    dev.name = "dev".into();
+    dev.hooks = serde_json::from_value(hooks).unwrap();
+    crate::common::insert_user_teammate(&mut roster, &home, dev);
+    w.tools.hooks = Some(LedgerHooks {
+        host: Host {
+            data_root: w.top.join("data"),
+            state_root: w.top.join("state"),
+            config_root: w.top.join("config"),
+            ledger: w.top.join("ledger.sqlite3"),
+            workdir: w.root.clone(),
+            codex: "codex".into(),
+            git: "git".into(),
+            rustfmt: "rustfmt".into(),
+            pane_check: None,
+        },
+        roster,
+    });
+    w
+}
+
+#[test]
+fn the_hooks_run_for_each_member_and_post_finish_only_for_the_one_that_closes_the_group() {
+    let note = |event: &str| json!([{"id": "note", "run": ["/bin/echo", event]}]);
+    let hooks = json!({
+        "pre_finish": note("before"),
+        "post_check": note("checked"),
+        "post_finish": note("landed"),
+    });
+    let mut w = with_hooks(world(&[StepName::Check, StepName::Land]), hooks);
+    let (a, b) = w.pair("true");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert_eq!(
+        w.finish(&b).hooks,
+        ["hook note: before", "hook note: checked"]
+    );
+    w.commit(&a, "src/a.rs", "pub fn a() {}\n");
+    let closed = w.finish(&a);
+    assert!(closed.complete, "{closed:?}");
+    assert_eq!(
+        closed.hooks,
+        [
+            "hook note: before",
+            "hook note: checked",
+            "hook note: landed"
+        ]
+    );
+}
+
+#[test]
+fn a_member_is_not_blocked_by_an_unformatted_file_of_a_sibling() {
+    let hooks = json!({"pre_finish": [{"use": "rust-format"}]});
+    let mut w = with_hooks(world(&[StepName::Check, StepName::Land]), hooks);
+    let (a, b) = w.pair("true");
+    w.commit(&a, "src/a.rs", "pub fn  a( ){}\n");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&b).complete);
+    let blocked = w.finish(&a);
+    assert_eq!(blocked.stopped_at.as_deref(), Some("hook rust-format"));
 }

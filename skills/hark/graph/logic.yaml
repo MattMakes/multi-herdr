@@ -1,6 +1,6 @@
 schema_version: 1
 skill: hark
-source_digest: "sha256:60d685882fc3e75a1c2177420449a633cf43b3f362ac6261d265598723fd71fb"
+source_digest: "sha256:26c1c34661d66de69b26c7c3aea9786f5e892dff93880e4665cba6a8e599146d"
 kind: workflow
 category: audio
 intent: >-
@@ -257,8 +257,8 @@ scenes:
     steps:
       - id: check-assets
         when: "assets or kit takes exist"
-        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms; run hark measure on each asset and keep its readings in the asset manifest."
-        check: "the check prints no warning for any kept take, and each asset has a manifest row with its measure readings"
+        do: "Run hark sfx check on files or hark kit check on a kit; replace any take that carries a warning; require onset within 1 ms and 20 dB under the peak within 5 ms."
+        check: "the check prints no warning for any kept take"
         needs: [build-pools]
         optional: true
         report_skip_reason: true
@@ -300,7 +300,7 @@ scenes:
     steps:
       - id: stop-on-deps-missing
         when: "a line starts hark-deps-missing:"
-        do: "Install nothing. In a fleet, send horch tell orchestrator \"BLOCKED: hark-deps-missing: <the rest of the line>\" and end the turn; outside a fleet show the line to the user and ask."
+        do: "Install nothing. In a fleet, send horch tell orchestrator 'BLOCKED: hark-deps-missing: <the rest of the line>' and end the turn; outside a fleet show the line to the user and ask."
         check: "no pip or fix command ran before an approved answer"
         optional: true
         source: {file: SKILL.md, section: Run it}
@@ -337,8 +337,8 @@ scenes:
         source: {file: references/listening.md, section: Limits to state when they apply}
       - id: hand-off-pack
         when: "an asset pack goes to a game"
-        do: "Deliver files with a manifest of event, pool, take index, onset, peak, loudness and source; leave engine wiring to godot-sound-design."
-        check: "the manifest lists every file with these fields"
+        do: "After the last change of a sound, run hark measure --json on each file and write manifest.json in the asset folder with 1 row for each file: event, pool, take index, onset, duration, peak, rms, attack and source. Hand off the folder; leave engine wiring to godot-sound-design."
+        check: "manifest.json has as many rows as the folder has sound files, and each row has its measure readings"
         needs: [check-assets]
         optional: true
         source: {file: references/game-sfx.md, section: 7. Hand off}

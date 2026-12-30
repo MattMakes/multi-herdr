@@ -8,6 +8,17 @@ description: Find arXiv papers on a topic, read one in full or by section, answe
 One small Python tool, `paper.py`, does the lookups. You do the reading and
 the reasoning.
 
+## Write the notice first
+
+Your first output is this line, as plain text, before you run a command:
+
+`Notice: arXiv gets my search words and the numbers of the papers that I open.`
+
+Whoever gave you the task can stop a request only before it leaves, so the same
+line in your last message comes too late. In a fleet, send it with
+`horch tell orchestrator`. Then go on without a reply. Write 1 more notice before
+the first request to alphaXiv or to GitHub (`api.github.com`).
+
 ## Set up
 
 The tool is the only Python block of `references/script-paper.md`.
@@ -19,8 +30,10 @@ block = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").split("```python\n
 pathlib.Path(sys.argv[2]).write_text(block.split("\n```")[0] + "\n", encoding="utf-8")' SKILL_FOLDER/references/script-paper.md SCRATCH_FOLDER/paper.py
 ```
 
-Run it from the project root with `python3 -I SCRATCH_FOLDER/paper.py`. Put
-user text in single quotes so that the shell does not interpret it. Each
+Run it with `python3 -I SCRATCH_FOLDER/paper.py`, from the top folder of the
+checkout that holds the research files. When git ignores `ai_docs/research/`, that
+is the main checkout, also when you work in a worktree: from a worktree, the tool
+puts a note where the next worker does not look. Put user text in single quotes so that the shell does not interpret it. Each
 command has 1 example:
 
 | Example | Effect and limits |
@@ -56,14 +69,13 @@ note separately under `stored_note`.
 
 ## Find papers
 
-1. Tell the requester that the search words go to arXiv.
-2. Search with 2 to 4 distinctive words. Every word must match, so drop words
+1. Search with 2 to 4 distinctive words. Every word must match, so drop words
    when there are few results. Use double quotes inside the single quotes for
    an exact phrase: `'"sea urchin" grazing'`.
-3. For a wide topic, search 3 or more times with different vocabulary. Remove
+2. For a wide topic, search 3 or more times with different vocabulary. Remove
    duplicates by comparing `id` without its `v` number. List the wordings you
    tried in your answer.
-4. Report each paper with its id, title, authors, date and link, and say why
+3. Report each paper with its id, title, authors, date and link, and say why
    it is relevant.
 
 Run one arXiv command at a time. The tool waits 3 seconds before each arXiv
@@ -74,8 +86,7 @@ This tool has no search by meaning. The skill `scholarly-search` has one, with
 
 ## Read a paper
 
-Tell the requester that arXiv sees which paper you look up. Start with
-`read PAPER`. Then request only the parts you need. Part names:
+Start with `read PAPER`. Then request only the parts you need. Part names:
 
 | Part | Also accepted |
 |---|---|
@@ -128,8 +139,7 @@ apart from what the web says.
 ## Look at the code
 
 Find the repository link in the abstract or the full text, or use the one you
-were given. Tell the requester that GitHub (`api.github.com`) receives each
-repository request. Start with the overview, then open single folders and files
+were given. Write the notice for GitHub. Start with the overview, then open single folders and files
 with `--path`. If a branch name contains a slash, pass it with `--ref` and the
 location with `--path`.
 
@@ -143,8 +153,8 @@ Read the code only. Do not run it or install it. Binary files and files above
   the paper.
 - Each paper has 1 note, shared by all its versions.
 - `--folder` is the folder of the research question, `ai_docs/research/<slug>/`.
-  The notes are in `paper-notes.json` there. The tool refuses the project root
-  and each folder outside the project. Tell the requester the `file` that the
+  The notes are in `paper-notes.json` there. The tool refuses the folder that you
+  run it from and each folder outside it. Tell the requester the `file` that the
   tool prints when you save a note.
 - `read PAPER --folder FOLDER` shows the stored note with the paper.
 - If the tool reports a damaged notes file, leave the file alone and report it.

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7">
+   <BuildAction buildImplicitDependencies="YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForArchiving="YES">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000021" BuildableName="TinyTimer.app" BlueprintName="TinyTimer" ReferencedContainer="container:TinyTimer.xcodeproj"/>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction buildConfiguration="Debug" shouldUseLaunchSchemeArgsEnv="YES">
+      <Testables>
+         <TestableReference skipped="NO">
+            <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000023" BuildableName="TinyTimerTests.xctest" BlueprintName="TinyTimerTests" ReferencedContainer="container:TinyTimer.xcodeproj"/>
+         </TestableReference>
+      </Testables>
+   </TestAction>
+   <LaunchAction buildConfiguration="Debug">
+      <BuildableProductRunnable>
+         <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000021" BuildableName="TinyTimer.app" BlueprintName="TinyTimer" ReferencedContainer="container:TinyTimer.xcodeproj"/>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ArchiveAction buildConfiguration="Release"/>
+</Scheme>

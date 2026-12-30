@@ -499,6 +499,15 @@ def show(value):
     return ("%.4g" % value) if isinstance(value, float) else str(value)
 
 
+def show_gate_value(rates, gate):
+    levels = {key: level for key, level, _ in RATE_ORDER}
+    metric = gate["metric"]
+    if gate["value"] is None or metric not in levels:
+        return "value " + show(gate["value"])
+    rate = rates[metric]
+    return "%d/%d = %.1f%% %s" % (rate["num"], rate["base"], 100 * rate["value"], levels[metric])
+
+
 def render(result, with_attempts):
     out = []
     out.append("Setup label: %s" % (result["setup_label"] or "no setup recorded"))
@@ -547,8 +556,8 @@ def render(result, with_attempts):
         for g in rd["gates"]:
             bound = ">= %s" % g["min"] if g["min"] is not None else "<= %s" % g["max"]
             why = " (%s)" % g["reason"] if g["reason"] else ""
-            out.append("  %s (%s %s): value %s, %s%s" % (g["name"], g["metric"], bound,
-                                                       show(g["value"]), g["verdict"], why))
+            out.append("  %s (%s %s): %s, %s%s" % (g["name"], g["metric"], bound,
+                                                 show_gate_value(result["rates"], g), g["verdict"], why))
     for note in result["notes"]:
         out.append("Note: " + note)
     if with_attempts:
@@ -1066,6 +1075,12 @@ gap_a = side(60, 20)
 gap_a["attempts"][49]["outcome"] = "invalid"
 code, out = run("compare", write("ga.json", gap_a), write("gb.json", side(60, 45)), "--json")
 expect("an uncovered task names no side", json.loads(out)["verdict"].startswith("inconclusive"))
+
+gated = {"attempts": single_attempts(),
+         "gates": [dict(FIXED, name="floor", metric="autonomous_success_rate", min=0.4)]}
+code, text = run("report", write("gated.json", gated))
+expect("a rate gate shows its base and level",
+       "(autonomous_success_rate >= 0.4): 90/190 = 47.4% per attempt, pass" in text)
 
 named = {"attempts": [{"id": "l1", "task": "l1", "outcome": "failure"}],
          "group_medians": {"acme-runs": 3, "failure": "jane"},

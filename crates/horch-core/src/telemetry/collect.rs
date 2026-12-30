@@ -7,6 +7,7 @@ use crate::clock::civil::{DateTime, Duration, Utc};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+use super::checks::RecordChecks;
 use super::cursor::{Cursor, SkillLoadTail};
 use super::invocations::{self, Invocation, InvocationTail};
 use super::query::skill_graph::MeasuredLoad;
@@ -14,12 +15,13 @@ use super::readers::{self, Cursors, Located, Polled, Unreadable};
 use super::refresh::{self, AccountWatch};
 use super::store::{self, GroupSums, Kept, Rollup, SharedTable, Store, Table, UnpricedRow};
 use super::timing::{TickSample, TickTiming};
+use super::transcripts::ClaudeTranscripts;
 use super::{Event, Observation, QuotaSignal, TokenClasses, Unread};
 use crate::clock;
 use crate::execution::legacy::{Record, KIND_ORCHESTRATOR};
 use crate::execution::model::{ExecutionStatus, LaunchStage};
 use crate::execution::records::IDLE_TASK;
-use crate::execution::store as execution_store;
+use crate::execution::store::{self as execution_store, SessionCache};
 use crate::routing::policy::Policy;
 use crate::routing::quota::{self, Assessment, QuotaFile, QuotaView};
 use crate::routing::quota_override::{measured_history, merge_overrides, QuotaOverrides};
@@ -73,7 +75,7 @@ pub struct SharedState {
     pub snapshot: Arc<Snapshot>,
     pub overrides: QuotaOverrides,
     pub table: SharedTable,
-    pub records: Vec<Record>,
+    pub records: Arc<Vec<Record>>,
     pub invocations: Vec<Invocation>,
     pub invocations_complete_since: Option<String>,
     pub tick_count: u64,
@@ -88,7 +90,7 @@ impl SharedState {
             snapshot: Arc::default(),
             overrides: QuotaOverrides::default(),
             table,
-            records: Vec::new(),
+            records: Arc::default(),
             invocations: Vec::new(),
             invocations_complete_since: None,
             tick_count: 0,
@@ -108,7 +110,7 @@ impl SharedState {
 }
 
 struct Ticked {
-    records: Vec<Record>,
+    records: Arc<Vec<Record>>,
     snapshot: Snapshot,
     invocations: bool,
 }
@@ -168,9 +170,31 @@ pub struct Snapshot {
     pub live: Vec<LiveRow>,
     pub rollups: BTreeMap<String, Rollup>,
     pub insights: Insights,
-    pub unread: Vec<Unread>,
+    #[serde(with = "shared_rows")]
+    pub unread: Arc<Vec<Unread>>,
     #[serde(default)]
     pub projects: usize,
+}
+
+mod shared_rows {
+    use std::sync::Arc;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::telemetry::Unread;
+
+    pub(super) fn serialize<S: Serializer>(
+        rows: &Arc<Vec<Unread>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        rows.as_ref().serialize(s)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Arc<Vec<Unread>>, D::Error> {
+        Vec::deserialize(d).map(Arc::new)
+    }
 }
 
 pub fn snapshot_path(state_root: &Path) -> PathBuf {
@@ -208,11 +232,20 @@ pub struct Collector {
     pub quota_env: QuotaEnv,
     pub info: CollectorInfo,
     last_good: BTreeMap<PathBuf, LedgerSnapshot>,
+    pub sessions: SessionCache,
+    records: Option<Arc<Vec<Record>>>,
     task_ledger: Option<PathBuf>,
     session_db: PathBuf,
     places: HashMap<(String, String), Place>,
     polled: HashMap<(String, String), Vec<Option<Stamp>>>,
+    claude: ClaudeTranscripts,
+    claude_is_fresh: bool,
+    checks: RecordChecks,
+    pub records_checked: u64,
+    pub transcripts_read: u64,
     pub searches: u64,
+    built: Option<Built>,
+    pub snapshots_built: u64,
     pub batch: usize,
     pub peak_pending: usize,
     pub fail_after_append: bool,
@@ -232,28 +265,6 @@ pub struct Collector {
 }
 
 impl Collector {
-    pub fn open_at(
-        state_root: &Path,
-        loc: Locations,
-        probing: Probing,
-        now: DateTime<Utc>,
-    ) -> Result<Collector> {
-        let quota_env = QuotaEnv {
-            quota_file: None,
-            probe_timeout: None,
-            temp_root: state_root.to_path_buf(),
-            bins: ProbeBins::new(
-                &crate::runtime::HarnessBins::resolve(
-                    &crate::runtime::BinOverrides::default(),
-                    None,
-                    None,
-                ),
-                loc.codex_sessions.clone(),
-            ),
-        };
-        Self::open_with(state_root, loc, probing, now, None, quota_env)
-    }
-
     pub fn open_in(
         ctx: &crate::runtime::RuntimeContext,
         loc: Locations,
@@ -317,11 +328,20 @@ impl Collector {
                 started_at: clock::stamp(now),
             },
             last_good: BTreeMap::new(),
+            sessions: SessionCache::default(),
+            records: None,
             task_ledger: None,
             session_db: state_root.join(execution_store::STATE_DB),
             places: HashMap::new(),
             polled: HashMap::new(),
+            claude: ClaudeTranscripts::default(),
+            claude_is_fresh: false,
+            checks: RecordChecks::default(),
+            records_checked: 0,
+            transcripts_read: 0,
             searches: 0,
+            built: None,
+            snapshots_built: 0,
             batch: BATCH,
             peak_pending: 0,
             fail_after_append: false,
@@ -343,10 +363,6 @@ impl Collector {
 
     pub fn shared(&self) -> SharedHandle {
         Arc::clone(&self.shared)
-    }
-
-    pub fn invocations(&self) -> &[Invocation] {
-        self.invocations.rows()
     }
 
     pub fn skill_loads(&self) -> Vec<MeasuredLoad> {
@@ -392,25 +408,35 @@ impl Collector {
         self
     }
 
-    pub fn ledgers(&mut self) -> Vec<Record> {
-        self.refresh_ledgers();
-        self.merged()
+    fn refresh_records(&mut self, now: DateTime<Utc>) -> Arc<Vec<Record>> {
+        let legacy_changed = self.refresh_legacy();
+        let ledger_changed =
+            self.sessions
+                .refresh(&self.session_db, self.task_ledger.as_deref(), now);
+        let unchanged = self
+            .records
+            .take()
+            .filter(|_| !legacy_changed && !ledger_changed);
+        let records = unchanged.unwrap_or_else(|| Arc::new(self.merged()));
+        Arc::clone(self.records.insert(records))
     }
 
     fn merged(&self) -> Vec<Record> {
         let legacy = (self.last_good.iter())
             .map(|(p, l)| (p.clone(), l.records.clone()))
             .collect();
-        let task_ledger = self.task_ledger.as_deref().filter(|db| db.is_file());
-        execution_store::merge_projects(&self.state_root, legacy, &self.session_db, task_ledger)
+        self.sessions
+            .merge(&self.state_root, legacy)
             .into_iter()
             .flat_map(|p| p.records)
             .collect()
     }
 
-    fn refresh_ledgers(&mut self) {
+    fn refresh_legacy(&mut self) -> bool {
         let paths = execution_store::ledger_paths(&self.state_root);
+        let known = self.last_good.len();
         self.last_good.retain(|p, _| paths.contains(p));
+        let mut changed = self.last_good.len() != known;
         for path in paths {
             let stamp = stamp(&path);
             if stamp.is_some() && self.last_good.get(&path).map(|l| l.stamp) == Some(stamp) {
@@ -419,8 +445,10 @@ impl Collector {
             if let Some(records) = execution_store::read_ledger_file(&path) {
                 self.last_good
                     .insert(path, LedgerSnapshot { stamp, records });
+                changed = true;
             }
         }
+        changed
     }
 
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
@@ -440,19 +468,18 @@ impl Collector {
 
     fn tick_steps(&mut self, now: DateTime<Utc>, force_probe: bool) -> Result<Ticked> {
         let start = Instant::now();
-        self.refresh_ledgers();
-        let merged = self.merged();
+        self.claude_is_fresh = false;
+        let merged = self.refresh_records(now);
         let at = self.timing.lap("ledgers", start);
         let invocations = self.tick_invocations(&merged, now);
         self.skill_loads.tick(&self.state_root);
         self.timing.lap("invocations", at);
-        let records: Vec<&Record> = merged.iter().collect();
         let probing = if force_probe {
             Probing::Forced
         } else {
             self.probing
         };
-        let snapshot = self.tick_on(&records, now, probing)?;
+        let snapshot = self.tick_on(&merged, now, probing)?;
         Ok(Ticked {
             records: merged,
             snapshot,
@@ -491,59 +518,124 @@ impl Collector {
 
     fn tick_on(
         &mut self,
-        records: &[&Record],
+        records: &Arc<Vec<Record>>,
         now: DateTime<Utc>,
         probing: Probing,
     ) -> Result<Snapshot> {
         let oldest = clock::stamp(now - Duration::days(self.policy.retention_days));
         self.store.advance(now);
-        let batch = self.batch.max(1);
+        let tick = TickAt { now, oldest };
         let mut pass = TickPass::default();
-        for r in records
-            .iter()
-            .filter(|r| r.updated_at.as_str() >= oldest.as_str())
-        {
-            if let Some(sid) = r.session_id.as_deref().filter(|s| !s.is_empty()) {
-                self.drain_record(r, sid, now, batch, &mut pass)?;
-            } else {
-                pass.unread.push(unread_row(r, Unreadable::NoSessionId));
+        self.checks.follow(records);
+        for (at, r) in records.iter().enumerate() {
+            if self.checks.is_due(at, now) {
+                self.check_record(at, r, &mut pass, &tick)?;
             }
         }
-        pass.moved |= self.tidy_if_due(records, &oldest, now);
+        pass.moved |= self.tidy_if_due(records, &tick.oldest, now);
         self.store_batch(pass.pending, pass.moved.then_some(true))?;
 
         let at = Instant::now();
         let quota = self.update_quota(now, &pass.signals, probing)?;
         let at = self.timing.lap("quota", at);
-        let snapshot = build_indexed(
-            records,
+        let from = BuiltFrom {
+            records: Arc::clone(records),
+            unread: self.checks.unread(),
+            events: self.store.bytes_written,
+            pools: shown_pools(&quota),
+            harnesses: quota.file.harnesses.clone(),
+        };
+        if let Some(snapshot) = self.built.as_ref().and_then(|b| b.reuse(&from, now)) {
+            self.timing.lap("build", at);
+            return Ok(snapshot);
+        }
+        let snapshot = self.build(&from, quota, now);
+        let at = self.timing.lap("build", at);
+        self.built = None;
+        self.write_snapshot_if_changed(&snapshot, at)?;
+        self.built = Some(Built {
+            from,
+            at: now,
+            snapshot: snapshot.clone(),
+        });
+        Ok(snapshot)
+    }
+
+    fn build(&mut self, from: &BuiltFrom, quota: QuotaView, now: DateTime<Utc>) -> Snapshot {
+        self.snapshots_built += 1;
+        let records: Vec<&Record> = from.records.iter().collect();
+        build_indexed(
+            &records,
             &self.store.table(),
             quota,
-            pass.unread,
+            Arc::clone(&from.unread),
             now,
             self.info.clone(),
-        );
-        let at = self.timing.lap("build", at);
-        self.write_snapshot_if_changed(&snapshot, at)?;
-        Ok(snapshot)
+        )
+    }
+
+    fn check_record(
+        &mut self,
+        at: usize,
+        r: &Record,
+        pass: &mut TickPass,
+        tick: &TickAt,
+    ) -> Result<()> {
+        self.records_checked += 1;
+        let settled = Some(tick.now + Duration::seconds(SEARCH_AGAIN_S));
+        if r.updated_at < tick.oldest {
+            self.checks.set(at, None, settled);
+            return Ok(());
+        }
+        let Some(sid) = r.session_id.as_deref().filter(|s| !s.is_empty()) else {
+            let row = unread_row(r, &Unreadable::NoSessionId);
+            self.checks.set(at, Some(row), settled);
+            return Ok(());
+        };
+        let why = self.drain_record(r, sid, tick, pass)?;
+        let again = match &why {
+            Some(Unreadable::NoTranscript(_)) => self.missing_until(r, sid, tick.now),
+            Some(Unreadable::NoSessionId | Unreadable::NotRead(_)) => settled,
+            Some(Unreadable::Failed(_)) => None,
+            None => settled.filter(|_| self.is_settled(r, sid, tick.now)),
+        };
+        let row = why.map(|why| unread_row(r, &why));
+        self.checks.set(at, row, again);
+        Ok(())
+    }
+
+    fn missing_until(&self, r: &Record, sid: &str, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let key = (r.agent.clone(), sid.to_string());
+        match self.places.get(&key) {
+            Some(Place::Missing { again, .. }) => (!is_fresh(r, now)).then_some(*again),
+            _ => None,
+        }
+    }
+
+    fn is_settled(&self, r: &Record, sid: &str, now: DateTime<Utc>) -> bool {
+        let ended = r.execution_status().is_terminal();
+        if !ended && r.updated_at >= clock::stamp(now - Duration::hours(QUIET_H)) {
+            return false;
+        }
+        let quiet_since = std::time::SystemTime::from(now - Duration::minutes(FRESH_MIN));
+        let is_quiet = |s: &Option<Stamp>| s.and_then(|s| s.2).is_some_and(|at| at < quiet_since);
+        let key = (r.agent.clone(), sid.to_string());
+        (self.polled.get(&key)).is_some_and(|stamps| stamps.iter().all(is_quiet))
     }
 
     fn drain_record(
         &mut self,
         r: &Record,
         sid: &str,
-        now: DateTime<Utc>,
-        batch: usize,
+        tick: &TickAt,
         pass: &mut TickPass,
-    ) -> Result<()> {
+    ) -> Result<Option<Unreadable>> {
+        let batch = self.batch.max(1);
         loop {
-            let polled = match self.poll(r, sid, now, batch - pass.pending.len()) {
-                Ok(None) => break,
+            let polled = match self.poll(r, sid, tick.now, batch - pass.pending.len()) {
+                Ok(None) => return Ok(None),
                 Ok(Some(polled)) => polled,
-                Err(why) => {
-                    pass.unread.push(unread_row(r, why));
-                    break;
-                }
+                Err(why) => return Ok(Some(why)),
             };
             pass.moved = true;
             pass.absorb(r, polled.observations, &self.prices);
@@ -553,13 +645,12 @@ impl Collector {
                 pass.moved = false;
             }
             if !polled.more {
-                break;
+                return Ok(None);
             }
         }
-        Ok(())
     }
 
-    fn tidy_if_due(&mut self, records: &[&Record], oldest: &str, now: DateTime<Utc>) -> bool {
+    fn tidy_if_due(&mut self, records: &[Record], oldest: &str, now: DateTime<Utc>) -> bool {
         let due = (self.tidied_at).is_none_or(|t| now - t >= Duration::minutes(TIDY_EVERY_MIN));
         if !due {
             return false;
@@ -637,6 +728,7 @@ impl Collector {
             readers::poll_located(&self.loc, &r.agent, sid, located, &mut self.cursors, limit);
         self.timing.lap("read", at);
         let polled = polled?;
+        self.transcripts_read += 1;
         if !polled.more {
             self.polled.insert(key, stamps);
         }
@@ -667,8 +759,7 @@ impl Collector {
                 Some(Ok(Located::Files(cached_files(main, subagents, &r.agent))))
             }
             Some(Place::Missing { why, again }) => {
-                let fresh = clock::stamp(now - Duration::minutes(FRESH_MIN));
-                (now < *again && r.updated_at.as_str() < fresh.as_str()).then(|| Err(why.clone()))
+                (now < *again && !is_fresh(r, now)).then(|| Err(why.clone()))
             }
             _ => None,
         }
@@ -682,9 +773,21 @@ impl Collector {
         now: DateTime<Utc>,
     ) -> Result<Located, Unreadable> {
         self.searches += 1;
-        let found = readers::locate(&self.loc, &r.agent, sid);
+        let found = if r.agent == "claude" {
+            self.search_claude(sid)
+        } else {
+            readers::locate(&self.loc, &r.agent, sid)
+        };
         self.remember(key, &r.agent, &found, now);
         found
+    }
+
+    fn search_claude(&mut self, sid: &str) -> Result<Located, Unreadable> {
+        if !std::mem::replace(&mut self.claude_is_fresh, true) {
+            self.claude.refresh(&self.loc.claude_projects);
+        }
+        let main = self.claude.find(sid).map(Path::to_path_buf);
+        readers::located_claude(&self.loc, sid, main)
     }
 
     fn remember(
@@ -711,7 +814,7 @@ impl Collector {
         }
     }
 
-    fn tidy_cursors(&mut self, records: &[&Record], oldest: &str, now: DateTime<Utc>) -> bool {
+    fn tidy_cursors(&mut self, records: &[Record], oldest: &str, now: DateTime<Utc>) -> bool {
         let owners = session_owners(records, oldest);
         let quiet_since = std::time::SystemTime::from(now - Duration::hours(QUIET_H));
         let mut changed = false;
@@ -751,10 +854,13 @@ impl Collector {
         probing: Probing,
     ) -> Result<QuotaFile> {
         let path = quota::quota_path(&self.state_root);
-        let on_disk = path
-            .is_file()
-            .then(|| QuotaFile::load(&self.state_root, None).ok())
-            .flatten();
+        let on_disk = match QuotaFile::stored_or_set_aside(&self.state_root) {
+            Ok(stored) => stored,
+            Err(e) => {
+                snapshot::warn_unread_quota(&self.state_root, &e);
+                return Ok(QuotaFile::default());
+            }
+        };
         let mut file = on_disk.clone().unwrap_or_default();
         file.apply_signals(signals, &self.policy);
         let requests = match self.probing {
@@ -817,6 +923,10 @@ impl Collector {
     }
 }
 
+fn is_fresh(r: &Record, now: DateTime<Utc>) -> bool {
+    r.updated_at >= clock::stamp(now - Duration::minutes(FRESH_MIN))
+}
+
 fn agent_never_ran(r: &Record) -> bool {
     let failed_before_run = matches!(
         r.state,
@@ -844,8 +954,48 @@ fn cached_files(main: &Path, subagents: &mut Option<Listing>, agent: &str) -> Ve
 struct TickPass {
     pending: Vec<Event>,
     signals: Vec<QuotaSignal>,
-    unread: Vec<Unread>,
     moved: bool,
+}
+
+struct TickAt {
+    now: DateTime<Utc>,
+    oldest: String,
+}
+
+pub const REBUILD_AFTER_S: i64 = 30;
+
+struct Built {
+    from: BuiltFrom,
+    at: DateTime<Utc>,
+    snapshot: Snapshot,
+}
+
+struct BuiltFrom {
+    records: Arc<Vec<Record>>,
+    unread: Arc<Vec<Unread>>,
+    events: u64,
+    pools: BTreeMap<String, quota::PoolReading>,
+    harnesses: BTreeMap<String, quota::HarnessHealth>,
+}
+
+impl BuiltFrom {
+    fn is_same(&self, other: &BuiltFrom) -> bool {
+        Arc::ptr_eq(&self.records, &other.records)
+            && Arc::ptr_eq(&self.unread, &other.unread)
+            && self.events == other.events
+            && self.pools == other.pools
+            && self.harnesses == other.harnesses
+    }
+}
+
+impl Built {
+    fn reuse(&self, from: &BuiltFrom, now: DateTime<Utc>) -> Option<Snapshot> {
+        let is_recent = (0..REBUILD_AFTER_S).contains(&(now - self.at).num_seconds());
+        (is_recent && self.from.is_same(from)).then(|| Snapshot {
+            generated_at: clock::stamp(now),
+            ..self.snapshot.clone()
+        })
+    }
 }
 
 impl TickPass {
@@ -871,9 +1021,9 @@ enum Tidy {
     Drop,
 }
 
-fn session_owners<'r>(records: &[&'r Record], oldest: &str) -> HashMap<(&'r str, &'r str), bool> {
+fn session_owners<'r>(records: &'r [Record], oldest: &str) -> HashMap<(&'r str, &'r str), bool> {
     let mut owners = HashMap::new();
-    let owns = |r: &&&Record| r.updated_at.as_str() >= oldest || r.execution_status().is_live();
+    let owns = |r: &&Record| r.updated_at.as_str() >= oldest || r.execution_status().is_live();
     for r in records.iter().filter(owns) {
         let Some(sid) = r.session_id.as_deref().filter(|s| !s.is_empty()) else {
             continue;
@@ -981,7 +1131,7 @@ fn wal_stamp(db: &Path) -> Option<Stamp> {
     stamp(Path::new(&wal)).filter(|s| s.0 > 0)
 }
 
-fn unread_row(r: &Record, why: Unreadable) -> Unread {
+fn unread_row(r: &Record, why: &Unreadable) -> Unread {
     Unread {
         record_id: r.record_id.clone(),
         role: r.role.clone(),
@@ -1084,19 +1234,6 @@ fn is_zero(n: &u64) -> bool {
 
 fn share(part: f64, whole: f64) -> Option<f64> {
     (whole > 0.0).then(|| part / whole)
-}
-
-pub fn build_snapshot(
-    records: &[Record],
-    events: &[Event],
-    quota: QuotaView,
-    unread: Vec<Unread>,
-    now: DateTime<Utc>,
-    collector: CollectorInfo,
-) -> Snapshot {
-    let table = Table::from_events(events);
-    let records: Vec<&Record> = records.iter().collect();
-    build_indexed(&records, &table, quota, unread, now, collector)
 }
 
 struct RollupFold<'t> {
@@ -1214,7 +1351,7 @@ fn build_indexed(
     records: &[&Record],
     index: &Table,
     quota: QuotaView,
-    unread: Vec<Unread>,
+    unread: Arc<Vec<Unread>>,
     now: DateTime<Utc>,
     collector: CollectorInfo,
 ) -> Snapshot {
@@ -1477,7 +1614,14 @@ mod tests {
         let policy = Policy::default();
         let quota = QuotaView::new(QuotaFile::default(), now(), policy, false);
         let info = CollectorInfo::default();
-        build_indexed(&records, index, quota, Vec::new(), now(), info)
+        build_indexed(&records, index, quota, Arc::default(), now(), info)
+    }
+
+    pub(super) fn context(home: &Path, state: &Path) -> crate::runtime::RuntimeContext {
+        let env = crate::runtime::MapEnv::new("/")
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &state.to_string_lossy());
+        crate::runtime::RuntimeContext::from_env(&env).unwrap()
     }
 
     #[test]
@@ -1501,9 +1645,11 @@ mod tests {
         };
         let path = state.join("-work.json");
         std::fs::write(&path, ledger("aaaa")).unwrap();
-        let mut c = Collector::open_at(&state, loc, Probing::Never, now()).unwrap();
+        let mut c =
+            Collector::open_in(&context(&home, &state), loc, Probing::Never, now()).unwrap();
         let roles = |c: &mut Collector| -> Vec<String> {
-            c.ledgers().into_iter().map(|r| r.role).collect()
+            let records = c.refresh_records(now());
+            records.iter().map(|r| r.role.clone()).collect()
         };
         assert!(roles(&mut c).contains(&"aaaa".to_string()));
 
@@ -1600,15 +1746,16 @@ mod tests {
 
 #[cfg(test)]
 mod trf_45_tests {
+    use super::tests::context;
     use super::*;
     use crate::execution::legacy::Record;
-    use crate::execution::store::ExecutionStore;
+    use crate::execution::store::{ExecutionStore, STATE_DB};
 
     #[test]
     fn trf_45_read_ledgers_and_the_collector_read_the_session_records() {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let ledger = ExecutionStore::for_project(&state, "/repo");
+        let ledger = ExecutionStore::in_db(&state, &state.join(STATE_DB), "/repo");
         ledger
             .start(Record {
                 record_id: "r-1".into(),
@@ -1636,8 +1783,10 @@ mod trf_45_tests {
             opencode_db: home.join(".local/share/opencode/opencode.db"),
             sqlite3: PathBuf::from("sqlite3"),
         };
-        let mut c = Collector::open_at(&state, loc, Probing::Never, clock::now()).unwrap();
-        let ids: Vec<String> = c.ledgers().into_iter().map(|r| r.record_id).collect();
+        let ctx = context(&home, &state);
+        let mut c = Collector::open_in(&ctx, loc, Probing::Never, clock::now()).unwrap();
+        let records = c.refresh_records(clock::now());
+        let ids: Vec<&str> = records.iter().map(|r| r.record_id.as_str()).collect();
         assert_eq!(ids, ["r-1"]);
     }
 }

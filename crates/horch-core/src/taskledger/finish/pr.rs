@@ -1,5 +1,5 @@
+use std::ops::Range;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{bail, Context, Result};
 use serde::Deserialize;
@@ -7,42 +7,36 @@ use serde::Deserialize;
 use super::group::Part;
 use super::prnote::{self, PrNote, PrText};
 use super::{land, locks, worktree_of, Ctx, Outcome};
-use crate::taskledger::model::{Actor, EventKind};
+use crate::taskledger::gh::{self, Fault};
+use crate::taskledger::git::Git;
+use crate::taskledger::model::{Actor, EventKind, TaskStatus};
 use crate::taskledger::runs;
 use crate::taskledger::store::Store;
-use crate::taskledger::tasks::Task;
+use crate::taskledger::tasks::{self, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::Worker;
 
-fn gh(bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
-    let mut cmd = Command::new(bin);
-    cmd.args(args).current_dir(dir);
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = cmd
-        .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                anyhow::anyhow!(
-                    "gh is not installed ({}): install GitHub CLI and run gh auth login, then run horch ledger finish again",
-                    bin.display()
-                )
-            } else {
-                anyhow::Error::new(e).context("running gh")
-            }
-        })?;
-    if !out.status.success() {
-        bail!(
-            "gh {} failed: {}. Check gh auth status, then run horch ledger finish again",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+fn gh(git: &Git, bin: &Path, dir: &Path, args: &[&str]) -> Result<String> {
+    gh::run(git, bin, dir, args).map_err(|fault| advise(fault, "horch ledger finish"))
 }
+
+fn advise(fault: Fault, again: &str) -> anyhow::Error {
+    let first = match fault {
+        Fault::Missing(_) => ": install GitHub CLI and run gh auth login, then",
+        Fault::Failed { .. } => ". Check gh auth status, then",
+        Fault::TimedOut { .. } => ". Check the network, then",
+        Fault::NotRun(e) => return e.context("running gh"),
+    };
+    anyhow::anyhow!("{fault}{first} run {again} again")
+}
+
+const SAFE_BODY_BYTES: usize = 250_000;
+const OPEN_MARKER: &str = "<!-- horch:task ";
+const REVIEWS: &str = "reviews";
 
 fn markers(short: &str) -> (String, String) {
     (
-        format!("<!-- horch:task {short} -->"),
+        format!("{OPEN_MARKER}{short} -->"),
         format!("<!-- /horch:task {short} -->"),
     )
 }
@@ -50,11 +44,8 @@ fn markers(short: &str) -> (String, String) {
 pub fn with_section(body: &str, short: &str, section: &str) -> String {
     let (open, close) = markers(short);
     let block = format!("{open}\n{}\n{close}", section.trim_end());
-    if let (Some(a), Some(b)) = (body.find(&open), body.find(&close)) {
-        if a < b {
-            let end = b + close.len();
-            return format!("{}{}{}", &body[..a], block, &body[end..]);
-        }
+    if let Some(old) = section_range(body, short) {
+        return format!("{}{}{}", &body[..old.start], block, &body[old.end..]);
     }
     if let Some(end) = end_of_sections(body) {
         return format!("{}\n\n{}{}", &body[..end], block, &body[end..]);
@@ -66,10 +57,87 @@ pub fn with_section(body: &str, short: &str, section: &str) -> String {
     }
 }
 
+fn section_range(body: &str, short: &str) -> Option<Range<usize>> {
+    let (open, close) = markers(short);
+    let (start, end) = (body.find(&open)?, body.find(&close)?);
+    (start < end).then(|| start..end + close.len())
+}
+
 fn end_of_sections(body: &str) -> Option<usize> {
     let last = body.rfind("<!-- /horch:task ")?;
     let close = body[last..].find("-->")?;
     Some(last + close + "-->".len())
+}
+
+fn within_limit(mut body: String, current: &str, siblings: &[String]) -> String {
+    let (siblings, earlier): (Vec<String>, Vec<String>) = section_names(&body)
+        .into_iter()
+        .filter(|name| name != current && name != REVIEWS)
+        .partition(|name| siblings.contains(name));
+    for names in [earlier, siblings] {
+        for shorten in [to_first_paragraph, to_title] {
+            for name in &names {
+                if body.len() <= SAFE_BODY_BYTES {
+                    return body;
+                }
+                if let Some(section) = section_in(&body, name) {
+                    body = with_section(&body, name, &shorten(section));
+                }
+            }
+        }
+    }
+    body
+}
+
+fn section_names(body: &str) -> Vec<String> {
+    body.split(OPEN_MARKER)
+        .skip(1)
+        .filter_map(|rest| Some(rest.split_once(" -->")?.0.to_string()))
+        .collect()
+}
+
+fn section_in<'a>(body: &'a str, short: &str) -> Option<&'a str> {
+    let (open, close) = markers(short);
+    let block = &body[section_range(body, short)?];
+    Some(block[open.len()..block.len() - close.len()].trim())
+}
+
+fn to_first_paragraph(section: &str) -> String {
+    let changes = "#### What changes";
+    let mut after = section.lines().skip_while(|line| line.trim() != changes);
+    match after.next() {
+        Some(_) => {
+            let paragraph = first_paragraph(after);
+            title_and_issue(section, &format!("\n\n{changes}\n\n{paragraph}"))
+        }
+        None => to_title(section),
+    }
+}
+
+fn to_title(section: &str) -> String {
+    title_and_issue(section, "")
+}
+
+fn title_and_issue(section: &str, between: &str) -> String {
+    let title = section.lines().next().unwrap_or_default();
+    let issue = section
+        .lines()
+        .last()
+        .filter(|line| line.starts_with("Closes #"))
+        .map_or_else(String::new, |line| format!("\n\n{line}"));
+    format!("{title}{between}{issue}")
+}
+
+fn first_paragraph<'a>(lines: impl Iterator<Item = &'a str>) -> String {
+    let mut in_code_block = false;
+    let paragraph: Vec<&str> = lines
+        .skip_while(|line| line.trim().is_empty())
+        .take_while(|line| {
+            in_code_block ^= line.trim_start().starts_with("```");
+            in_code_block || !line.trim().is_empty()
+        })
+        .collect();
+    paragraph.join("\n")
 }
 
 #[derive(Deserialize)]
@@ -91,10 +159,44 @@ struct Section<'a> {
     note: PrNote,
 }
 
-fn with_sections(body: &str, cx: &Ctx<'_>, sections: &[Section<'_>]) -> String {
-    sections.iter().fold(body.to_string(), |body, s| {
-        with_section(&body, &s.task.short(), &section_text(cx, s))
-    })
+struct RunText<'a> {
+    sections: Vec<Section<'a>>,
+    missed_reviews: Option<String>,
+}
+
+impl RunText<'_> {
+    fn written_into(&self, body: &str, cx: &Ctx<'_>) -> String {
+        let body = self.sections.iter().fold(body.to_string(), |body, s| {
+            with_section(&body, &s.task.short(), &section_text(cx, s))
+        });
+        let body = match &self.missed_reviews {
+            Some(notice) => with_section(&body, REVIEWS, notice),
+            None => body,
+        };
+        let landed: Vec<String> = self.sections.iter().map(|s| s.task.short()).collect();
+        within_limit(body, &cx.task.short(), &landed)
+    }
+}
+
+fn missed_reviews(store: &Store, run: &runs::Run, landed: &[&Task]) -> Result<Option<String>> {
+    if run.reviews_code() {
+        return Ok(None);
+    }
+    let missed = tasks::of_run(store.conn(), &run.run_id)?
+        .iter()
+        .filter(|t| t.asks_for_review())
+        .filter(|t| {
+            t.status == TaskStatus::Done.as_str() || landed.iter().any(|l| l.task_id == t.task_id)
+        })
+        .count();
+    let noun = match missed {
+        0 => return Ok(None),
+        1 => "task",
+        _ => "tasks",
+    };
+    Ok(Some(format!(
+        "{missed} {noun} of this run asked for a code review and got none, because the run has no `code-sweep` step."
+    )))
 }
 
 fn shorts<'a>(tasks: impl IntoIterator<Item = &'a Task>) -> String {
@@ -122,33 +224,33 @@ impl Branches {
     }
 }
 
+fn body_file(cx: &Ctx<'_>, body: &str) -> Result<String> {
+    let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
+    std::fs::write(&file, body).with_context(|| format!("writing {}", file.display()))?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
 fn create_pr(
     store: &Store,
     cx: &Ctx<'_>,
     run: &runs::Run,
     branches: &Branches,
-    sections: &[Section<'_>],
+    text: &RunText<'_>,
 ) -> Result<i64> {
-    let notes: Vec<String> = sections.iter().map(|s| s.note.markdown("##")).collect();
-    let summary = notes.first().map_or("", String::as_str);
-    let body = with_sections(summary, cx, sections);
+    let first = text.sections.first();
+    let summary = first.map_or_else(String::new, |s| s.note.markdown("##"));
+    let body = text.written_into(&summary, cx);
     let title = prnote::public_title(run.title.as_deref().unwrap_or(&cx.task.title));
-    let url = gh(
+    let file = body_file(cx, &body)?;
+    let url = gh::create_pr(
+        &cx.tools.git,
         &cx.tools.gh,
         &cx.root,
-        &[
-            "pr",
-            "create",
-            "--base",
-            &branches.base,
-            "--head",
-            &branches.run,
-            "--title",
-            &title,
-            "--body",
-            &body,
-        ],
-    )?;
+        &branches.run,
+        Some(&branches.base),
+        &[&format!("--title={title}"), "--body-file", &file],
+    )
+    .map_err(|fault| advise(fault, "horch ledger finish"))?;
     let url = url.lines().last().unwrap_or_default().trim().to_string();
     let n: i64 = url
         .rsplit('/')
@@ -161,16 +263,11 @@ fn create_pr(
     Ok(n)
 }
 
-fn pr_number(
-    store: &Store,
-    cx: &Ctx<'_>,
-    branches: &Branches,
-    sections: &[Section<'_>],
-) -> Result<i64> {
+fn pr_number(store: &Store, cx: &Ctx<'_>, branches: &Branches, text: &RunText<'_>) -> Result<i64> {
     let run = runs::get(store.conn(), &cx.run.run_id)?;
     match run.pr_number {
         Some(n) => Ok(n),
-        None => create_pr(store, cx, &run, branches, sections),
+        None => create_pr(store, cx, &run, branches, text),
     }
 }
 
@@ -178,27 +275,28 @@ fn sync_pr_body(
     store: &Store,
     cx: &Ctx<'_>,
     branches: &Branches,
-    sections: &[Section<'_>],
+    text: &RunText<'_>,
 ) -> Result<(String, PrView)> {
-    let n = pr_number(store, cx, branches, sections)?.to_string();
+    let n = pr_number(store, cx, branches, text)?.to_string();
     let n = n.as_str();
     let view: PrView = serde_json::from_str(&gh(
+        &cx.tools.git,
         &cx.tools.gh,
         &cx.root,
         &["pr", "view", n, "--json", "body,headRefOid"],
     )?)
     .context("reading gh pr view --json body,headRefOid")?;
-    let body = with_sections(&view.body, cx, sections);
+    let body = text.written_into(&view.body, cx);
     if body != view.body {
-        let file = cx.evidence_dir.join(format!("{}-pr-body.md", cx.seq));
-        std::fs::write(&file, &body)?;
+        let file = body_file(cx, &body)?;
         gh(
+            &cx.tools.git,
             &cx.tools.gh,
             &cx.root,
-            &["pr", "edit", n, "--body-file", &file.to_string_lossy()],
+            &["pr", "edit", n, "--body-file", &file],
         )?;
     }
-    for section in sections {
+    for section in &text.sections {
         util::event(
             store.conn(),
             &About {
@@ -286,6 +384,7 @@ impl Heads<'_> {
             head: String,
         }
         let out = gh(
+            self.git,
             self.gh,
             self.root,
             &["pr", "view", n, "--json", "headRefOid"],
@@ -342,7 +441,7 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         return Ok(o);
     }
     if let Some(wt) = cx.worktree.as_ref() {
-        if land::no_commits_since_claim(&cx.tools.git, wt)? {
+        if land::has_nothing_to_land(&cx.tools.git, wt, cx.run.run_branch.as_deref())? {
             return Ok(Outcome::not_applicable("no commits")
                 .judged(cx.tools.git.tree(Path::new(&wt.path)).ok()));
         }
@@ -383,11 +482,17 @@ pub fn step(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
         }
     }
     let short = shorts(landed_tasks.iter().copied());
-    if sections.is_empty() {
-        return without_section(store, cx, &heads, &short);
+    if sections.is_empty() && runs::get(store.conn(), &cx.run.run_id)?.pr_number.is_none() {
+        let why = "the run has no pull request yet, so no earlier task describes the change";
+        return Ok(no_section_refused(&short, why));
     }
-    let _lock = locks::land_lock(cx)?;
-    let (n, view) = sync_pr_body(store, cx, &branches, &sections)?;
+    let text = RunText {
+        sections,
+        missed_reviews: missed_reviews(store, cx.run, &landed_tasks)?,
+    };
+    let lock = locks::pr_lock(cx)?;
+    let (n, view) = sync_pr_body(store, cx, &branches, &text)?;
+    drop(lock);
     verdict(&heads, &view.head, &n, &short, &HeadWait::GITHUB)
 }
 
@@ -463,16 +568,6 @@ fn no_note(short: &str) -> Outcome {
     )
 }
 
-fn without_section(store: &Store, cx: &Ctx<'_>, heads: &Heads<'_>, short: &str) -> Result<Outcome> {
-    let Some(n) = runs::get(store.conn(), &cx.run.run_id)?.pr_number else {
-        let why = "the run has no pull request yet, so no earlier task describes the change";
-        return Ok(no_section_refused(short, why));
-    };
-    let n = n.to_string();
-    let head = heads.pr_head(&n)?;
-    verdict(heads, &head, &n, short, &HeadWait::GITHUB)
-}
-
 pub fn pr_check(
     gh_bin: &Path,
     git: &crate::taskledger::git::Git,
@@ -498,32 +593,18 @@ pub fn pr_check(
     };
     let n_text = n.to_string();
     let args = ["pr", "view", n_text.as_str(), "--json", "state"];
-    let mut cmd = Command::new(gh_bin);
-    cmd.args(args).current_dir(root);
-    crate::runtime::process::scrub_child_env(&mut cmd);
-    let out = match cmd.output() {
-        Ok(out) => out,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(PrCheck::NotApplicable(format!(
-                "gh is not installed ({})",
-                gh_bin.display()
-            )))
+    let text = match gh::run(git, gh_bin, root, &args) {
+        Ok(text) => text,
+        Err(missing @ Fault::Missing(_)) => {
+            return Ok(PrCheck::NotApplicable(missing.to_string()));
         }
-        Err(e) => return Err(anyhow::Error::new(e).context("running gh")),
+        Err(fault) => return Err(advise(fault, "horch ledger run close")),
     };
-    if !out.status.success() {
-        bail!(
-            "gh {} failed: {}. Check gh auth status, then run horch ledger run close again",
-            args.join(" "),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
     #[derive(Deserialize)]
     struct State {
         state: String,
     }
-    let st: State =
-        serde_json::from_slice(&out.stdout).context("reading gh pr view --json state")?;
+    let st: State = serde_json::from_str(&text).context("reading gh pr view --json state")?;
     Ok(if st.state.eq_ignore_ascii_case("MERGED") {
         PrCheck::Merged(n)
     } else {
@@ -764,5 +845,242 @@ printf '{"headRefOid":"%s"}' "$h"
             "{text}"
         );
         assert_eq!(w.gh_reads(), 0, "no wait when the push is missing");
+    }
+
+    fn world_with_a_hung_gh() -> land::tests::World {
+        let mut w = land::tests::World::new("true");
+        w.run.remote = Some("origin".into());
+        w.run.pr_number = Some(7);
+        let hung = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nexec sleep 20\n";
+        let warm = crate::test_support::write_warmed(&w.tools.gh, hung, &["warm"]);
+        assert!(warm.status.success());
+        crate::vcs::network::set_test_bound(std::time::Duration::from_secs(3));
+        w
+    }
+
+    #[test]
+    fn a_hung_gh_fails_the_read_of_the_pull_request() {
+        let w = world_with_a_hung_gh();
+        let heads = Heads {
+            git: &w.tools.git,
+            gh: &w.tools.gh,
+            root: &w.root,
+            remote: "origin",
+            run_branch: "fleet/r1",
+            landed: "HEAD",
+        };
+        let e = format!("{:#}", heads.pr_head("7").unwrap_err());
+        assert!(e.contains("gh pr view 7 ran past its limit of 3 s"), "{e}");
+        assert!(e.contains("run horch ledger finish again"), "{e}");
+    }
+
+    #[test]
+    fn a_hung_gh_does_not_count_as_a_run_without_a_pull_request() {
+        let w = world_with_a_hung_gh();
+        let e = pr_check(&w.tools.gh, &w.tools.git, &w.run).unwrap_err();
+        let e = format!("{e:#}");
+        assert!(e.contains("gh pr view 7 ran past its limit of 3 s"), "{e}");
+        assert!(e.contains("run horch ledger run close again"), "{e}");
+    }
+
+    const SAFE_BYTES: usize = 250_000;
+
+    const RECORDING_GH: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
+d="$(dirname "$0")"
+for last; do :; done
+case "$2" in
+create) cat "$last" > "$d/created"; echo https://github.com/o/r/pull/7;;
+view) cat "$d/view.json";;
+edit) cat "$last" > "$d/edited";;
+esac
+"#;
+
+    struct LongRun {
+        w: land::tests::World,
+        current: Task,
+        sibling: Task,
+        worker: Worker,
+    }
+
+    impl LongRun {
+        fn new() -> LongRun {
+            let mut w = land::tests::World::new("true");
+            let warm = crate::test_support::write_warmed(&w.tools.gh, RECORDING_GH, &["warm"]);
+            assert!(warm.status.success());
+            std::fs::create_dir_all(&w.tools.evidence_root).unwrap();
+            let sibling = tasks::NewTask::work("sibling", "s.md", "opus");
+            let run = &w.run;
+            w.store
+                .immediate(|tx| tasks::add(tx, run, &sibling, Actor::Orchestrator))
+                .unwrap();
+            let all = tasks::of_run(w.store.conn(), &w.run.run_id).unwrap();
+            let titled = |title: &str| all.iter().find(|t| t.title == title).unwrap().clone();
+            let worker = crate::taskledger::workers::get(w.store.conn(), &w.worker).unwrap();
+            LongRun {
+                current: titled("feature"),
+                sibling: titled("sibling"),
+                worker,
+                w,
+            }
+        }
+
+        fn cx(&self) -> Ctx<'_> {
+            Ctx {
+                tools: &self.w.tools,
+                run: &self.w.run,
+                task: &self.current,
+                worker: &self.worker,
+                worktree: None,
+                dir: self.w.wt.clone(),
+                root: self.w.root.clone(),
+                evidence_dir: self.w.tools.evidence_root.clone(),
+                seq: 1,
+                default_check: None,
+                part: Part::Alone,
+            }
+        }
+
+        fn sent(&self, name: &str) -> Option<String> {
+            let file = self.w.tools.gh.with_file_name(name);
+            let text = std::fs::read_to_string(&file).ok()?;
+            std::fs::remove_file(file).unwrap();
+            Some(text)
+        }
+
+        fn synced(&self, body: &str, text: &RunText<'_>) -> Option<String> {
+            runs::set_pr(self.w.store.conn(), &self.w.run.run_id, 7, "u").unwrap();
+            let view = serde_json::json!({"body": body, "headRefOid": "h"}).to_string();
+            std::fs::write(self.w.tools.gh.with_file_name("view.json"), view).unwrap();
+            let branches = Branches::of(&self.w.run).unwrap();
+            sync_pr_body(&self.w.store, &self.cx(), &branches, text).unwrap();
+            self.sent("edited")
+        }
+
+        fn created(&self, text: &RunText<'_>) -> String {
+            let branches = Branches::of(&self.w.run).unwrap();
+            create_pr(&self.w.store, &self.cx(), &self.w.run, &branches, text).unwrap();
+            self.sent("created").unwrap()
+        }
+    }
+
+    fn landed(task: &Task, why_bytes: usize) -> Section<'_> {
+        Section {
+            task,
+            note: PrNote {
+                changes: format!("New {}.\n\nMore of {}.", task.title, task.title),
+                why: "y".repeat(why_bytes),
+                gotchas: "none".into(),
+            },
+        }
+    }
+
+    fn only(section: Section<'_>) -> RunText<'_> {
+        RunText {
+            sections: vec![section],
+            missed_reviews: None,
+        }
+    }
+
+    fn block(n: u32, text: &str) -> String {
+        format!("<!-- horch:task T-{n} -->\n{text}\n<!-- /horch:task T-{n} -->")
+    }
+
+    fn earlier(n: u32, first_paragraph: &str, why_bytes: usize) -> String {
+        let why = "x".repeat(why_bytes);
+        block(n, &format!(
+            "### Task {n}\n\n#### What changes\n\n{first_paragraph}\n\nDetail.\n\n#### Why\n\n{why}\n\n#### Gotchas\n\nnone\n\nCloses #{n}"
+        ))
+    }
+
+    fn first_paragraph_only(n: u32, first_paragraph: &str) -> String {
+        block(
+            n,
+            &format!("### Task {n}\n\n#### What changes\n\n{first_paragraph}\n\nCloses #{n}"),
+        )
+    }
+
+    #[test]
+    fn a_text_over_the_limit_shortens_only_the_oldest_sections_it_must() {
+        let run = LongRun::new();
+        let reviews = "<!-- horch:task reviews -->\n1 task got none.\n<!-- /horch:task reviews -->";
+        let newer = earlier(92, "Second.", 120_000);
+        let body =
+            |oldest: &str| format!("Intro.\n\n{reviews}\n\n{oldest}\n\n{newer}\n\nOperator note.");
+        let before = body(&earlier(91, "First,\nin 2 lines.", 120_000));
+        assert!(before.len() < SAFE_BYTES);
+        let text = only(landed(&run.current, 20_000));
+
+        let sent = run.synced(&before, &text).unwrap();
+
+        let short = run.current.short();
+        let section = section_text(&run.cx(), &text.sections[0]);
+        let shortened = body(&first_paragraph_only(91, "First,\nin 2 lines."));
+        assert_eq!(sent, with_section(&shortened, &short, &section));
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+    }
+
+    #[test]
+    fn sections_keep_only_their_title_when_first_paragraphs_are_too_long() {
+        let run = LongRun::new();
+        let long = "p".repeat(90_000);
+        let sections = [91, 92, 93].map(|n| earlier(n, &long, 10)).join("\n\n");
+        let text = only(landed(&run.current, 10));
+
+        let sent = run.synced(&sections, &text).unwrap();
+
+        let title_only = block(91, "### Task 91\n\nCloses #91");
+        let kept = [92, 93]
+            .map(|n| first_paragraph_only(n, &long))
+            .join("\n\n");
+        assert!(sent.starts_with(&format!("{title_only}\n\n{kept}\n\n")));
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+    }
+
+    #[test]
+    fn a_second_sync_of_a_shortened_text_changes_nothing() {
+        let run = LongRun::new();
+        let long = "p".repeat(130_000);
+        let sections = [91, 92].map(|n| earlier(n, &long, 10)).join("\n\n");
+        let text = RunText {
+            sections: vec![landed(&run.sibling, 100_000), landed(&run.current, 200_000)],
+            missed_reviews: None,
+        };
+
+        let sent = run.synced(&sections, &text).unwrap();
+
+        assert!(sent.len() <= SAFE_BYTES, "{}", sent.len());
+        assert_eq!(run.synced(&sent, &text), None);
+    }
+
+    #[test]
+    fn a_new_pull_request_shortens_the_other_tasks_and_not_the_current_one() {
+        let run = LongRun::new();
+        let text = RunText {
+            sections: vec![landed(&run.sibling, 80_000), landed(&run.current, 100_000)],
+            missed_reviews: None,
+        };
+
+        let created = run.created(&text);
+
+        let current = section_text(&run.cx(), &text.sections[1]);
+        assert!(created.contains(current.trim_end()));
+        assert!(created.contains(&format!(
+            "{}\n### sibling\n\n#### What changes\n\nNew sibling.\n{}",
+            markers(&run.sibling.short()).0,
+            markers(&run.sibling.short()).1
+        )));
+        assert!(created.len() <= SAFE_BYTES, "{}", created.len());
+    }
+
+    #[test]
+    fn a_shortened_section_keeps_a_code_block_whole() {
+        let run = LongRun::new();
+        let code = "Run:\n```\na\n\nb\n```";
+        let text = only(landed(&run.current, 10));
+
+        let sent = run.synced(&earlier(91, code, SAFE_BYTES), &text).unwrap();
+
+        assert!(sent.starts_with(&first_paragraph_only(91, code)));
     }
 }

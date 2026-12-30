@@ -68,7 +68,7 @@ Record the undo point before the pass starts:
 - `git stash create` leaves out untracked files. Copy each untracked scope
   file to a scratch folder.
 
-To undo the pass, run `git restore --source=<id> -- <scope files>` with the
+To undo the pass, run `git restore --source=<id> -- '<scope file>'...` with the
 stash id when there is one, else the HEAD id, and copy the untracked files
 back.
 

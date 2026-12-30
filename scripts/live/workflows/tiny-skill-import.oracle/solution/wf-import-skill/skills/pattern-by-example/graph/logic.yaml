@@ -1,0 +1,20 @@
+schema_version: 1
+skill: pattern-by-example
+source_digest: "sha256:f1d9387cd9eb759802c3f60218a44f670ef00faf52eca0421458ca0d676de34a"
+kind: reference
+category: general
+intent: >-
+  Turn accepted and rejected sample strings into a regular expression that was
+  run on each sample and timed on a long string that almost matches.
+triggers:
+  - phrase: "write a regular expression from sample strings"
+    when: "the task has strings that a pattern must accept or reject"
+    depth: 0
+    source: {file: SKILL.md, section: Pattern by example}
+topics:
+  - id: steps
+    title: The 5 steps
+    triggers: ["sample table", "nested quantifier", "named group"]
+    summary: "List the samples, draft, run every row, time a long string, report."
+    source: {file: SKILL.md, section: Pattern by example}
+findings: []

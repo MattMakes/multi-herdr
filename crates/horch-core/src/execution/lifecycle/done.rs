@@ -81,12 +81,22 @@ pub trait DoneSteps {
 }
 
 pub fn done(ws: &dyn WorkspaceClient, steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
-    if steps.recorded(req.record_id)? {
+    if is_recorded(steps, req.record_id) {
         eprintln!("horch done: an earlier horch done recorded this summary; closing the pane");
     } else {
         report_and_record(steps, req)?;
     }
     close(ws, steps, req)
+}
+
+fn is_recorded(steps: &dyn DoneSteps, record_id: &str) -> bool {
+    steps.recorded(record_id).unwrap_or_else(|error| {
+        eprintln!(
+            "horch done: could not read if an earlier horch done recorded this summary \
+             ({error:#}); reporting it now"
+        );
+        false
+    })
 }
 
 fn report_and_record(steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
@@ -97,7 +107,9 @@ fn report_and_record(steps: &dyn DoneSteps, req: &DoneRequest) -> Result<()> {
     if let Some(reason) = req.unlanded {
         steps.mark_unlanded(req.record_id, reason)?;
     }
-    steps.mark_done(req.record_id, &summary)?;
+    steps
+        .mark_done(req.record_id, &summary)
+        .inspect_err(|_| note_unrecorded(req))?;
     steps.after_mark_done();
     if req.report_to == ReportTarget::Orchestrator {
         note_queued(steps, req, steps.push_report());
@@ -169,6 +181,15 @@ fn queue_done_report(steps: &dyn DoneSteps, req: &DoneRequest, summary: &str) ->
                  The cause",
             )
         })
+}
+
+fn note_unrecorded(req: &DoneRequest) {
+    if req.report_to == ReportTarget::Orchestrator {
+        eprintln!(
+            "horch done: the report is queued for the orchestrator, but the record is not done. \
+             This pane stays open"
+        );
+    }
 }
 
 fn note_queued(steps: &dyn DoneSteps, req: &DoneRequest, status: ReportStatus) {

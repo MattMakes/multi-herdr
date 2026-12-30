@@ -30,8 +30,8 @@ impl PartialEq for Float {
 
 impl Eq for Float {}
 
-pub fn to_string(mapping: &Mapping) -> Result<String, serde_saphyr::SerializeError> {
-    serde_saphyr::to_string_with_options(mapping, writer_options())
+pub fn to_string(value: &impl Serialize) -> Result<String, serde_saphyr::SerializeError> {
+    serde_saphyr::to_string_with_options(value, writer_options())
 }
 
 fn writer_options() -> SerializerOptions {

@@ -1,0 +1,199 @@
+version: 1
+id: wf-new-feature
+title: Add a feature
+category: general
+intent: Add 1 capability to an existing repository, or change how an existing one behaves.
+triggers:
+  - add a feature
+  - build this into the app
+  - change how this works
+not_for:
+  - { case: the present behaviour is wrong, use: wf-bug-fix }
+  - { case: the behaviour stays the same, use: wf-refactor }
+  - { case: there is no repository yet, use: wf-web-app }
+toolchain: [node]
+web: { when: web_ui = yes }
+hooks: {}
+
+questions:
+  - id: size
+    ask: Is the change small (1 file area, no new interface), standard, or large (new component, store or contract)?
+    type: choice
+    options: [small, standard, large]
+    default: standard
+  - id: web_ui
+    ask: Does the change alter a page that a user sees in a browser?
+    type: yes_no
+    default: no
+  - id: data_change
+    ask: Does the change alter stored data or its format?
+    type: yes_no
+    default: no
+  - id: trust_boundary
+    ask: Does the change add an input, a permission, a secret or an outside call?
+    type: yes_no
+    default: yes
+
+phases:
+  - id: "01"
+    title: Map the code that the feature touches
+    category: general
+    teammate: { primary: researcher, fallback: opus }
+    skills: [research-codebase, trace]
+    when: size != small
+    inputs: []
+    artifact: docs/feature/01-research.md
+    edits: artifact
+    checks: [artifacts]
+    goal: List each file, caller and test that the feature touches, with the present behaviour.
+    rule: Cite a path and a line for each statement. Propose no design.
+    done_when: The file names the entry points, the callers and the tests of the area.
+  - id: "02"
+    title: Spec with acceptance criteria
+    category: product
+    teammate: { primary: spec-writer, fallback: opus }
+    skills: [product-requirements]
+    after: ["01"]
+    when: size != small
+    inputs: [docs/feature/01-research.md]
+    artifact: docs/feature/02-spec.md
+    edits: artifact
+    checks: [artifacts]
+    goal: State the user, the behaviour and the numbered acceptance criteria.
+    rule: Each criterion has 1 observable result. List what is out of scope.
+    done_when: Each criterion can be proved by a command or a visible result.
+  - id: "03"
+    title: Design, contracts and rollback
+    category: general
+    teammate: { primary: staff-engineer, fallback: opus }
+    skills: [system-design, api-contracts, threat-model]
+    after: ["02"]
+    when: size = large
+    inputs: [docs/feature/02-spec.md]
+    artifact: docs/feature/03-design.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Compare 2 or more designs, choose 1, and give its contracts, threats and rollback.
+    rule: Name the exact files and interfaces that change.
+    done_when: The file has the options, the choice, the contracts, the threats and the rollback steps.
+  - id: "04"
+    title: Schema change and migration order
+    category: backend
+    teammate: { primary: database-dojo, fallback: opus }
+    skills: [data-migrations, schema-design-relational]
+    after: ["02", "03"]
+    when: data_change = yes
+    inputs: [docs/feature/02-spec.md, docs/feature/03-design.md]
+    artifact: docs/feature/04-data.md
+    edits: artifact
+    checks: [artifacts]
+    goal: Give the schema change and the order of expand, backfill and contract.
+    rule: Old and new code must both work at each step.
+    done_when: Each step has its command, its check and its way back.
+  - id: "05"
+    title: Tickets as thin vertical slices
+    category: general
+    teammate: { primary: ticket-writer, fallback: staff-engineer }
+    skills: [create-plan, pre-flight]
+    after: ["02", "03", "04"]
+    when: size != small
+    inputs: [docs/feature/02-spec.md, docs/feature/03-design.md, docs/feature/04-data.md]
+    artifact: docs/feature/tickets/
+    edits: artifact
+    checks: [artifacts, tickets]
+    goal: Write MAP.md and 1 ticket for each slice.
+    rule: Each slice works end to end and can land alone. 2 tickets that can run together own no common file.
+    done_when: The map check passes and each criterion of the spec is in 1 or more tickets.
+  - id: "06"
+    title: Build the slices
+    category: general
+    teammate: { primary: opus, fallback: sonnet-feature }
+    skills: [tdd, code-standard]
+    after: ["05"]
+    when: size != small
+    inputs: [docs/feature/tickets/]
+    edits: map
+    fan_out:
+      map: docs/feature/tickets/MAP.md
+      team: [backend-developer, frontend-developer, opus-domain, sonnet-feature, codex-sol, codex-terra, design-system-engineer, rust-developer, swift-developer]
+    gate: { ask: "Approve the spec docs/feature/02-spec.md and the tickets in docs/feature/tickets/?" }
+    review: full
+    checks: [repo]
+    goal: Build each ticket of the map.
+    rule: Start each ticket with a failing test.
+    done_when: Each ticket of the map is done.
+  - id: "07"
+    title: Build the small change, test first
+    category: general
+    teammate: { primary: sonnet-feature, fallback: opus }
+    skills: [tdd, code-standard]
+    after: ["04"]
+    when: size = small
+    inputs: [docs/feature/04-data.md]
+    artifact: docs/feature/07-change.md
+    edits: scope
+    review: light
+    checks: [artifacts, repo]
+    goal: Build the change of the request.
+    rule: Write the failing test first. Stop and report when the change needs a new interface.
+    done_when: The new test failed before the change and passes after it.
+  - id: "08"
+    title: Security review of the new trust boundary
+    category: general
+    teammate: { primary: opus-hardening, fallback: codex-reviewer }
+    skills: [security-review, threat-model]
+    after: ["06", "07"]
+    when: trust_boundary = yes
+    inputs: [landed/06, docs/feature/07-change.md]
+    artifact: docs/feature/08-security.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Try to break each new input, permission, secret and outside call.
+    rule: Change no code. Try to refute each finding before you list it.
+    done_when: Each finding has a path, an attack and a severity, and the last line is the verdict.
+  - id: "09"
+    title: Accessibility and visual review
+    category: design
+    teammate: { primary: design-critic, fallback: opus }
+    skills: [web-accessibility-audit, ui-taste]
+    after: ["06", "07"]
+    when: web_ui = yes
+    inputs: [landed/06, docs/feature/07-change.md]
+    artifact: docs/feature/09-ui-review.md
+    edits: artifact
+    checks: [artifacts, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Review the changed pages at 3 widths, with a keyboard and against WCAG 2.2 AA.
+    rule: Change no code. Give a screenshot for each finding.
+    done_when: Each changed page has a result for each width, and the last line is the verdict.
+  - id: "10"
+    title: Prove each acceptance criterion end to end
+    category: general
+    teammate: { primary: qa-engineer, fallback: opus }
+    skills: [check, property-testing, ui-prop-tester]
+    after: ["06", "07", "08", "09"]
+    inputs: [landed/06, docs/feature/07-change.md, docs/feature/08-security.md, docs/feature/09-ui-review.md]
+    artifact: docs/feature/10-acceptance.md
+    edits: scope
+    review: none
+    checks: [artifacts, repo, verdict]
+    loop: { fix: ["06", "07"], max_rounds: 3 }
+    goal: Prove each criterion of the spec, or of the request when the change is small, as a user meets it.
+    rule: Add or change tests only. A criterion with no command output is not proved.
+    done_when: Each criterion has a command and its output, and the last line is the verdict.
+
+final_review: "10"
+deliverables: [docs/feature/10-acceptance.md]
+final:
+  - docs
+  - { step: release-check, when: size = large }
+  - { step: demo, when: web_ui = yes }
+  - run-gate
+  - run-pr
+
+fire:
+  fixture: tiny-notes
+  request: Add tags to notes. A note can have 0 to 5 tags, and the list can be filtered by 1 tag.
+  answers: { size: standard, web_ui: yes, data_change: no, trust_boundary: no }
+  demo: yes

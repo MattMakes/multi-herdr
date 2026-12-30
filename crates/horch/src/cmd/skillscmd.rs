@@ -19,10 +19,11 @@ use horch_core::skills::{reading, CatalogSource, SkillCatalog, SkillsOverlay};
 use horch_core::taskledger::map::skill_category;
 use horch_core::taskledger::model::{SearchFollowVia, SearchKind, SearchSource};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, SkillFollowUp};
-use horch_core::taskledger::{self, Store as TaskStore};
+use horch_core::taskledger::Store as TaskStore;
 use horch_core::telemetry::skill_loads::{self, SkillLoadRecord};
 use serde_json::json;
 
+use super::workflow::Found;
 use crate::{exit, output};
 
 #[derive(Subcommand)]
@@ -79,7 +80,7 @@ pub enum SkillsCommand {
     /// project's `.fleet/skills.toml`. Exit 1 on a missing or changed
     /// version, or an unknown skill id.
     Doctor,
-    /// Rank the skills and teammates that match a task text, with the reason
+    /// Rank the skills, teammates and workflows that match a task text, with the reason
     /// for each match. Local and deterministic: no model, no network.
     Search {
         query: String,
@@ -211,18 +212,25 @@ fn dispatch(ctx: &RuntimeContext, command: SkillsCommand) -> Result<()> {
     }
 }
 
+const WORKFLOW_LIMIT: usize = 5;
+
 fn skill_search(
     ctx: &RuntimeContext,
     from: &GraphSources,
     request: &SearchRequest,
     json: bool,
 ) -> Result<()> {
-    let response = Searcher::new(&graph_inputs(ctx, from)?).search(request)?;
+    let mut response = Searcher::new(&graph_inputs(ctx, from)?).search(request)?;
     warn_problems(&response);
-    print_skill_search(&response, json)?;
+    let mut workflows = match from.is_override() {
+        true => Vec::new(),
+        false => super::workflow::matching(ctx, &request.query)?,
+    };
+    let hits: Vec<NewHit> = response.skills.iter().map(NewHit::from).collect();
+    show_each_id_once(&mut response.skills, &mut workflows);
+    print_skill_search(&response, &workflows, json)?;
     let mut caller = Caller::of(ctx);
     caller.persona = caller.persona.or_else(|| request.persona.clone());
-    let hits: Vec<NewHit> = response.skills.iter().map(NewHit::from).collect();
     let search = NewSearch {
         caller: &caller,
         kind: SearchKind::Skill,
@@ -239,8 +247,8 @@ pub(super) fn record_search(ctx: &RuntimeContext, from: &GraphSources, search: &
     if from.is_override() {
         return;
     }
-    let recorded =
-        taskledger::open(ctx).and_then(|mut store| searches::record_search(&mut store, search));
+    let recorded = TaskStore::open_without_upgrade(&ctx.paths.ledger_db)
+        .and_then(|mut store| searches::record_search(&mut store, search));
     if let Err(e) = recorded {
         eprintln!("warning: the search is not recorded in the task ledger: {e:#}");
     }
@@ -267,9 +275,13 @@ fn warn_follow_up(e: &anyhow::Error) {
     eprintln!("warning: the task ledger does not show that this skill was loaded: {e:#}");
 }
 
-fn print_skill_search(response: &SearchResponse, json: bool) -> Result<()> {
+fn print_skill_search(response: &SearchResponse, workflows: &[Found], json: bool) -> Result<()> {
     if json {
-        output::println(&serde_json::to_string_pretty(response)?);
+        let mut value = serde_json::to_value(response)?;
+        mark_kind(&mut value["skills"], "skill");
+        mark_kind(&mut value["teammates"], "teammate");
+        value["workflows"] = serde_json::to_value(workflows)?;
+        output::println(&serde_json::to_string_pretty(&value)?);
         return Ok(());
     }
     print_skill_hits(&response.skills);
@@ -279,7 +291,29 @@ fn print_skill_search(response: &SearchResponse, json: bool) -> Result<()> {
         .map(|h| (h.name.as_str(), h.score, h.reason.as_str()))
         .collect();
     print_hits("teammates", &teammates);
+    let reasons: Vec<String> = workflows.iter().map(Found::reason_and_note).collect();
+    let workflows: Vec<_> = workflows
+        .iter()
+        .zip(&reasons)
+        .map(|(h, reason)| (h.id.as_str(), h.score, reason.as_str()))
+        .collect();
+    print_hits("workflows", &workflows);
     Ok(())
+}
+
+fn show_each_id_once(skills: &mut Vec<SkillHit>, workflows: &mut Vec<Found>) {
+    let mut place = 0;
+    workflows.retain(|workflow| {
+        place += 1;
+        place <= WORKFLOW_LIMIT || skills.iter().any(|skill| skill.id == workflow.id)
+    });
+    skills.retain(|skill| !workflows.iter().any(|workflow| workflow.id == skill.id));
+}
+
+fn mark_kind(hits: &mut serde_json::Value, kind: &str) {
+    for hit in hits.as_array_mut().into_iter().flatten() {
+        hit["kind"] = kind.into();
+    }
 }
 
 pub(super) fn print_skill_hits(hits: &[SkillHit]) {
@@ -568,12 +602,13 @@ fn read(ctx: &RuntimeContext, id: &str, file: Option<&str>, raw: bool) -> Result
     }
     output::print(&text);
     record_load(ctx, id, rel);
-    match taskledger::open_existing(ctx) {
-        Ok(Some(mut store)) => {
-            follow_skill_offer(ctx, &mut store, id, SearchFollowVia::SkillsRead);
+    if ctx.paths.ledger_db.is_file() {
+        match TaskStore::open_without_upgrade(&ctx.paths.ledger_db) {
+            Ok(mut store) => {
+                follow_skill_offer(ctx, &mut store, id, SearchFollowVia::SkillsRead);
+            }
+            Err(e) => warn_follow_up(&e),
         }
-        Ok(None) => {}
-        Err(e) => warn_follow_up(&e),
     }
     Ok(())
 }

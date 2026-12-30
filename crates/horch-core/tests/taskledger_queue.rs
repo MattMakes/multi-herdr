@@ -752,22 +752,18 @@ fn a_cancelled_task_and_an_operator_hold_are_requeued_without_a_change() {
     assert_waits_for(&s, &t, "opus");
 }
 
-#[test]
-fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
-    let (dir, mut store, run) = ledger();
-    let t = add(&mut store, &run, "a", "opus", |_| {});
-    let w = worker(&mut store, &run, "opus");
-    assert_eq!(claimed_seq(&claim(&mut store, &w)), Some(1));
-    drop(store);
-    assert_eq!(
-        horch_core::taskledger::schema::VERSION,
-        15,
-        "undo the new version here (version 8 needs no undo: it builds task_steps again from its rows)"
-    );
-    let path = dir.path().join("ledger.sqlite3");
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute_batch(
-        "DROP TABLE task_commits;
+const TO_VERSION_2: &str = "DROP INDEX workers_by_run;
+         DROP INDEX workers_by_task;
+         DROP INDEX workers_by_target;
+         DROP INDEX workers_by_role;
+         DROP INDEX workers_by_status;
+         DROP INDEX checks_by_worker;
+         DROP INDEX tasks_by_parent;
+         DROP INDEX worktrees_by_task;
+         DROP INDEX outbox_by_run;
+         DROP TABLE task_loops;
+         DROP TABLE task_gates;
+         DROP TABLE task_commits;
          DROP TABLE worktree_group_tasks;
          DROP INDEX worktrees_one_open_group;
          ALTER TABLE worktrees DROP COLUMN group_name;
@@ -834,9 +830,23 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
          ALTER TABLE tasks DROP COLUMN attempt_floor;
          ALTER TABLE runs DROP COLUMN watchdog_version;
          ALTER TABLE runs DROP COLUMN watchdog_exe;
-         PRAGMA user_version = 2;",
-    )
-    .unwrap();
+         PRAGMA user_version = 2;";
+
+#[test]
+fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
+    let (dir, mut store, run) = ledger();
+    let t = add(&mut store, &run, "a", "opus", |_| {});
+    let w = worker(&mut store, &run, "opus");
+    assert_eq!(claimed_seq(&claim(&mut store, &w)), Some(1));
+    drop(store);
+    assert_eq!(
+        horch_core::taskledger::schema::VERSION,
+        16,
+        "undo the new version in TO_VERSION_2 (version 8 needs no undo: it builds task_steps again from its rows)"
+    );
+    let path = dir.path().join("ledger.sqlite3");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(TO_VERSION_2).unwrap();
     drop(conn);
 
     let store = Store::open(&path).unwrap();

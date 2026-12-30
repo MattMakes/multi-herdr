@@ -1,0 +1,33 @@
+--- a/scripts/game.gd
++++ b/scripts/game.gd
+@@ -1,6 +1,9 @@
+ extends Node2D
+ 
+-const ENEMIES: Array[PackedScene] = [preload("res://scenes/enemies/rock.tscn")]
++const ENEMIES: Array[PackedScene] = [
++	preload("res://scenes/enemies/rock.tscn"),
++	preload("res://scenes/enemies/spark.tscn"),
++]
+ 
+ @onready var label: Label = $Score
+ 
+--- /dev/null
++++ b/scenes/enemies/spark.tscn
+@@ -0,0 +1,17 @@
++[gd_scene load_steps=3 format=3]
++
++[ext_resource type="Script" path="res://scripts/faller.gd" id="1"]
++
++[sub_resource type="CircleShape2D" id="shape"]
++radius = 8.0
++
++[node name="Spark" type="Area2D" groups=["enemy"]]
++script = ExtResource("1")
++velocity = Vector2(60, 320)
++
++[node name="Shape" type="CollisionShape2D" parent="."]
++shape = SubResource("shape")
++
++[node name="Look" type="Polygon2D" parent="."]
++color = Color(1, 0.8, 0.2, 1)
++polygon = PackedVector2Array(-8, 0, 0, -8, 8, 0, 0, 8)

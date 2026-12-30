@@ -1,0 +1,73 @@
+{
+  "id": "wf-improve-code-quality",
+  "name": "Improve code quality in confirmed stages",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:2ebddb2155e0300926476a4d3cc53bd81c27a9aee2f215984cff4df0f7ad864c",
+  "steps": [
+    {
+      "id": "find_tracker",
+      "description": "Find the project docs folder and look in it for the tracker IMPROVE-CODE-QUALITY-PLAN.md. If the tracker exists, read it and the record files on disk.",
+      "required": true,
+      "detector": {
+        "description": "A search, listing or read that checks the project docs folder for the improve-code-quality tracker"
+      }
+    },
+    {
+      "id": "baseline_tests",
+      "description": "Run the project test command before any code change, and report it if it does not run or fails.",
+      "required": true,
+      "detector": {
+        "description": "A run of the project's tests, with its result, made before the agent edits any source or test code"
+      }
+    },
+    {
+      "id": "consult_requester",
+      "description": "Ask the requester before deciding. With no tracker, ask the intake questions as a numbered list or propose a status for each stage for acceptance. With a tracker, sum up done, active, next and open risks in 3 to 5 lines and ask which stage to enter.",
+      "required": true,
+      "detector": {
+        "description": "A message to the requester, or to the orchestrator in a fleet, that either asks the intake questions or proposes the stage plan for acceptance, or summarizes the existing tracker and asks which stage to enter",
+        "after_step": "find_tracker"
+      }
+    },
+    {
+      "id": "announce_stage",
+      "description": "For a picked stage, say that the built-in method of this skill is run, what the stage does, the choice it forces, the record it writes and an effort guess, and offer go ahead, skip or postpone.",
+      "required": false,
+      "detector": {
+        "description": "A message that introduces a specific stage by naming the built-in method, the record to be written or the effort guess, and offering to go ahead, skip or postpone"
+      }
+    },
+    {
+      "id": "pin_behavior",
+      "description": "In the safety net stage, write characterization tests that assert what the code does today, bugs included, changing no other code beyond the smallest seam needed to run them.",
+      "required": false,
+      "detector": {
+        "description": "A written or edited test file whose tests assert the current behavior of existing project code",
+        "after_step": "baseline_tests"
+      }
+    },
+    {
+      "id": "rerun_tests",
+      "description": "Run the test suite again after adding tests or after each structural code change.",
+      "required": false,
+      "detector": {
+        "description": "A run of the project's tests, with its result, that follows the agent's edit of test or source code",
+        "after_step": "baseline_tests"
+      }
+    },
+    {
+      "id": "write_records",
+      "description": "Draft the stage's record files for sign-off and, once signed off, write them in the docs folder and update the tracker.",
+      "required": false,
+      "detector": {
+        "description": "A written or edited uppercase record file or tracker in the docs folder, holding the active stage's sections, such as a Safety net map in TESTING.md, a Debt ledger row with owner and priority for each pinned bug, or a tracker with stage status, decisions and next actions",
+        "after_step": "announce_stage"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

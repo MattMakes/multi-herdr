@@ -180,8 +180,7 @@ const keptLine = ([, note]) => hasText(note.text) || note.kind === 'delete';
 function lineNote(model, [line, note]) {
   const start = +line;
   const end = Number.isInteger(note.end) && note.end >= start ? note.end : start;
-  const at = lineStep(model, start);
-  return { step: DOC_STEP, kind: note.kind, start, end, text: hasText(note.text) ? note.text.trim() : 'Remove this.', go: at < 0 ? 0 : at };
+  return { step: DOC_STEP, kind: note.kind, start, end, text: hasText(note.text) ? note.text.trim() : 'Remove this.', go: `L${start}` };
 }
 
 const directionOf = (index, draft) => decision => {
@@ -217,11 +216,13 @@ export function submitPayload(model, draft) {
   };
 }
 
-const contentOf = (model, draft) => JSON.stringify({ ...submitPayload(model, draft), basis: null });
+const contentOf = payload => JSON.stringify({ ...payload, basis: null });
 
-export function recordSend(model, draft, reply) {
+export const changedSinceSend = (model, draft) => draft.sentContent !== contentOf(submitPayload(model, draft));
+
+export function recordSend(model, draft, reply, sent = submitPayload(model, draft)) {
   model.sent = { round: reply.round, result: reply.result, path: reply.path, ok: reply.ok };
-  draft.sentContent = contentOf(model, draft);
+  draft.sentContent = contentOf(sent);
   draft.basis = reply.round;
 }
 
@@ -251,7 +252,7 @@ const SEND_CASES = {
 
 const deliveredCase = model => (model.sent.ok === false ? 'retry' : 'done');
 
-const sentCase = (model, draft) => (draft.sentContent === contentOf(model, draft) ? deliveredCase(model) : 'again');
+const sentCase = (model, draft) => (changedSinceSend(model, draft) ? 'again' : deliveredCase(model));
 
 const verdictCase = (model, draft) => (model.sent ? sentCase(model, draft) : 'first');
 
@@ -275,6 +276,16 @@ export const goTo = (model, draft, index) => {
   draft.mode = 'walk';
   draft.at = Math.max(0, Math.min(model.steps.length, Number(index) || 0));
 };
+
+export function goToLine(model, draft, line) {
+  const at = lineStep(model, line);
+  if (at < 0) {
+    draft.mode = 'full';
+    return;
+  }
+  goTo(model, draft, at);
+  draft.open[`doc:${model.steps[at].id}`] = true;
+}
 
 export function addLineNote(draft, start, end) {
   draft.lines[start] ??= { kind: 'change', text: '', end };

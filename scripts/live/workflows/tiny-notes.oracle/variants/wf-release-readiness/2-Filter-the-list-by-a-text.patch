@@ -1,0 +1,65 @@
+diff --git a/README.md b/README.md
+index 0ef21ec..2ea3ed1 100644
+--- a/README.md
++++ b/README.md
+@@ -30,6 +30,7 @@ Each answer is JSON.
+ | Request | Answer |
+ |---|---|
+ | `GET /api/notes` | `200 {"notes":[{"id":1,"text":"Buy milk"}]}`, the oldest note first |
++| `GET /api/notes?text=milk` | `200`, only the notes that contain the text |
+ | `POST /api/notes` with `{"text":"Buy milk"}` | `201 {"id":1,"text":"Buy milk"}`, or `400` when the text is empty |
+ | `DELETE /api/notes/1` | `200 {"deleted":1}`, or `404` when no note has this id |
+ | `GET /api/count` | `200 {"count":1}` |
+diff --git a/src/app.mjs b/src/app.mjs
+index cd8825b..f42bbc0 100644
+--- a/src/app.mjs
++++ b/src/app.mjs
+@@ -20,14 +20,14 @@ async function handle(store, request, response) {
+ }
+ 
+ function answer(store, request) {
+-  const [pathname] = request.url.split("?");
++  const [pathname, search] = request.url.split("?");
+   const other = request.method === "DELETE" ? removeNote : sendPage;
+   const route = ROUTES[`${request.method} ${pathname}`] ?? other;
+-  return route(store, { request, pathname });
++  return route(store, { request, pathname, query: new URLSearchParams(search) });
+ }
+ 
+-function listNotes(store) {
+-  return { status: 200, body: { notes: store.list() } };
++function listNotes(store, { query }) {
++  return { status: 200, body: { notes: store.list(query.get("text") ?? "") } };
+ }
+ 
+ async function addNote(store, { request }) {
+diff --git a/src/store.mjs b/src/store.mjs
+index 5dca6b3..d74fb35 100644
+--- a/src/store.mjs
++++ b/src/store.mjs
+@@ -9,8 +9,8 @@ export class Store {
+     this.query("CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL)");
+   }
+ 
+-  list() {
+-    return this.query("SELECT id, text FROM notes ORDER BY id");
++  list(text) {
++    return this.query("SELECT id, text FROM notes WHERE instr(lower(text), lower(?)) > 0 ORDER BY id", text);
+   }
+ 
+   add(text) {
+diff --git a/test/notes.test.mjs b/test/notes.test.mjs
+index 3c4ad6e..7b71e6d 100644
+--- a/test/notes.test.mjs
++++ b/test/notes.test.mjs
+@@ -84,3 +84,10 @@ test("the counter has the number of notes", async () => {
+   await call("POST", "/api/notes", { text: "Call Ada" });
+   assert.deepEqual((await call("GET", "/api/count")).body, { count: 2 });
+ });
++
++test("the list has only the notes that contain the text", async () => {
++  await call("POST", "/api/notes", { text: "Buy Milk" });
++  await call("POST", "/api/notes", { text: "Call Ada" });
++  const { body } = await call("GET", "/api/notes?text=milk");
++  assert.deepEqual(body.notes.map(textOf), ["Buy Milk"]);
++});

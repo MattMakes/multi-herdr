@@ -1,3 +1,7 @@
+use std::fs::{File, FileTimes};
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
 use super::{json, World};
 
 fn world_with_a_claimed_task() -> (World, String) {
@@ -55,6 +59,36 @@ fn watch_once_json_lists_each_checked_worker() {
     assert_eq!(list[0]["task"], "T-1");
     assert_eq!(list[0]["verdict"], "dead");
     assert_eq!(list[0]["note"], "the agent process is gone");
+}
+
+#[test]
+fn a_pass_of_the_watchdog_reads_no_plugin_folder() {
+    let (w, _) = world_with_a_claimed_task();
+    let plugins = w.tmp.path().join("home/.claude/plugins");
+    std::fs::create_dir_all(plugins.join("cache")).unwrap();
+    let unread = mark_unread(&plugins);
+
+    let pass = w.run(&["ledger", "watch", "--once"]);
+
+    assert_eq!((pass.code, pass.err.as_str()), (0, ""));
+    assert_eq!(accessed(&plugins), unread, "the pass read the folder");
+    std::fs::read_dir(&plugins).unwrap().for_each(drop);
+    assert_ne!(
+        accessed(&plugins),
+        unread,
+        "this disk records no access time, so the test cannot see a read"
+    );
+}
+
+fn mark_unread(folder: &Path) -> SystemTime {
+    let long_ago = SystemTime::now() - Duration::from_secs(48 * 60 * 60);
+    let times = FileTimes::new().set_accessed(long_ago);
+    File::open(folder).unwrap().set_times(times).unwrap();
+    accessed(folder)
+}
+
+fn accessed(folder: &Path) -> SystemTime {
+    std::fs::metadata(folder).unwrap().accessed().unwrap()
 }
 
 #[test]

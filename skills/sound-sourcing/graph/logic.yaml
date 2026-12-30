@@ -1,6 +1,6 @@
 schema_version: 1
 skill: sound-sourcing
-source_digest: "sha256:5ed78a8a3fb78c6c4c79120027861208dae45dd95104f798ef7fd5e9a781639a"
+source_digest: "sha256:2a5b26739b3e87eea22a88278a6d147f4acc4eb99cb70e07f8ce2e130491b014"
 kind: workflow
 category: audio
 intent: >-
@@ -125,7 +125,7 @@ scenes:
         source: {file: references/rights.md, section: Verify per site}
       - id: edit-music
         when: "the music track is chosen"
-        do: "Write audio/arc.json, run arrange.py, confirm the grid by measurement, and edit at bar lines with the drop on the reveal and the last chord on the logo."
+        do: "Write audio/arc.json, run arrange.py with --cues out/cues.json (it stops without the cue list) and --out out/audio-review/music/arrange.json (mix.py stops without music.grid or a music.grid_ok reason), confirm the grid by measurement, and edit at bar lines with the drop on the reveal and the last chord on the logo."
         check: "the solo music timeline shows the entry, the drop and the last chord on their cues"
         needs: [audit-rights]
         source: {file: references/role-music.md, section: Steps}

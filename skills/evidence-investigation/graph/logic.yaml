@@ -1,6 +1,6 @@
 schema_version: 1
 skill: evidence-investigation
-source_digest: "sha256:d44a5027e46bb18007493e6402f51be243c8672b2145937919f6f3743a2d727f"
+source_digest: "sha256:0cd40c5ab0b5cd8d506348e3fe418aea8d93c912dc2e3baa37f01283b38b1b9f"
 kind: procedure
 category: general
 intent: >-
@@ -27,6 +27,14 @@ triggers:
     when: "a query needs a paper index and not general web search"
     depth: 1
     source: {file: references/searching.md, section: Choose where to look}
+  - phrase: "how much evidence is enough to stop searching"
+    when: "a question has some sources and more searches are possible"
+    depth: 1
+    source: {file: references/searching.md, section: When a question has enough evidence}
+  - phrase: "confidence of a finding from 1 source"
+    when: "a finding needs its status label and its confidence"
+    depth: 1
+    source: {file: references/evidence-notes.md, section: Label and confidence of a finding}
   - phrase: "notes on how to train, tune or benchmark a model"
     when: "the evidence is a set of machine learning recipes"
     depth: 1
@@ -43,6 +51,9 @@ skill_links:
   - type: composes_with
     target: research-ground-rules
     reason: "research-ground-rules holds the shared rules, severity levels, services and folder; this skill holds the steps of 1 investigation."
+  - type: composes_with
+    target: scholarly-search
+    reason: "scholarly-search sends the paper queries of the investigation and follows references and citations."
   - type: similar_to
     target: literature-survey
     reason: "both search papers; literature-survey maps what scholars published on a subject or by a group, this skill answers 1 question from any kind of source."
@@ -57,8 +68,13 @@ scenes:
     type: PREPARE
     goal: "Fix the question, the limits, the size and the slug."
     entry_conditions: ["a broad question needs a cited report"]
-    exit_conditions: ["the plan is saved and its path is sent"]
+    exit_conditions: ["the plan is saved"]
     steps:
+      - id: send-notice
+        when: "the run starts"
+        do: "Write the Notice: line with each search tool as the first output, and go on without a reply."
+        check: "the line stands before the first query"
+        source: {file: SKILL.md, section: Write the notice first}
       - id: choose-slug
         when: "the run starts"
         do: "Take the slug from the task, or build one of 1 to 5 words, and look for its folder in ai_docs/research/. Append a suffix when another run has it."
@@ -66,7 +82,7 @@ scenes:
         source: {file: SKILL.md, section: Files}
       - id: save-plan
         when: "the slug is free and the limits of the request are noted"
-        do: "Choose the number of researchers by the size list and save the plan with questions, services, tasks and checks before the first search."
+        do: "Choose the number of researchers by the size list and save the plan with questions, services, tasks and checks before the first search. Without wf-research, send its path, the questions and the number of helpers, and go on."
         check: "the plan file exists before any query is sent"
         needs: [choose-slug]
         source: {file: references/planning-and-staffing.md, section: [Choose the size, Plan file]}
@@ -86,16 +102,16 @@ scenes:
     steps:
       - id: search-in-rounds
         when: "the plan is saved"
-        do: "Search broad, take stock, then narrow, with at least 3 distinct angles. Log each exact query. Move to another service only when the plan permits it."
+        do: "Search broad, take stock, then narrow, with at least 3 distinct angles. Log each exact query. Stop a question at 2 agreeing independent origins, or when 2 new wordings bring no new one. Move to another service only when the plan permits it."
         check: "the notes list every query with its service and round"
         needs: [save-plan]
-        source: {file: references/searching.md, section: [Search in rounds, Choose where to look]}
+        source: {file: references/searching.md, section: [Search in rounds, When a question has enough evidence, Choose where to look]}
       - id: write-notes
         when: "a source is open and it passes the tier rules"
-        do: "Record the source at once, before you open the next one, under a fixed number with its link, main statement, origin and confidence. Mark deductions and unresolved points."
+        do: "Record every opened source after each batch, at the latest before the draft, each under a fixed number with its link, main statement, origin and trust. Give each finding a status label and a confidence. Mark deductions, estimates, projections, opinions and unresolved points."
         check: "each row has a link that was opened, and the numbers never change"
         needs: [search-in-rounds]
-        source: {file: references/evidence-notes.md, section: [Format, Rules]}
+        source: {file: references/evidence-notes.md, section: [Format, Rules, Label and confidence of a finding]}
   - id: draft
     type: ACT
     goal: "Write the report from the notes."
@@ -116,8 +132,8 @@ scenes:
     steps:
       - id: cite-and-test-links
         when: "the draft is saved"
-        do: "Add numbered citations, open each cited link and record if the page supports the statement."
-        check: "claims.md has 1 result for each citation"
+        do: "Add numbered citations, open each cited link and write 1 row in claims.md for each cited statement: source, link, opened, statement, page supports it."
+        check: "claims.md has 1 row for each cited statement"
         needs: [write-draft]
         source: {file: references/helper-roles.md, section: Citation helper}
       - id: critic-pass
@@ -134,7 +150,7 @@ scenes:
     steps:
       - id: save-report-and-record
         when: "the review is closed"
-        do: "Save the report and the provenance record, list the folders, and reply with both paths, the result, unfinished checks and the helper count."
+        do: "Save the report and the provenance record with its tables Sources used and Sources rejected, list the folder, and end the reply with the line of both paths, the result, unfinished checks and the helper count."
         check: "both files exist, and the opened sources equal the used plus the rejected ones"
         needs: [critic-pass]
         source: {file: references/report-and-record.md, section: [Report, Provenance record]}

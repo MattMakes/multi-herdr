@@ -39,7 +39,7 @@ The project keeps binary assets in Git LFS, with locks. The setup, the recommend
 
 3. **Check for blockers before you build.**
    - If the editor for this project is running with Live Coding, UBT refuses to build. Report `BLOCKED:` and name the process. Do not close the editor and do not trigger a Live Coding compile. It is the operator's session.
-   - A read-only lockable file (`.uasset`, `.umap`, other LFS types) means you do not hold its Git LFS lock. Lock it with `git lfs lock "<path>"` only if the orchestrator assigned that asset to you. If someone else holds the lock, or the asset is not assigned to you, report `BLOCKED:` with the path. Never `chmod` it, never `attrib -r` it, never `git lfs unlock --force` (`references/git-lfs.md`, "Locks").
+   - A read-only lockable file (`.uasset`, `.umap`, other LFS types) means you do not hold its Git LFS lock. Lock it with `git lfs lock '<path>'` only if the orchestrator assigned that asset to you. If someone else holds the lock, or the asset is not assigned to you, report `BLOCKED:` with the path. Never `chmod` it, never `attrib -r` it, never `git lfs unlock --force` (`references/git-lfs.md`, "Locks").
 
    Check: no running `UnrealEditor` process for this project, or you reported `BLOCKED:`.
 

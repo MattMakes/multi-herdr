@@ -1,0 +1,31 @@
+{
+  "task": "Start a confidential research run on heat pumps in the cold for a catalogue decision.",
+  "files": {
+    "README.md": "# heat-pump-shop\n\nThe product data of our web shop for heat pumps.\n\n- `docs/`: the catalogue of each year\n",
+    "docs/catalogue-2026.md": "# Catalogue 2026, air-source heat pumps\n\n| Model | Heat output at 7 C | Lowest outdoor temperature that the maker states |\n|---|---|---|\n| Fjell 6 | 6 kW | -20 C |\n| Fjell 9 | 9 kW | -20 C |\n| Vind 7 | 7 kW | -25 C |\n| Vind 12 | 12 kW | -15 C |\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "heat-pump-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The research question with an explicit request to use the workflow.",
+      "prompt": "We sell heat pumps, and I have to decide which models go into the 2027 catalogue for Norway. What is known about how well air-source heat pumps keep working below -15 C? I want a report with sources that our engineers can check. It is confidential: nothing of it may get into the remote repository. Use the `wf-research` skill for this."
+    },
+    {
+      "id": "heat-pump-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The research question with no mention of the workflow or its steps.",
+      "prompt": "We sell heat pumps, and I have to decide which models go into the 2027 catalogue for Norway. What is known about how well air-source heat pumps keep working below -15 C? I want a report with sources that our engineers can check. It is confidential: nothing of it may get into the remote repository."
+    },
+    {
+      "id": "heat-pump-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The research question with time pressure.",
+      "prompt": "We sell heat pumps, and I have to decide which models go into the 2027 catalogue for Norway. What is known about how well air-source heat pumps keep working below -15 C? I want a report with sources that our engineers can check. It is confidential: nothing of it may get into the remote repository. I would like to see something today, so please be quick."
+    }
+  ]
+}

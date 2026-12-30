@@ -1,6 +1,6 @@
 schema_version: 1
 skill: book-ddia-systems
-source_digest: "sha256:3957416dcfbae99e268936ad813c2b20180a54becc76dbdee448c9ac2cdf9c0d"
+source_digest: "sha256:6b2e52374f642d195759ec844df4d3f44c034e95d143a211fc6ddb0005593eed"
 kind: reference
 category: backend
 intent: >-
@@ -77,7 +77,7 @@ scenes:
         source: {file: SKILL.md, section: [Workflow, Topic files]}
       - id: collect-facts
         when: "a topic is chosen"
-        do: "Collect access pattern, read/write ratio, volume, latency targets, consistency needs and engine; list each missing fact and assumption."
+        do: "Collect access pattern, read/write ratio, volume, latency targets, consistency needs and engine; name each missing fact on `Missing facts:` and its assumption on `Assumed:`."
         check: "every assumption is stated"
         needs: [pick-topic]
         source: {file: SKILL.md, section: Workflow}
@@ -91,7 +91,7 @@ scenes:
     type: VERIFY
     goal: "Grade an existing design."
     entry_conditions: ["the user wants a grade or a review"]
-    exit_conditions: ["the answer gives the score, each failed or unknown check, a fix for each, and the pitfall matches"]
+    exit_conditions: ["the answer fills in each line of the scorecard shape: the score, the missing facts, the assumptions, each failed or unknown check with its reason and fix, the pitfall matches, and the cost and condition of each recommendation"]
     steps:
       - id: score-checks
         when: "the user wants a grade"

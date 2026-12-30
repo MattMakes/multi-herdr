@@ -9,7 +9,7 @@ every ending, planned or not.
 ```text
 RESULT: <one sentence that the evidence supports>
 Ended because: <the exact limit, the interruption or the request>
-Project state: <kept edits now in place, with files>
+Kept change: <path of best.patch with its files, or none>. The project files are at the restore point.
 
 | # | Kind | Change and settings | Seed | Score | Decision | Reason |
 |---|------|---------------------|------|-------|----------|--------|

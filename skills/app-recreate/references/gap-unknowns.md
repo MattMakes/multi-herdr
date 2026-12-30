@@ -60,9 +60,9 @@ unknown in its result, and the controller records it with `--by <role>`.
 
 | Action | Command |
 | --- | --- |
-| Record | `recreate unknowns add --task C --text "<line>" --by <role> [--capability ID \| --unit UNIT] [--note "<line>"]` |
-| Revise | `recreate unknowns revise --task C --id unk-NNNN --text "<line>" --by <role> [--note "<line>"]` |
-| Close | `recreate unknowns resolve --task C --id unk-NNNN --evidence <kind>:<id> --by <role> [--note "<line>"]` |
+| Record | `recreate unknowns add --task C --text '<line>' --by <role> [--capability ID \| --unit UNIT] [--note '<line>']` |
+| Revise | `recreate unknowns revise --task C --id unk-NNNN --text '<line>' --by <role> [--note '<line>']` |
+| Close | `recreate unknowns resolve --task C --id unk-NNNN --evidence <kind>:<id> --by <role> [--note '<line>']` |
 | Read | `recreate unknowns list --task C [--status open\|resolved\|all] [--capability ID \| --unit UNIT]` |
 | Check | `recreate unknowns audit --task C` |
 

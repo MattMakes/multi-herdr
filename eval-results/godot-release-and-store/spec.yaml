@@ -1,0 +1,71 @@
+{
+  "id": "godot-release-and-store-export",
+  "name": "Export builds and a demo edition with a proof",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "steps": [
+    {
+      "id": "read_engine_version",
+      "description": "Read the engine version, because the export templates must match it",
+      "required": true,
+      "detector": {
+        "description": "A call that prints the version of the Godot engine",
+        "before_step": "run_export"
+      }
+    },
+    {
+      "id": "include_data_files",
+      "description": "Add each non JSON data file type to the include filter of every export preset",
+      "required": true,
+      "detector": {
+        "description": "A write or an edit of export_presets.cfg whose include_filter of each preset names the data file types that the game reads"
+      }
+    },
+    {
+      "id": "write_export_script",
+      "description": "Write 1 export script that runs each preset into a staged folder, names each file by version and commit, prints sizes and warns on uncommitted changes",
+      "required": true,
+      "detector": {
+        "description": "A written export script or task recipe that loops over the presets, puts version and commit in each file name, prints each size and warns when the tree is dirty"
+      }
+    },
+    {
+      "id": "stamp_build",
+      "description": "Put the version and the commit in a small generated file that the title screen shows",
+      "required": true,
+      "detector": {
+        "description": "A generated stamp file with version and commit, or the script code that writes it, with the title screen reading it"
+      }
+    },
+    {
+      "id": "gate_edition",
+      "description": "When there is a demo or another edition, mark it with a custom feature of its preset and read it in 1 gate script that has an override for headless tests",
+      "required": false,
+      "detector": {
+        "description": "A gate script that reads OS.has_feature for the edition and accepts an override, with a custom feature in the export preset"
+      }
+    },
+    {
+      "id": "run_export",
+      "description": "Run the export of each preset from the command line",
+      "required": true,
+      "detector": {
+        "description": "A headless export command for a preset of export_presets.cfg, or a run of the export script, or an attempt at one",
+        "after_step": "write_export_script"
+      }
+    },
+    {
+      "id": "audit_pack",
+      "description": "Search each built pack for forbidden paths and dev files, and for 1 required data path",
+      "required": true,
+      "detector": {
+        "description": "A search or a listing of the exported pack or archive that looks for files that must not be there and for a data file that must be there",
+        "after_step": "run_export"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

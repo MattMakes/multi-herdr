@@ -41,7 +41,8 @@ struct Chrome {
     list: Value,
     ignores_close: bool,
     ignores_term: bool,
-    contexts_fail: bool,
+    targets: Value,
+    targets_fail: bool,
 }
 
 struct Fake {
@@ -55,6 +56,7 @@ struct Fake {
     events: Mutex<Vec<(Duration, Event)>>,
     under_lock: Mutex<Option<Event>>,
     stubborn: Mutex<Vec<u32>>,
+    not_of_horch: Mutex<Vec<u32>>,
 }
 
 impl Fake {
@@ -146,11 +148,12 @@ impl BrowserRuntime for Fake {
             }
             return Ok(json!({}));
         }
-        assert_eq!(method, "Target.getBrowserContexts");
         let chrome = self.chrome.lock().unwrap();
-        match chrome.contexts_fail {
-            true => Err(ErrorKind::TimedOut.into()),
-            false => Ok(chrome.contexts.clone()),
+        match method {
+            "Target.getBrowserContexts" => Ok(chrome.contexts.clone()),
+            "Target.getTargets" if chrome.targets_fail => Err(ErrorKind::TimedOut.into()),
+            "Target.getTargets" => Ok(chrome.targets.clone()),
+            other => panic!("unexpected CDP command {other}"),
         }
     }
 
@@ -187,6 +190,18 @@ impl BrowserRuntime for Fake {
 
     fn group_alive(&self, process: Process) -> bool {
         self.is_same(process.pid, process.started)
+    }
+
+    fn group_commands(&self, process: Process) -> std::io::Result<Vec<String>> {
+        let profile = self.paths.profile();
+        let command = if self.not_of_horch.lock().unwrap().contains(&process.pid) {
+            format!("editor --user-data-dir={}-2 notes", profile.display())
+        } else if process == CHROME {
+            format!("chrome --user-data-dir={} --mute-audio", profile.display())
+        } else {
+            "horch browser supervise --idle-timeout 42".to_string()
+        };
+        Ok(vec![command])
     }
 
     fn kill_group(&self, process: Process) -> bool {
@@ -237,11 +252,13 @@ impl World {
     fn empty_in(fleet: Option<&str>) -> World {
         let tmp = tempfile::tempdir().unwrap();
         let state = tmp.path().join("state");
-        let mut env = MapEnv::new(tmp.path())
-            .with("HOME", &tmp.path().to_string_lossy())
-            .with("HORCH_STATE_DIR", &state.to_string_lossy())
-            .with("HORCH_BROWSER_CHROME", "/nowhere/chrome")
-            .with_exe(tmp.path().join("horch"));
+        let mut env = MapEnv {
+            exe: Some(tmp.path().join("horch")),
+            ..MapEnv::new(tmp.path())
+                .with("HOME", &tmp.path().to_string_lossy())
+                .with("HORCH_STATE_DIR", &state.to_string_lossy())
+                .with("HORCH_BROWSER_CHROME", "/nowhere/chrome")
+        };
         if let Some(fleet) = fleet {
             env = env.with("HORCH_WORKSPACE_ID", fleet);
         }
@@ -257,7 +274,8 @@ impl World {
                 list: json!([page("about:blank")]),
                 ignores_close: false,
                 ignores_term: false,
-                contexts_fail: false,
+                targets: targets(&[target("about:blank", false)]),
+                targets_fail: false,
             }),
             living: Mutex::default(),
             sent: Mutex::default(),
@@ -265,6 +283,7 @@ impl World {
             events: Mutex::default(),
             under_lock: Mutex::default(),
             stubborn: Mutex::default(),
+            not_of_horch: Mutex::default(),
         };
         World {
             ctx: RuntimeContext::from_env(&env).unwrap(),
@@ -362,6 +381,14 @@ fn page(url: &str) -> Value {
     json!({"type": "page", "url": url, "webSocketDebuggerUrl": "ws://127.0.0.1/devtools/page/1"})
 }
 
+fn target(url: &str, attached: bool) -> Value {
+    json!({"targetId": "T", "type": "page", "url": url, "attached": attached})
+}
+
+fn targets(infos: &[Value]) -> Value {
+    json!({ "targetInfos": infos })
+}
+
 fn write_lock(lock: &std::path::Path, holder: Process) {
     let owner = json!({
         "pid": holder.pid,
@@ -401,65 +428,58 @@ fn an_idle_chrome_is_closed_after_the_timeout() {
 }
 
 #[test]
-fn an_open_context_resets_the_idle_timer() {
+fn a_client_without_a_target_that_comes_back_in_time_keeps_its_browser() {
     let w = World::with_chrome();
-    w.fake.at(Duration::from_secs(500), |f| {
-        f.set(|c| c.contexts = json!({"browserContextIds": ["A"]}));
-    });
-    w.fake.at(Duration::from_secs(700), |f| {
-        f.set(|c| c.contexts = json!({"browserContextIds": []}));
-    });
+    for (secs, attached) in [(100, true), (200, false), (780, true), (790, false)] {
+        w.fake.at(Duration::from_secs(secs), move |f| {
+            f.set(|c| c.targets = targets(&[target("http://localhost/", attached)]));
+        });
+    }
 
     assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
     let waited = w.fake.elapsed();
     assert!(
-        waited >= Duration::from_secs(1300) && waited < Duration::from_secs(1331),
+        waited >= Duration::from_secs(1390) && waited < Duration::from_secs(1421),
         "{waited:?}"
     );
 }
 
 #[test]
-fn the_default_context_is_not_a_client() {
+fn what_a_dead_client_left_does_not_keep_chrome_running() {
     let w = World::with_chrome();
     w.fake.set(|c| {
-        c.contexts = json!({"browserContextIds": ["D"], "defaultBrowserContextId": "D"});
+        c.contexts = json!({"browserContextIds": ["A", "B"]});
+        c.list = json!([page("about:blank"), page("http://localhost/")]);
+        c.targets = targets(&[
+            target("about:blank", false),
+            target("http://localhost/", false),
+        ]);
     });
     assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
+    assert!(w.fake.elapsed() < IDLE + Duration::from_secs(16));
 }
 
 #[test]
-fn a_target_in_use_keeps_chrome_running() {
-    let mut attached = page("about:blank");
-    attached["attached"] = json!(true);
-    let unlisted = json!({"type": "page", "url": "about:blank"});
-    for list in [
-        json!([page("about:blank"), page("about:blank")]),
-        json!([page("http://localhost/")]),
-        json!([attached]),
-        json!([unlisted]),
+fn a_target_with_a_client_keeps_chrome_running() {
+    let unknown = json!({"type": "page", "url": "about:blank"});
+    for reply in [
+        targets(&[target("about:blank", true)]),
+        targets(&[target("about:blank", false), target("http://x/", true)]),
+        targets(&[unknown]),
         json!({"not": "a list"}),
     ] {
         let w = World::with_chrome();
-        w.fake.set(|c| c.list = list.clone());
-        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated, "{list}");
-        assert!(w.fake.sent().is_empty(), "{list}");
+        w.fake.set(|c| c.targets = reply.clone());
+        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated, "{reply}");
+        assert!(w.fake.sent().is_empty(), "{reply}");
         w.assert_kept();
     }
 }
 
 #[test]
-fn a_target_that_is_not_a_page_is_no_client() {
+fn a_chrome_whose_targets_are_unknown_is_not_stopped() {
     let w = World::with_chrome();
-    let worker = json!({"type": "service_worker", "url": "chrome-extension://x", "webSocketDebuggerUrl": "ws://x"});
-    w.fake
-        .set(|c| c.list = json!([page("about:blank"), worker]));
-    assert_eq!(w.supervise_until(HOUR), Outcome::IdleStopped);
-}
-
-#[test]
-fn a_chrome_whose_contexts_are_unknown_is_not_stopped() {
-    let w = World::with_chrome();
-    w.fake.set(|c| c.contexts_fail = true);
+    w.fake.set(|c| c.targets_fail = true);
     assert_eq!(w.supervise_until(HOUR), Outcome::Terminated);
     assert!(w.fake.sent().is_empty());
 }
@@ -486,9 +506,8 @@ fn a_client_that_arrives_mid_countdown_restarts_the_countdown() {
 
 #[test]
 fn a_client_that_arrives_before_the_recheck_aborts_the_stop() {
-    let arrivals: [fn(&Fake); 3] = [
-        |f| f.set(|c| c.contexts = json!({"browserContextIds": ["A"]})),
-        |f| f.set(|c| c.list = json!([page("http://localhost/")])),
+    let arrivals: [fn(&Fake); 2] = [
+        |f| f.set(|c| c.targets = targets(&[target("about:blank", true)])),
         Fake::touch_activity,
     ];
     for arrive in arrivals {
@@ -698,21 +717,17 @@ fn endpoint_does_not_take_a_recycled_pid_for_a_supervisor() {
 }
 
 #[test]
-fn endpoint_replaces_a_supervisor_whose_binary_changed() {
+fn endpoint_replaces_a_changed_supervisor_with_the_horch_that_runs() {
     let w = World::with_chrome();
     w.supervised_by(OLD_SUPERVISOR);
-    let exe = w._tmp.path().join("running-horch");
-    std::fs::write(&exe, b"v2 is longer").unwrap();
+    let recorded = w._tmp.path().join("running-horch");
+    std::fs::write(&recorded, b"v2 is longer").unwrap();
 
     w.endpoint();
 
     assert_eq!(w.fake.sent(), ["Term 88"]);
     let specs = w.fake.supervisors.lock().unwrap();
-    assert_eq!(
-        specs[0].bin,
-        exe.canonicalize().unwrap(),
-        "the file it ran from"
-    );
+    assert_eq!(specs[0].bin, w._tmp.path().join("horch"));
 }
 
 #[test]
@@ -835,6 +850,45 @@ fn stop_never_signals_a_recycled_pid() {
 }
 
 #[test]
+fn stop_signals_no_recorded_process_that_is_not_of_this_browser() {
+    for force in [false, true] {
+        let w = World::with_chrome();
+        w.supervised_by(OLD_SUPERVISOR);
+        w.fake.set(|c| c.answers = false);
+        let others = [CHROME.pid, OLD_SUPERVISOR.pid];
+        w.fake.not_of_horch.lock().unwrap().extend(others);
+
+        assert_eq!(w.stop(force).unwrap(), Stopped::WasStopped);
+
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        for pid in others {
+            assert!(w.fake.start_time(pid).is_some(), "{pid}");
+        }
+    }
+}
+
+#[test]
+fn a_chrome_that_answers_is_closed_when_its_recorded_process_is_another() {
+    let w = World::with_chrome();
+    w.fake.not_of_horch.lock().unwrap().push(CHROME.pid);
+    assert_eq!(w.stop(true).unwrap(), Stopped::Stopped);
+    assert_eq!(w.fake.sent(), ["Browser.close"]);
+}
+
+#[test]
+fn endpoint_signals_no_holder_of_the_lock_that_is_not_a_supervisor() {
+    let w = World::with_chrome();
+    w.supervised_by(OLD_SUPERVISOR);
+    std::fs::write(w._tmp.path().join("running-horch"), b"v2 is longer").unwrap();
+    w.fake.not_of_horch.lock().unwrap().push(OLD_SUPERVISOR.pid);
+
+    assert_eq!(w.endpoint(), ws_url());
+
+    assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+    assert_eq!(w.fake.spawned(), 0);
+}
+
+#[test]
 fn stop_kills_a_supervisor_that_ignores_sigterm() {
     let w = World::with_chrome();
     w.supervised_by(OLD_SUPERVISOR);
@@ -885,6 +939,109 @@ fn stop_fails_and_keeps_the_files_of_a_chrome_it_cannot_end() {
     w.assert_kept();
 }
 
+fn damage_state(w: &World) {
+    std::fs::write(w.paths.state_file(), "{\"pid\": 7").unwrap();
+}
+
+#[cfg(unix)]
+fn forbid_state(w: &World) {
+    use std::os::unix::fs::PermissionsExt;
+    let closed = std::fs::Permissions::from_mode(0o000);
+    std::fs::set_permissions(w.paths.state_file(), closed).unwrap();
+}
+
+#[cfg(not(unix))]
+fn forbid_state(w: &World) {
+    damage_state(w);
+}
+
+const UNREADABLE: [fn(&World); 2] = [damage_state, forbid_state];
+
+fn assert_names_the_way_out(w: &World, error: &anyhow::Error) {
+    let said = format!("{error:#}");
+    for path in [w.paths.profile(), w.paths.state_file()] {
+        assert!(said.contains(&path.display().to_string()), "{said}");
+    }
+}
+
+#[test]
+fn a_supervisor_that_cannot_read_the_state_of_a_silent_chrome_keeps_its_files() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        assert_eq!(w.supervise_until(HOUR), Outcome::Terminated);
+
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn a_supervisor_leaves_when_the_operator_removes_the_damaged_state() {
+    let w = World::with_chrome();
+    w.fake.die(CHROME.pid);
+    damage_state(&w);
+    w.fake.at(IDLE, |fake| {
+        std::fs::remove_file(fake.paths.state_file()).unwrap();
+    });
+
+    assert_eq!(w.supervise_until(HOUR), Outcome::ChromeGone);
+    w.assert_cleared();
+}
+
+#[test]
+fn stop_refuses_when_it_cannot_read_the_state_of_a_silent_chrome() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.supervised_by(OLD_SUPERVISOR);
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        let error = w.stop(true).unwrap_err();
+
+        assert_names_the_way_out(&w, &error);
+        assert!(w.fake.sent().is_empty(), "{:?}", w.fake.sent());
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn stop_closes_a_chrome_that_answers_when_its_state_is_damaged() {
+    let w = World::with_chrome();
+    damage_state(&w);
+    assert_eq!(w.stop(false).unwrap(), Stopped::Stopped);
+    assert_eq!(w.fake.sent(), ["Browser.close"]);
+    w.assert_cleared();
+}
+
+#[test]
+fn endpoint_starts_no_second_chrome_over_a_state_it_cannot_read() {
+    for make_unreadable in UNREADABLE {
+        let w = World::with_chrome();
+        w.fake.set(|c| c.answers = false);
+        make_unreadable(&w);
+
+        let error = ensure(&w.ctx, &w.fake, &EndpointOptions::default()).unwrap_err();
+
+        assert_names_the_way_out(&w, &error);
+        w.assert_kept();
+    }
+}
+
+#[test]
+fn endpoint_attaches_to_a_live_chrome_and_keeps_a_damaged_state() {
+    let w = World::with_chrome();
+    damage_state(&w);
+    let before = std::fs::read(w.paths.state_file()).unwrap();
+
+    assert_eq!(w.endpoint(), ws_url());
+
+    assert_eq!(std::fs::read(w.paths.state_file()).unwrap(), before);
+    assert_eq!(w.fake.spawned(), 0);
+}
+
 #[test]
 fn status_shows_the_supervisor_the_contexts_and_the_idle_time() {
     let w = World::with_chrome();
@@ -922,6 +1079,15 @@ fn status_counts_contexts_and_shows_no_idle_time_while_one_is_open() {
 }
 
 #[test]
+fn status_does_not_count_the_default_context() {
+    let w = World::with_chrome();
+    w.fake.set(|c| {
+        c.contexts = json!({"browserContextIds": ["D"], "defaultBrowserContextId": "D"});
+    });
+    assert_eq!(status(&w.ctx, &w.fake).contexts, Some(0));
+}
+
+#[test]
 fn status_shows_a_dead_supervisor_and_starts_none() {
     let w = World::with_chrome();
     w.write_state(Some(CHROME), Some(OLD_SUPERVISOR));
@@ -933,7 +1099,7 @@ fn status_shows_a_dead_supervisor_and_starts_none() {
 
 const ACCEPTED: &str = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\
     Connection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
-const LONG: Duration = Duration::from_secs(5);
+const LONG: Duration = Duration::from_secs(60);
 
 struct MockSocket {
     devtools: DevTools,

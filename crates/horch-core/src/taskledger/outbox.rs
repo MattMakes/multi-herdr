@@ -1,11 +1,11 @@
 use std::fs::{OpenOptions, TryLockError};
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, Transaction};
 use sha2::{Digest, Sha256};
 
 use super::model::OutboxEvent;
-use super::store::Store;
+use super::store::{begin_write, Store};
 use super::util;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub fn write_now(
     run_id: &str,
     decide: impl FnOnce(&Transaction) -> Result<Option<Wake>>,
 ) -> Result<Written> {
-    let tx = Transaction::new_unchecked(store.conn(), TransactionBehavior::Immediate)?;
+    let tx = begin_write(store.conn())?;
     let Some(wake) = decide(&tx)? else {
         return Ok(Written::Nothing);
     };

@@ -62,7 +62,7 @@ leaks and gaps that a person does not see by eye.
      answer comes, set the macOS preset `binary_format/architecture` to the host architecture
      (`arm64` or `x86_64`) and do not ship a universal build.
    - Use the platform name that your engine binary reports. Names change between versions.
-   Check: `godot --headless --export-release "<preset>" <out>` passes for each preset.
+   Check: `godot --headless --export-release '<preset>' <out>` passes for each preset.
 5. Add every non-JSON data file type to the include filter of every preset.
    The default export takes resources and scripts only. A plain text, CSV or credits file stays
    out with no error.

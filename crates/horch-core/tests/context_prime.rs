@@ -1,6 +1,7 @@
 use crate::warm;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use horch_core::compaction::window::{WindowDecision, WindowSource};
 use horch_core::execution::legacy::LedgerRecordV1;
@@ -123,6 +124,7 @@ fn prepare(w: &World, ctx: &RuntimeContext, t: &Teammate, decision: &WindowDecis
                 model: MODEL,
                 workdir: &w.workdir,
                 shell_env: &[],
+                hook_spec: None,
             },
         )
         .unwrap()
@@ -458,7 +460,7 @@ fn ctx_05_prime_launch_records_the_applied_window() {
     let mailbox = Mailbox::under(w.tmp.path().join("mail"), "ws");
     let workdir = w.workdir.to_string_lossy().into_owned();
     let session = SessionMode::Resume(SessionId::new("/s/old.jsonl").unwrap());
-    launch::run_flow(
+    let code = launch::run_flow(
         &ctx,
         launch::LaunchRequest {
             role: "prime-1",
@@ -476,9 +478,12 @@ fn ctx_05_prime_launch_records_the_applied_window() {
             fleet_window: roster.fleet_window(&t, MODEL),
             briefing_skill: None,
             group_worktrees: None,
+            base_hooks: None,
+            attended: true,
         },
     )
     .unwrap();
+    assert_eq!(code, ExitCode::SUCCESS);
     let recorded = store.get("rec-1").unwrap().compact_window.unwrap();
     assert_eq!(recorded.tokens, Some(200_000));
     assert!(recorded.applied, "{recorded:?}");
@@ -1029,6 +1034,7 @@ fn live_prime_tui_start_and_finish() {
                 model: MODEL,
                 workdir: &workdir,
                 shell_env: &[],
+                hook_spec: None,
             },
         )
         .unwrap();

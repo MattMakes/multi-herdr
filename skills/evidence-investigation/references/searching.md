@@ -15,6 +15,18 @@ of rounds.
 If the first results are mostly poor, repeat the search limited to sites with
 authority: regulators, standards bodies, universities or journals.
 
+## When a question has enough evidence
+
+Stop a question in 1 of these cases:
+
+- 2 independent origins agree, and a search for the opposite finds nothing.
+- 2 new wordings bring no new origin. Report the state that you have.
+
+Trace each source to its first data before you count it. For the papers that carry an
+answer, look 1 time through the works that they cite and the works that cite them:
+`openalex_references:` and `openalex_citations:` in `scholarly-search`. Log both as
+searches.
+
 ## Choose where to look
 
 - **Practical and academic sides together:** use web search as well as a paper
@@ -30,6 +42,12 @@ authority: regulators, standards bodies, universities or journals.
 | A preprint whose number you have | arXiv |
 | A DOI you have | Crossref |
 | A model or dataset page | Hugging Face |
+| Planned, running or unpublished clinical trials | A trial register, such as ClinicalTrials.gov |
+| Inventions, or who owns a method | A patent database of a patent office |
+| Required practice, or a protocol | The standards body, and official technical documents |
+
+A claim that rests on 1 database holds for that database only. Write "in PubMed",
+not "in the literature".
 
 Use public access only. Do not sign in with an account of the requester.
 

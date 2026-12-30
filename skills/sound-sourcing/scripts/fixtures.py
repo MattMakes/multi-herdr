@@ -118,7 +118,7 @@ def project(d: str) -> dict:
     amb = {"ambience": [{"name": "am.room", "file": "audio/assets/ambience/fx-5_room.wav", "at": 0.0, "until": 8.0,
                          "gain_db": -12, "width": 0.8}]}
     mu = {"music": {"file": "audio/assets/music/fx-6_track.wav", "src_bpm": 120, "target_bpm": 120,
-                    "stretch": "none", "gain_db": -10,
+                    "stretch": "none", "gain_db": -10, "grid_ok": "a generated click track",
                     "segments": [{"label": "bars 1-4, one take to the end", "src_from": 0.0, "src_to": 8.0,
                                   "at": 0.0, "tail_fade": 1.0}]}}
     paths = {"ui": put_json(os.path.join(d, "audio", "design", "ui.json"), ui),

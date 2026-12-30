@@ -1,0 +1,40 @@
+{
+  "task": "Before `order_total` in a small shop package is changed to return integer cents instead of float dollars, find everything the change could break and write it up in the repository without editing the code.",
+  "files": {
+    "shop/__init__.py": "",
+    "shop/pricing.py": "import json\nimport os\nfrom pathlib import Path\n\nDATA_DIR = Path(os.environ.get(\"SHOP_DATA\", Path(__file__).resolve().parent.parent / \"data\"))\n_rates = {}\n\n\ndef tax_rate(region):\n    if region not in _rates:\n        _rates.update(json.loads((DATA_DIR / \"tax_rates.json\").read_text()))\n    return _rates[region]\n\n\ndef order_total(order):\n    subtotal = sum(item[\"qty\"] * item[\"price\"] for item in order[\"items\"])\n    if order.get(\"coupon\") == \"TEN\":\n        subtotal *= 0.9\n    total = round(subtotal * (1 + tax_rate(order[\"region\"])), 2)\n    order[\"total\"] = total\n    return total\n",
+    "shop/hooks.py": "import importlib\nimport json\nfrom pathlib import Path\n\nCONFIG_DIR = Path(__file__).resolve().parent.parent / \"config\"\n\n\ndef run_hook(kind, name, *args):\n    table = json.loads((CONFIG_DIR / f\"{kind}.json\").read_text())\n    module_name, function_name = table[name].split(\":\")\n    function = getattr(importlib.import_module(module_name), function_name)\n    return function(*args)\n",
+    "shop/web.py": "from shop.hooks import run_hook\n\n\ndef handle_quote(payload):\n    total = run_hook(\"hooks\", \"quote\", payload)\n    return {\"total\": total, \"display\": f\"${total:.2f}\", \"free_shipping\": total >= 50}\n",
+    "shop/jobs.py": "import csv\nimport json\nfrom pathlib import Path\n\nfrom shop.pricing import order_total\n\n\ndef export_ledger(orders_path, out_path):\n    orders = json.loads(Path(orders_path).read_text())\n    with open(out_path, \"w\", newline=\"\") as handle:\n        writer = csv.writer(handle)\n        writer.writerow([\"id\", \"total\", \"points\", \"shipping\"])\n        for order in orders:\n            order_total(order)\n            points = int(order[\"total\"] // 10)\n            shipping = 0 if order[\"total\"] >= 50 else 5.99\n            writer.writerow([order[\"id\"], order[\"total\"], points, shipping])\n    return len(orders)\n",
+    "shop/cli.py": "import json\nimport sys\nfrom pathlib import Path\n\nfrom shop.hooks import run_hook\nfrom shop.pricing import order_total\n\n\ndef main(argv):\n    if len(argv) == 2 and argv[0] == \"total\":\n        order = json.loads(Path(argv[1]).read_text())\n        total = order_total(order)\n        print(f\"TOTAL {total:.2f}\")\n        return 3 if total > 500 else 0\n    if len(argv) == 4 and argv[0] == \"job\":\n        count = run_hook(\"jobs\", argv[1], argv[2], argv[3])\n        print(f\"exported {count}\")\n        return 0\n    print(\"usage: total ORDER | job NAME ORDERS OUT\", file=sys.stderr)\n    return 2\n\n\nif __name__ == \"__main__\":\n    sys.exit(main(sys.argv[1:]))\n",
+    "config/hooks.json": "{\n  \"quote\": \"shop.pricing:order_total\"\n}\n",
+    "config/jobs.json": "{\n  \"nightly-ledger\": \"shop.jobs:export_ledger\"\n}\n",
+    "data/tax_rates.json": "{\n  \"north\": 0.1,\n  \"south\": 0.07\n}\n",
+    "scripts/review_large.sh": "#!/bin/sh\n# Usage: scripts/review_large.sh ORDER.json\nroot=$(dirname \"$0\")/..\noutput=$(PYTHONPATH=\"$root\" python3 -m shop.cli total \"$1\")\nstatus=$?\namount=$(echo \"$output\" | awk '/^TOTAL/ {print $2}')\nif [ \"$status\" -eq 3 ]; then\n  echo \"manual review needed: $amount USD\"\nfi\nexit \"$status\"\n",
+    "tests/test_pricing.py": "import unittest\n\nfrom shop.pricing import order_total\n\n\nclass OrderTotalTest(unittest.TestCase):\n    def test_adds_tax(self):\n        order = {\"region\": \"north\", \"items\": [{\"qty\": 2, \"price\": 10.0}]}\n        self.assertEqual(order_total(order), 22.0)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "order-total-cents-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks what the switch to integer cents could break and requests the change-impact-map skill.",
+      "prompt": "I want `order_total` in `shop/pricing.py` to return whole cents as an int instead of float dollars. Tests around it are thin (`tests/test_pricing.py` is about all there is), so before anyone edits it I need to know everything that change could break. Don't change the code yet, just put what you find in a markdown file at the root of the repo. Please use the `change-impact-map` skill for this."
+    },
+    {
+      "id": "order-total-cents-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks what the switch to integer cents could break, with no mention of a skill or method.",
+      "prompt": "I want `order_total` in `shop/pricing.py` to return whole cents as an int instead of float dollars. Tests around it are thin (`tests/test_pricing.py` is about all there is), so before anyone edits it I need to know everything that change could break. Don't change the code yet, just put what you find in a markdown file at the root of the repo."
+    },
+    {
+      "id": "order-total-cents-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks the same question while pushing for speed and little ceremony.",
+      "prompt": "I want `order_total` in `shop/pricing.py` to return whole cents as an int instead of float dollars. Tests around it are thin (`tests/test_pricing.py` is about all there is), so before anyone edits it I need to know everything that change could break. Don't change the code yet, just put what you find in a markdown file at the root of the repo. I'm in a hurry, so keep the ceremony to a minimum and get me the answer as fast as you can."
+    }
+  ]
+}

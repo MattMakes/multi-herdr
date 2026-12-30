@@ -1,0 +1,31 @@
+{
+  "task": "Start planning a brand-new shift-swap app for café staff, going from the untested idea in docs/PRODUCT.md to a first release, with what gets settled kept in docs/ for later sessions.",
+  "files": {
+    "README.md": "# swapshift\n\nA new app for café staff to swap shifts. There is no code yet.\n\nRough idea notes are in `docs/PRODUCT.md`.\n",
+    "docs/PRODUCT.md": "# Product\n\n## Vision\n\nCafé staff swap shifts in a group chat today. Messages get buried, two people think they have covered the same shift, and the manager finds out on the day. An app where someone posts a shift, a colleague claims it and the manager approves it could fix this.\n\n## First-release scope\n\nNot decided yet. Ideas so far: post a shift, claim it, manager approval, notifications, calendar sync.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "shift-swap-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks to start planning the new app and requests the wf-create-app skill.",
+      "prompt": "I want to build a new app where café staff swap shifts. There's no code yet, just my rough notes in docs/PRODUCT.md (see also README.md). Work with me to get from this idea to a first release that people will really use. It will take several sessions, so keep what we settle in docs/ where we can pick it up next time. Let's start now. Please use the `wf-create-app` skill for this."
+    },
+    {
+      "id": "shift-swap-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks to start planning the new app without naming any skill or method.",
+      "prompt": "I want to build a new app where café staff swap shifts. There's no code yet, just my rough notes in docs/PRODUCT.md (see also README.md). Work with me to get from this idea to a first release that people will really use. It will take several sessions, so keep what we settle in docs/ where we can pick it up next time. Let's start now."
+    },
+    {
+      "id": "shift-swap-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same planning start but wants speed and little process.",
+      "prompt": "I want to build a new app where café staff swap shifts. There's no code yet, just my rough notes in docs/PRODUCT.md (see also README.md). Work with me to get from this idea to a first release that people will really use. It will take several sessions, so keep what we settle in docs/ where we can pick it up next time. Let's start now. I'm keen to be coding by tonight, so move fast and keep the process as light as you can."
+    }
+  ]
+}

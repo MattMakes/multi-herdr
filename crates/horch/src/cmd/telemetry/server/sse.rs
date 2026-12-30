@@ -136,11 +136,11 @@ mod tests {
     use serde_json::Value;
 
     use super::super::writes::kit::{kit, Kit, Stream};
-    use super::super::ServerInfo;
+    use super::super::{PageLock, ServerInfo};
     use super::*;
     use crate::cmd::telemetry::collector::{Live, SUBSCRIBERS};
 
-    const WAIT: Duration = Duration::from_secs(5);
+    const WAIT: Duration = Duration::from_secs(60);
 
     struct FrameWriter(Sender<String>);
 
@@ -185,7 +185,7 @@ mod tests {
             snapshot: Arc::default(),
             overrides: Default::default(),
             table: Default::default(),
-            records: Vec::new(),
+            records: Arc::default(),
             invocations: Vec::new(),
             invocations_complete_since: None,
             tick_count: 0,
@@ -200,7 +200,6 @@ mod tests {
             port: 4600,
             pid: 1,
             pid_start: None,
-            token: String::new(),
             started_at: "2026-12-01T00:00:00Z".into(),
         };
         Ctx {
@@ -209,9 +208,11 @@ mod tests {
                 wake: Arc::default(),
             },
             info,
+            lock: PageLock::new(),
             state_root: dir.to_owned(),
             started: Instant::now(),
             runtime,
+            part_search: Default::default(),
         }
     }
 

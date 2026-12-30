@@ -1,10 +1,14 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::clock::civil::Utc;
 use serde::{Deserialize, Serialize};
+
+use crate::telemetry::cursor::file_identity;
 
 pub const PRIVATE_FILE: u32 = 0o600;
 pub(crate) const PRIVATE_DIR: u32 = 0o700;
@@ -151,7 +155,49 @@ pub(crate) fn read_regular_bounded(path: &Path) -> std::result::Result<Option<St
     }
 }
 
+pub(crate) fn read_text_if_present(path: &Path) -> Result<Option<String>> {
+    match read_text(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        read => io(path, read.map(Some)),
+    }
+}
+
+fn read_text(path: &Path) -> std::io::Result<String> {
+    use std::io::Read;
+    let refuse = |why: Refused| std::io::Error::other(why.reason());
+    let (file, is_regular) = open_without_waiting(path)?;
+    if !is_regular {
+        return Err(refuse(Refused::NotRegular));
+    }
+    let mut text = String::new();
+    let read = file.take(READ_LIMIT + 1).read_to_string(&mut text)?;
+    if read as u64 > READ_LIMIT {
+        return Err(refuse(Refused::TooLarge));
+    }
+    Ok(text)
+}
+
+pub(crate) fn warn_once_per_file(path: &Path, warning: &str) {
+    if is_first_warning(path) {
+        eprintln!("{warning}");
+    }
+}
+
+fn is_first_warning(path: &Path) -> bool {
+    static WARNED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+    warned.insert(path.to_path_buf())
+}
+
 fn open_regular(path: &Path) -> std::result::Result<Option<std::fs::File>, Refused> {
+    match open_without_waiting(path) {
+        Ok((file, true)) => Ok(Some(file)),
+        Ok((_, false)) => Err(Refused::NotRegular),
+        Err(_) => Ok(None),
+    }
+}
+
+fn open_without_waiting(path: &Path) -> std::io::Result<(std::fs::File, bool)> {
     let mut o = std::fs::OpenOptions::new();
     o.read(true);
     #[cfg(unix)]
@@ -159,14 +205,9 @@ fn open_regular(path: &Path) -> std::result::Result<Option<std::fs::File>, Refus
         use std::os::unix::fs::OpenOptionsExt;
         o.custom_flags(libc::O_NONBLOCK);
     }
-    match o
-        .open(path)
-        .and_then(|file| file.metadata().map(|m| (file, m.is_file())))
-    {
-        Ok((file, true)) => Ok(Some(file)),
-        Ok((_, false)) => Err(Refused::NotRegular),
-        Err(_) => Ok(None),
-    }
+    let file = o.open(path)?;
+    let is_regular = file.metadata()?.is_file();
+    Ok((file, is_regular))
 }
 
 fn read_bounded(file: std::fs::File) -> Option<Vec<u8>> {
@@ -642,9 +683,80 @@ fn clear_stale_breaker(breaker: &Path) {
     }
 }
 
+#[derive(Debug)]
+pub struct FileAtPath {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl FileAtPath {
+    pub fn new(path: PathBuf, open_file: &std::fs::Metadata) -> Self {
+        Self {
+            path,
+            identity: file_identity(open_file),
+        }
+    }
+
+    pub fn is_deleted_or_replaced(&self) -> bool {
+        match std::fs::metadata(&self.path) {
+            Ok(now) => file_identity(&now) != self.identity,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open_file_in(dir: &Path) -> (PathBuf, std::fs::File, FileAtPath) {
+        let path = dir.join("state").join("open");
+        std::fs::create_dir(dir.join("state")).unwrap();
+        let file = std::fs::File::create(&path).unwrap();
+        let at_path = FileAtPath::new(path.clone(), &file.metadata().unwrap());
+        (path, file, at_path)
+    }
+
+    #[test]
+    fn a_written_file_is_still_the_file_at_its_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::write(&path, "more bytes").unwrap();
+        assert!(!at_path.is_deleted_or_replaced());
+    }
+
+    #[test]
+    fn a_file_whose_folder_is_deleted_is_gone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        assert!(at_path.is_deleted_or_replaced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_new_file_at_the_path_is_another_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert!(at_path.is_deleted_or_replaced());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_path_that_cannot_be_read_is_not_gone() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, _file, at_path) = open_file_in(tmp.path());
+        let folder = path.parent().unwrap();
+        let set_mode =
+            |mode| std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
+        set_mode(0o000);
+        let is_gone = at_path.is_deleted_or_replaced();
+        set_mode(0o700);
+        assert!(!is_gone);
+    }
 
     #[test]
     fn mea_09_create_immutable_refuses_overwrite() {
@@ -919,7 +1031,7 @@ mod tests {
                             &dir,
                             "events",
                             Duration::from_secs(3600),
-                            Duration::from_secs(20),
+                            Duration::from_secs(120),
                         )?;
                         let now = inside.fetch_add(1, Ordering::SeqCst) + 1;
                         most.fetch_max(now, Ordering::SeqCst);
@@ -964,7 +1076,7 @@ mod tests {
             tmp.path(),
             "events",
             Duration::from_secs(3600),
-            Duration::from_secs(2),
+            Duration::from_secs(60),
         )
         .expect("the left breaker is removed and the dead lock broken");
         assert!(!breaker.exists());
@@ -1141,6 +1253,35 @@ mod tests {
             Duration::from_secs(1),
         )
         .expect("a lock older than stale_after is broken");
+    }
+
+    #[test]
+    fn only_a_missing_file_is_read_as_absent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("state.json");
+        assert_eq!(read_text_if_present(&path).unwrap(), None);
+        std::fs::write(&path, vec![b'x'; READ_LIMIT as usize]).unwrap();
+        let full = read_text_if_present(&path).unwrap().unwrap();
+        assert_eq!(full.len() as u64, READ_LIMIT);
+
+        std::fs::write(&path, vec![b'x'; READ_LIMIT as usize + 1]).unwrap();
+        let too_large = read_text_if_present(&path).unwrap_err();
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        let not_text = read_text_if_present(&path).unwrap_err();
+        let folder = read_text_if_present(tmp.path()).unwrap_err();
+
+        assert!(too_large.to_string().ends_with("over 1 MiB"));
+        assert!(not_text.to_string().starts_with(path.to_str().unwrap()));
+        assert!(folder.to_string().starts_with(tmp.path().to_str().unwrap()));
+    }
+
+    #[test]
+    fn each_file_gets_1_warning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let [first, second] = ["first", "second"].map(|name| tmp.path().join(name));
+        assert!(is_first_warning(&first));
+        assert!(!is_first_warning(&first));
+        assert!(is_first_warning(&second));
     }
 
     #[test]

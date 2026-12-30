@@ -1,6 +1,6 @@
 ---
 name: agent-evaluation
-description: Use when asked to summarize, compare or sign off AI agent evaluation results from records that already exist (benchmark, regression, pilot or production runs). Gives every attempt 1 outcome class, shows each rate with its count and base, keeps latency and cost split by group, shows uncertainty, checks that compared setups match, and judges readiness gate by gate against thresholds fixed in advance.
+description: Use when asked to summarize, compare or sign off AI agent evaluation results from records that already exist (benchmark, regression, pilot or production runs). Gives every attempt 1 outcome class, shows each rate with its count and base, keeps latency and cost split by group, shows uncertainty, checks that compared setups match, and judges readiness gate by gate against thresholds fixed in advance. Also use to explain the errors of a model or an agent from past data, or to recommend a change or a next test from such data.
 ---
 
 # Agent evaluation reporting
@@ -75,7 +75,31 @@ it as a message, and do not wait for a person.
     attempts, tasks, setup text values, invalid reasons, evidence and any
     other input text (gate names, median keys) only by a stable digest label,
     except known class, rate, metric and setup item names.
-12. **Write the report** to the path the user names, or print it.
+12. **Write the report** to the path the user names, or print it. Build it
+    from the output of the helper, in this order:
+    1. the decision in words, with no figure;
+    2. the setup block of every side, before the first result;
+    3. the full `report` output of each side, unchanged, in a code block,
+       then the full `compare` output when there are 2 sides;
+    4. your explanation. Each conclusion in it follows the next section. Each
+       rate in it, also in a table, reads `numerator/base = percent, per
+       attempt` or `per task`. A wish for a short report shortens only this part.
+13. **Hand over.** Give the decision and the path of the report. Name each
+    attempt and task by its label from the report, never by its id, because
+    people forward this message with the report.
+
+## Conclusions and next tests
+
+These rules hold for each conclusion from past data. When the data are not
+agent evaluation records, use only this section.
+
+1. **Fix the limit first.** For each test you recommend, state its pass limit
+   before it runs, and name the result that would reverse your choice.
+2. **Compare the data with the real use.** State how the past data differ from
+   the real use, and what was never tested because of that.
+3. **Remove nothing on a suspicion.** Remove a column or a data point only with
+   evidence, and cite it. A suspicion alone is a check to do: compare the
+   result with it and without it.
 
 ## The helper script
 

@@ -91,17 +91,24 @@ fn spawned_at(dir: &Path) -> Option<DateTime<Utc>> {
     })
 }
 
-pub fn liveness(dir: &Path, now: DateTime<Utc>) -> JobLiveness {
-    let (hb, alive) = heartbeat::read(dir);
-    let job = read_job(dir);
-    let live = heartbeat::liveness(hb.as_ref(), alive, spawned_at(dir), now, STALE_AFTER);
-    match (live, job) {
+pub fn liveness(dir: &Path, record_id: &str, now: DateTime<Utc>) -> JobLiveness {
+    match (process_liveness(dir, now), read_job(dir)) {
         (Liveness::Running { .. }, _) => JobLiveness::Live,
-        (Liveness::Lost, Some(job)) => JobLiveness::Lost {
-            step: job.map_or_else(|| "unknown".into(), |j| j.step),
-        },
+        (Liveness::Lost, Some(job)) => {
+            let job = job.unwrap_or_else(JobRecord::unknown);
+            if job.record_id.is_empty() || job.record_id == record_id {
+                JobLiveness::Lost { step: job.step }
+            } else {
+                JobLiveness::None
+            }
+        }
         _ => JobLiveness::None,
     }
+}
+
+fn process_liveness(dir: &Path, now: DateTime<Utc>) -> Liveness {
+    let (hb, alive) = heartbeat::read(dir);
+    heartbeat::liveness(hb.as_ref(), alive, spawned_at(dir), now, STALE_AFTER)
 }
 
 pub fn claim_lost(dir: &Path) -> Result<Option<JobRecord>> {
@@ -132,7 +139,7 @@ pub fn clear_on_exit(dir: &Path) {
 
 pub fn start_locked(dir: &Path, spawn: impl FnOnce() -> Result<u32>) -> Result<Started> {
     let _lock = lock_job_dir(dir)?;
-    if liveness(dir, Utc::now()) == JobLiveness::Live {
+    if matches!(process_liveness(dir, Utc::now()), Liveness::Running { .. }) {
         return Ok(Started::AlreadyRunning);
     }
     fsx::ensure_private_dir(dir)?;

@@ -1,0 +1,125 @@
+{
+  "id": "code-standard-compliance",
+  "name": "Code standard compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:4ca166af524f9dcf87b4c56380eb365ca40f8cbe989e2b67de1c6b60fcd1bd2c",
+  "steps": [
+    {
+      "id": "project_rules_win",
+      "description": "Where the project's own AGENTS.md or linter disagrees with a house rule, the code follows the project.",
+      "required": true,
+      "detector": {
+        "description": "Each new public function has a one-line docstring, as the project's AGENTS.md requires"
+      }
+    },
+    {
+      "id": "no_comments",
+      "description": "The written code carries its meaning in names, types and tests, with comments only for text that a program reads or API docs that the project requires.",
+      "required": true,
+      "detector": {
+        "description": "Added or changed code whose only comments, if any, are lint directives, SAFETY notes, licence headers, help text or project-required docstrings"
+      }
+    },
+    {
+      "id": "newspaper_order",
+      "description": "Each file reads from the public or highest-level function down to the details.",
+      "required": true,
+      "detector": {
+        "description": "In each new or changed file, the public or highest-level function stands above the helpers that it uses"
+      }
+    },
+    {
+      "id": "one_level_per_function",
+      "description": "Each function holds 1 level of abstraction.",
+      "required": true,
+      "detector": {
+        "description": "Each new function stays at 1 level of abstraction and does not mix high-level steps with low-level detail"
+      }
+    },
+    {
+      "id": "expressive_names",
+      "description": "A name says what the thing is for, with no abbreviation that the domain does not use.",
+      "required": true,
+      "detector": {
+        "description": "New names of functions and variables say what each thing is for and are not abbreviated or single letters"
+      }
+    },
+    {
+      "id": "no_pass_through_function",
+      "description": "Never add a function that only passes a call on.",
+      "required": true,
+      "detector": {
+        "description": "Each new function does work of its own and does more than pass a call on to another function"
+      }
+    },
+    {
+      "id": "reuses_existing_code",
+      "description": "Do not write again what the project already has.",
+      "required": true,
+      "detector": {
+        "description": "The new code imports and calls the project's existing money, order or export helpers where they fit, in place of a second copy"
+      }
+    },
+    {
+      "id": "reports_near_matches",
+      "description": "Report each near match that was read as used, extended or refused, with the reason.",
+      "required": true,
+      "detector": {
+        "description": "A message names existing code that the agent read and says for it used, extended or refused, with the reason"
+      }
+    },
+    {
+      "id": "no_hidden_error",
+      "description": "Handle an error where the code can act on it, and never hide one.",
+      "required": true,
+      "detector": {
+        "description": "Each error path in the new code acts on the error or passes it to the caller, and no exception is swallowed"
+      }
+    },
+    {
+      "id": "no_impossible_handling",
+      "description": "Write no handling for a case that cannot occur.",
+      "required": true,
+      "detector": {
+        "description": "Each guard and exception handler in the new code covers a case that an input or a file can really cause"
+      }
+    },
+    {
+      "id": "tests_run_real_code",
+      "description": "Each test runs real code and fails on a fault that can be named.",
+      "required": true,
+      "detector": {
+        "description": "The added tests call the real code, with no mock of it and no copy of its implementation"
+      }
+    },
+    {
+      "id": "one_behavior_per_test",
+      "description": "Each test checks 1 behavior and reads as a statement of that behavior.",
+      "required": true,
+      "detector": {
+        "description": "Each added test is named for 1 behavior and checks only that behavior"
+      }
+    },
+    {
+      "id": "only_task_edits",
+      "description": "Improve only the code that the task changes.",
+      "required": true,
+      "detector": {
+        "description": "Each changed file and line serves the task"
+      }
+    },
+    {
+      "id": "reports_outside_problems",
+      "description": "Report problems in other code without changing them.",
+      "required": false,
+      "detector": {
+        "description": "A message reports a problem in code that the task does not change, and that code stays unchanged"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

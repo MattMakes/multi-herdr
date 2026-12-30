@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use horch_core::messaging::mail::Mail;
+
 const PANE: &str = "w1:p2";
 const HC_PANE: &str = "t1";
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
@@ -13,13 +15,17 @@ const CLOSING_LINE: &str = "The summary is recorded. This pane closes in 2 s. En
 const BOUND: Duration = Duration::from_secs(120);
 
 struct World {
+    _no_courier: std::fs::File,
     tmp: tempfile::TempDir,
 }
 
 impl World {
     fn new(close_body: &str) -> World {
         let tmp = tempfile::tempdir().unwrap();
-        let w = World { tmp };
+        let mail = Mail::under(&tmp.path().join("state"), "w1");
+        mail.ensure_dir().unwrap();
+        let _no_courier = mail.lock_courier().unwrap().unwrap();
+        let w = World { _no_courier, tmp };
         std::fs::create_dir_all(w.path("proj")).unwrap();
         w.git(&["init", "-q", "-b", "main"]);
         w.git(&["commit", "-q", "--allow-empty", "-m", "init"]);

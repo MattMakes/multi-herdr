@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createApi, postHeaders, readToken } from '../review-ui/api.js';
+import { setImmediate as nextTick } from 'node:timers/promises';
+import { createApi, postHeaders } from '../review-ui/api.js';
 import { blocks, resolveRef, sectionOf, splitLines } from '../review-ui/doc.js';
 import { esc, inline, prose } from '../review-ui/escape.js';
 import { barHtml, documentHtml, fullHtml, mainHtml, navHtml, qaHtml, sendHtml, stepHtml } from '../review-ui/render.js';
@@ -395,8 +396,8 @@ const noteFields = ({ step, kind, start, end, text, go }) => ({ step, kind, star
 test('a line range note keeps its range, kind and step tag', () => {
   const { model, draft } = withLineNotes();
   assert.deepEqual(collect(model, draft).notes.map(noteFields), [
-    { step: 'Document text', kind: 'change', start: 5, end: 6, text: 'Shorter.', go: 0 },
-    { step: 'Document text', kind: 'question', start: 12, end: 12, text: 'Why?', go: 1 }
+    { step: 'Document text', kind: 'change', start: 5, end: 6, text: 'Shorter.', go: 'L5' },
+    { step: 'Document text', kind: 'question', start: 12, end: 12, text: 'Why?', go: 'L12' }
   ]);
 });
 
@@ -519,34 +520,28 @@ test('a fresh answer on the thread poll names its step', () => {
   assert.equal(pollUpdate(model, { thread: model.thread, blob: 'b1' }, 100, false).changed, false);
 });
 
-const metaTag = content => ({ getAttribute: name => (name === 'content' ? content : null) });
-
-const pageWithToken = content => ({ querySelector: selector => (selector === 'meta[name="horch-token"]' ? metaTag(content) : null) });
-
-const pageWithoutToken = () => ({ querySelector: () => null });
-
-test('the token comes from the horch-token meta tag', () => {
-  assert.equal(readToken(pageWithToken('abc')), 'abc');
-});
-
-test('a page without the token meta tag gives an empty token', () => {
-  assert.equal(readToken(pageWithoutToken()), '');
-});
-
 const jsonResponse = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 
 const recordingFetcher = (calls, reply) => async (path, init) => calls.push({ path, init }) && jsonResponse(reply);
 
-const refusingFetcher = async () => jsonResponse({}, 403);
+const refusingFetcher = status => async path => (path === '/api/unlock' ? jsonResponse({ token: 'tok' }) : jsonResponse({}, status));
 
-function recorder(reply = { ok: true }) {
+async function openedApi(fetcher) {
+  const api = createApi(fetcher);
+  await api.unlock('k1');
+  return api;
+}
+
+function recorder(reply = { ok: true, token: 'tok' }) {
   const calls = [];
   return { calls, fetcher: recordingFetcher(calls, reply) };
 }
 
 test('every POST sends the review header and the token', async () => {
   const { calls, fetcher } = recorder();
-  const api = createApi(fetcher, 'tok');
+  const api = await openedApi(fetcher);
+  const [unlocked] = calls.splice(0);
+  assert.deepEqual([unlocked.path, unlocked.init.body, unlocked.init.headers['X-Horch-Review']], ['/api/unlock', '{"key":"k1"}', '1']);
   await api.draft({ at: 1 });
   await api.ask('park', 'Why?');
   await api.submit({ verdict: 'stop' });
@@ -560,15 +555,27 @@ test('every POST sends the review header and the token', async () => {
 
 test('GET requests carry no token', async () => {
   const { calls, fetcher } = recorder();
-  const api = createApi(fetcher, 'tok');
+  const api = await openedApi(fetcher);
+  calls.splice(0);
   await api.state();
   await api.thread();
   assert.deepEqual(calls.map(c => [c.path, c.init.method, c.init.headers['X-Horch-Token']]), [['/api/state', undefined, undefined], ['/api/thread', undefined, undefined]]);
 });
 
 test('a refused request rejects with its status', async () => {
-  const api = createApi(refusingFetcher, 'tok');
-  await assert.rejects(api.submit({}), /HTTP 403/);
+  const api = await openedApi(refusingFetcher(409));
+  await assert.rejects(api.submit({}), /HTTP 409/);
+});
+
+test('a POST that the server forbids says that the page only reads', async () => {
+  const api = await openedApi(refusingFetcher(403));
+  await assert.rejects(api.submit({}), { readOnly: true });
+});
+
+test('a page with no token sends no POST', async () => {
+  const { calls, fetcher } = recorder();
+  await assert.rejects(createApi(fetcher).draft({}), { readOnly: true });
+  assert.deepEqual(calls, []);
 });
 
 test('post headers name the review header and the token', () => {
@@ -733,4 +740,481 @@ test('the full document bar counts line comments', () => {
   assert.match(barHtml(model, draft), /0 line comments/);
   addLineNote(draft, 5, 6);
   assert.match(barHtml(model, draft), /1 line comment</);
+});
+
+const PAGE_STATE = {
+  document: ['# Plan', '', '## One', '', 'Text one.', '', '## Two', '', 'Text two.', '', '## Tail', '', 'Outside.'].join('\n'),
+  blob: 'b1', target: 'spec', slug: 'demo', round: 1, draft: null, thread: [], sent: null,
+  walkthrough: { title: 'T', steps: [{ id: 's1', title: 'One', body: 'x', spec_refs: ['One'] }, { id: 's2', title: 'Two', body: 'y', spec_refs: ['Two'] }] }
+};
+const OUTSIDE_LINE = 13;
+const STEP_ONE_LINE = 5;
+const SEND_STEP = 2;
+
+const ASK_BOX = /<textarea id="aq" data-ask="([^"]*)"[^>]*>([^<]*)<\/textarea>/;
+const askBoxIn = html => {
+  const [, step, text] = html.match(ASK_BOX) ?? [];
+  return step ? { id: 'aq', dataset: { ask: step }, value: text } : null;
+};
+
+const nothing = () => undefined;
+
+const isAgain = child => child.dataset.again !== undefined;
+
+class PageNode {
+  textContent = '';
+  className = '';
+  innerHTML = '';
+  dataset = {};
+  buttons = [];
+  setAttribute = nothing;
+  getAttribute = nothing;
+  focus = nothing;
+  scrollIntoView = nothing;
+  replaceChildren(child) {
+    this.textContent = child?.textContent ?? '';
+    this.child = child;
+    this.buttons = [];
+  }
+  append(...children) {
+    this.buttons = children.filter(isAgain);
+  }
+}
+
+const FULL_PART = /<(h[3-6]) id="(L\d+)">([^<]*)<\/h[3-6]>|<div class="blk" id="(L\d+)"><p>([^<]*)<\/p>/g;
+
+const partFields = ([, tag, headingId, headingText, blockId, blockText]) => tag
+  ? { tag, id: headingId, textContent: headingText }
+  : { tag: 'blk', id: blockId, textContent: blockText };
+
+function scrollToPart(seen, part) {
+  seen.scrolled = part.hidden ? seen.scrolled : part.id;
+}
+
+function fullPart(seen, match) {
+  const part = { ...partFields(match), hidden: false };
+  return Object.assign(part, { scrollIntoView: scrollToPart.bind(null, seen, part) });
+}
+
+const fullPartsIn = (seen, html) => [...html.matchAll(FULL_PART)].map(fullPart.bind(null, seen));
+const tagOf = selector => selector.replace(/^#full \.?/, '');
+const tagsOf = selector => selector.split(', ').map(tagOf);
+const hasTag = tags => part => tags.includes(part.tag);
+const hasIdSelector = selector => part => `#${part.id}` === selector;
+const isShownPart = part => !part.hidden;
+const textOf = part => part.textContent;
+
+class MainNode {
+  className = '';
+  askBox = null;
+  fullParts = [];
+  #html = '';
+  constructor(seen) {
+    this.seen = seen;
+  }
+  get innerHTML() {
+    return this.#html;
+  }
+  set innerHTML(next) {
+    this.#html = next;
+    this.askBox = askBoxIn(next);
+    this.fullParts = fullPartsIn(this.seen, next);
+  }
+  focus() {
+    this.seen.moves += 1;
+  }
+}
+
+class NoteBox {
+  constructor(seen, selector) {
+    this.seen = seen;
+    this.selector = selector;
+  }
+  focus() {
+    this.seen.focused = this.selector;
+  }
+  scrollIntoView(options) {
+    this.seen.scrolled = [this.selector, options?.block];
+  }
+}
+
+class PageDocument {
+  activeElement = null;
+  body = {};
+  title = '';
+  nodes = new Map();
+  constructor(seen) {
+    this.seen = seen;
+    this.main = new MainNode(seen);
+    this.nodes.set('#main', this.main);
+  }
+  querySelector(selector) {
+    const found = selector.startsWith('#L') ? this.partById(selector) : this.pageElement(selector);
+    return selector === '#aq' ? this.main.askBox : found;
+  }
+  pageElement(selector) {
+    return selector.startsWith('[data-lt=') ? this.noteBox(selector) : this.node(selector);
+  }
+  partById(selector) {
+    return this.main.fullParts.find(hasIdSelector(selector)) ?? null;
+  }
+  node(selector) {
+    return this.nodes.get(selector) ?? this.nodes.set(selector, new PageNode()).get(selector);
+  }
+  noteBox(selector) {
+    return this.main.innerHTML.includes(selector.slice(1, -1)) ? new NoteBox(this.seen, selector) : null;
+  }
+  querySelectorAll(selector) {
+    return this.main.fullParts.filter(hasTag(tagsOf(selector)));
+  }
+  createElement() {
+    return new PageNode();
+  }
+}
+
+const okResponse = body => ({ ok: true, json: () => Promise.resolve(body) });
+const READS = { '/api/unlock': { token: 'tok' }, '/api/state': PAGE_STATE, '/api/thread': { thread: [], blob: 'b1' }, '/api/draft': { ok: true } };
+
+const isDraftPost = ([path]) => path === '/api/draft';
+const isCallTo = path => ([called]) => called === path;
+const isSubmitPost = ([path]) => path === '/api/submit';
+const sentBody = ([, body]) => JSON.parse(body);
+const closestTo = element => ({ closest: () => element });
+
+class PageServer {
+  held = new Map();
+  calls = [];
+  get drafts() {
+    return this.calls.filter(isDraftPost).map(sentBody);
+  }
+  fetch(path, init) {
+    this.calls.push([path, init.body]);
+    return path in READS ? Promise.resolve(okResponse(READS[path])) : this.hold(path);
+  }
+  hold(path) {
+    const reply = Promise.withResolvers();
+    this.held.set(path, reply.resolve);
+    return reply.promise;
+  }
+  answer(path, body) {
+    this.held.get(path)(okResponse(body));
+  }
+  refuse(path, status) {
+    this.held.get(path)({ ok: false, status });
+  }
+}
+
+class PageDriver {
+  constructor({ seen, handlers, server, document }) {
+    this.seen = seen;
+    this.handlers = handlers;
+    this.server = server;
+    this.document = document;
+    this.main = document.main;
+  }
+  get drafts() {
+    return this.server.drafts;
+  }
+  emit(type, target) {
+    this.handlers.get(type)({ target });
+  }
+  click(dataset, id = '') {
+    this.emit('click', closestTo({ id, dataset }));
+  }
+  type(dataset, value, box = { dataset }) {
+    this.emit('input', Object.assign(box, { value }));
+  }
+  askBox() {
+    return this.document.querySelector('#aq');
+  }
+  goStep(index) {
+    this.click({ go: String(index) });
+  }
+  find(query) {
+    this.emit('input', { id: 'find', value: query, dataset: {} });
+  }
+  shownText() {
+    return this.main.fullParts.filter(isShownPart).map(textOf);
+  }
+  typeQuestion(text) {
+    this.type(this.askBox().dataset, text, this.askBox());
+  }
+  typeComment(step, text) {
+    this.type({ comment: step }, text);
+  }
+  chooseVerdict(value) {
+    this.emit('change', { dataset: { verdict: value }, value });
+  }
+  toast() {
+    return this.document.querySelector('#live').textContent;
+  }
+  toastButtons() {
+    return (this.document.querySelector('#live').child?.buttons ?? []).map(textOf);
+  }
+  callsTo(path) {
+    return this.server.calls.filter(isCallTo(path)).length;
+  }
+  async reply(path, body) {
+    this.server.answer(path, body);
+    await nextTick();
+  }
+  async refuse(path, status) {
+    this.server.refuse(path, status);
+    await nextTick();
+  }
+}
+
+const removeGlobal = name => delete globalThis[name];
+const removeGlobals = names => names.forEach(removeGlobal);
+
+function installGlobals(t, globals) {
+  Object.assign(globalThis, globals);
+  t.after(removeGlobals.bind(undefined, Object.keys(globals)));
+}
+
+const memoryStorage = stored => ({ getItem: key => stored.get(key) ?? null, setItem: stored.set.bind(stored) });
+
+function clearHash(location, data, title, url) {
+  Object.assign(location, { hash: '', shown: url });
+}
+
+const pageHistory = location => ({ replaceState: clearHash.bind(undefined, location) });
+
+const browserGlobals = ({ seen, handlers, server, document, location }) => ({
+  document, location, history: pageHistory(location), fetch: server.fetch.bind(server), scrollY: 0, scrollTo: nothing, setInterval: nothing, CSS: { escape: String },
+  localStorage: memoryStorage(seen.stored), addEventListener: handlers.set.bind(handlers)
+});
+
+let pageCount = 0;
+
+async function openPage(t, hash = '#key=k1') {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const seen = { moves: 0, focused: '', stored: new Map() };
+  const page = { seen, handlers: new Map(), server: new PageServer(), document: new PageDocument(seen), location: { hash, pathname: '/', search: '' } };
+  installGlobals(t, browserGlobals(page));
+  pageCount += 1;
+  await import(`../review-ui/app.js?page=${pageCount}`);
+  await nextTick();
+  return new PageDriver(page);
+}
+
+async function askOnStepOne(t, question) {
+  const page = await openPage(t);
+  page.typeQuestion(question);
+  page.click({}, 'ask');
+  return page;
+}
+
+const answerQuestion = page => page.reply('/api/ask', { ok: true });
+
+test('a late answer to Send question keeps the text in the question box of another step', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(1);
+  page.typeQuestion('typing in step two');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, 'typing in step two');
+});
+
+test('the sent question leaves the box of its step when it is unchanged', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(1);
+  await answerQuestion(page);
+  page.goStep(0);
+  assert.equal(page.askBox().value, '');
+});
+
+test('the sent question leaves the box that is still on the screen', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, '');
+});
+
+test('text added to the question while it was sent stays in the box and in the draft', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.typeQuestion('Why one? And why not two?');
+  await answerQuestion(page);
+  assert.equal(page.askBox().value, 'Why one? And why not two?');
+  page.goStep(1);
+  page.goStep(0);
+  assert.equal(page.askBox().value, 'Why one? And why not two?');
+});
+
+test('an answer that arrives on Check and send reports the question as sent', async t => {
+  const page = await askOnStepOne(t, 'Why one?');
+  page.goStep(SEND_STEP);
+  await answerQuestion(page);
+  assert.equal(page.toast(), 'Question sent.');
+});
+
+async function sendReview(t) {
+  const page = await openPage(t);
+  page.chooseVerdict('revise');
+  page.goStep(SEND_STEP);
+  page.click({}, 'submit');
+  return page;
+}
+
+const answerSubmit = page => page.reply('/api/submit', { ok: true, round: 1, result: 'annotated', path: 'p' });
+const storedDraft = page => JSON.parse(page.seen.stored.get('horch-review:demo:spec:b1'));
+
+test('a late answer to Send review does not move the person who went back to a step', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  const moves = page.seen.moves;
+  await answerSubmit(page);
+  assert.equal(page.seen.moves, moves);
+});
+
+test('a 2nd click on send before the reply sends the review 1 time', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.goStep(SEND_STEP);
+  page.click({}, 'submit');
+  assert.equal(page.server.calls.filter(isSubmitPost).length, 1);
+});
+
+test('a comment typed while the review was sent stays saved and counts as not sent', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.typeComment('s1', 'one more thing');
+  await answerSubmit(page);
+  assert.equal(storedDraft(page).comment.s1, 'one more thing');
+  page.goStep(SEND_STEP);
+  assert.match(page.main.innerHTML, />Send as round 2</);
+});
+
+test('a comment typed while the review was sent goes to the server after the reply, on the new round', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  page.typeComment('s1', 'one more thing');
+  t.mock.timers.tick(1000);
+  const whileSending = page.drafts.filter(draft => draft.comment.s1).length;
+  await answerSubmit(page);
+  t.mock.timers.tick(1000);
+  assert.equal(whileSending, 0);
+  assert.deepEqual(page.drafts.map(draft => [draft.comment.s1, draft.basis]).at(-1), ['one more thing', 1]);
+});
+
+test('an unchanged review that arrived leaves no draft in the browser', async t => {
+  const page = await sendReview(t);
+  await answerSubmit(page);
+  assert.equal(storedDraft(page), null);
+  assert.match(page.main.innerHTML, />Sent</);
+});
+
+test('a Send review that fails after the person left the send screen still says so', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  await page.refuse('/api/submit', 500);
+  assert.match(page.toast(), /^Could not send\./);
+});
+
+test('the page takes the key out of the address and opens for writing', async t => {
+  const page = await openPage(t);
+  assert.deepEqual(page.server.calls.slice(0, 2).map(([path]) => path), ['/api/unlock', '/api/state']);
+  assert.deepEqual([globalThis.location.hash, globalThis.location.shown], ['', '/']);
+  assert.equal(page.toast(), '');
+});
+
+test('a page with no key shows the document, says that it only reads and sends nothing', async t => {
+  const page = await openPage(t, '');
+  assert.match(page.main.innerHTML, /<h2>One<\/h2>/);
+  assert.match(page.toast(), /only reads now.*same horch review command again/);
+  page.typeComment('s1', 'late');
+  t.mock.timers.tick(1000);
+  assert.deepEqual(page.drafts, []);
+});
+
+test('a link that is opened in the same tab opens the page for writing', async t => {
+  const page = await openPage(t, '');
+  globalThis.location.hash = '#key=k2';
+  page.handlers.get('hashchange')({});
+  await nextTick();
+  page.typeComment('s1', 'in time');
+  t.mock.timers.tick(1000);
+  assert.equal(page.drafts.length, 1);
+});
+
+test('a conflict offers to load the review again in place', async t => {
+  const page = await sendReview(t);
+  await page.refuse('/api/submit', 409);
+  assert.match(page.toast(), /^Not sent\./);
+  assert.deepEqual(page.toastButtons(), ['Load again']);
+  page.click({ again: '' });
+  await nextTick();
+  assert.equal(page.callsTo('/api/state'), 2);
+  assert.equal(page.callsTo('/api/unlock'), 1);
+});
+
+test('a conflict after the person left the send screen keeps its button until it is used', async t => {
+  const page = await sendReview(t);
+  page.goStep(0);
+  await page.refuse('/api/submit', 409);
+  t.mock.timers.tick(60000);
+  assert.match(page.toast(), /^Not sent\./);
+  assert.deepEqual(page.toastButtons(), ['Load again']);
+  page.click({ again: '' });
+  assert.equal(page.toast(), '');
+});
+
+test('a failure that is no conflict offers no second load', async t => {
+  const page = await sendReview(t);
+  await page.refuse('/api/submit', 500);
+  assert.deepEqual(page.toastButtons(), []);
+});
+
+async function editFromSendScreen(t, line) {
+  const page = await openPage(t);
+  page.click({}, 't-full');
+  page.click({ add: String(line), end: String(line) });
+  page.type({ lt: String(line) }, 'my note');
+  page.click({ mode: 'walk' });
+  page.goStep(SEND_STEP);
+  const [, go] = page.main.innerHTML.match(/data-go="([^"]*)">Edit</);
+  page.seen.focused = '';
+  page.click({ go });
+  return page;
+}
+
+test('Edit on a note outside every step opens the full document at that note', async t => {
+  const page = await editFromSendScreen(t, OUTSIDE_LINE);
+  assert.match(page.main.innerHTML, /<h2>Full document<\/h2>/);
+  assert.equal(page.seen.focused, `[data-lt="${OUTSIDE_LINE}"]`);
+});
+
+test('Edit puts the note in the middle of the screen, clear of the bottom bar', async t => {
+  const page = await editFromSendScreen(t, OUTSIDE_LINE);
+  assert.deepEqual(page.seen.scrolled, [`[data-lt="${OUTSIDE_LINE}"]`, 'center']);
+});
+
+test('Edit on a note inside a step opens the step with its document text and that note', async t => {
+  const page = await editFromSendScreen(t, STEP_ONE_LINE);
+  assert.match(page.main.innerHTML, /<h2>One<\/h2>/);
+  assert.match(page.main.innerHTML, /<details class="spec" id="spx" open>/);
+  assert.equal(page.seen.focused, `[data-lt="${STEP_ONE_LINE}"]`);
+});
+
+async function findInDocument(t, query) {
+  const page = await openPage(t);
+  page.click({}, 't-full');
+  page.find(query);
+  return page;
+}
+
+test('a word that is only in a heading finds that heading', async t => {
+  const page = await findInDocument(t, 'tail');
+  assert.deepEqual(page.shownText(), ['Tail']);
+});
+
+test('an emptied find box shows the whole document again', async t => {
+  const page = await findInDocument(t, 'tail');
+  page.find('');
+  assert.deepEqual(page.shownText(), ['Plan', 'One', 'Text one.', 'Two', 'Text two.', 'Tail', 'Outside.']);
+});
+
+test('a heading button moves the page to its heading while a query hides it', async t => {
+  const page = await findInDocument(t, 'text two');
+  page.click({ jump: '11' });
+  assert.equal(page.seen.scrolled, 'L11');
+  assert.deepEqual(page.shownText(), ['Text two.', 'Tail']);
 });

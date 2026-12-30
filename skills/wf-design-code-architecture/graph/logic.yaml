@@ -1,6 +1,6 @@
 schema_version: 1
 skill: wf-design-code-architecture
-source_digest: "sha256:32089297f03e9e6a88368caa087b3aa6baea9bb9f919e3d3a2b5ad4f8ccbb3ef"
+source_digest: "sha256:07a97fd0da1dbe628d747bcc7859b07176401418adcc799370f90d324f6ba5e7"
 kind: workflow
 category: general
 intent: >-
@@ -9,8 +9,8 @@ intent: >-
   business model, an optional team stage, capacity sizing, persistence,
   module depth, failure handling, a thin end-to-end slice and the release 1
   scope. Each document is written only after the requester approves its exact
-  text. As a fleet workflow, references/workflow.md turns the same work into
-  10 ledger phases through horch workflow plan.
+  text. As a fleet workflow, horch workflow plan turns the same work into
+  fleet phases.
 triggers:
   - phrase: "plan the architecture of a new app"
     when: "the task asks how an app that is not built yet should be structured"
@@ -89,7 +89,7 @@ scenes:
     steps:
       - id: choose-mode
         when: "the task starts"
-        do: "Use references/workflow.md through horch workflow plan when the fleet runs the work as a ledger run, else run the stages in this session."
+        do: "Use horch workflow show and horch workflow plan with --answer, --request and --out when the fleet runs the work as a ledger run, else run the stages in this session."
         check: "the mode is stated before any stage starts"
         source: {file: SKILL.md, section: Fleet run}
       - id: stop-for-running-code
@@ -110,8 +110,8 @@ scenes:
         source: {file: SKILL.md, section: 1. Read before anything else}
       - id: run-interview
         when: "no tracker exists"
-        do: "Ask the 7 interview questions, flag unchecked demand as a risk, propose run, skip or lighten for each stage, and write the tracker after the requester confirms."
-        check: "the tracker exists with 9 rows and the confirmed skips"
+        do: "Send 1 message with all 7 interview questions, state the answers that the request or the project notes already give, ask the rest, flag unchecked demand as a risk, and end the turn. After the reply, propose run, skip or lighten for each stage, and write the tracker after the requester confirms."
+        check: "the requester answered the interview before any design work, and the tracker exists with 9 rows and the confirmed skips"
         needs: [choose-mode]
         optional: true
         report_skip_reason: true

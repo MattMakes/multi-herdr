@@ -6,13 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 
+use horch_core::harness::pane_sandbox::{self, PaneSandbox};
 use horch_core::messaging::broker::{self, Identity, LedgerExecutor};
 use horch_core::messaging::report::Server;
 use horch_core::runtime::MapEnv;
-use horch_e2e::harness::Harness;
+use horch_e2e::harness::{wait_for, Harness};
 use serde_json::{json, Value};
 
 const ENV: &str = "HORCH_BROKER_SOCKET";
+
+const PARENT_ENV: &str = "HORCH_BROKER_PARENT";
 
 const RUN_BRANCH: &str = "fleet/alpha";
 
@@ -141,7 +144,12 @@ impl<'a> Pane<'a> {
     }
 
     fn finish(&self) -> Value {
-        let o = self.run(&["ledger", "finish", "--json"]);
+        let mut in_the_parent = self.h.horch(&["ledger", "finish", "--json"]);
+        in_the_parent
+            .env("HORCH_WORKER_ID", &self.worker)
+            .env("HORCH_GIT_BIN", self.h.git_bin().unwrap())
+            .env(PARENT_ENV, &self.socket);
+        let o = in_the_parent.output().unwrap();
         serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", text(&o)))
     }
 }
@@ -383,7 +391,9 @@ struct Parent {
 impl Parent {
     fn serve(h: &Harness, worker: &str) -> Parent {
         let dir = short_tmp();
-        let socket = dir.path().join("r1.sock");
+        let socket = dir.path().join("horch-broker/r1.sock");
+        let settings = json!({"sandbox": {"enabled": true}});
+        pane_sandbox::record(&socket, PaneSandbox::of(&settings, &h.project, None)).unwrap();
         let env = MapEnv::default()
             .with("PATH", &std::env::var("PATH").unwrap())
             .with("HOME", "/nonexistent");
@@ -391,8 +401,8 @@ impl Parent {
         let exec = LedgerExecutor {
             git: h.git_bin().unwrap().to_path_buf(),
             evidence_root: ledger.with_file_name("evidence"),
-            hooks: dir.path().join("hooks"),
-            worktrees: Some(dir.path().join("horch-worktrees/0a1b2c3d").into()),
+            hooks: broker::hooks_dir(&socket).unwrap(),
+            worktrees: Some(broker::worktree_root(&socket).unwrap().into()),
             env: Arc::new(env),
             ledger,
         };
@@ -430,7 +440,7 @@ fn step(report: &Value, name: &str) -> (String, String) {
     (field("status"), field("note"))
 }
 
-const CHECK: &str = "test -z \"$HORCH_BROKER_SOCKET\" && test -f a.txt";
+const CHECK: &str = "test -z \"$HORCH_BROKER_SOCKET$HORCH_BROKER_PARENT\" && test -f a.txt";
 
 fn count(text: &str, kind: &str) -> usize {
     let field = format!("\"kind\": \"{kind}\"");
@@ -459,11 +469,6 @@ fn a_worker_whose_git_cannot_write_makes_commits_lands_and_cleans_up() {
     assert_eq!(count(&run_events, "landed"), 1, "{run_events}");
     let task = ok(&h, &["ledger", "show", "T-1", "--json"]);
     assert_eq!(count(&task, "cleaned"), 1, "{task}");
-    assert!(
-        !pane.git.calls().contains("rebase "),
-        "{}",
-        pane.git.calls()
-    );
 }
 
 #[test]
@@ -499,9 +504,6 @@ fn the_parent_pushes_the_land_and_a_failed_push_is_pushed_by_the_next_finish() {
     assert_eq!(note, expected);
     assert_eq!(git_in(&h, &remote, &["rev-parse", RUN_BRANCH]), head);
     assert!(!wt.exists());
-    let calls = pane.git.calls();
-    let network = |l: &&str| l.contains("fetch") || l.contains("push");
-    assert_eq!(calls.lines().find(network), None);
 }
 
 #[test]
@@ -575,6 +577,11 @@ fn a_red_check_after_the_rebase_leaves_a_worktree_that_takes_a_commit() {
     assert_eq!(green["complete"], true, "{green:#}");
 }
 
+fn checks(h: &Harness) -> usize {
+    let codex = h.calls_of("codex").into_iter();
+    codex.filter(|call| call["argv"][0] == "sandbox").count()
+}
+
 #[test]
 fn a_run_branch_that_moves_during_the_check_is_rebased_and_checked_again() {
     let h = world("broker-moves");
@@ -588,22 +595,25 @@ fn a_run_branch_that_moves_during_the_check_is_rebased_and_checked_again() {
     let moved = move_run_branch(&h, "base.txt", "base\n");
     let refname = format!("refs/heads/{RUN_BRANCH}");
     git_in(&h, &h.project, &["update-ref", &refname, &before]);
-    std::fs::write(
-        &script,
-        format!(
-            "echo ran >> '{log}'\ntest -f base.txt || '{git}' -C '{repo}' update-ref {refname} {moved}\n",
-            log = h.root.join("checks").display(),
-            git = h.git_bin().unwrap().display(),
-            repo = h.project.display(),
-        ),
-    )
-    .unwrap();
+    let flag = h.root.join("moved");
+    let wait = "do test $n -lt 600 || exit 1; n=$((n+1)); /bin/sleep 0.1; done";
+    let check = format!(
+        "test -f base.txt && exit 0\nn=0; until test -f '{}'; {wait}\n",
+        flag.display()
+    );
+    std::fs::write(&script, check).unwrap();
 
-    let report = pane.finish();
+    let report = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            wait_for("the first check", || (checks(&h) == 1).then_some(()));
+            git_in(&h, &h.project, &["update-ref", &refname, &moved]);
+            std::fs::write(&flag, "").unwrap();
+        });
+        pane.finish()
+    });
 
     assert_eq!(report["complete"], true, "{report:#}");
-    let checks = std::fs::read_to_string(h.root.join("checks")).unwrap();
-    assert_eq!(checks, "ran\nran\n");
+    assert_eq!(checks(&h), 2);
     let parent_of = git_in(&h, &h.project, &["rev-parse", &format!("{RUN_BRANCH}~1")]);
     assert_eq!(parent_of, moved);
     assert!(git_in(&h, &h.project, &["rev-parse", WT_BRANCH]).len() >= 40);

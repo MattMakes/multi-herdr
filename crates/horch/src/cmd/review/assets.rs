@@ -48,10 +48,8 @@ pub fn reply(path: &str) -> Reply {
     }
 }
 
-pub fn page_html(token: &str, port: u16) -> String {
-    let meta = format!(
-        "<meta name=\"horch-token\" content=\"{token}\">\n<meta name=\"horch-url\" content=\"http://127.0.0.1:{port}\">\n"
-    );
+pub fn page_html(port: u16) -> String {
+    let meta = format!("<meta name=\"horch-url\" content=\"http://127.0.0.1:{port}\">\n");
     match INDEX.find("<head>") {
         Some(at) => {
             let split = at + "<head>".len();
@@ -65,11 +63,11 @@ pub fn page_html(token: &str, port: u16) -> String {
     }
 }
 
-pub fn page(token: &str, port: u16) -> Reply {
+pub fn page(port: u16) -> Reply {
     Reply {
         status: 200,
         content_type: HTML,
-        body: page_html(token, port).into_bytes(),
+        body: page_html(port).into_bytes(),
         page: true,
     }
 }
@@ -128,18 +126,14 @@ mod tests {
     }
 
     #[test]
-    fn rev_ui_page_carries_the_token_and_the_url_in_the_head() {
-        let html = page_html("abc123", 4791);
+    fn rev_ui_page_carries_the_url_in_the_head() {
+        let html = page_html(4791);
         let head = html.find("<head>").unwrap();
         let close = html.find("</head>").unwrap();
-        let token = html
-            .find("<meta name=\"horch-token\" content=\"abc123\">")
-            .unwrap();
         let url = html
             .find("<meta name=\"horch-url\" content=\"http://127.0.0.1:4791\">")
             .unwrap();
-        assert!(head < token && token < close);
         assert!(head < url && url < close);
-        assert!(page("abc123", 4791).page);
+        assert!(page(4791).page);
     }
 }

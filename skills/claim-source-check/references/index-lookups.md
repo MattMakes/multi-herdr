@@ -14,6 +14,14 @@ skill says, then run `lit_search.py` with these arguments:
 | Identity and retraction flag at OpenAlex | `openalex` | `openalex_get_work: <doi>` |
 | Identity of a preprint | `arxiv` | `<id>` |
 
+These commands are the 1 exception to the rule on addresses and keys. When the
+environment has `CROSSREF_MAILTO`, `CROSSREF_API_KEY` or `OPENALEX_API_KEY`, they send
+the value to that service on their own. `NCBI_EMAIL` and `NCBI_API_KEY` go only to
+NCBI, which these 3 lookups do not use. The operator set these variables for this
+tool, so no extra yes is necessary. When the caller forbids it, start the command
+with `env -u CROSSREF_MAILTO -u CROSSREF_API_KEY -u OPENALEX_API_KEY`. Never print a
+value.
+
 Start the runs for 1 index one after another. Do not add `--fallback`: here each
 index must answer for itself. The commands do not send the Crossref filter
 `updates:<doi>` and have no exact DOI lookup at Semantic Scholar. For these 2,

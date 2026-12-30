@@ -525,6 +525,18 @@ class Client:
 					value = re.sub(re.escape(form), label, value, flags=re.I)
 		return value
 
+BUDGET_HEADERS = {
+	"budget_left_usd": "x-ratelimit-remaining-usd",
+	"budget_resets_in_seconds": "x-ratelimit-reset",
+}
+
+def budget_left(answer):
+	"""Read what is left of a daily budget. Only OpenAlex sends these headers."""
+	sent = {name: str(answer.headers.get(header, "")).strip()
+		for name, header in BUDGET_HEADERS.items()} if answer else {}
+	return {name: float(value) for name, value in sent.items()
+		if re.fullmatch(r"[0-9]{1,9}(\.[0-9]{1,9})?", value)}
+
 def advised_wait(answer):
 	value = str(answer.headers.get("retry-after", "")).strip() if answer else ""
 	return int(value) if re.fullmatch(r"[0-9]{1,9}", value) else None
@@ -585,6 +597,7 @@ class Call:
 			entry["attempts"] += 1
 			answer, error = self.attempt(
 				key, service, name or service.name, url, headers, missing)
+			entry.update(budget_left(answer))
 			if error is None:
 				return answer
 			again = error.kind == "rate" or (

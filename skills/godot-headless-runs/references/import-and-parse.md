@@ -30,7 +30,7 @@ find type" or "Nonexistent function 'new' in base 'GDScript'", and some runs han
    because each branch makes different uids.
 10. Run `git status` after an import. Restore tracked files that the import changed and that
     your change does not own, for example an audio bus layout. Commit or save your own edits
-    in that file first, because `git checkout <file>` reverts them too.
+    in that file first, because `git checkout '<file>'` reverts them too.
 11. If an untracked `.uid` blocks a merge, compare it with the incoming copy. Remove the local
     one and merge again. If 2 branches added the same `.uid` with different content, keep the
     side that owns the script.

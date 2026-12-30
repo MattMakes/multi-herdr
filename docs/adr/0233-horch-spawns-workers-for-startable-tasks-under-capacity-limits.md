@@ -35,7 +35,27 @@ When the tries stop, the orchestrator gets 1 wake with the reason and the
 choices: fix the cause and resume, move the task to its fallback, or cancel
 it. horch does not change the teammate by itself.
 
+A new worker counts as load. On 2026-12-27 1 pass spawned 44 workers on 1
+reading of the load, while the load average rose from 33.9 to 204 on 32 CPUs. A
+new reading before each spawn is not enough: the 1-minute average shows a step
+in the load late, and an agent starts its builds later than its pane. So each
+worker of any run that horch spawned in the last 120 s adds a fixed cost of 4 to
+the load, which is the cost that the burst showed. This needs no new state,
+because the ledger has the spawn time of each worker.
+
 ## Consequences
+
+- The default worker cap of a run is half the number of CPUs. It limits a run
+  whose workers cause load later than 120 s. A value in `policy.json` wins.
+- A launch that a usage limit refused has its own rule. It never stops a task,
+  because a pool resets by itself. It waits like a failed launch, and all tasks
+  of the run for the same teammate share the wait. Without a wait, 1000 passes
+  with an exhausted pool wrote 1000 rows. The wait ends early only when
+  `horch spawn` would no longer refuse the teammate and a pool of it changed: a
+  reset time alone moves with each new reading, and room in the quota view alone
+  can still end in a refusal.
+- An agent that ends before it claims its task counts as a failed launch, else a
+  harness that starts and exits gets a new pane on each pass.
 
 - The orchestrator hears of a startable task only when automatic spawning is
   blocked and a decision is needed, such as an exhausted pool with a fallback
@@ -58,11 +78,9 @@ it. horch does not change the teammate by itself.
   different reasons are tried without a limit, at the longest wait.
 - A backoff without a limit was rejected: it repeats a try that cannot
   succeed.
-- The count of failures is in the `launch_failed` worker rows, so it survives
-  a restart of the watchdog and needs no schema change. A count of the
-  `auto_spawn_refused` events was rejected, because an event is written only
-  when the reason changes. A worker that a usage limit refused does not count,
-  because no launch was tried.
+- The count of failures is in the worker rows, so it survives a restart of the
+  watchdog and needs no schema change. A count of the `auto_spawn_refused`
+  events was rejected, because an event is written only when the reason changes.
 - The stop is checked after the foreign ledger and the pause, and before the
   worker, load and pace guards. A changing load then writes no new refusal
   event, and so sends no second wake.
@@ -70,6 +88,6 @@ it. horch does not change the teammate by itself.
   the task was rejected: the orchestrator could then not start a worker for it
   by hand.
 - The count starts again after `horch ledger auto-spawn resume`, after a
-  requeue or a fallback of the task, and after a worker of the task started.
+  requeue or a fallback of the task, and after a worker of the task claimed it.
   `horch ledger requeue` refuses a queued task that has no hold, so the direct
   command for a stopped task is `horch ledger auto-spawn resume`.

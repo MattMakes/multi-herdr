@@ -1,19 +1,21 @@
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{Ctx, Outcome};
-use crate::digest;
 use crate::taskledger::evidence::{self, NewRunFile};
+use crate::taskledger::map;
 use crate::taskledger::model::{
-    Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorktreeMode,
+    Actor, EventKind, OutboxEvent, ReviewMode, RunFileKind, TaskKind, WorkerStatus, WorktreeMode,
 };
 use crate::taskledger::store::Store;
 use crate::taskledger::tasks::{self, NewTask, Task};
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers;
+use crate::{digest, fsx};
 
 pub const REVIEWERS: &[(&str, &str, &str)] = &[
     ("b", "bug-hunter", "correctness"),
@@ -201,6 +203,10 @@ const DOMAIN_REVIEWERS: &[(&str, &[&str])] = &[
     ),
     ("rust-reviewer", &[".rs", "Cargo.toml"]),
     ("swift-reviewer", &[".swift", "Package.swift"]),
+    (
+        "ue-code-reviewer",
+        &[".uproject", ".uplugin", ".Build.cs", ".Target.cs"],
+    ),
 ];
 
 pub fn domain_reviewer(files: &[String]) -> Option<&'static str> {
@@ -210,8 +216,24 @@ pub fn domain_reviewer(files: &[String]) -> Option<&'static str> {
         .map(|(persona, _)| *persona)
 }
 
-pub fn slot_reviewers<'a>(
+fn is_down(persona: &str, down: &[(String, String)]) -> bool {
+    down.iter().any(|(p, _)| p == persona)
+}
+
+fn first_reviewers<'a>(
+    named: &'a [String],
     domain: Option<&'a str>,
+    down: &[(String, String)],
+) -> Vec<&'a str> {
+    let named: Vec<&str> = named.iter().map(String::as_str).collect();
+    if named.iter().all(|name| is_down(name, down)) {
+        return domain.into_iter().collect();
+    }
+    named
+}
+
+pub fn slot_reviewers<'a>(
+    first: impl IntoIterator<Item = &'a str>,
     round: u32,
     persona: &'a str,
     fallback: &'a str,
@@ -219,9 +241,14 @@ pub fn slot_reviewers<'a>(
     slots: usize,
 ) -> Vec<(&'a str, &'a str)> {
     let mut out = vec![(persona, fallback); slots];
-    let usable = domain.filter(|d| round == 1 && !down.iter().any(|(p, _)| p == d));
-    if let (Some(d), Some(first)) = (usable, out.first_mut()) {
-        *first = (d, persona);
+    if round > 1 {
+        return out;
+    }
+    let usable = first.into_iter().filter(|name| !is_down(name, down));
+    for (slot, name) in out.iter_mut().zip(usable) {
+        if name != persona {
+            *slot = (name, persona);
+        }
     }
     out
 }
@@ -274,6 +301,12 @@ struct State {
     last_id: u32,
     #[serde(default)]
     redo: bool,
+    #[serde(default)]
+    rereviews: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    open_critical: Vec<Finding>,
+    #[serde(default)]
+    base_commit: Option<String>,
 }
 
 fn review_mode(task: &Task) -> ReviewMode {
@@ -299,6 +332,8 @@ fn max_reviewers(mode: ReviewMode) -> usize {
 }
 
 const MAX_REQUEUES: u32 = 2;
+const MAX_REREVIEWS: u32 = 2;
+const MAX_FINDINGS_BYTES: u64 = 256 * 1024;
 
 fn state_path(evidence_root: &Path, task_id: &str) -> PathBuf {
     super::task_dir(evidence_root, task_id).join("code-sweep-state.json")
@@ -336,26 +371,56 @@ pub fn forget_tree(conn: &rusqlite::Connection, evidence_root: &Path, task_id: &
     let Some(mut state) = load_state(evidence_root, task_id) else {
         bail!("the task has no code-sweep round yet: run horch ledger finish");
     };
-    let mut lost = false;
-    for review in &state.reviews {
-        lost |= is_lost(conn, review)?;
+    if state.redo {
+        return Ok(());
     }
-    if !lost {
+    let mut lost = Vec::new();
+    for review in &state.reviews {
+        if is_lost(conn, review)? {
+            lost.push(review.findings.as_str());
+        }
+    }
+    if lost.is_empty() {
         bail!(
             "every review of round {} is in or still runs, so the round stands. Fix its findings and commit, or ask the orchestrator to waive one",
             state.round
         );
     }
+    if state.rereviews >= MAX_REREVIEWS {
+        ask_for_lost_reviews(conn, &tasks::get(conn, task_id)?, state.round, &lost)?;
+        bail!(
+            "round {} was reviewed again {MAX_REREVIEWS} times, which is the limit, and a review is still lost. horch asked the orchestrator",
+            state.round
+        );
+    }
     state.tree.clear();
     state.redo = true;
+    state.rereviews += 1;
     save_state(evidence_root, task_id, &state)
+}
+
+fn ask_for_lost_reviews(
+    conn: &rusqlite::Connection,
+    task: &Task,
+    round: u32,
+    lost: &[&str],
+) -> Result<()> {
+    let text = format!(
+        "QUESTION: {short} code-sweep round {round} was reviewed again {MAX_REREVIEWS} times, which is the limit, and these findings files are still missing or unreadable: {files}. \
+         Let a reviewer write each file in the form that its review ticket states. Then tell the author to run horch ledger finish",
+        short = task.short(),
+        files = lost.join(", "),
+    );
+    queue_question(conn, task, &format!("round-{round}:rereviews"), &text)
 }
 
 fn is_lost(conn: &rusqlite::Connection, review: &RoundReview) -> Result<bool> {
     let task = tasks::get(conn, &review.task_id)?;
-    let wrote_nothing = std::fs::read_to_string(&review.findings)
-        .map_or(true, |findings| findings.trim().is_empty());
-    Ok(task.status == "cancelled" || (task.status == "done" && wrote_nothing))
+    Ok(task.status == "cancelled" || (task.status == "done" && !has_readable_report(review)))
+}
+
+fn has_readable_report(review: &RoundReview) -> bool {
+    std::fs::read_to_string(&review.findings).is_ok_and(|text| report_fault(&text).is_none())
 }
 
 fn reviewer_persona(author_harness: Option<&str>) -> &'static str {
@@ -524,7 +589,7 @@ pub(super) fn review_root(root: &Path) -> Result<PathBuf> {
     Ok(dir)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     pub id: String,
     pub severity: String,
@@ -532,30 +597,152 @@ pub struct Finding {
     pub text: String,
 }
 
+pub fn parse_findings(reviewer: &str, text: &str) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for section in sections(text) {
+        let Heading::Severity(severity) = section.heading else {
+            continue;
+        };
+        for item in section.lines.iter().filter_map(|l| finding_item(l)) {
+            out.push((severity.to_string(), reviewer.to_string(), item.to_string()));
+        }
+    }
+    out
+}
+
+fn report_fault(text: &str) -> Option<String> {
+    let sections = sections(text);
+    ["Critical", "Important"]
+        .into_iter()
+        .find(|s| !sections.iter().any(|x| x.heading == Heading::Severity(s)))
+        .map(|s| format!("it has no heading `## {s}`"))
+        .or_else(|| sections.iter().find_map(Section::fault))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Heading<'a> {
+    Opening,
+    Severity(&'static str),
+    Answers,
+    Summary,
+    Other(&'a str),
+}
+
+struct Section<'a> {
+    heading: Heading<'a>,
+    lines: Vec<&'a str>,
+}
+
+fn sections(text: &str) -> Vec<Section<'_>> {
+    let mut out = vec![Section {
+        heading: Heading::Opening,
+        lines: Vec::new(),
+    }];
+    for line in text.lines().map(str::trim) {
+        let is_in_opening = out.len() == 1;
+        match heading_of(line) {
+            Some((1, Heading::Other(_))) if is_in_opening => {}
+            Some((_, heading)) => out.push(Section {
+                heading,
+                lines: Vec::new(),
+            }),
+            None if line.is_empty() || line.starts_with("```") => {}
+            None => out.last_mut().expect("an opening").lines.push(line),
+        }
+    }
+    out
+}
+
+fn heading_of(line: &str) -> Option<(usize, Heading<'_>)> {
+    let level = line.bytes().take_while(|b| *b == b'#').count();
+    if !(1..=6).contains(&level) {
+        return None;
+    }
+    let title = line[level..].strip_prefix(' ')?;
+    let words = title.trim_matches(|c: char| !c.is_alphanumeric());
+    let heading = if let Some(severity) = heading_severity(words) {
+        Heading::Severity(severity)
+    } else if words.eq_ignore_ascii_case("answers") {
+        Heading::Answers
+    } else if words.eq_ignore_ascii_case("summary") {
+        Heading::Summary
+    } else {
+        Heading::Other(title.trim())
+    };
+    Some((level, heading))
+}
+
 fn heading_severity(heading: &str) -> Option<&'static str> {
-    let h = heading.trim().to_lowercase();
+    let h = heading.to_lowercase();
     ["Critical", "Important", "Minor"]
         .into_iter()
         .find(|s| h.starts_with(&s.to_lowercase()))
 }
 
-fn finding_item(line: &str) -> Option<&str> {
-    line.strip_prefix("- ")
-        .map(str::trim)
-        .filter(|item| !item.is_empty() && !item.eq_ignore_ascii_case("none"))
-}
-
-pub fn parse_findings(reviewer: &str, text: &str) -> Vec<(String, String, String)> {
-    let mut out = Vec::new();
-    let mut sev: Option<&str> = None;
-    for l in text.lines().map(str::trim) {
-        if let Some(h) = l.strip_prefix("## ") {
-            sev = heading_severity(h);
-        } else if let (Some(s), Some(item)) = (sev, finding_item(l)) {
-            out.push((s.to_string(), reviewer.to_string(), item.to_string()));
+impl Section<'_> {
+    fn fault(&self) -> Option<String> {
+        match self.heading {
+            Heading::Severity("Minor") | Heading::Summary => None,
+            Heading::Severity(severity) => self.severity_fault(severity),
+            Heading::Opening => self
+                .lines
+                .iter()
+                .find(|l| list_item(l).is_some())
+                .map(|l| format!("`{l}` stands before the first heading")),
+            Heading::Answers => self
+                .lines
+                .iter()
+                .filter_map(|l| finding_item(l))
+                .find(|item| is_unknown_ruling(item))
+                .map(|item| format!("`{item}` does not say accepted, rejected or fixed")),
+            Heading::Other(title) => (!self.lines.is_empty())
+                .then(|| format!("it has text under the unknown heading `{title}`")),
         }
     }
-    out
+
+    fn severity_fault(&self, severity: &str) -> Option<String> {
+        if self.lines.is_empty() {
+            return Some(format!("`## {severity}` is empty, without `- none`"));
+        }
+        let mut is_in_finding = false;
+        for line in &self.lines {
+            if is_none(list_item(line).unwrap_or(line)) {
+                is_in_finding = false;
+            } else if finding_item(line).is_some() {
+                is_in_finding = true;
+            } else if !is_in_finding {
+                return Some(format!("`{line}` under `## {severity}` is not a list item"));
+            }
+        }
+        None
+    }
+}
+
+fn is_unknown_ruling(item: &str) -> bool {
+    split_id(item).is_some() && answer_verdict("", item).is_none() && fixed_id(item).is_none()
+}
+
+fn finding_item(line: &str) -> Option<&str> {
+    list_item(line).filter(|item| !item.is_empty() && !is_none(item))
+}
+
+fn list_item(line: &str) -> Option<&str> {
+    let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let is_numbered = numbered.len() < line.len();
+    ["- ", "* ", "• "]
+        .into_iter()
+        .find_map(|mark| line.strip_prefix(mark))
+        .or_else(|| {
+            [". ", ") "]
+                .into_iter()
+                .filter(|_| is_numbered)
+                .find_map(|mark| numbered.strip_prefix(mark))
+        })
+        .map(str::trim)
+}
+
+fn is_none(item: &str) -> bool {
+    item.trim_end_matches('.').eq_ignore_ascii_case("none")
 }
 
 pub fn parse_answers(text: &str) -> Vec<(String, String)> {
@@ -612,12 +799,13 @@ struct RoundPlan<'a> {
     personas: &'a Personas,
     limit: usize,
     earlier: Option<Earlier>,
+    open_critical: &'a [Finding],
 }
 
 fn earlier_text(e: &Earlier) -> String {
     format!(
         "## Earlier rounds\n\n\
-         This round reviews only the change since round {r}. The report of round {r}: {report}. \
+         This round reviews only the change in the diff, not the rest of the branch. The report of round {r}: {report}. \
          The author's answers: {answers}.\n\n\
          - A finding of an earlier round that is still not fixed: write it again with its id first, \
          as `- F<n> <file>:<line> <issue>. Fix: <fix>`.\n\
@@ -630,14 +818,37 @@ fn earlier_text(e: &Earlier) -> String {
     )
 }
 
+fn open_critical_text(open: &[Finding]) -> String {
+    if open.is_empty() {
+        return String::new();
+    }
+    let list: String = open
+        .iter()
+        .map(|f| format!("- {} {}\n", f.id, f.text))
+        .collect();
+    format!(
+        "## Open Critical findings\n\n\
+         Rule on each finding of this list. Read its code in the worktree, also when the diff does not show it. \
+         When it is fixed, write `- F<n> fixed` under `## Answers`. \
+         When it is not fixed, write it again under `## Critical`, with its id first. \
+         A finding that no reviewer rules on stays open.\n\n\
+         {list}\n"
+    )
+}
+
 fn plan_round(cx: &Ctx<'_>, plan: &RoundPlan<'_>) -> Result<Vec<Planned>> {
     let changed = plan.diff;
     let codes: Vec<&str> = triage(&changed.diff, &changed.files)
         .into_iter()
         .take(plan.limit)
         .collect();
+    let ticket = map::ticket_facts(cx.task.ticket_snapshot.as_deref().unwrap_or_default());
     let slots = slot_reviewers(
-        domain_reviewer(&changed.files),
+        first_reviewers(
+            &ticket.reviewers,
+            domain_reviewer(&changed.files),
+            &cx.tools.reviewers_down,
+        ),
         plan.round,
         plan.personas.primary,
         plan.personas.fallback,
@@ -686,9 +897,12 @@ fn ticket_text(
     prompt: &str,
     findings: &Path,
 ) -> String {
-    let (earlier, answers_form) = match &plan.earlier {
-        Some(e) => (earlier_text(e), "## Answers\n- none\n"),
-        None => (String::new(), ""),
+    let earlier = plan.earlier.as_ref().map(earlier_text).unwrap_or_default();
+    let open_critical = open_critical_text(plan.open_critical);
+    let answers_form = if earlier.is_empty() && open_critical.is_empty() {
+        ""
+    } else {
+        "## Answers\n- none\n"
     };
     format!(
         "# Review {short}: {name} ({focus})\n\n\
@@ -697,11 +911,20 @@ fn ticket_text(
          - The changed files: {files}\n\
          - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
          Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
-         {earlier}\
-         Write your findings to {out} in exactly this form, 1 finding per `- ` line, \
+         {earlier}{open_critical}\
+         Write your findings in exactly this form, 1 finding per `- ` line, \
          each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
          ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n{answers_form}```\n\n\
-         Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
+         This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
+         horch refuses a report in another form.\n\n\
+         ## Deliver your findings\n\n\
+         If you have a tool that writes files, write your findings to {out}. \
+         Then run: horch ledger done \"Critical <n>, Important <n>, Minor <n>\"\n\n\
+         If you have no such tool, do not write the file with a shell command. \
+         Run this 1 command, and horch checks your findings and writes the file:\n\n\
+         ```\nhorch ledger done --findings \"Critical <n>, Important <n>, Minor <n>\" <<'FINDINGS'\n<your findings in the form above>\nFINDINGS\n```\n\n\
+         Each <n> is the number of findings under that heading. \
+         If horch refuses the findings, correct them and run the command again.\n\n\
          ## Your reviewer prompt\n\n{prompt}\n",
         short = cx.task.short(),
         diff = plan.diff.diff_path.display(),
@@ -709,6 +932,78 @@ fn ticket_text(
         wt = cx.dir.display(),
         out = findings.display(),
     )
+}
+
+pub fn deliver(
+    conn: &rusqlite::Connection,
+    evidence_root: &Path,
+    worker_id: &str,
+    counts: &str,
+    input: impl Read,
+) -> Result<()> {
+    if workers::get(conn, worker_id)?.status == WorkerStatus::Done.as_str() {
+        return Ok(());
+    }
+    let (_, task) = super::held_task(conn, worker_id)?;
+    let file = findings_file(evidence_root, &task)?;
+    let text = read_findings(input)?;
+    if let Some(fault) = report_fault(&text) {
+        bail!("horch cannot read the findings: {fault}. Write them in the form that your ticket states, then run the command again");
+    }
+    check_counts(&text, counts)?;
+    fsx::write_atomic(&file, text.as_bytes(), fsx::PRIVATE_FILE)?;
+    Ok(())
+}
+
+fn findings_file(evidence_root: &Path, task: &Task) -> Result<PathBuf> {
+    task.parent_task_id
+        .as_deref()
+        .and_then(|author| load_state(evidence_root, author))
+        .and_then(|state| {
+            state
+                .reviews
+                .into_iter()
+                .find(|r| r.task_id == task.task_id)
+        })
+        .map(|review| PathBuf::from(review.findings))
+        .with_context(|| {
+            format!(
+                "{} is not a review of a code sweep, and --findings takes only the findings of one",
+                task.short()
+            )
+        })
+}
+
+fn read_findings(input: impl Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_FINDINGS_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .context("reading the findings from stdin")?;
+    if bytes.len() as u64 > MAX_FINDINGS_BYTES {
+        bail!("the findings are larger than {MAX_FINDINGS_BYTES} bytes. Shorten them, then run the command again");
+    }
+    let text = String::from_utf8(bytes).context("the findings are not UTF-8 text")?;
+    if text.trim().is_empty() {
+        bail!("stdin holds no findings. Give them in the command that your ticket states");
+    }
+    Ok(text)
+}
+
+fn check_counts(text: &str, counts: &str) -> Result<()> {
+    let [critical, important, minor] = severity_counts(text);
+    let found = format!("Critical {critical}, Important {important}, Minor {minor}");
+    let said = counts.trim().trim_end_matches('.');
+    if !said.eq_ignore_ascii_case(&found) {
+        bail!("the summary says `{said}`, and horch reads `{found}` in the findings. Look for a lost finding, correct the summary or the findings, then run the command again");
+    }
+    Ok(())
+}
+
+fn severity_counts(text: &str) -> [usize; 3] {
+    let found = parse_findings("", text);
+    ["Critical", "Important", "Minor"]
+        .map(|severity| found.iter().filter(|f| f.0 == severity).count())
 }
 
 fn supersede(tx: &rusqlite::Connection, old: Option<&State>, round: u32) -> Result<Vec<String>> {
@@ -781,6 +1076,38 @@ fn round_diff(cx: &Ctx<'_>, base: &str, since_tree: Option<&str>, round: u32) ->
     })
 }
 
+fn follow_rebase(cx: &Ctx<'_>, base: &str, mut state: State) -> State {
+    let Some(now) = base_commit(cx, base) else {
+        return state;
+    };
+    if let Some(before) = state.base_commit.filter(|before| *before != now) {
+        state.tree = replay(cx, &state.tree, &before, &now).unwrap_or_default();
+        state.since_tree = state
+            .since_tree
+            .and_then(|tree| replay(cx, &tree, &before, &now));
+    }
+    state.base_commit = Some(now);
+    state
+}
+
+fn base_commit(cx: &Ctx<'_>, base: &str) -> Option<String> {
+    cx.tools
+        .git
+        .run(&cx.dir, &["merge-base", base, "HEAD"])
+        .ok()
+}
+
+fn replay(cx: &Ctx<'_>, tree: &str, before: &str, now: &str) -> Option<String> {
+    if tree.is_empty() {
+        return None;
+    }
+    let from = format!("--merge-base={before}");
+    cx.tools
+        .git
+        .run(&cx.dir, &["merge-tree", "--write-tree", &from, now, tree])
+        .ok()
+}
+
 fn queued_note(round: u32, shorts: &[String], personas: &Personas) -> String {
     let persona = personas.primary;
     let note = format!(
@@ -818,12 +1145,23 @@ fn add_round(
     })
 }
 
-fn next_round(old: Option<&State>) -> (u32, Option<String>) {
+fn next_round(old: Option<&State>, was_reviewed: bool) -> (u32, Option<String>) {
     match old {
         None => (1, None),
         Some(o) if o.redo => (o.round, o.since_tree.clone()),
+        Some(o) if !was_reviewed => (o.round + 1, o.since_tree.clone()),
         Some(o) => (o.round + 1, Some(o.tree.clone()).filter(|t| !t.is_empty())),
     }
+}
+
+fn is_reviewed(conn: &rusqlite::Connection, state: &State) -> Result<bool> {
+    for review in &state.reviews {
+        let task = tasks::get(conn, &review.task_id)?;
+        if task.status != "done" || !has_readable_report(review) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn carried_answers(dir: &Path, round: u32) -> Vec<(String, String)> {
@@ -881,8 +1219,11 @@ fn queue_round(
     tree: &str,
     old: Option<&State>,
 ) -> Result<Outcome> {
-    let (round, since_tree) = next_round(old);
+    let was_reviewed = old.map_or(Ok(false), |o| is_reviewed(store.conn(), o))?;
+    let (round, since_tree) = next_round(old, was_reviewed);
     let diff = round_diff(cx, base, since_tree.as_deref(), round)?;
+    let mut before = old.cloned().unwrap_or_default();
+    let open_critical = open_criticals(cx, &mut before);
     clear_findings(old);
     let personas = reviewer_personas(cx, round);
     let plan = RoundPlan {
@@ -892,16 +1233,19 @@ fn queue_round(
         personas: &personas,
         limit: max_reviewers(review_mode(cx.task)),
         earlier: earlier(old, &diff, round)?,
+        open_critical: &open_critical,
     };
     let planned = plan_round(cx, &plan)?;
-    let (ids, last_id) = old.map(|o| (o.ids.clone(), o.last_id)).unwrap_or_default();
     let empty = State {
         round,
         tree: tree.to_string(),
         dir: diff.dir.to_string_lossy().into_owned(),
         since_tree,
-        ids,
-        last_id,
+        ids: before.ids,
+        last_id: before.last_id,
+        rereviews: if before.redo { before.rereviews } else { 0 },
+        open_critical,
+        base_commit: base_commit(cx, base),
         ..State::default()
     };
     let (state, shorts, stop) = add_round(store, cx, old, empty, &planned)?;
@@ -911,6 +1255,16 @@ fn queue_round(
     let mut out = Outcome::waiting(&note, review_ids(&state)).judged(Some(tree.to_string()));
     out.stop_workers = stop;
     Ok(out)
+}
+
+fn open_criticals(cx: &Ctx<'_>, state: &mut State) -> Vec<Finding> {
+    let graded = grade_reviews(state);
+    let rulings = Rulings::read(cx, state, &graded.verdicts);
+    judge(&graded, &rulings)
+        .critical
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 fn requeue_cancelled(store: &mut Store, cx: &Ctx<'_>, state: &mut State) -> Result<Vec<String>> {
@@ -1018,19 +1372,26 @@ fn wait_for_round(
 
 struct Graded {
     findings: Vec<Finding>,
+    ruled: Vec<String>,
     table: Vec<String>,
     missing: bool,
+    unreadable: Vec<Unreadable>,
     verdicts: Vec<AnswerVerdict>,
 }
 
+struct Unreadable {
+    reviewer: &'static str,
+    fault: String,
+}
+
 fn table_row(name: &str, text: &str) -> String {
-    let found = parse_findings(name, text);
-    let count = |s: &str| found.iter().filter(|f| f.0 == s).count();
-    let (c, i, m) = (count("Critical"), count("Important"), count("Minor"));
+    let [c, i, m] = severity_counts(text);
     let verdict = if text.trim().is_empty() {
         "MISSING"
     } else if c > 0 {
         "FAIL"
+    } else if report_fault(text).is_some() {
+        "UNREADABLE"
     } else if i > 0 {
         "WARN"
     } else {
@@ -1047,16 +1408,29 @@ pub struct AnswerVerdict {
 }
 
 pub fn parse_verdicts(reviewer: &str, text: &str) -> Vec<AnswerVerdict> {
-    let mut out = Vec::new();
-    let mut in_answers = false;
-    for l in text.lines().map(str::trim) {
-        if let Some(h) = l.strip_prefix("## ") {
-            in_answers = h.trim().eq_ignore_ascii_case("answers");
-        } else if in_answers {
-            out.extend(finding_item(l).and_then(|item| answer_verdict(reviewer, item)));
-        }
-    }
-    out
+    sections(text)
+        .iter()
+        .filter(|section| section.heading == Heading::Answers)
+        .flat_map(|section| &section.lines)
+        .filter_map(|line| answer_verdict(reviewer, finding_item(line)?))
+        .collect()
+}
+
+fn parse_fixed(text: &str) -> Vec<String> {
+    sections(text)
+        .iter()
+        .filter(|section| section.heading == Heading::Answers)
+        .flat_map(|section| &section.lines)
+        .filter_map(|line| fixed_id(finding_item(line)?))
+        .collect()
+}
+
+fn fixed_id(item: &str) -> Option<String> {
+    let (id, rest) = split_id(item)?;
+    rest.trim_start()
+        .to_lowercase()
+        .starts_with("fixed")
+        .then_some(id)
 }
 
 fn answer_verdict(reviewer: &str, item: &str) -> Option<AnswerVerdict> {
@@ -1126,7 +1500,7 @@ impl State {
 }
 
 fn grade_reviews(state: &mut State) -> Graded {
-    let texts: Vec<(&str, String)> = state
+    let texts: Vec<(&'static str, String)> = state
         .reviews
         .iter()
         .map(|review| {
@@ -1134,7 +1508,7 @@ fn grade_reviews(state: &mut State) -> Graded {
             (reviewer_name(&review.code), text)
         })
         .collect();
-    let findings = texts
+    let mut findings: Vec<Finding> = texts
         .iter()
         .flat_map(|(name, text)| parse_findings(name, text))
         .map(|(severity, reviewer, text)| {
@@ -1147,10 +1521,28 @@ fn grade_reviews(state: &mut State) -> Graded {
             }
         })
         .collect();
+    let mut ruled: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
+    ruled.extend(texts.iter().flat_map(|(_, text)| parse_fixed(text)));
+    let unruled = state
+        .open_critical
+        .iter()
+        .filter(|f| !ruled.contains(&f.id));
+    findings.extend(unruled.cloned());
     Graded {
         findings,
+        ruled,
         table: texts.iter().map(|(n, text)| table_row(n, text)).collect(),
         missing: texts.iter().any(|(_, text)| text.trim().is_empty()),
+        unreadable: texts
+            .iter()
+            .filter(|(_, text)| !text.trim().is_empty())
+            .filter_map(|(reviewer, text)| {
+                Some(Unreadable {
+                    reviewer,
+                    fault: report_fault(text)?,
+                })
+            })
+            .collect(),
         verdicts: texts
             .iter()
             .flat_map(|(name, text)| parse_verdicts(name, text))
@@ -1177,10 +1569,15 @@ impl Rulings {
         let answers_path = dir.join("answers.md");
         let before = carried_answers(dir, state.round.saturating_sub(1));
         let mut answers = carried_answers(dir, state.round);
-        let is_unchanged = |id: &str| answers.iter().any(|a| a.0 == id && before.contains(a));
+        let is_last = state.round >= max_rounds(review_mode(cx.task));
+        let is_judged = |id: &str| {
+            before
+                .iter()
+                .any(|a| a.0 == id && (!is_last || answers.contains(a)))
+        };
         let rejected: Vec<Rejection> = verdicts
             .iter()
-            .filter(|v| is_unchanged(&v.id))
+            .filter(|v| is_judged(&v.id))
             .filter_map(|v| {
                 Some(Rejection {
                     id: v.id.clone(),
@@ -1221,8 +1618,10 @@ impl Rulings {
 struct Judgement<'a> {
     overall: &'static str,
     missing: bool,
+    unreadable: Vec<&'static str>,
     critical: Vec<&'a Finding>,
     open_important: Vec<&'a Finding>,
+    rejected: Vec<&'a Finding>,
 }
 
 fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
@@ -1233,7 +1632,9 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
             .collect()
     };
     let critical = blocking("Critical");
-    let overall = if !critical.is_empty() || g.missing {
+    let open_important = blocking("Important");
+    let is_rejected = |f: &&Finding| r.rejection(&f.id).is_some();
+    let overall = if !critical.is_empty() || g.missing || !g.unreadable.is_empty() {
         "FAIL"
     } else if g
         .findings
@@ -1247,7 +1648,9 @@ fn judge<'a>(g: &'a Graded, r: &Rulings) -> Judgement<'a> {
     Judgement {
         overall,
         missing: g.missing,
-        open_important: blocking("Important"),
+        unreadable: g.unreadable.iter().map(|u| u.reviewer).collect(),
+        rejected: open_important.iter().copied().filter(is_rejected).collect(),
+        open_important,
         critical,
     }
 }
@@ -1259,10 +1662,28 @@ fn render_report(cx: &Ctx<'_>, state: &State, g: &Graded, r: &Rulings, overall: 
         state.round,
         g.table.join("\n")
     );
+    if !g.unreadable.is_empty() {
+        report.push_str("\n## Reports that horch cannot read\n");
+    }
+    for Unreadable { reviewer, fault } in &g.unreadable {
+        report.push_str(&format!("- {reviewer}: {fault}\n"));
+    }
     for sev in ["Critical", "Important", "Minor"] {
         report.push_str(&format!("\n## {sev}\n"));
         for f in g.findings.iter().filter(|f| f.severity == sev) {
             report.push_str(&finding_line(f, r));
+            if !g.ruled.contains(&f.id) && r.waiver(&f.id).is_none() {
+                let settle = if sev == "Critical" {
+                    "ask the orchestrator to waive it"
+                } else {
+                    "answer it as `F<n>: fixed in <commit>`"
+                };
+                report.push_str(&format!(
+                    " — no reviewer of round {} ruled on it, so it stays open. When it is fixed, {settle}",
+                    state.round
+                ));
+            }
+            report.push('\n');
         }
     }
     report
@@ -1279,7 +1700,6 @@ fn finding_line(f: &Finding, r: &Rulings) -> String {
     if let Some(waiver) = r.waiver(&f.id) {
         line.push_str(&format!(" — waived by the orchestrator: {}", waiver.reason));
     }
-    line.push('\n');
     line
 }
 
@@ -1333,6 +1753,12 @@ impl Judgement<'_> {
                 "a reviewer finished without a findings file; read {}. To review this tree again, run horch ledger finish --rereview",
                 bound.report.display()
             ))
+        } else if !self.unreadable.is_empty() {
+            Some(format!(
+                "horch cannot read the findings of {}, so the review does not count; read {}. To review this tree again, run horch ledger finish --rereview",
+                self.unreadable.join(", "),
+                bound.report.display()
+            ))
         } else if !self.critical.is_empty() {
             Some(self.critical_note(bound))
         } else if !self.open_important.is_empty() {
@@ -1374,8 +1800,16 @@ impl Judgement<'_> {
                 bound.asks_the_orchestrator(&findings)
             )
         } else {
+            let rejected = if self.rejected.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ". A reviewer rejected the answer to {}: only a fix or a waiver of the orchestrator settles it",
+                    ids(&self.rejected)
+                )
+            };
             format!(
-                "{findings}. Fix each one and commit (the change is reviewed again), or answer it in {answers} as `F<n>: <reason>`. Then run finish again. Report: {report}"
+                "{findings}. Fix each one and commit (the change is reviewed again), or answer it in {answers} as `F<n>: <reason>`. Then run finish again. Report: {report}{rejected}"
             )
         }
     }
@@ -1407,12 +1841,18 @@ fn ask_orchestrator(
     let text = format!(
         "QUESTION: {short} code-sweep round {round} is the last review round, and {n} findings still block ({list}). \
          Waive each one that does not block: horch ledger waive {short} {first} \"<reason>\". \
-         Or tell the author to answer it in {answers}. Report: {report}",
+         Or tell the author to answer it in {answers}. \
+         Do not waive a fixed Important finding: the author writes `F<n>: fixed in <commit>` in that file and runs finish again. \
+         Only a waiver settles a Critical finding, also after a fix. Report: {report}",
         short = task.short(),
         n = blocking.len(),
         answers = bound.answers.display(),
         report = report.display(),
     );
+    queue_question(conn, task, &format!("round-{round}:{list}"), &text)
+}
+
+fn queue_question(conn: &rusqlite::Connection, task: &Task, key: &str, text: &str) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO outbox (id, run_id, event, key, text, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -1420,7 +1860,7 @@ fn ask_orchestrator(
             util::new_id(),
             task.run_id,
             OutboxEvent::Question.as_str(),
-            format!("{}:code-sweep:round-{round}:{list}", task.task_id),
+            format!("{}:code-sweep:{key}", task.task_id),
             text,
             util::now(),
         ],
@@ -1528,7 +1968,7 @@ fn sweep(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
             "the code-sweep skill was not found. Install the dev plugin's code-sweep skill, or set HORCH_CODE_SWEEP_DIR to its folder (the one that holds reviewers/)",
         ));
     };
-    let mut state = match load(cx) {
+    let mut state = match load(cx).map(|state| follow_rebase(cx, &base, state)) {
         Some(state) if state.stands(&tree, max_rounds(mode)) => state,
         old => return queue_round(store, cx, skill, &base, &tree, old.as_ref()),
     };
@@ -1567,7 +2007,8 @@ fn judge_round(store: &Store, cx: &Ctx<'_>, state: &mut State, tree: &str) -> Re
         report: &evidence,
     };
     let blocking = judgement.blocking();
-    if bound.last && !judgement.missing && !blocking.is_empty() {
+    let is_reviewed = !judgement.missing && judgement.unreadable.is_empty();
+    if bound.last && is_reviewed && !blocking.is_empty() {
         ask_orchestrator(store.conn(), cx.task, &bound, &blocking, &round_report)?;
     }
     Ok(judgement.outcome(&bound))
@@ -1643,6 +2084,96 @@ mod tests {
     }
 
     #[test]
+    fn a_finding_counts_with_any_heading_level_and_any_list_mark() {
+        for text in [
+            "### Critical\n- a.rs:1 boom\n",
+            "# Critical\n- a.rs:1 boom\n",
+            "## **Critical**\n- a.rs:1 boom\n",
+            "## Critical\n* a.rs:1 boom\n",
+            "## Critical\n• a.rs:1 boom\n",
+            "## Critical\n1. a.rs:1 boom\n",
+            "## Critical\n12) a.rs:1 boom\n",
+        ] {
+            let found = parse_findings("r", text);
+            let boom = ("Critical".into(), "r".into(), "a.rs:1 boom".into());
+            assert_eq!(found, [boom], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_report_in_another_format_never_passes() {
+        for text in [
+            "All good.\n",
+            "```\n### BUG-001: boom\n\n**Severity**: Critical\n**File**: a.rs:1\n```\n",
+            "**Critical**\n- a.rs:1 boom\n",
+            "## Important\n- none\n## Minor\n- none\n",
+            "## Critical\n- none\n",
+            "## Critical\na.rs:1 boom\n## Important\n- none\n",
+            "## Critical\n- none\na.rs:1 boom\n## Important\n- none\n",
+            "## Critical\n| a.rs:1 | boom |\n## Important\n- none\n",
+            "## Critical\n### a.rs:1 boom\nIt fails.\n## Important\n- none\n",
+            "## Critical\n\n## Important\n- none\n",
+            "- a.rs:1 boom\n## Critical\n- none\n## Important\n- none\n",
+            "## High\n- a.rs:1 boom\n## Critical\n- none\n## Important\n- none\n",
+            "## Critical\n- none\n## Important\n- none\n## Answers\n- F1 is not good enough\n",
+        ] {
+            let mut w = sweep_world(ReviewMode::Light);
+            w.finish();
+            round_in(&w, &[text]);
+            let r = w.finish();
+            assert_eq!(verdict(&r), "FAIL", "{text}");
+            assert!(!r.complete, "{text}");
+            assert!(
+                note(&r).starts_with("horch cannot read the findings of bug-hunter"),
+                "{text}: {}",
+                note(&r)
+            );
+            let report = std::fs::read_to_string(round_folder(&w, 1).join("report.md")).unwrap();
+            assert!(report.contains("\n- bug-hunter: "), "{report}");
+        }
+    }
+
+    #[test]
+    fn a_report_in_the_form_passes_with_a_title_a_fence_or_a_summary() {
+        for text in [
+            CLEAN,
+            "## Critical\r\n- None.\r\n## Important\r\n- none\r\n",
+            "```\n## Critical\n- none\n## Important\nnone\n## Minor\n- none\n```\n",
+            "# Review of T-1\n\nI read a.rs.\n\n## Critical\n- none\n## Important\n- none\n## Minor\n- a.rs:3 name\n  Fix: rename it\n\nThat is all.\n",
+            "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n## Summary\n\n- 0 findings\n",
+            "## Critical\n- none\n## Important\n- none\n## Answers\n- none\n- F1 accepted\n- F2 rejected: no\n",
+        ] {
+            let mut w = sweep_world(ReviewMode::Light);
+            w.finish();
+            round_in(&w, &[text]);
+            let r = w.finish();
+            assert!(r.complete, "{text}: {}", note(&r));
+        }
+    }
+
+    #[test]
+    fn a_report_that_horch_cannot_read_is_reviewed_again_and_asks_nobody() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &["All good.\n", BOOM]);
+        assert_eq!(verdict(&w.finish()), "FAIL");
+        assert_eq!(questions(&w), 0);
+        let report = std::fs::read_to_string(round_folder(&w, 1).join("report.md")).unwrap();
+        assert!(
+            report.contains("| bug-hunter | UNREADABLE | 0 | 0 | 0 |")
+                && report.contains("| clarity-checker | FAIL | 1 | 0 | 0 |"),
+            "{report}"
+        );
+        finish::rereview(&mut w.store, &w.tools, &w.worker).unwrap();
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: 2 reviewer tasks queued"),
+            "{}",
+            note(&r)
+        );
+    }
+
+    #[test]
     fn trf_27_light_runs_1_round_and_full_runs_3() {
         assert_eq!(max_rounds(ReviewMode::NoReview), 0);
         assert_eq!(max_rounds(ReviewMode::Light), 1);
@@ -1658,15 +2189,15 @@ mod tests {
             tree: "t1".into(),
             ..Default::default()
         };
-        assert_eq!(next_round(None), (1, None));
-        assert_eq!(next_round(Some(&old)), (2, Some("t1".into())));
+        assert_eq!(next_round(None, false), (1, None));
+        assert_eq!(next_round(Some(&old), true), (2, Some("t1".into())));
         let redo = State {
             round: 2,
             since_tree: Some("t1".into()),
             redo: true,
             ..Default::default()
         };
-        assert_eq!(next_round(Some(&redo)), (2, Some("t1".into())));
+        assert_eq!(next_round(Some(&redo), false), (2, Some("t1".into())));
     }
 
     #[test]
@@ -1720,7 +2251,8 @@ mod tests {
         );
     }
 
-    use crate::taskledger::finish::land::tests::{git, World};
+    use crate::roster::{ExecDecision, HorchAccess, PermissionMode, Roster, Teammate};
+    use crate::taskledger::finish::land::tests::{git, World, RUN_BRANCH};
     use crate::taskledger::finish::{self, FinishReport};
     use crate::taskledger::model::StepName;
     use crate::taskledger::workers::{self, NewWorker};
@@ -1880,15 +2412,226 @@ mod tests {
                  - The changed files: feature.txt\n\
                  - The author's worktree, for the surrounding code (read it, never edit it): {wt}\n\n\
                  Read the surrounding code of every changed file. Do not edit any file except your findings file.\n\n\
-                 Write your findings to {dir}/bug-hunter-findings.md in exactly this form, 1 finding per `- ` line, \
+                 Write your findings in exactly this form, 1 finding per `- ` line, \
                  each with file:line, the issue and the fix. Write `- none` under a heading with no findings.\n\n\
                  ```\n## Critical\n- <file>:<line> <issue>. Fix: <fix>\n## Important\n- none\n## Minor\n- none\n```\n\n\
-                 Then run: horch ledger done \"<1 line: how many findings of each severity>\"\n\n\
+                 This form replaces the output format of your reviewer prompt. Use no other heading, except `## Summary` at the end. \
+                 horch refuses a report in another form.\n\n\
+                 ## Deliver your findings\n\n\
+                 If you have a tool that writes files, write your findings to {dir}/bug-hunter-findings.md. \
+                 Then run: horch ledger done \"Critical <n>, Important <n>, Minor <n>\"\n\n\
+                 If you have no such tool, do not write the file with a shell command. \
+                 Run this 1 command, and horch checks your findings and writes the file:\n\n\
+                 ```\nhorch ledger done --findings \"Critical <n>, Important <n>, Minor <n>\" <<'FINDINGS'\n<your findings in the form above>\nFINDINGS\n```\n\n\
+                 Each <n> is the number of findings under that heading. \
+                 If horch refuses the findings, correct them and run the command again.\n\n\
                  ## Your reviewer prompt\n\nPrompt of bug-hunter.\n",
                 dir = dir.display(),
                 wt = w.wt.display(),
             )
         );
+    }
+
+    fn personas_of_a_sweep() -> Vec<&'static str> {
+        let usual = [Some("codex"), None].map(reviewer_persona);
+        let cheaper = usual.map(cheaper_reviewer);
+        let domain = DOMAIN_REVIEWERS.iter().map(|(persona, _)| *persona);
+        usual.into_iter().chain(cheaper).chain(domain).collect()
+    }
+
+    fn may_write_files(t: &Teammate) -> bool {
+        !t.disallowed_tools.iter().any(|tool| tool == "Write")
+    }
+
+    fn may_run_horch(roster: &Roster, t: &Teammate) -> bool {
+        let is_shell_denied = t
+            .disallowed_tools
+            .iter()
+            .any(|x| x == "Bash" || x.starts_with("Bash(horch ledger"));
+        let has_shell = t
+            .tools
+            .as_ref()
+            .is_none_or(|tools| tools.iter().any(|x| x == "Bash"));
+        let is_allowed_in_codex = roster.exec_rules().iter().any(|rule| {
+            rule.pattern == "\"horch\", \"ledger\", \"done\""
+                && rule.decision == ExecDecision::Allow
+        });
+        has_shell
+            && !is_shell_denied
+            && t.permission_mode != Some(PermissionMode::Plan)
+            && (t.agent.as_str() != "codex" || is_allowed_in_codex)
+    }
+
+    #[test]
+    fn each_teammate_that_a_sweep_can_start_may_deliver_as_its_ticket_says() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let ticket = std::fs::read_to_string(round_folder(&w, 1).join("bug-hunter.md")).unwrap();
+        let names_the_file = ticket.contains("round-1/bug-hunter-findings.md");
+        let names_the_command = ticket.contains("\nhorch ledger done --findings ");
+        let roster = Roster::builtin().unwrap();
+        for persona in personas_of_a_sweep() {
+            assert!(roster.require(persona).is_ok(), "{persona}");
+        }
+        let named_in_a_ticket = roster
+            .names()
+            .into_iter()
+            .map(|name| roster.require(name).unwrap())
+            .filter(|t| t.horch_access == HorchAccess::Full);
+        for t in named_in_a_ticket {
+            assert!(may_run_horch(&roster, t), "{} cannot run horch", t.name);
+            let can_deliver = if may_write_files(t) {
+                names_the_file
+            } else {
+                names_the_command
+            };
+            assert!(can_deliver, "the ticket names no way for {}", t.name);
+        }
+    }
+
+    fn hold(w: &World, task_id: &str) -> String {
+        let id = reviewer_of(w, task_id);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE workers SET task_id = ?2, status = 'working' WHERE worker_id = ?1",
+                [id.as_str(), task_id],
+            )
+            .unwrap();
+        set_status(w, task_id, "running");
+        id
+    }
+
+    fn give(w: &World, worker: &str, counts: &str, input: &[u8]) -> Result<()> {
+        let evidence_root = &w.tools.evidence_root;
+        deliver(w.store.conn(), evidence_root, worker, counts, input)
+    }
+
+    fn padded_to(bytes: u64) -> Vec<u8> {
+        let mut text = format!("{CLEAN}## Summary\n").into_bytes();
+        text.resize(bytes as usize, b'x');
+        text
+    }
+
+    #[test]
+    fn findings_from_stdin_are_the_report_of_the_review() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let all = reviews(&w);
+        let reviewers = [hold(&w, &all[0].id), hold(&w, &all[1].id)];
+        give(
+            &w,
+            &reviewers[0],
+            "critical 0, important 1, minor 0.",
+            MEH.as_bytes(),
+        )
+        .unwrap();
+        give(
+            &w,
+            &reviewers[1],
+            "Critical 0, Important 0, Minor 0",
+            &padded_to(MAX_FINDINGS_BYTES),
+        )
+        .unwrap();
+        for reviewer in &reviewers {
+            finish::complete(&mut w.store, reviewer, "reviewed", None).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&all[0].findings).unwrap(), MEH);
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("1 Important findings without an answer (F1)"),
+            "{}",
+            note(&r)
+        );
+    }
+
+    #[test]
+    fn findings_that_horch_cannot_accept_leave_the_review_open_and_write_no_file() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let review = reviews(&w).remove(0);
+        let reviewer = hold(&w, &review.id);
+        let none = "Critical 0, Important 0, Minor 0";
+        let table = format!("{CLEAN}| a.rs:1 | small |\n");
+        let cut = "## Critical\n- none\n## Important\n- a.rs:2 meh\n";
+        for (counts, input, says) in [
+            (none, b"".to_vec(), "stdin holds no findings"),
+            (none, b" \n\t\n".to_vec(), "stdin holds no findings"),
+            (none, b"\xff\xfe".to_vec(), "not UTF-8"),
+            (
+                none,
+                padded_to(MAX_FINDINGS_BYTES + 1),
+                "larger than 262144",
+            ),
+            (none, b"All good.\n".to_vec(), "no heading `## Critical`"),
+            (
+                none,
+                BOOM.into(),
+                "reads `Critical 1, Important 0, Minor 0`",
+            ),
+            ("0 findings", CLEAN.into(), "the summary says `0 findings`"),
+            ("", CLEAN.into(), "the summary says ``"),
+            (
+                "Critical 0, Important 2, Minor 1",
+                cut.into(),
+                "reads `Critical 0, Important 1, Minor 0`",
+            ),
+            (
+                "Critical 0, Important 0, Minor 1",
+                table.into_bytes(),
+                "reads `Critical 0, Important 0, Minor 0`",
+            ),
+        ] {
+            let error = give(&w, &reviewer, counts, &input).unwrap_err();
+            assert!(error.to_string().contains(says), "{says}: {error:#}");
+            assert!(!review.findings.exists(), "{says}");
+        }
+        let task = tasks::get(w.store.conn(), &review.id).unwrap();
+        assert_eq!(task.status, "running");
+    }
+
+    #[test]
+    fn only_the_reviewer_that_holds_an_open_review_delivers_its_findings() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        let all = reviews(&w);
+        let none = "Critical 0, Important 0, Minor 0";
+
+        let author = w.worker.clone();
+        let error = give(&w, &author, none, CLEAN.as_bytes()).unwrap_err();
+        assert!(
+            error.to_string().contains("not a review of a code sweep"),
+            "{error:#}"
+        );
+
+        let replaced = hold(&w, &all[0].id);
+        workers::end(
+            w.store.conn(),
+            &replaced,
+            WorkerStatus::Stopped,
+            "reaped",
+            None,
+        )
+        .unwrap();
+        let reviewer = hold(&w, &all[0].id);
+        assert!(give(&w, &replaced, none, CLEAN.as_bytes()).is_err());
+        assert!(!all[0].findings.exists());
+
+        give(
+            &w,
+            &reviewer,
+            "Critical 0, Important 1, Minor 0",
+            MEH.as_bytes(),
+        )
+        .unwrap();
+        finish::complete(&mut w.store, &reviewer, "reviewed", None).unwrap();
+        give(&w, &reviewer, none, CLEAN.as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&all[0].findings).unwrap(), MEH);
+
+        let superseded = hold(&w, &all[1].id);
+        set_status(&w, &all[1].id, "cancelled");
+        assert!(give(&w, &superseded, none, CLEAN.as_bytes()).is_err());
+        assert!(!all[1].findings.exists());
     }
 
     #[test]
@@ -1904,20 +2647,20 @@ mod tests {
         let earlier = format!(
             "except your findings file.\n\n\
              ## Earlier rounds\n\n\
-             This round reviews only the change since round 1. The report of round 1: {report}. \
+             This round reviews only the change in the diff, not the rest of the branch. The report of round 1: {report}. \
              The author's answers: {answers}.\n\n\
              - A finding of an earlier round that is still not fixed: write it again with its id first, \
              as `- F<n> <file>:<line> <issue>. Fix: <fix>`.\n\
              - Rule on each answer in {answers}: add 1 line under `## Answers`, \
              `- F<n> accepted` or `- F<n> rejected: <why>`. \
              Write a finding with a rejected answer again under its severity, with its id first.\n\n\
-             Write your findings to ",
+             Write your findings in exactly this form",
             report = first.join("report.md").display(),
             answers = second.join("answers.md").display(),
         );
         assert!(ticket.contains(&earlier), "{ticket}");
         assert!(
-            ticket.contains("## Minor\n- none\n## Answers\n- none\n```\n\nThen run:"),
+            ticket.contains("## Minor\n- none\n## Answers\n- none\n```\n\nThis form replaces"),
             "{ticket}"
         );
     }
@@ -1993,6 +2736,106 @@ mod tests {
         assert!(reviews(&w).iter().all(|r| r.primary == "codex-reviewer"));
     }
 
+    fn named(names: &[&str]) -> Vec<String> {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    fn slots_of(names: &[&str], round: u32, down: &[&str]) -> Vec<(String, String)> {
+        let down: Vec<(String, String)> = down
+            .iter()
+            .map(|p| (p.to_string(), "no seat".to_string()))
+            .collect();
+        let names = named(names);
+        let first = first_reviewers(&names, Some("rust-reviewer"), &down);
+        slot_reviewers(
+            first,
+            round,
+            "codex-reviewer",
+            "architect-reviewer",
+            &down,
+            3,
+        )
+        .into_iter()
+        .map(|(primary, fallback)| (primary.to_string(), fallback.to_string()))
+        .collect()
+    }
+
+    fn slot(primary: &str, fallback: &str) -> (String, String) {
+        (primary.to_string(), fallback.to_string())
+    }
+
+    #[test]
+    fn named_reviewers_take_the_first_slots_and_the_usual_one_the_rest() {
+        let usual = slot("codex-reviewer", "architect-reviewer");
+        assert_eq!(
+            slots_of(&["swift-reviewer", "opus"], 1, &[]),
+            [
+                slot("swift-reviewer", "codex-reviewer"),
+                slot("opus", "codex-reviewer"),
+                usual.clone(),
+            ]
+        );
+        let four = slots_of(&["a", "b", "c", "d"], 1, &[]);
+        assert_eq!(four.last(), Some(&slot("c", "codex-reviewer")));
+        assert_eq!(slots_of(&["codex-reviewer"], 1, &[])[0], usual);
+    }
+
+    #[test]
+    fn named_reviewers_that_are_down_leave_their_slot_to_the_next_one() {
+        assert_eq!(
+            slots_of(&["swift-reviewer", "opus"], 1, &["swift-reviewer"]),
+            [
+                slot("opus", "codex-reviewer"),
+                slot("codex-reviewer", "architect-reviewer"),
+                slot("codex-reviewer", "architect-reviewer"),
+            ]
+        );
+    }
+
+    #[test]
+    fn named_reviewers_that_are_all_down_or_missing_give_way_to_the_domain_reviewer() {
+        for slots in [slots_of(&["opus"], 1, &["opus"]), slots_of(&[], 1, &[])] {
+            assert_eq!(slots[0], slot("rust-reviewer", "codex-reviewer"));
+            assert_eq!(slots[1], slot("codex-reviewer", "architect-reviewer"));
+        }
+    }
+
+    #[test]
+    fn named_reviewers_review_only_round_1() {
+        assert!(slots_of(&["opus"], 2, &[])
+            .iter()
+            .all(|s| *s == slot("codex-reviewer", "architect-reviewer")));
+    }
+
+    #[test]
+    fn named_reviewers_of_the_ticket_get_the_first_reviews_of_its_diff() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.store
+            .conn()
+            .execute(
+                "UPDATE tasks SET ticket_snapshot = ?1",
+                ["# 01: A\n\n<!-- horch-ticket: 1 -->\n**Reviewers:** `swift-reviewer`\n"],
+            )
+            .unwrap();
+        w.finish();
+        let primaries: Vec<String> = reviews(&w).into_iter().map(|r| r.primary).collect();
+        assert_eq!(primaries, ["swift-reviewer", "codex-reviewer"]);
+    }
+
+    #[test]
+    fn an_unreal_project_file_selects_the_unreal_reviewer_and_cpp_alone_does_not() {
+        for file in [
+            "Game.uproject",
+            "Plugins/A/A.uplugin",
+            "Source/Game/Game.Build.cs",
+            "Source/Game.Target.cs",
+        ] {
+            let files = named(&["Source/Game/Hero.cpp", file]);
+            assert_eq!(domain_reviewer(&files), Some("ue-code-reviewer"), "{file}");
+        }
+        assert_eq!(domain_reviewer(&named(&["src/main.cpp", "src/A.cs"])), None);
+    }
+
     #[test]
     fn a_rereview_runs_the_same_round_again_only_when_a_review_was_lost() {
         let mut w = sweep_world(ReviewMode::Full);
@@ -2040,6 +2883,47 @@ mod tests {
             note(&r)
         );
         assert_eq!(reviews(&w).len(), 4);
+    }
+
+    #[test]
+    fn a_round_is_reviewed_again_2_times_and_then_the_orchestrator_is_asked() {
+        let mut w = sweep_world(ReviewMode::Light);
+        let rereview = |w: &mut World| finish::rereview(&mut w.store, &w.tools, &w.worker);
+        w.finish();
+        for _ in 0..2 {
+            round_in(&w, &["", CLEAN]);
+            assert_eq!(verdict(&w.finish()), "FAIL");
+            rereview(&mut w).unwrap();
+            rereview(&mut w).unwrap();
+            assert!(note(&w.finish()).starts_with("round 1: 2 reviewer tasks queued"));
+        }
+        round_in(&w, &["", CLEAN]);
+        w.finish();
+        for _ in 0..2 {
+            assert_eq!(
+                rereview(&mut w).unwrap_err().to_string(),
+                "round 1 was reviewed again 2 times, which is the limit, and a review is still lost. horch asked the orchestrator"
+            );
+        }
+        assert_eq!(questions(&w), 1);
+        let findings = round_folder(&w, 1).join("bug-hunter-findings.md");
+        let text: String = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM outbox WHERE event = 'question'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            text.starts_with("QUESTION: T-1 code-sweep round 1 ")
+                && text.contains(&findings.display().to_string())
+                && !text.contains("clarity-checker"),
+            "{text}"
+        );
+        std::fs::write(&findings, CLEAN).unwrap();
+        assert!(w.finish().complete);
     }
 
     #[test]
@@ -2161,6 +3045,38 @@ mod tests {
     }
 
     #[test]
+    fn the_question_of_the_last_round_says_that_a_fixed_important_finding_is_not_waived() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[MEH]);
+        w.finish();
+        let round = round_folder(&w, 1);
+        let question: String = w
+            .store
+            .conn()
+            .query_row(
+                "SELECT text FROM outbox WHERE event = 'question'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            question,
+            format!(
+                "QUESTION: T-1 code-sweep round 1 is the last review round, and 1 findings still block (F1). \
+                 Waive each one that does not block: horch ledger waive T-1 F1 \"<reason>\". \
+                 Or tell the author to answer it in {}. \
+                 Do not waive a fixed Important finding: the author writes `F<n>: fixed in <commit>` in that file and runs finish again. \
+                 Only a waiver settles a Critical finding, also after a fix. Report: {}",
+                round.join("answers.md").display(),
+                round.join("report.md").display()
+            )
+        );
+        std::fs::write(round.join("answers.md"), "F1: fixed in e4308a9\n").unwrap();
+        assert!(w.finish().complete);
+    }
+
+    #[test]
     fn a_critical_finding_of_the_last_round_waits_for_a_waiver() {
         let mut w = sweep_world(ReviewMode::Light);
         w.finish();
@@ -2180,6 +3096,94 @@ mod tests {
                 report.display()
             )
         );
+        assert_eq!(questions(&w), 1);
+    }
+
+    const FIXED: &str =
+        "## Critical\n- none\n## Important\n- none\n## Minor\n- none\n## Answers\n- F1 fixed\n";
+
+    fn next_round_in(w: &mut World, file: &str, texts: &[&str]) -> FinishReport {
+        commit(w, file);
+        w.finish();
+        round_in(w, texts);
+        w.finish()
+    }
+
+    fn assert_boom_blocks(r: &FinishReport) {
+        assert_eq!(verdict(r), "FAIL");
+        assert!(
+            note(r).starts_with("1 Critical findings (F1)"),
+            "{}",
+            note(r)
+        );
+    }
+
+    #[test]
+    fn an_open_critical_stays_open_until_a_reviewer_writes_fixed() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        assert_boom_blocks(&w.finish());
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+        let ticket =
+            std::fs::read_to_string(round_folder(&w, 2).join("clarity-checker.md")).unwrap();
+        assert!(
+            ticket.contains("`- F<n> fixed`") && ticket.contains("\n- F1 a.rs:1 boom\n"),
+            "{ticket}"
+        );
+        let report = std::fs::read_to_string(round_folder(&w, 2).join("report.md")).unwrap();
+        assert!(
+            report.contains("- F1 [bug-hunter] a.rs:1 boom — no reviewer of round 2 ruled on it"),
+            "{report}"
+        );
+        let r = next_round_in(&mut w, "third.txt", &[CLEAN, FIXED]);
+        assert!(r.complete, "{}", note(&r));
+    }
+
+    #[test]
+    fn a_critical_that_1_reviewer_calls_fixed_and_1_writes_again_stays_open() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        w.finish();
+        let again = "## Critical\n- F1 a.rs:4 still boom\n## Important\n- none\n";
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[FIXED, again]));
+    }
+
+    #[test]
+    fn a_waiver_of_a_critical_that_no_reviewer_wrote_again_settles_it() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[BOOM]);
+        w.finish();
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+        waive_as_orchestrator(&w, "F1", "a test").unwrap();
+        let r = w.finish();
+        assert!(r.complete, "{}", note(&r));
+    }
+
+    #[test]
+    fn a_critical_of_a_round_that_a_new_tree_superseded_stays_open() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        let first = &reviews(&w)[0];
+        std::fs::write(&first.findings, BOOM).unwrap();
+        set_status(&w, &first.id, "done");
+        assert_boom_blocks(&next_round_in(&mut w, "second.txt", &[]));
+    }
+
+    #[test]
+    fn a_critical_stays_open_when_its_round_is_reviewed_again() {
+        let mut w = sweep_world(ReviewMode::Light);
+        w.finish();
+        round_in(&w, &[BOOM, ""]);
+        w.finish();
+        finish::rereview(&mut w.store, &w.tools, &w.worker).unwrap();
+        w.finish();
+        let ticket = std::fs::read_to_string(round_folder(&w, 1).join("bug-hunter.md")).unwrap();
+        assert!(ticket.contains("\n- F1 a.rs:1 boom\n"), "{ticket}");
+        round_in(&w, &[]);
+        assert_boom_blocks(&w.finish());
         assert_eq!(questions(&w), 1);
     }
 
@@ -2236,6 +3240,8 @@ mod tests {
                 "ids": {},
                 "last_id": 0,
                 "redo": false,
+                "rereviews": 0,
+                "base_commit": git(&w.wt, &["rev-parse", RUN_BRANCH]),
             })
         );
     }
@@ -2253,6 +3259,126 @@ mod tests {
         w.finish();
         let diff = std::fs::read_to_string(round_folder(&w, 2).join("diff.patch")).unwrap();
         assert!(diff.contains("feature.txt") && diff.contains("second.txt"));
+    }
+
+    fn round_patch(w: &World, round: u32) -> String {
+        std::fs::read_to_string(round_folder(w, round).join("diff.patch")).unwrap()
+    }
+
+    #[test]
+    fn a_round_with_an_open_review_leaves_its_change_to_the_next_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        let first = &reviews(&w)[0];
+        std::fs::write(&first.findings, CLEAN).unwrap();
+        set_status(&w, &first.id, "done");
+        next_round_in(&mut w, "second.txt", &[]);
+        let patch = round_patch(&w, 2);
+        assert!(
+            patch.contains("feature.txt") && patch.contains("second.txt"),
+            "{patch}"
+        );
+    }
+
+    #[test]
+    fn a_round_with_a_lost_or_unreadable_report_leaves_its_change_to_the_next_round() {
+        for lost in ["", "All good.\n"] {
+            let mut w = sweep_world(ReviewMode::Full);
+            w.finish();
+            round_in(&w, &[]);
+            assert!(w.finish().complete);
+            commit(&w, "second.txt");
+            w.finish();
+            round_in(&w, &[CLEAN, lost]);
+            assert_eq!(verdict(&w.finish()), "FAIL");
+            next_round_in(&mut w, "third.txt", &[]);
+            let patch = round_patch(&w, 3);
+            assert!(
+                patch.contains("second.txt") && patch.contains("third.txt"),
+                "{lost}: {patch}"
+            );
+            assert!(!patch.contains("feature.txt"), "{lost}: {patch}");
+        }
+    }
+
+    fn land_another_task(w: &World, files: &[&str]) {
+        git(&w.root, &["checkout", "--quiet", RUN_BRANCH]);
+        for file in files {
+            std::fs::write(w.root.join(file), "another task\n").unwrap();
+            git(&w.root, &["add", file]);
+        }
+        git(&w.root, &["commit", "--quiet", "-m", "another task"]);
+        git(&w.root, &["checkout", "--quiet", "main"]);
+    }
+
+    #[test]
+    fn a_round_after_a_rebase_reviews_no_change_of_another_task() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[]);
+        assert!(w.finish().complete);
+        land_another_task(&w, &["other.txt"]);
+        commit(&w, "second.txt");
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        w.finish();
+        let patch = round_patch(&w, 2);
+        assert!(patch.contains("second.txt"), "{patch}");
+        assert!(
+            !patch.contains("other.txt") && !patch.contains("feature.txt"),
+            "{patch}"
+        );
+        round_in(&w, &["All good.\n"]);
+        w.finish();
+        land_another_task(&w, &["third-task.txt"]);
+        commit(&w, "third.txt");
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        w.finish();
+        let patch = round_patch(&w, 3);
+        assert!(
+            patch.contains("second.txt") && patch.contains("b/third.txt"),
+            "{patch}"
+        );
+        assert!(
+            !patch.contains("third-task.txt") && !patch.contains("feature.txt"),
+            "{patch}"
+        );
+    }
+
+    #[test]
+    fn a_rebase_without_a_new_change_keeps_the_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        land_another_task(&w, &["other.txt"]);
+        git(&w.wt, &["rebase", "--quiet", RUN_BRANCH]);
+        let r = w.finish();
+        assert!(
+            note(&r).starts_with("round 1: waiting for reviewer tasks T-2, T-3"),
+            "{}",
+            note(&r)
+        );
+        round_in(&w, &[]);
+        let r = w.finish();
+        assert!(r.complete, "{}", note(&r));
+        assert_eq!(note(&r), "round 1: PASS");
+    }
+
+    #[test]
+    fn a_round_reviews_the_whole_branch_when_the_last_tree_conflicts_with_the_new_base() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[]);
+        assert!(w.finish().complete);
+        land_another_task(&w, &["other.txt", "feature.txt"]);
+        git(&w.wt, &["reset", "--quiet", "--hard", RUN_BRANCH]);
+        commit(&w, "feature.txt");
+        commit(&w, "second.txt");
+        w.finish();
+        let patch = round_patch(&w, 2);
+        assert!(
+            patch.contains("b/feature.txt") && patch.contains("b/second.txt"),
+            "{patch}"
+        );
+        assert!(!patch.contains("other.txt"), "{patch}");
     }
 
     #[test]
@@ -2288,7 +3414,9 @@ mod tests {
         commit(&w, "second.txt");
         w.finish();
         let rejects = |why: &str| {
-            format!("## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: {why}\n")
+            format!(
+                "## Critical\n- none\n## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: {why}\n"
+            )
         };
         round_in(&w, &[&rejects("no"), &rejects("never")]);
         let r = w.finish();
@@ -2306,6 +3434,33 @@ mod tests {
             ),
             "{report}"
         );
+    }
+
+    #[test]
+    fn a_new_wording_does_not_settle_a_rejected_answer_before_the_next_round() {
+        let mut w = sweep_world(ReviewMode::Full);
+        w.finish();
+        round_in(&w, &[MEH]);
+        let answer = |w: &World, round: u32, text: &str| {
+            std::fs::write(round_folder(w, round).join("answers.md"), text).unwrap();
+        };
+        answer(&w, 1, "F1: the caller checks it\n");
+        assert!(w.finish().complete);
+        let rejection = "## Critical\n- none\n## Important\n- F1 a.rs:2 meh\n## Answers\n- F1 rejected: it does not\n";
+        next_round_in(&mut w, "second.txt", &[rejection]);
+        answer(&w, 2, "F1: the caller really checks it\n");
+        let r = w.finish();
+        assert!(!r.complete, "{}", note(&r));
+        assert!(
+            note(&r).starts_with("1 Important findings without an answer (F1)")
+                && note(&r).ends_with(
+                    " A reviewer rejected the answer to F1: only a fix or a waiver of the orchestrator settles it"
+                ),
+            "{}",
+            note(&r)
+        );
+        let r = next_round_in(&mut w, "third.txt", &[]);
+        assert!(r.complete, "{}", note(&r));
     }
 
     #[test]

@@ -549,6 +549,8 @@ fn ledger_role_state(ctx: &RuntimeContext, workspace: &str, role: &str) -> Strin
 
 #[cfg(test)]
 mod tests {
+    use std::process::ExitCode;
+
     use super::*;
 
     fn register_ctx(dir: &std::path::Path) -> (RuntimeContext, std::path::PathBuf) {
@@ -565,14 +567,14 @@ mod tests {
         );
         assert!(warm.status.success());
         let db = dir.join("ledger.sqlite3");
-        let ctx = RuntimeContext::from_env(
-            &horch_core::runtime::MapEnv::new("/")
-                .with_exe("/opt/horch/bin/horch")
+        let ctx = RuntimeContext::from_env(&horch_core::runtime::MapEnv {
+            exe: Some("/opt/horch/bin/horch".into()),
+            ..horch_core::runtime::MapEnv::new("/")
                 .with("HORCH_STATE_DIR", dir.join("state").to_str().unwrap())
                 .with("HORCH_LEDGER_DB", db.to_str().unwrap())
                 .with("HORCH_HERDR_BIN", bin.to_str().unwrap())
-                .with("HERDR_PANE_ID", "p2"),
-        )
+                .with("HERDR_PANE_ID", "p2")
+        })
         .unwrap();
         let locks = horch_core::taskledger::orchestrator::lock_dir(&db);
         std::fs::create_dir_all(&locks).unwrap();
@@ -620,22 +622,18 @@ mod tests {
         );
     }
 
-    #[test]
-    fn trf_45_note_and_ledger_progress_are_1_command_and_write_no_json() {
-        use horch_core::runtime::MapEnv;
+    fn ledger_with_a_working_worker(
+        db: &std::path::Path,
+        root: &std::path::Path,
+    ) -> (horch_core::taskledger::Store, String) {
         use horch_core::taskledger::runs::{self, NewRun};
         use horch_core::taskledger::workers::{self, NewWorker};
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("repo");
-        let state = dir.path().join("state");
-        std::fs::create_dir_all(&root).unwrap();
-        let db = dir.path().join("ledger.sqlite3");
-        let mut store = horch_core::taskledger::Store::open(&db).unwrap();
+        let mut store = horch_core::taskledger::Store::open(db).unwrap();
         let wid = store
             .immediate(|tx| {
                 let run = runs::create(
                     tx,
-                    &root,
+                    root,
                     &NewRun {
                         slug: "r1".into(),
                         ..Default::default()
@@ -658,6 +656,18 @@ mod tests {
                 Ok(id)
             })
             .unwrap();
+        (store, wid)
+    }
+
+    #[test]
+    fn trf_45_note_and_ledger_progress_are_1_command_and_write_no_json() {
+        use horch_core::runtime::MapEnv;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let state = dir.path().join("state");
+        std::fs::create_dir_all(&root).unwrap();
+        let db = dir.path().join("ledger.sqlite3");
+        let (store, wid) = ledger_with_a_working_worker(&db, &root);
         let ctx = |record: Option<&str>, worker: Option<&str>| {
             let mut env = MapEnv::new(&root)
                 .with("HOME", &dir.path().to_string_lossy())
@@ -687,9 +697,15 @@ mod tests {
             })
             .unwrap();
 
-        note(&both, "step one").unwrap();
-        note_as(&both, "milestone", EventKind::Progress).unwrap();
-        note_as(&ctx(None, Some(&wid)), "ledger only", EventKind::Progress).unwrap();
+        assert_eq!(note(&both, "step one").unwrap(), ExitCode::SUCCESS);
+        assert_eq!(
+            note_as(&both, "milestone", EventKind::Progress).unwrap(),
+            ExitCode::SUCCESS
+        );
+        assert_eq!(
+            note_as(&ctx(None, Some(&wid)), "ledger only", EventKind::Progress).unwrap(),
+            ExitCode::SUCCESS
+        );
         let err = note(&ctx(None, None), "x").unwrap_err();
         assert!(format!("{err:#}").contains("HORCH_RECORD_ID"), "{err:#}");
 

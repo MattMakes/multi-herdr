@@ -11,6 +11,7 @@ use crate::roster::repository::BUILTIN_TEAMMATES;
 use crate::roster::{OperatorSkills, Roster, Teammate};
 use crate::skills::catalog::{CatalogEntry, CatalogSource};
 use crate::skills::{reading, SkillCatalog};
+use crate::workflows::catalog::WorkflowCatalog;
 
 pub enum SkillsFrom<'a> {
     Catalog(&'a SkillCatalog),
@@ -47,6 +48,7 @@ pub struct Inputs {
     pub catalog: SkillCatalog,
     pub skills: Vec<SkillSource>,
     pub teammates: Vec<TeammateSource>,
+    pub workflows: WorkflowCatalog,
     pub word_lists: WordListSource,
     pub catalog_corpus: bool,
 }
@@ -73,6 +75,7 @@ impl Inputs {
             catalog,
             skills,
             teammates,
+            workflows: WorkflowCatalog::bundled(),
             word_lists: WordListSource::bundled(),
             catalog_corpus,
         })

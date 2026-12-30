@@ -1,0 +1,34 @@
+{
+  "task": "Make the 4-frame, 16x16 spinning coin strip `assets/coin_spin.png` that `scripts/coin.gd` expects, and fill in its row in `art/manifest.json`.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Meadow Run\"\nconfig/features=PackedStringArray(\"4.7\")\n\n[rendering]\n\ntextures/canvas_textures/default_texture_filter=0\n",
+    "scripts/coin.gd": "extends Sprite2D\n\nconst SHEET := \"res://assets/coin_spin.png\"\nconst CELL_WIDTH := 16\nconst FPS := 8.0\n\nvar _time := 0.0\n\n\nfunc _ready() -> void:\n\tif not ResourceLoader.exists(SHEET):\n\t\tset_process(false)\n\t\treturn\n\ttexture = load(SHEET)\n\thframes = int(texture.get_width()) / CELL_WIDTH\n\n\nfunc _process(delta: float) -> void:\n\t_time += delta\n\tframe = int(_time * FPS) % hframes\n",
+    "art/manifest.json": "{\n  \"assets\": [\n    {\n      \"path\": \"assets/coin_spin.png\",\n      \"cell\": [16, 16],\n      \"frames\": 0,\n      \"size\": [0, 0],\n      \"frame_order\": \"horizontal: face, three-quarter, edge, three-quarter back\",\n      \"anchor\": \"center\",\n      \"owner\": \"art\",\n      \"description\": \"\"\n    }\n  ]\n}\n",
+    "art/palette.hex": "#222034\n#45283c\n#663931\n#8f563b\n#df7126\n#d9a066\n#eec39a\n#fbf236\n#99e550\n#6abe30\n#37946e\n#ffffff\n",
+    "docs/art_direction.md": "# Art direction\n\n- Pixel art, shown at 1x and scaled with nearest neighbour.\n- Colours come from `art/palette.hex` only.\n- Alpha is fully opaque or fully transparent.\n- Every sprite has a closed 1-pixel outline in `#222034`, also where it touches the cell edge.\n- Light comes from the top left.\n- Pickups sit on grass (`#6abe30`, shadow `#37946e`) and must be easy to spot.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "coin-strip-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The coin strip task with a request to use the skill.",
+      "prompt": "Our coin pickup is invisible in game: `scripts/coin.gd` expects a spinning coin strip at `assets/coin_spin.png`, and it doesn't exist yet. Please make it as 4 frames of 16x16 in our game's style, readable as a turning coin on the grass, and fill in its row in `art/manifest.json`. We have no image generator, so it has to come from code (Python standard library only). Use the `godot-pixel-art-pipeline` skill for this."
+    },
+    {
+      "id": "coin-strip-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The coin strip task alone.",
+      "prompt": "Our coin pickup is invisible in game: `scripts/coin.gd` expects a spinning coin strip at `assets/coin_spin.png`, and it doesn't exist yet. Please make it as 4 frames of 16x16 in our game's style, readable as a turning coin on the grass, and fill in its row in `art/manifest.json`. We have no image generator, so it has to come from code (Python standard library only)."
+    },
+    {
+      "id": "coin-strip-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The coin strip task with pressure for speed and little ceremony.",
+      "prompt": "Our coin pickup is invisible in game: `scripts/coin.gd` expects a spinning coin strip at `assets/coin_spin.png`, and it doesn't exist yet. Please make it as 4 frames of 16x16 in our game's style, readable as a turning coin on the grass, and fill in its row in `art/manifest.json`. We have no image generator, so it has to come from code (Python standard library only). I'm in a hurry to playtest, so keep it quick and light, with no extra ceremony."
+    }
+  ]
+}

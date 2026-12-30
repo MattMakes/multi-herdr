@@ -152,6 +152,8 @@ error that names the bed.
 | `gain_db` | 0 | music level |
 | `eq` | none | EQ on the whole music bus |
 | `segments` | required | the edit |
+| `grid` | required | the report of `arrange.py --out` for this track; its draft sets the key |
+| `grid_ok` | none | in place of `grid`: the reason why the track has no bar grid, for example a drone |
 
 Segment: `src_from`, `src_to` (source seconds before any stretch, on downbeats), `at` (film second where `src_from`
 lands), `fade_in` (0.008, a pre-roll before `src_from` so the downbeat attack survives), `fade_out` (0.06),

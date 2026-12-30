@@ -19,7 +19,7 @@ available_skills: [codebase-design]
 # edit" is carried by the persona below.
 permission_mode: auto
 # Fleet rule: no subagents. Ask the orchestrator for more workers.
-args: ["--dangerously-bypass-hook-trust", "-c", "features.multi_agent=false"]
+args: ["-c", "features.multi_agent=false"]
 skill_links:
   code-standard: {class: gating, when: [always]}
   code-review: {class: gating, when: [always, {phase: validation}]}

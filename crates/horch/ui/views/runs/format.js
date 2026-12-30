@@ -72,7 +72,9 @@ const noJump = agent => `<span class="meta" data-tip="${esc(unreachableTip(agent
 const jumpTo = agent =>
   `<button class="jump rb-small" data-action="run-jump" data-record="${esc(agent.record_id)}" aria-label="Jump to pane ${esc(agent.pane_id)} in Herdr">Jump ${esc(agent.pane_id)}</button>`;
 const isReachable = agent => Boolean(agent?.reachable && agent.pane_id);
-export const jumpButton = (recordId, agents) => isReachable(agentOf(agents, recordId)) ? jumpTo(agentOf(agents, recordId)) : noJump(agentOf(agents, recordId));
+const PANES_UNKNOWN = '<span class="meta" data-tip="The request for the live panes failed" tabindex="0">not known</span>';
+const agentControl = agent => isReachable(agent) ? jumpTo(agent) : noJump(agent);
+export const jumpButton = (recordId, agents) => agents === null ? PANES_UNKNOWN : agentControl(agentOf(agents, recordId));
 
 const jumped = (ctx, answer) => ctx.toast(`Herdr focused pane ${answer.pane_id}. Switch to your terminal window.`);
 const jumpFailed = (ctx, error) => ctx.toast(`Jump failed: ${error.message}`);

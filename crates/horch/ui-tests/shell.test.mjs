@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as state from '../ui/state.js';
 import { createApi, connectStream } from '../ui/api.js';
 import * as live from '../ui/live.js';
-import { SHORTCUTS, helpMarkup } from '../ui/dialogs.js';
+import { Dialogs, helpMarkup } from '../ui/dialogs.js';
 import { seed } from './seed.mjs';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,13 +32,13 @@ const SHELL_SNAPSHOT = {
     live: [{ kind: 'orchestrator', project: 'a' }, { kind: 'orchestrator', project: 'a' }, { kind: 'worker', project: 'a' }]
   }
 };
-const shellFetch = async path => path === '/api/snapshot'
-  ? new Response(JSON.stringify(SHELL_SNAPSHOT))
-  : new Response('', { status: 503 });
+const SHELL_REPLIES = { '/api/snapshot': () => new Response(JSON.stringify(SHELL_SNAPSHOT)) };
+const noService = () => new Response('', { status: 503 });
+const shellFetch = async path => (SHELL_REPLIES[path] ?? noService)();
 
 function shellWindow(timers, onConnect) {
   return {
-    location: { search: '', origin: 'http://localhost' },
+    location: { search: '', hash: '', origin: 'http://localhost' },
     localStorage: { getItem: ignore },
     fetch: shellFetch,
     addEventListener: ignore,
@@ -72,6 +72,159 @@ test('the masthead clock advances during a quiet stream and displays the live fl
   now.mock.mockImplementation(() => NOW + MINUTE);
   timers.fire();
   assert.equal(summary.textContent, '2 fleets · 3 live panes · 18:01Z');
+});
+
+const DIALOG = { showModal: ignore, querySelector: () => null, querySelectorAll: () => [] };
+
+const moveTo = (location, url) => Object.assign(location, { search: url.slice(location.pathname.length) }).search;
+const pushEntry = ({ location, entries }, data, title, url) => entries.push(moveTo(location, url));
+const replaceEntry = ({ location, entries }, data, title, url) => entries.splice(-1, 1, moveTo(location, url));
+const shellHistory = page => ({ pushState: pushEntry.bind(null, page), replaceState: replaceEntry.bind(null, page) });
+
+function itself() {
+  return this;
+}
+
+function clickOn({ handlers }, dataset) {
+  handlers.get('click')({ target: { dataset, matches: falseValue, closest: itself } });
+}
+
+function goBack({ handlers, location, entries }) {
+  entries.pop();
+  location.search = entries.at(-1);
+  handlers.get('popstate')({});
+}
+
+const shellPage = search =>
+  ({ handlers: new Map(), entries: [search], location: { pathname: '/', search, hash: '', origin: 'http://localhost' } });
+
+function installShell(t, page, onConnect, fetch = shellFetch) {
+  const addEventListener = page.handlers.set.bind(page.handlers);
+  const doc = Object.assign(shellDocument(), { addEventListener });
+  Object.assign(doc.getElementById('drawer'), DIALOG);
+  globalThis.document = doc;
+  globalThis.window = { ...shellWindow(new FakeTimers(), onConnect), fetch, location: page.location, history: shellHistory(page), addEventListener };
+  t.after(restoreShellGlobals);
+  return doc;
+}
+
+let shellCount = 0;
+
+async function startShellAt(t, search, { hash = '', fetch } = {}) {
+  const page = shellPage(search);
+  page.location.hash = hash;
+  const { promise, resolve } = Promise.withResolvers();
+  const doc = installShell(t, page, resolve, fetch);
+  shellCount += 1;
+  await import(`../ui/app.js?shell=${shellCount}`);
+  await promise;
+  return { ...page, doc, click: clickOn.bind(null, page), back: goBack.bind(null, page) };
+}
+
+const RUNS_DIVE = '?view=runs&run=run-board&board=map&dive=task%3AT-9';
+
+test('the filter button of the Teammate drawer on Runs opens the Overview with that filter', async t => {
+  const { doc, location, click } = await startShellAt(t, RUNS_DIVE);
+  click({ teammateDrawer: 'opus' });
+  click({ action: 'filterTeammate', teammate: 'opus' });
+  assert.equal(location.search, '?filter=teammate%3Aopus');
+  assert.equal(doc.getElementById('filters').hidden, false);
+});
+
+test('Back after a filter from Runs returns to Runs with its tab and its dive', async t => {
+  const { doc, entries, location, click, back } = await startShellAt(t, RUNS_DIVE);
+  click({ filter: 'model', value: 'claude-opus-5' });
+  assert.deepEqual(entries, [RUNS_DIVE, '?filter=model%3Aclaude-opus-5']);
+  back();
+  assert.equal(location.search, RUNS_DIVE);
+  assert.equal(doc.getElementById('filters').hidden, true);
+});
+
+async function shellWithDrawer(t, search, dataset) {
+  const shell = await startShellAt(t, search);
+  const closed = t.mock.fn();
+  shell.click(dataset);
+  Object.assign(shell.doc.getElementById('drawer'), { open: true, close: closed });
+  return { ...shell, closed };
+}
+
+const TASK_LINK = { action: 'open-run', run: 'run-board', task: 'T-9' };
+
+test('a task link in the session drawer closes the drawer and opens the task', async t => {
+  const { location, click, closed } = await shellWithDrawer(t, '?view=sessions', { session: 'rec-1' });
+  click(TASK_LINK);
+  assert.equal(location.search, '?view=runs&run=run-board&dive=task%3AT-9');
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test('Back after a task link returns to the sessions', async t => {
+  const { entries, location, click, back } = await shellWithDrawer(t, '?view=sessions', { session: 'rec-1' });
+  click(TASK_LINK);
+  assert.equal(entries.length, 2);
+  back();
+  assert.equal(location.search, '?view=sessions');
+});
+
+test('the teammate drawer opens the page of the teammate in Skill Graph', async t => {
+  const { location, click, closed } = await shellWithDrawer(t, RUNS_DIVE, { teammateDrawer: 'opus' });
+  click({ action: 'openGraph', teammate: 'opus' });
+  assert.equal(location.search, '?view=skill-graph&teammate=opus');
+  assert.equal(closed.mock.callCount(), 1);
+});
+
+test('the cost of a run opens Explore with only the run filter, the time of the run and no teammate rows', async t => {
+  const { location, click } = await startShellAt(t, `${RUNS_DIVE}&filter=pool%3Aclaude`);
+  click({ action: 'run-cost', run: 'run-board', from: '2026-11-28T10:00:00Z', to: '2026-12-01T12:00:00Z' });
+  const opened = state.decode(location.search);
+  assert.equal(opened.view, 'explore');
+  assert.deepEqual(opened.filters, [['run', 'run-board']]);
+  assert.deepEqual(opened.custom.map(state.iso), ['2026-11-28T10:00:00.000Z', '2026-12-01T12:00:00.000Z']);
+  assert.deepEqual([opened.metric, opened.rows, opened.cols, opened.bucket], ['cost', 'run', 'bucket', '1d']);
+});
+
+test('a filter set on the Overview replaces its history entry and adds none', async t => {
+  const { entries, click } = await startShellAt(t, '');
+  click({ filter: 'teammate', value: 'opus' });
+  assert.deepEqual(entries, ['?filter=teammate%3Aopus']);
+});
+
+const keyReply = (path, status) => path === '/api/unlock' ? new Response('{"token":"t1"}', { status }) : shellFetch(path);
+
+async function recordKeyFetch(calls, status, path, init) {
+  calls.push([path, init.body]);
+  return keyReply(path, status);
+}
+
+const keyFetch = (calls, status) => recordKeyFetch.bind(null, calls, status);
+const firstArgument = call => call.arguments[0];
+
+async function startWithKey(t, status) {
+  const calls = [];
+  const toasts = t.mock.method(Dialogs.prototype, 'toast', ignore);
+  const shell = await startShellAt(t, RUNS_DIVE, { hash: '#key=k1', fetch: keyFetch(calls, status) });
+  return { ...shell, calls, toasts: () => toasts.mock.calls.map(firstArgument) };
+}
+
+test('the page takes the key out of the address and trades it for the token before it loads', async t => {
+  const { calls, entries, toasts } = await startWithKey(t, 200);
+  assert.deepEqual(calls[0], ['/api/unlock', '{"key":"k1"}']);
+  assert.equal(calls[1][0], '/api/snapshot');
+  assert.deepEqual(entries, [RUNS_DIVE]);
+  assert.deepEqual(toasts(), []);
+});
+
+test('a refused key still shows the page and says how to open it for writing', async t => {
+  const { doc, toasts } = await startWithKey(t, 403);
+  assert.match(doc.getElementById('summary').textContent, /2 fleets/);
+  assert.equal(toasts().length, 1);
+  assert.match(toasts()[0], /only reads now.*horch telemetry open/);
+});
+
+test('a new link that is opened in the same tab gives its key too', async t => {
+  const { calls, handlers, location } = await startWithKey(t, 200);
+  location.hash = '#key=k2';
+  await handlers.get('hashchange')({});
+  assert.deepEqual(calls.at(-1), ['/api/unlock', '{"key":"k2"}']);
 });
 
 const roundTrip = value => state.decode(state.encode(value));
@@ -109,8 +262,14 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
 });
 
 test('the navigation bar lists the Skill Graph view', () => {
-  assert.deepEqual(state.VIEWS.at(-1), ['skill-graph', 'Skill Graph']);
+  assert.deepEqual(state.VIEWS.at(-2).slice(0, 2), ['skill-graph', 'Skill Graph']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+});
+
+test('the navigation bar and g w open the Workflows view', () => {
+  assert.deepEqual(state.VIEWS.at(-1).slice(0, 2), ['workflows', 'Workflows']);
+  assert.equal(state.decode('?view=workflows').view, 'workflows');
+  assert.equal(state.shortcut({ key: 'w' }, { pending: true }).view, 'workflows');
 });
 
 test('the skill graph mode, teammate and skill survive the URL round trip', () => {
@@ -131,7 +290,7 @@ test('the decoder drops an unknown skill graph mode and severity', () => {
 });
 
 test('the Runs view comes right after Agents in the navigation bar', () => {
-  assert.deepEqual(state.VIEWS.slice(1, 3), [['agents', 'Agents'], ['runs', 'Runs']]);
+  assert.deepEqual(state.VIEWS.slice(1, 3).map(([id]) => id), ['agents', 'runs']);
   assert.equal(state.decode('?view=runs').view, 'runs');
 });
 
@@ -670,7 +829,18 @@ test('the help dialog groups the shortcuts and draws 1 key cap for each key', ()
   assert.match(markup, /<h3>Views<\/h3>[\s\S]*<h3>Actions<\/h3>/);
   assert.match(markup, /<dt><kbd>g<\/kbd> <kbd>y<\/kbd><\/dt><dd>System \(also g Shift\+S\)<\/dd>/);
   assert.doesNotMatch(markup, /<kbd>[^<]* or [^<]*<\/kbd>/);
-  assert.equal(SHORTCUTS.filter(([keys]) => keys.startsWith('g ')).length, 7);
+});
+
+const helpViewKeys = () => [...helpMarkup().matchAll(/<kbd>g<\/kbd> <kbd>(\w)<\/kbd>/g)].map(match => match[1]);
+const viewOfKey = letter => state.shortcut(key(letter), { ...IDLE, pending: true }).view;
+const viewIds = () => state.VIEWS.map(([id]) => id);
+
+test('the help names a working key for every view of the navigation bar', () => {
+  assert.deepEqual(helpViewKeys().map(viewOfKey), viewIds());
+});
+
+test('the help says that Escape goes back 1 level of a deep dive', () => {
+  assert.match(helpMarkup(), /<kbd>Esc<\/kbd><\/dt><dd>[^<]*go back 1 level of a deep dive/);
 });
 
 test('the live table escapes server text', () => {
@@ -739,35 +909,40 @@ test('the seed refuses a directory that is not empty', () => {
   rmSync(dir, { recursive: true });
 });
 
-const RESTARTED_PAGE = '<html><head><meta name="horch-token" content="fresh">\n<meta name="horch-url" content="http://127.0.0.1:4691"></head></html>';
 const tokenOf = call => call.init.headers?.['X-Horch-Token'];
+const ONLY_READS = { message: "this page only reads now. Run 'horch telemetry open' to open it for writing", status: 403 };
+const unlockReply = url => url === '/api/unlock' ? response(200, '{"token":"fresh"}') : response(200, '{"ok":true}');
 
-const pageOr = (url, page, other) => url === '/' ? response(200, page) : other;
-const restartedCollector = url => pageOr(url, RESTARTED_PAGE, response(200, '{"ok":true}'));
-const sameTokenReply = url => pageOr(url, RESTARTED_PAGE.replace('fresh', 'old'), response(403, '{"error":"forbidden"}'));
-
-const restartReply = (url, init) => init.headers?.['X-Horch-Token'] === 'old' ? response(403, '{"error":"forbidden"}') : restartedCollector(url);
-
-test('a POST that gets 403 reads the new token from the page and retries once', async () => {
-  const fake = fakeFetch(restartReply);
-  const api = createApi({ fetch: fake.fetch, token: 'old' });
+test('a key gives the token that the next POST sends', async () => {
+  const fake = fakeFetch(unlockReply);
+  const api = createApi({ fetch: fake.fetch });
+  await api.unlock('k1');
   assert.deepEqual(await api.refresh(), { ok: true });
-  assert.deepEqual(fake.calls.map(call => call.url), ['/api/refresh', '/', '/api/refresh']);
-  assert.equal(tokenOf(fake.calls[2]), 'fresh');
+  assert.deepEqual(fake.calls.map(callUrl), ['/api/unlock', '/api/refresh']);
+  assert.equal(fake.calls[0].init.body, '{"key":"k1"}');
+  assert.equal(tokenOf(fake.calls[1]), 'fresh');
 });
 
-test('the next POST after a token reload sends the new token at once', async () => {
-  const fake = fakeFetch(restartReply);
-  const api = createApi({ fetch: fake.fetch, token: 'old' });
-  await api.refresh();
-  await api.override({});
-  assert.equal(tokenOf(fake.calls[3]), 'fresh');
-  assert.equal(fake.calls.length, 4);
+test('a POST from a page with no token sends nothing and names the command', async () => {
+  const fake = okFetch();
+  await assert.rejects(createApi({ fetch: fake.fetch }).override({}), ONLY_READS);
+  assert.deepEqual(fake.calls, []);
 });
 
-test('a 403 with the same token after the reload is reported', async () => {
-  const fake = fakeFetch(sameTokenReply);
-  await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), { message: 'forbidden', status: 403 });
+const forbidden = () => response(403, '{"error":"forbidden"}');
+
+test('a POST with the token of an old collector names the command', async () => {
+  const fake = fakeFetch(forbidden);
+  await assert.rejects(createApi({ fetch: fake.fetch, token: 'old' }).refresh(), ONLY_READS);
+  assert.equal(fake.calls.length, 1);
+});
+
+test('a refused key leaves the page with no token', async () => {
+  const fake = fakeFetch(() => response(403, '{"error":"the key is wrong or was used before"}'));
+  const api = createApi({ fetch: fake.fetch });
+  await assert.rejects(api.unlock('k1'), { status: 403 });
+  await assert.rejects(api.refresh(), ONLY_READS);
+  assert.equal(fake.calls.length, 1);
 });
 
 const HEADLINE = { text: '62 % done by work time (11/18 tasks) · 7 tasks left, about 9 worker-hours', done: 11, total: 18 };
@@ -796,7 +971,8 @@ const recorder = (calls, name, answer) => recordCall.bind(null, calls, name, ans
 const noRows = () => ({ rows: [] });
 const noTask = () => Promise.reject(new Error('no task'));
 const noGroups = () => ({ groups: [] });
-const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
+const noWorkflow = () => ({ workflows: [], nodes: [], edges: [] });
+const runsApi = (calls, list) => ({ runsList: recorder(calls, 'runsList', () => list), runBoard: recorder(calls, 'runBoard', boardFor), runMap: recorder(calls, 'runMap', noGroups), runWorkflow: recorder(calls, 'runWorkflow', noWorkflow), runTask: recorder(calls, 'runTask', noTask), agents: recorder(calls, 'agents', noRows) });
 
 function pushTagged(list, tag, ...args) {
   list.push([tag, ...args]);
@@ -881,7 +1057,7 @@ test('a mode, tab and run click change the URL state and the tab click is rememb
   view.actions['run-mode']({ dataset: { mode: 'triage' } }, ctx);
   view.actions['run-tab']({ dataset: { board: 'map' } }, ctx);
   view.actions['run-pick']({ dataset: { run: 'old' } }, ctx);
-  assert.deepEqual(changes, [['set', { mode: 'triage', dive: [] }, { push: true }], ['set', { board: 'map' }, { push: true }], ['open', { run: 'old' }]]);
+  assert.deepEqual(changes, [['set', { mode: 'triage', dive: [] }, { push: true }], ['set', { board: 'map', dive: [] }, { push: true }], ['open', { run: 'old' }]]);
   assert.equal(ctx.storage.getItem('horch.telemetry.runBoard.view'), 'map');
 });
 

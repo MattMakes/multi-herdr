@@ -67,31 +67,43 @@ pub fn native(caps: &Capabilities, setting_sources: Option<&[String]>, config: &
 }
 
 pub fn mirror_config(git: &Git, user_root: &Path, checkout: &Path) -> Result<Config> {
-    let target = mirror_root(git, checkout);
-    store::load_config(user_root, Some(&target.join(".fleet").join("rules")))
+    let project = project_root(git, checkout);
+    store::load_config(user_root, Some(&project.join(".fleet").join("rules")))
 }
 
 pub fn sync_mirror(git: &Git, user_root: &Path, checkout: &Path) -> Result<Option<SyncReport>> {
-    let target = mirror_root(git, checkout);
-    let project_store = target.join(".fleet").join("rules");
+    let project = project_root(git, checkout);
+    let project_store = project.join(".fleet").join("rules");
     if !store::load_config(user_root, Some(&project_store))?.claude_mirror {
         return Ok(None);
     }
     let loaded = store::load(user_root, Some(&project_store));
-    let tracked = super::tracked_files(git, &target)?;
+    let tracked = super::tracked_files(git, &project)?;
     let scope = Scope::of_workspace(&tracked);
     let selection = select(&loaded.rules, &BTreeMap::new(), &scope, None);
-    mirror::sync(git, &target, &selection.chosen).map(Some)
+    mirror::sync(git, &mirror_root(git, checkout), &selection.chosen).map(Some)
 }
 
 pub fn mirror_root(git: &Git, checkout: &Path) -> PathBuf {
-    let checkout = checkout
-        .canonicalize()
-        .unwrap_or_else(|_| checkout.to_path_buf());
-    mirror_target(git.main_root(&checkout).as_deref(), &checkout)
+    git.try_run(checkout, &["rev-parse", "--show-toplevel"])
+        .ok()
+        .filter(|out| out.ok)
+        .map_or_else(
+            || canonical(checkout),
+            |out| canonical(Path::new(out.stdout.trim())),
+        )
 }
 
-pub fn mirror_target(main_root: Option<&Path>, checkout: &Path) -> PathBuf {
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn project_root(git: &Git, checkout: &Path) -> PathBuf {
+    let checkout = canonical(checkout);
+    project_of(git.main_root(&checkout).as_deref(), &checkout)
+}
+
+fn project_of(main_root: Option<&Path>, checkout: &Path) -> PathBuf {
     match main_root {
         Some(root) if checkout.starts_with(root) => root.to_path_buf(),
         _ => checkout.to_path_buf(),
@@ -171,17 +183,17 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_below_the_main_checkout_uses_the_mirror_of_the_main_checkout() {
+    fn a_worktree_below_the_main_checkout_uses_the_rule_store_of_the_main_checkout() {
         let main = Path::new("/p/main");
         let inside = Path::new("/p/main/.worktrees/t1");
         let outside = Path::new("/p/other/t2");
-        assert_eq!(mirror_target(Some(main), inside), main);
-        assert_eq!(mirror_target(Some(main), main), main);
-        assert_eq!(mirror_target(Some(main), outside), outside);
-        assert_eq!(mirror_target(None, inside), inside);
+        assert_eq!(project_of(Some(main), inside), main);
+        assert_eq!(project_of(Some(main), main), main);
+        assert_eq!(project_of(Some(main), outside), outside);
+        assert_eq!(project_of(None, inside), inside);
     }
 
-    fn git_in(dir: &Path, args: &[&str]) {
+    fn git_in(dir: &Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git")
             .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
             .args(args)
@@ -189,6 +201,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap()
     }
 
     fn rust_only_project(root: &Path) -> PathBuf {
@@ -198,6 +211,30 @@ mod tests {
         fs::write(dir.join("src/a.rs"), "fn a() {}\n").unwrap();
         git_in(&dir, &["add", "src/a.rs"]);
         dir
+    }
+
+    fn nested_worktree(project: &Path) -> PathBuf {
+        git_in(project, &["commit", "-q", "-m", "init"]);
+        git_in(project, &["worktree", "add", "-q", ".worktrees/t1"]);
+        project.join(".worktrees/t1")
+    }
+
+    #[test]
+    fn sync_mirror_in_a_nested_worktree_writes_where_claude_reads() {
+        let home = tempfile::tempdir().unwrap();
+        let user = home.path().join("user");
+        write_rule(&user, "rust-a", "Rust.");
+        let project = rust_only_project(home.path());
+        write_rule(&project.join(".fleet/rules"), "rust-b", "Project.");
+        let worktree = nested_worktree(&project);
+        for start in [worktree.clone(), worktree.join("src")] {
+            sync_mirror(&Git::new("git"), &user, &start).unwrap();
+        }
+        for id in ["rust-a.md", "rust-b.md"] {
+            assert!(worktree.join(mirror::DIR).join(id).exists(), "{id}");
+        }
+        assert!(!worktree.join("src/.claude").exists());
+        assert_eq!(git_in(&worktree, &["status", "--porcelain"]), "");
     }
 
     #[test]

@@ -3,6 +3,8 @@ mod cmd;
 #[cfg(all(test, unix))]
 mod test_support;
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
@@ -65,8 +67,13 @@ enum Command {
 }
 
 fn main() -> std::process::ExitCode {
+    let argv: Vec<OsString> = std::env::args_os().collect();
     match run() {
         Ok(code) => code,
+        Err(e) if starts_a_hook_run(&argv) => {
+            report_failed_hook_run(&argv, &e);
+            std::process::ExitCode::SUCCESS
+        }
         Err(e)
             if matches!(
                 e.downcast_ref::<SpawnError>(),
@@ -80,11 +87,38 @@ fn main() -> std::process::ExitCode {
             eprintln!("horch: {e:#}");
             let argv: Vec<String> = std::env::args().collect();
             let sandbox = ProcessEnv.var("CODEX_SANDBOX");
-            if let Some(hint) = codex_sandbox_hint(&e, sandbox.as_deref(), &plain_command(&argv)) {
+            let command = plain_command(&argv);
+            let hint = codex_sandbox_hint(&e, sandbox.as_deref(), &command)
+                .or_else(|| closed_ledger_hint(&e, &command))
+                .or_else(|| refused_write_hint(&e, sandbox.as_deref(), &command));
+            if let Some(hint) = hint {
                 eprintln!("horch: {hint}");
             }
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+fn starts_a_hook_run(argv: &[OsString]) -> bool {
+    matches!(argv, [_, hook, run, ..] if hook == "hook" && run == "run")
+}
+
+fn report_failed_hook_run(argv: &[OsString], e: &anyhow::Error) {
+    eprintln!("horch: no hook ran: {e:#}");
+    if let Some(spec) = spec_argument(argv) {
+        if let Err(e) = horch_core::hooks::spec::mark_runner_failure(&spec) {
+            eprintln!("horch: the failure was not recorded: {e:#}");
+        }
+    }
+}
+
+fn spec_argument(argv: &[OsString]) -> Option<PathBuf> {
+    let at = argv
+        .iter()
+        .position(|word| word == "--spec" || word.to_string_lossy().starts_with("--spec="))?;
+    match argv[at].to_str()?.strip_prefix("--spec=") {
+        Some(path) => Some(path.into()),
+        None => argv.get(at + 1).map(PathBuf::from),
     }
 }
 
@@ -100,12 +134,47 @@ fn codex_sandbox_hint(
     (codex_sandbox.is_some() && herdr_failed(e)).then(|| {
         format!(
             "this ran inside the Codex sandbox, which blocks herdr's socket and the \
-             channel relay. It is not a fleet failure. Write any file in a separate \
-             command first. Then run exactly this, as the whole command, with no \
-             variable prefix, `env`, `export`, `cd`, `;`, `&&`, `|`, redirect, heredoc \
-             or script:\n  {command}"
+             channel relay. It is not a fleet failure. {}",
+            run_alone(command)
         )
     })
+}
+
+fn refused_write_hint(
+    e: &anyhow::Error,
+    codex_sandbox: Option<&str>,
+    command: &str,
+) -> Option<String> {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    let refused = e
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|e| matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem));
+    (codex_sandbox.is_some() && refused).then(|| {
+        format!(
+            "this ran inside the Codex sandbox, which refused a write. It closes the \
+             mail and the telemetry of horch, also for a script. {}",
+            run_alone(command)
+        )
+    })
+}
+
+fn closed_ledger_hint(e: &anyhow::Error, command: &str) -> Option<String> {
+    horch_core::taskledger::store::refused_write(e).then(|| {
+        format!(
+            "this process cannot write the task ledger. The sandbox of a Codex pane \
+             closes it, also for a script. {}",
+            run_alone(command)
+        )
+    })
+}
+
+fn run_alone(command: &str) -> String {
+    format!(
+        "Write any file in a separate command first. Then run exactly this, as the \
+         whole command, with no variable prefix, `env`, `export`, `cd`, `;`, `&&`, \
+         `|`, redirect, heredoc or script:\n  {command}"
+    )
 }
 
 fn plain_command(argv: &[String]) -> String {
@@ -127,13 +196,24 @@ fn plain_command(argv: &[String]) -> String {
 }
 
 fn run() -> Result<std::process::ExitCode> {
-    let cli = Cli::parse();
+    let cli = parsed_command()?;
     let mut ctx = bootstrap::context_with_backend(cli.backend.as_deref())?;
-    if let Some(socket) = ctx.report_socket.clone() {
+    let report_socket = ctx.report_socket.clone();
+    if let Some(socket) = report_socket.filter(|_| !cli.command.runs_hooks()) {
         return done(cmd::messaging::report_mode(
             &socket,
             cli.command.report_request(),
         ));
+    }
+    if let Some(socket) = &ctx.broker_socket {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if horch_core::messaging::broker::runs_in_the_parent(&args) {
+            let command = cli.command.ledger_command();
+            let ran = cmd::taskledger_broker::run_in_the_parent(socket, args, command)?;
+            if let Some(code) = ran {
+                return Ok(code);
+            }
+        }
     }
     cli.command.warn_stale(&ctx);
     if cli.command.adopts_identity() {
@@ -149,6 +229,15 @@ fn run() -> Result<std::process::ExitCode> {
         cmd::taskledger_watch::ensure(&ctx);
     }
     result
+}
+
+fn parsed_command() -> Result<Cli> {
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    match Cli::try_parse_from(&argv) {
+        Ok(cli) => Ok(cli),
+        Err(e) if e.use_stderr() && starts_a_hook_run(&argv) => Err(e.into()),
+        Err(e) => e.exit(),
+    }
 }
 
 impl Command {
@@ -191,6 +280,22 @@ impl Command {
         }
     }
 
+    fn ledger_command(&self) -> Option<&cmd::taskledger::LedgerCommand> {
+        match self {
+            Command::Grid(GridCommand::Ledger { command }) => Some(command),
+            _ => None,
+        }
+    }
+
+    fn runs_hooks(&self) -> bool {
+        matches!(
+            self,
+            Command::Tool(ToolCommand::Hook {
+                command: cmd::hookcmd::HookCommand::Run { .. }
+            })
+        )
+    }
+
     fn warn_stale(&self, ctx: &Ctx) {
         match self {
             Command::Tool(ToolCommand::Doctor { .. }) => cmd::selfupdate::doctor_warning(ctx),
@@ -220,6 +325,9 @@ impl Command {
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
                 | Command::Tool(
                     ToolCommand::Worker { .. }
+                        | ToolCommand::Hook {
+                            command: cmd::hookcmd::HookCommand::Run { .. }
+                        }
                         | ToolCommand::Browser {
                             command: cmd::browser::BrowserCommand::Supervise { .. }
                                 | cmd::browser::BrowserCommand::RunExclusive { .. }
@@ -333,6 +441,64 @@ mod tests {
     }
 
     #[test]
+    fn a_command_with_a_file_sends_its_words_without_the_path() {
+        let split = |argv: &[&str]| {
+            let cli = Cli::try_parse_from(argv).unwrap();
+            let command = cli.command.ledger_command().unwrap();
+            cmd::taskledger::words_and_files(command)
+        };
+        let expected = |words: &[&str], files: &[&str]| {
+            let words = words.iter().map(|w| w.to_string()).collect();
+            Some((words, files.iter().map(PathBuf::from).collect()))
+        };
+        let debug = [
+            "horch",
+            "ledger",
+            "debug",
+            "a title",
+            "--evidence",
+            "e.log",
+            "--own",
+            "a.rs",
+            "--blocks-me",
+        ];
+        let words = [
+            "ledger",
+            "debug",
+            "--own=a.rs",
+            "--blocks-me",
+            "--",
+            "a title",
+        ];
+        assert_eq!(split(&debug), expected(&words, &["e.log"]));
+        let done = [
+            "horch",
+            "ledger",
+            "done",
+            "all",
+            "done",
+            "--output",
+            "a.md",
+            "--output=b.md",
+            "--unlanded",
+            "why",
+        ];
+        let words = ["ledger", "done", "--unlanded=why", "--", "all", "done"];
+        assert_eq!(split(&done), expected(&words, &["a.md", "b.md"]));
+        let handoff = ["horch", "ledger", "handoff", "/h/next.md"];
+        assert_eq!(
+            split(&handoff),
+            expected(&["ledger", "handoff"], &["/h/next.md"])
+        );
+        let note = ["horch", "ledger", "pr-note", "n.md"];
+        assert_eq!(split(&note), expected(&["ledger", "pr-note"], &["n.md"]));
+        let none = ["horch", "ledger", "pr-note", "--no-section", "a repair"];
+        let words = ["ledger", "pr-note", "--no-section=a repair"];
+        assert_eq!(split(&none), expected(&words, &[]));
+        assert_eq!(split(&["horch", "ledger", "claim"]), None);
+    }
+
+    #[test]
     fn report_mode_sends_only_the_file_name_of_a_message() {
         use horch_core::messaging::report::Request;
         for given in ["m-1.md", "/state/messages/w1/m-1.md", "../../m-1.md"] {
@@ -389,6 +555,45 @@ mod tests {
         assert_eq!(
             plain_command(&["horch", "note", "x"].map(String::from)),
             "horch note x"
+        );
+    }
+
+    #[test]
+    fn a_command_that_cannot_write_the_ledger_names_the_plain_command() {
+        use horch_core::taskledger::Store;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        let refused = Store::open_read_only(&path)
+            .unwrap()
+            .immediate(|tx| Ok(tx.execute("DELETE FROM projects", [])?))
+            .unwrap_err();
+        let command = plain_command(&["horch", "note", "it is red"].map(String::from));
+        let hint = closed_ledger_hint(&refused.context("horch note"), &command).unwrap();
+        assert!(hint.ends_with("\n  horch note 'it is red'"), "{hint}");
+        assert!(hint.contains("also for a script"), "{hint}");
+        let other = anyhow::anyhow!("roster: no teammate named 'x'");
+        assert_eq!(closed_ledger_hint(&other, &command), None);
+    }
+
+    #[test]
+    fn a_write_that_the_codex_sandbox_refuses_names_the_plain_command() {
+        use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem};
+        let failed = |kind| anyhow::Error::from(std::io::Error::from(kind)).context("horch tell");
+        let command =
+            plain_command(&["horch", "tell", "orchestrator", "it is red"].map(String::from));
+        for kind in [PermissionDenied, ReadOnlyFilesystem] {
+            let hint = refused_write_hint(&failed(kind), Some("seatbelt"), &command).unwrap();
+            assert!(
+                hint.ends_with("\n  horch tell orchestrator 'it is red'"),
+                "{hint}"
+            );
+            assert!(hint.contains("also for a script"), "{hint}");
+            assert_eq!(refused_write_hint(&failed(kind), None, &command), None);
+        }
+        assert_eq!(
+            refused_write_hint(&failed(NotFound), Some("seatbelt"), &command),
+            None
         );
     }
 
@@ -499,6 +704,7 @@ mod tests {
             ("review", false),
             ("browser", false),
             ("workflow", false),
+            ("hook", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
@@ -521,6 +727,11 @@ mod tests {
         assert!(!exclusive.reminds());
         let mcp = parse(&["horch", "browser", "mcp", "playwright"]);
         assert!(!mcp.reminds());
+        let hook = "horch hook run --spec s --event turn_end";
+        let hook = parse(&hook.split(' ').collect::<Vec<_>>());
+        assert!(!hook.reminds() && hook.runs_hooks());
+        let hook_off = parse(&["horch", "hook", "off", "all"]);
+        assert!(hook_off.reminds() && !hook_off.runs_hooks());
         assert!(parse(&["horch", "done", "x"]).adopts_identity());
         assert!(parse(&["horch", "ledger", "path"]).adopts_identity());
         assert!(!parse(&["horch", "peek", "r"]).adopts_identity());
@@ -552,7 +763,7 @@ mod tests {
         "ledger auto-spawn resume",
     ];
 
-    const STARTS_NO_WATCHDOG: [&str; 46] = [
+    const STARTS_NO_WATCHDOG: [&str; 49] = [
         "channel serve --agent claude",
         "update",
         "inbox --roles",
@@ -596,6 +807,9 @@ mod tests {
         "browser mcp playwright",
         "browser status",
         "workflow list",
+        "hook run --spec s --event turn_end",
+        "hook list",
+        "hook off all",
         "smoke fleet",
         "worker r",
         "close-pane p1",

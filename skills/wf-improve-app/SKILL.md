@@ -1,21 +1,21 @@
 ---
 name: wf-improve-app
-description: Use when a shipped app with users runs fine yet is awkward to use, screens confuse people, in-product copy or paywalls need review, or docs/APP-EXPERIENCE-JOURNEY.md exists and the owner wants to continue. Improves the user experience, not the code, through an ordered, approval-driven journey (customer goal, friction, mistakes, visuals, feedback, copy, honest upsell, speed, critique) kept as Markdown under docs/ so a later session can resume. Also plans the same work as fleet tickets with horch workflow plan.
+description: Use when a shipped app is awkward to use, when its users complain, get stuck or give up in a screen or flow, when someone asks what is wrong with its experience and what to fix first, when in-product copy or paywalls need review, or when docs/APP-EXPERIENCE-JOURNEY.md exists and the owner wants to continue. Improves the user experience, not the code, through an ordered, approval-driven journey (customer goal, friction, mistakes, visuals, feedback, copy, honest upsell, speed, critique) kept as Markdown under docs/ so a later session can resume. A short path gives 1 audit or 1 list of fixes in few messages. Also plans the same work as fleet tickets with horch workflow plan.
 ---
 
 # Improve a shipped app
 
-This skill improves the experience of an app that already runs and has users. It does not change code. It produces decisions and ranked fixes, and it stores every result as Markdown under the project's `docs/` folder, so the next session picks up where this one stopped.
+This skill improves the experience of an app that already runs and has users. It does not change code. The fleet workflow also builds the fixes and the new text in the code, in phases 05 and 06. It produces decisions and ranked fixes, and it stores every result as Markdown under the project's `docs/` folder, so the next session picks up where this one stopped.
 
 - Plan file: `docs/APP-EXPERIENCE-JOURNEY.md`
 - Stage methods, intake questions and skip rules: `references/app-journey.md`
 - Plan layout, stage states and shared document skeletons: `references/documents.md`
 - Optional stages: `references/optional-stages.md`
-- Fleet workflow: `references/workflow.md`
+- Fleet workflow: `horch workflow show wf-improve-app`
 
 ## Run it as a fleet workflow
 
-Use the workflow when the improvement should run as tickets for several workers, not as 1 guided session. It needs the repository of the app, the owner's answers to the intake questions in `references/workflow.md`, and the user evidence that phase 01 asks for at its operator gate. `horch workflow plan wf-improve-app` prints the intake questions and the phases. `horch workflow plan wf-improve-app --out <dir>` writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`. The phases, their teammates, skills, checks and gates are in `references/workflow.md`.
+Use the workflow when the improvement should run as tickets for several workers, not as 1 guided session. It needs the repository of the app, the owner's answers to the intake questions, and the user evidence that phase 01 asks for at its operator gate. `horch workflow show wf-improve-app` prints the intake questions, the phases and the gates. `horch workflow plan wf-improve-app --answer '<question>=<text>' --request @<file> --out <dir>`, with 1 `--answer` for each question, writes `MAP.md` and 1 ticket per phase for `horch ledger add-map`. The file holds the request of the owner, word for word. Each phase ticket names its own teammate, skills and check, and a gate when the phase has one.
 
 ## Who the owner is
 
@@ -45,7 +45,17 @@ In a guided session, every stage, core or optional, runs from the method summary
 
 ### 2. Intake (first session only)
 
-Ask the 7 intake questions at the top of `references/app-journey.md`. Ask them together, then follow up only on gaps. Record the answers as the plan's context section.
+The intake is 1 message, and it comes before any audit or list of fixes. The ranking of the fixes depends on the answers.
+
+1. Read the 7 intake questions at the top of `references/app-journey.md`. Look for an answer to each one in the request, in `docs/` and in the material the owner named.
+2. Send the owner all 7 questions in 1 message, in their order. Below a question that has an answer, state the answer and where you found it, so that the owner can correct it. Ask each other question. When the material answers all 7, still send the message and ask the owner to confirm the answers: they are your reading until then.
+3. End your turn and wait for the reply. Until it comes, write no file.
+4. Follow up only on gaps. Record the answers as the plan's context section.
+
+2 kinds of request change what follows, and neither one removes the intake:
+
+- **The owner asks for 1 result only**, such as an audit or a list of fixes. After the reply, propose a plan that runs stage 1 and the stages that give this result, and defers the others.
+- **The owner wants little back-and-forth.** After the reply, show the plan and the stage 1 draft together, so that 1 more reply approves both. The approval of each draft stays, because the documents record decisions of the owner.
 
 ### 3. Propose the plan
 
@@ -56,7 +66,7 @@ Ask the 7 intake questions at the top of `references/app-journey.md`. Ask them t
 
 ### 4. Enter a stage
 
-1. Stage 1 is the gate. While it is not `done`, stages 2 and later are locked. If the owner asks for a later stage, explain that the later stages build on stage 1 findings, then offer to run stage 1 now or defer it.
+1. A stage opens only when the plan or a reply of the owner gives the intake answers. If neither does, go back to step 2. Stage 1 is the gate. While it is not `done`, stages 2 and later are locked. If the owner asks for a later stage, explain that the later stages build on stage 1 findings, then offer to run stage 1 now or defer it.
 2. Announce the stage: what it does, the choice it will force, the documents it changes, and a rough effort (small, medium or large). Offer 3 paths: go ahead, skip, or defer. For stage 1 a deferral is allowed and a skip is not. If asked to skip it, refuse and offer a deferral.
 3. On proceed, set the stage to `in-progress` in the plan. This status change is part of the confirmed plan, so it needs no extra draft.
 

@@ -602,7 +602,9 @@ fn version_11_file(path: &Path) {
     store
         .conn()
         .execute_batch(
-            "DROP TABLE task_commits;
+            "DROP TABLE task_loops;
+            DROP TABLE task_gates;
+            DROP TABLE task_commits;
              DROP TABLE worktree_group_tasks;
              DROP INDEX worktrees_one_open_group;
              ALTER TABLE worktrees DROP COLUMN group_name;

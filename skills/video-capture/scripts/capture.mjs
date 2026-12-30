@@ -23,6 +23,7 @@ const mod = await import(pathToFileURL(resolve(projectDir, 'captures/src', `${sc
 const cfg = { dsf: 2, seed: 1, clockIso: '2026-01-15T10:00:00Z', cursor: true, fixtures: {}, allow: [], ...mod.config };
 const { fps, width: W, height: H } = timeline.meta;
 const frameMs = 1000 / fps, totalFrames = Math.round(scene.duration_sec * fps);
+const captionPx = Math.ceil(Math.max((W * 10.5) / 360, Math.min(W, H) / 30));
 
 function mulberry32(state) {
   state.s = (state.s + 0x6d2b79f5) >>> 0; let t = state.s;
@@ -57,7 +58,7 @@ const prelude = `(() => {
   const css = '*,*::before,*::after{caret-color:transparent!important;cursor:none!important}' +
     '::-webkit-scrollbar{display:none!important}html{scrollbar-width:none!important}';
   const ARROW = '<svg width="28" height="28" viewBox="0 0 28 28"><path d="M4 2 L4 22 L9.5 17 L13 25 L16.5 23.5 L13 15.8 L20.5 15.8 Z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
-  let ov, cur;
+  let ov, cur, cap;
   const overlay = () => {
     if (ov) return;
     const st = document.createElement('style'); st.textContent = css; document.documentElement.append(st);
@@ -65,10 +66,13 @@ const prelude = `(() => {
     ov.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
     cur = document.createElement('div'); cur.innerHTML = ${cfg.cursor} ? ARROW : '';
     cur.style.cssText = 'position:absolute;left:0;top:0;width:28px;height:28px;margin:-2px 0 0 -4px';
-    ov.append(cur); document.documentElement.append(ov);
+    cap = document.createElement('div');
+    cap.style.cssText = 'position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:88%;box-sizing:border-box;' +
+      'padding:.3em .7em;border-radius:.3em;background:rgba(0,0,0,.75);color:#fff;text-align:center;font:600 ${captionPx}px/1.25 Helvetica,Arial,sans-serif';
+    ov.append(cap, cur); document.documentElement.append(ov);
   };
   window.__cap = {
-    step(dt, x, y, ripples) {
+    step(dt, x, y, ripples, caption) {
       overlay(); const end = now + dt;
       for (let n = 0; n < 10000; n++) {
         let id = 0, t = null;
@@ -82,6 +86,8 @@ const prelude = `(() => {
         if (a.playState === 'running') a.currentTime = (a.currentTime || 0) + dt * (a.playbackRate || 1);
       }
       cur.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+      cap.textContent = caption.text; cap.style.display = caption.text ? 'block' : 'none';
+      cap.style[caption.at] = '6%'; cap.style[caption.at === 'top' ? 'bottom' : 'top'] = 'auto';
       ov.querySelectorAll('.__rip').forEach((r) => r.remove());
       for (const r of ripples) {
         const d = document.createElement('div'); d.className = '__rip'; const rad = 6 + 22 * r.p;
@@ -266,8 +272,9 @@ const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'pn
 const ffDone = new Promise((ok) => ff.on('exit', ok));
 
 const tel = { scene_id: sceneId, fps, width: W * cfg.dsf, height: H * cfg.dsf, duration_sec: 0,
-  cursor: [], clicks: [], keys: [], zoom_keyframes: [{ t_sec: 0, scale: 1, cx: 0.5, cy: 0.5, ease: 'linear' }], speed_ramps: [] };
-let out = 0, vt = 0, owed = 0; const pos = { x: W / 2, y: H / 2 }, ripples = [];
+  cursor: [], clicks: [], keys: [], zoom_keyframes: [{ t_sec: 0, scale: 1, cx: 0.5, cy: 0.5, ease: 'linear' }], speed_ramps: [], captions: [] };
+const NO_CAPTION = { text: '', at: 'bottom', t_sec: 0 };
+let out = 0, vt = 0, owed = 0, caption = NO_CAPTION; const pos = { x: W / 2, y: H / 2 }, ripples = [];
 const tNow = () => +(out / fps).toFixed(4);
 const px = (v) => Math.round(v * cfg.dsf);
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -281,7 +288,7 @@ const sendAll = (list) => list.reduce((chain, d) => chain.then(() => sendHeld(d)
 const settleAfter = (due) => (due.length ? pageCalm(heldOnly) : undefined);
 const release = () => Promise.resolve(held.filter(isDue)).then((due) => sendAll(due).then(() => settleAfter(due)));
 const ripplesNow = () => ripples.filter((r) => vt - r.t0 < 240).map((r) => ({ x: r.x, y: r.y, p: (vt - r.t0) / 240 }));
-const stepPage = () => evaluate(`__cap.step(${frameMs}, ${pos.x}, ${pos.y}, ${JSON.stringify(ripplesNow())})`);
+const stepPage = () => evaluate(`__cap.step(${frameMs}, ${pos.x}, ${pos.y}, ${JSON.stringify(ripplesNow())}, ${JSON.stringify(caption)})`);
 const screenshot = async () => Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');
 async function advance() {
   await timed('calm', pageCalm.bind(null, heldOnly));
@@ -422,6 +429,13 @@ async function emitRamp(frames) {
   tel.speed_ramps.push({ in_sec: t0, out_sec: tNow(), factor: r.F, pad_in_sec: r.P, pad_out_sec: r.P });
 }
 
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+const captionMinSec = (words) => (words ? 1 + 0.4 * words : 0);
+const captionLeftMs = ({ text, t_sec }) => Math.max(0, captionMinSec(wordCount(text)) - (tNow() - t_sec)) * 1000;
+function recordCaption({ text, t_sec }) {
+  return text && tel.captions.push({ text, t_sec, end_sec: tNow() });
+}
+
 const h = {
   W, H, fps, rand,
   termUrl: pathToFileURL(join(scriptsDir, 'term.html')).href,
@@ -461,6 +475,11 @@ const h = {
     tel.zoom_keyframes.push(...zoomFrom(tel.zoom_keyframes.at(-1)), { t_sec: +(tNow() + ms / 1000).toFixed(4), scale, cx, cy, ease });
   },
   async zoomTo(sel, scale = 1.6) { const b = await h.box(sel); h.zoom(scale, +(b.x / W).toFixed(4), +(b.y / H).toFixed(4)); },
+  async caption(text, at = 'bottom') {
+    await h.hold(captionLeftMs(caption));
+    recordCaption(caption);
+    caption = { text, at, t_sec: tNow() };
+  },
   term: (data) => evaluate(`termWrite(${JSON.stringify(data)})`),
   async termType(text) {
     await inOrder([...text], termChar);
@@ -499,6 +518,7 @@ try {
 } finally {
   ff.stdin.end(); const code = await timed('encode-finish', () => ffDone);
   tel.duration_sec = +(out / fps).toFixed(4);
+  recordCaption(caption);
   writeFileSync(join(projectDir, 'captures', `${sceneId}.json`), JSON.stringify(tel, null, 2) + '\n');
   ws.close(); await timed('chrome-exit', stopChrome); live.chrome = null; rmSync(userDir, { recursive: true, force: true });
   await releaseLock(lock);
@@ -553,8 +573,8 @@ function testFailedLock(dir) {
 }
 
 async function sceneChecks(main) {
-  const err = await captureIn(main, 'err'), term = await captureIn(main, 'term');
-  return [...testTelemetry(main), ...testPlates(main, term), ...testErrors(err), ...testMissingChrome(main)];
+  const err = await captureIn(main, 'err'), term = await captureIn(main, 'term'), cap = await captureIn(main, 'cap');
+  return [...testTelemetry(main), ...testPlates(main, term), ...testCaptions(main, cap),...testErrors(err), ...testMissingChrome(main)];
 }
 
 function inSequence(items, fn) {
@@ -728,13 +748,25 @@ function fixtureFiles() {
     'captures/src/web.mjs': fixtureWebTake(),
     'captures/src/term.mjs': fixtureTermTake(),
     'captures/src/err.mjs': fixtureErrTake(),
+    'app/blank.html': '<!doctype html><p></p>',
+    'captures/src/cap.mjs': fixtureCaptionTake(),
   };
+}
+
+function fixtureCaptionTake() {
+  return `export default async (h) => {
+  await h.goto(new URL('../../app/blank.html', import.meta.url).href);
+  await h.caption('Before');
+  await h.caption('After it', 'top');
+  await h.caption('');
+};`;
 }
 
 function fixtureTimeline() {
   return JSON.stringify({ meta: { fps: 30, width: 640, height: 360 }, scenes: [
       { id: 'web', kind: 'capture', duration_sec: 2.5 },
       { id: 'term', kind: 'capture', duration_sec: 1.5 },
+      { id: 'cap', kind: 'capture', duration_sec: 3.5 },
       { id: 'err', kind: 'capture', duration_sec: 0.5 }] });
 }
 
@@ -828,6 +860,13 @@ function testTelemetry(dir) {
 function testPlates(dir, term) {
   const termOk = outcome(term.status === 0, `term capture exits 0${exitNote(term)}`);
   return [termOk, ...['web', 'term'].map(plateGate.bind(null, dir))];
+}
+
+function testCaptions(dir, cap) {
+  const { captions } = JSON.parse(readFileSync(join(dir, 'captures/cap.json'), 'utf8'));
+  const times = captions.map((c) => `${c.text} ${c.t_sec}-${c.end_sec}`).join(', ');
+  const ok = cap.status === 0 && times === 'Before 0-1.4, After it 1.4-3.2';
+  return [outcome(ok, `a caption stays 1 s plus 0.4 s for each word (${times}${exitNote(cap)})`), plateGate(dir, 'cap')];
 }
 
 function plateGate(dir, id) {

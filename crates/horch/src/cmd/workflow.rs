@@ -1,52 +1,109 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use horch_core::fsx;
+use horch_core::roster::Roster;
 use horch_core::runtime::RuntimeContext;
-use horch_core::skill_graph::{Inputs, SkillsFrom, TeammatesFrom};
-use horch_core::skills::workflow::{self, PhaseProgress, PlanOptions, PlannedPhase, Workflow};
+use horch_core::skill_graph::schema::LogicGraph;
+use horch_core::skill_graph::search::{rank_workflows, SearchedWorkflow};
 use horch_core::skills::SkillCatalog;
-use horch_core::taskledger::model::RunStatus;
+use horch_core::taskledger::git::Git;
+use horch_core::taskledger::map::skill_logic;
+use horch_core::taskledger::model::{RunStatus, StepName, VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::tasks::{self, Task};
 use horch_core::taskledger::{map, runs, Store};
+use horch_core::workflows::answers::{self, Answers};
+use horch_core::workflows::catalog::{spec_path, WorkflowCatalog};
+use horch_core::workflows::named::{is_same_name, NamedWorkflows, Stored};
+use horch_core::workflows::plan::{self, PhaseProgress, Plan, PlanOptions};
+use horch_core::workflows::schema::{
+    FinalStep, FinalSteps, Gate, Phase, Question, Review, Scalar, Web, Workflow, REPO_CHECK,
+};
+use horch_core::workflows::slug::QUESTION as FOLDER_QUESTION;
+use horch_core::workflows::toolchain;
+use horch_core::workflows::validate::{self, Surroundings};
+use horch_core::workspace::paneshell::shell_word;
+use serde::Serialize;
 use serde_json::json;
 
 use crate::output;
 
 #[derive(clap::Subcommand)]
 pub enum WorkflowCommand {
-    /// List every skill that ships references/workflow.md.
+    /// List the built-in workflows and yours.
     List {
         #[arg(long)]
         json: bool,
         #[command(flatten)]
         from: Source,
     },
-    /// Print the intake questions and phases of a workflow, or write its
-    /// MAP.md and 1 ticket per phase with --out.
-    Plan(PlanArgs),
+    /// Find the workflows that fit a request, best first.
+    Search {
+        /// The words of the request.
+        #[arg(required = true)]
+        words: Vec<String>,
+        #[arg(long)]
+        json: bool,
+        #[command(flatten)]
+        from: Source,
+    },
+    /// Print the guide, the questions, the phases and the final steps of a
+    /// workflow, or its file with --yaml.
+    Show {
+        /// The id or the name of the workflow.
+        id: String,
+        /// Print the file of the workflow as it is.
+        #[arg(long)]
+        yaml: bool,
+        #[command(flatten)]
+        from: Source,
+    },
+    /// Validate 1 workflow or all of them. Exits 1 on a problem.
+    Check {
+        /// The id or the name of the workflow. Default: every workflow.
+        id: Option<String>,
+        /// Also look for each program of the toolchain on this host.
+        #[arg(long)]
+        tools: bool,
+        #[command(flatten)]
+        from: Source,
+    },
+    /// Print the questions and phases of a workflow, or write its MAP.md and
+    /// 1 ticket per phase with --out and --request.
+    Plan(Box<PlanArgs>),
 }
 
 #[derive(clap::Args)]
 pub struct Source {
-    /// Read the skills from this directory instead of the catalog.
-    #[arg(long, value_name = "PATH", hide = true)]
-    skills_dir: Option<PathBuf>,
+    /// Read the workflows from this folder instead of the built-in ones and
+    /// yours.
+    #[arg(long, value_name = "PATH")]
+    dir: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
 pub struct PlanArgs {
-    /// The id of the workflow skill.
+    /// The id or the name of the workflow.
     id: String,
+    /// The answer to a question of the workflow. Repeat the flag.
+    /// Default: the default answer of the question.
+    #[arg(long, value_name = "KEY=VALUE")]
+    answer: Vec<String>,
     /// The target repository. Default: the current project.
     #[arg(long, value_name = "PATH")]
     repo: Option<PathBuf>,
-    /// A path that the Edits: scope phases change. Repeat the flag.
+    /// A path that the phases with edits: scope change. Repeat the flag.
     /// Default: the whole repository.
     #[arg(long, value_name = "PATH")]
     scope: Vec<String>,
-    /// Write MAP.md and the tickets into this directory.
+    /// The request of the operator, word for word, or @<file> to read it
+    /// from a file. --out writes it to request.md, and each ticket names that
+    /// file. Required with --out.
+    #[arg(long, value_name = "TEXT|@FILE", allow_hyphen_values = true)]
+    request: Option<String>,
+    /// Write MAP.md, request.md and the tickets into this directory.
     #[arg(long, value_name = "DIR")]
     out: Option<PathBuf>,
     /// The command for {repo_check}. Default: the stack check of the repository.
@@ -58,14 +115,20 @@ pub struct PlanArgs {
     /// Leave out these phases (comma-separated, or repeat the flag).
     #[arg(long, value_name = "IDS", value_delimiter = ',')]
     skip: Vec<String>,
+    /// Keep this old output of a planned phase. Without the flag, --out stops
+    /// when an output exists already, because a phase can pass its Check with
+    /// the report of an earlier run. Repeat the flag.
+    #[arg(long, value_name = "PATH")]
+    keep_report: Vec<String>,
     /// Print the plan and write nothing, also with --out.
     #[arg(long)]
     dry_run: bool,
     /// Print which phases of the active run are completed, active,
     /// gate-waiting, queued or unqueued.
-    #[arg(long, conflicts_with_all = ["out", "dry_run", "force"])]
+    #[arg(long, conflicts_with_all = ["out", "dry_run", "force", "request"])]
     next: bool,
-    /// Replace an existing MAP.md in --out.
+    /// Replace the MAP.md and the tickets of an earlier plan in --out. A file
+    /// that a person wrote or changed is never replaced or removed.
     #[arg(long, requires = "out")]
     force: bool,
     #[arg(long)]
@@ -74,25 +137,244 @@ pub struct PlanArgs {
     from: Source,
 }
 
+impl PlanArgs {
+    fn command_with_a_request(&self, out: &Path) -> String {
+        let path = |path: &Path| path.display().to_string();
+        let mut words = ["horch", "workflow", "plan", &self.id]
+            .map(String::from)
+            .to_vec();
+        let mut add = |flag: &str, values: Vec<String>| {
+            words.extend(values.into_iter().flat_map(|v| [flag.to_string(), v]));
+        };
+        add("--answer", self.answer.clone());
+        add("--repo", self.repo.iter().map(|p| path(p)).collect());
+        add("--scope", self.scope.clone());
+        add("--check", self.check.iter().cloned().collect());
+        add("--include", self.include.clone());
+        add("--skip", self.skip.clone());
+        add("--keep-report", self.keep_report.clone());
+        add("--dir", self.from.dir.iter().map(|p| path(p)).collect());
+        add("--out", vec![path(out)]);
+        add("--request", vec!["<request>".into()]);
+        let switches = [("--force", self.force), ("--json", self.json)];
+        let given = switches.iter().filter(|(_, is_given)| *is_given);
+        words.extend(given.map(|(flag, _)| flag.to_string()));
+        let words: Vec<String> = words.iter().map(|w| shell_word(w)).collect();
+        words.join(" ")
+    }
+}
+
 pub fn run(ctx: &RuntimeContext, command: WorkflowCommand) -> Result<ExitCode> {
     match command {
-        WorkflowCommand::List { json, from } => list(ctx, &from, json),
-        WorkflowCommand::Plan(args) => plan(ctx, &args),
-    }
-    .map(|()| ExitCode::SUCCESS)
-}
-
-fn catalog(ctx: &RuntimeContext, from: &Source) -> Result<SkillCatalog> {
-    match &from.skills_dir {
-        Some(dir) => {
-            let roster = super::load_roster_unwarned(ctx, None)?;
-            Ok(Inputs::load(SkillsFrom::Dir(dir), TeammatesFrom::Roster(&roster))?.catalog)
+        WorkflowCommand::List { json, from } => list(&Library::load(ctx, &from)?, json)?,
+        WorkflowCommand::Search { words, json, from } => {
+            search(&Library::load(ctx, &from)?, &words.join(" "), json)?
         }
-        None => SkillCatalog::installed(&ctx.paths.data_root),
+        WorkflowCommand::Show { id, yaml, from } => show(&Library::load(ctx, &from)?, &id, yaml)?,
+        WorkflowCommand::Check { id, tools, from } => {
+            return check(&Library::load(ctx, &from)?, id, tools)
+        }
+        WorkflowCommand::Plan(args) => plan(ctx, &args)?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+struct Library {
+    workflows: WorkflowCatalog,
+    named: Vec<Stored>,
+    skills: SkillCatalog,
+    roster: Roster,
+}
+
+impl Library {
+    fn load(ctx: &RuntimeContext, from: &Source) -> Result<Library> {
+        let (workflows, named) = match &from.dir {
+            Some(dir) => (WorkflowCatalog::from_dir(&absolute(ctx, dir)?)?, Vec::new()),
+            None => (
+                WorkflowCatalog::bundled(),
+                NamedWorkflows::in_data_root(&ctx.paths.data_root).list()?,
+            ),
+        };
+        Ok(Library {
+            workflows,
+            named,
+            skills: SkillCatalog::installed(&ctx.paths.data_root)?,
+            roster: super::load_roster_unwarned(ctx, None)?,
+        })
+    }
+
+    fn around(&self) -> Surroundings<'_> {
+        Surroundings {
+            roster: &self.roster,
+            skills: &self.skills,
+        }
+    }
+
+    fn every(&self) -> Vec<Entry<'_>> {
+        let built_in = self.workflows.ids().into_iter().map(Entry::BuiltIn);
+        built_in
+            .chain(self.named.iter().map(Entry::Yours))
+            .collect()
+    }
+
+    fn find(&self, given: &str) -> Result<Entry<'_>> {
+        let mut entries = self.every();
+        if let Some(at) = entries.iter().position(|entry| entry.id() == given) {
+            return Ok(entries.swap_remove(at));
+        }
+        let is_named = |entry: &Entry| match entry {
+            Entry::BuiltIn(id) => {
+                is_same_name(given, id) || is_same_name(given, &self.label(entry))
+            }
+            Entry::Yours(stored) => stored.answers_to(given),
+        };
+        let mut found: Vec<Entry> = entries.into_iter().filter(is_named).collect();
+        match found.len() {
+            1 => Ok(found.remove(0)),
+            0 => bail!(
+                "'{given}' is not a workflow. The nearest: {}. Run horch workflow list",
+                self.nearest(given).join(", ")
+            ),
+            _ => {
+                let ids: Vec<&str> = found.iter().map(Entry::id).collect();
+                bail!(
+                    "'{given}' is the name of {} workflows. Give the id: {}",
+                    ids.len(),
+                    ids.join(", ")
+                )
+            }
+        }
+    }
+
+    fn label(&self, entry: &Entry) -> String {
+        match entry {
+            Entry::BuiltIn(id) => self.workflows.load(id).map_or(id.clone(), |w| w.title),
+            Entry::Yours(stored) => stored.label().to_string(),
+        }
+    }
+
+    fn nearest(&self, given: &str) -> Vec<String> {
+        let mut ranked: Vec<(f64, String)> = self
+            .every()
+            .iter()
+            .map(|entry| {
+                let of_name = likeness(given, &self.label(entry));
+                (of_name.max(likeness(given, entry.id())), entry.id().into())
+            })
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        ranked.truncate(NEAREST);
+        ranked.into_iter().map(|(_, id)| id).collect()
+    }
+
+    fn load_entry(&self, entry: &Entry) -> Result<Workflow> {
+        let stored = match entry {
+            Entry::BuiltIn(id) => return Ok(self.workflows.load(id)?),
+            Entry::Yours(stored) => stored,
+        };
+        let compiled = match &stored.graph {
+            Ok(graph) => graph.compile(&self.around()),
+            Err(error) => Err(error.problems()),
+        };
+        compiled.map_err(|_| self.not_valid(entry))
+    }
+
+    fn not_valid(&self, entry: &Entry) -> anyhow::Error {
+        let file = match entry {
+            Entry::BuiltIn(id) => spec_path(id),
+            Entry::Yours(stored) => stored.id.clone(),
+        };
+        let problems = self.problems(entry).join("\n");
+        anyhow!("{file} is not a valid workflow:\n{problems}")
+    }
+
+    fn file<'a>(&'a self, entry: &Entry<'a>) -> Result<&'a str> {
+        Ok(match entry {
+            Entry::BuiltIn(id) => self.workflows.yaml(id)?,
+            Entry::Yours(stored) => &stored.text,
+        })
+    }
+
+    fn problems(&self, entry: &Entry) -> Vec<String> {
+        match entry {
+            Entry::BuiltIn(id) => validate::check(&self.workflows, id, &self.around())
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            Entry::Yours(stored) => stored
+                .problems(&self.around())
+                .iter()
+                .map(|problem| format!("{}: {problem}", stored.id))
+                .collect(),
+        }
+    }
+
+    fn offered(&self) -> Result<Offer> {
+        let mut offer = Offer::default();
+        for entry in self.every() {
+            match (&entry, self.load_entry(&entry)) {
+                (_, Ok(workflow)) if workflow.not_fired => {}
+                (_, Ok(workflow)) => offer.workflows.push((entry.source(), workflow)),
+                (Entry::Yours(_), Err(_)) => offer.drafts += 1,
+                (Entry::BuiltIn(_), Err(error)) => return Err(error),
+            }
+        }
+        Ok(offer)
     }
 }
 
-fn print_json(value: &impl serde::Serialize) -> Result<()> {
+const NEAREST: usize = 3;
+const YOURS: &str = "yours";
+
+enum Entry<'a> {
+    BuiltIn(String),
+    Yours(&'a Stored),
+}
+
+impl Entry<'_> {
+    fn id(&self) -> &str {
+        match self {
+            Entry::BuiltIn(id) => id,
+            Entry::Yours(stored) => &stored.id,
+        }
+    }
+
+    fn source(&self) -> &'static str {
+        match self {
+            Entry::BuiltIn(_) => "built-in",
+            Entry::Yours(_) => YOURS,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Offer {
+    workflows: Vec<(&'static str, Workflow)>,
+    drafts: usize,
+}
+
+impl Offer {
+    fn report_drafts(&self) {
+        if self.drafts > 0 {
+            eprintln!(
+                "{} of your workflows left out, because they have problems. Run horch workflow check",
+                self.drafts
+            );
+        }
+    }
+}
+
+fn likeness(a: &str, b: &str) -> f64 {
+    let pairs = |text: &str| -> BTreeSet<(char, char)> {
+        let letters: Vec<char> = text.to_lowercase().chars().collect();
+        letters.windows(2).map(|w| (w[0], w[1])).collect()
+    };
+    let (a, b) = (pairs(a), pairs(b));
+    let all = (a.len() + b.len()).max(1);
+    2.0 * a.intersection(&b).count() as f64 / all as f64
+}
+
+fn print_json(value: &impl Serialize) -> Result<()> {
     output::println(&serde_json::to_string_pretty(value)?);
     Ok(())
 }
@@ -113,18 +395,90 @@ fn aligned(rows: &[Vec<String>]) -> String {
         .collect()
 }
 
-fn list(ctx: &RuntimeContext, from: &Source, json: bool) -> Result<()> {
-    let catalog = catalog(ctx, from)?;
-    let rows = workflow::workflow_ids(&catalog)
-        .iter()
-        .map(|id| {
-            Ok(workflow::listing(
-                &catalog,
-                id,
-                &workflow::load(&catalog, id)?,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
+fn markdown_table<const N: usize>(head: [&str; N], rows: Vec<[String; N]>) -> String {
+    let line = |cells: &[String]| {
+        let cells: String = cells
+            .iter()
+            .map(|c| match c.as_str() {
+                "" => " |".to_string(),
+                _ => format!(" {c} |"),
+            })
+            .collect();
+        format!("|{cells}\n")
+    };
+    let mut out = line(&head.map(String::from));
+    out.push_str(&format!("|{}\n", "---|".repeat(N)));
+    for row in &rows {
+        out.push_str(&line(row));
+    }
+    out
+}
+
+#[derive(Serialize)]
+struct Listing {
+    id: String,
+    name: String,
+    source: &'static str,
+    category: String,
+    phases: usize,
+    gates: usize,
+    web: String,
+    toolchain: Vec<String>,
+    summary: String,
+}
+
+impl Listing {
+    fn of((source, workflow): (&'static str, Workflow)) -> Listing {
+        Listing {
+            name: workflow.title,
+            source,
+            phases: workflow.phases.len(),
+            gates: workflow.phases.iter().filter(|p| p.gate.is_some()).count(),
+            web: web_text(&workflow.web),
+            id: workflow.id,
+            category: workflow.category,
+            toolchain: workflow.toolchain,
+            summary: workflow.intent.replace('\n', " "),
+        }
+    }
+
+    fn cells(&self) -> Vec<String> {
+        vec![
+            self.id.clone(),
+            self.source.to_string(),
+            self.category.clone(),
+            self.phases.to_string(),
+            self.gates.to_string(),
+            self.web.clone(),
+            tools_text(&self.toolchain),
+            self.summary.clone(),
+        ]
+    }
+}
+
+fn web_text(web: &Web) -> String {
+    match web {
+        Web::Always(true) => "yes".into(),
+        Web::Always(false) => "no".into(),
+        Web::When(condition) => condition.when.clone(),
+    }
+}
+
+fn tools_text(tools: &[String]) -> String {
+    match tools {
+        [] => "none".into(),
+        _ => tools.join(", "),
+    }
+}
+
+fn when_text(when: Option<&String>) -> String {
+    when.cloned().unwrap_or_else(|| "always".into())
+}
+
+fn list(library: &Library, json: bool) -> Result<()> {
+    let offer = library.offered()?;
+    offer.report_drafts();
+    let rows: Vec<Listing> = offer.workflows.into_iter().map(Listing::of).collect();
     if json {
         return print_json(&rows);
     }
@@ -132,67 +486,653 @@ fn list(ctx: &RuntimeContext, from: &Source, json: bool) -> Result<()> {
         output::println("0 workflows.");
         return Ok(());
     }
-    let mut table = vec![["ID", "CATEGORY", "PHASES", "GATES", "SUMMARY"]
+    let mut table = vec![[
+        "ID",
+        "SOURCE",
+        "CATEGORY",
+        "PHASES",
+        "GATES",
+        "WEB",
+        "TOOLCHAIN",
+        "SUMMARY",
+    ]
+    .map(String::from)
+    .to_vec()];
+    table.extend(rows.iter().map(Listing::cells));
+    output::print(&aligned(&table));
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(super) struct Found {
+    kind: &'static str,
+    pub(super) id: String,
+    name: String,
+    source: &'static str,
+    pub(super) score: f64,
+    reason: String,
+    summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+impl Found {
+    pub(super) fn reason_and_note(&self) -> String {
+        let parts = [Some(self.reason.as_str()), self.note.as_deref()];
+        let parts: Vec<&str> = parts.into_iter().flatten().collect();
+        parts.join("; ")
+    }
+}
+
+fn note_of_the_skill(library: &Library, id: &str) -> Option<String> {
+    library.skills.lookup(id)?;
+    Some(format!("a skill has this id too: horch skills read {id}"))
+}
+
+pub(super) fn matching(ctx: &RuntimeContext, words: &str) -> Result<Vec<Found>> {
+    let library = Library::load(ctx, &Source { dir: None })?;
+    Ok(ranked(&library, library.offered()?, words))
+}
+
+fn ranked(library: &Library, offer: Offer, words: &str) -> Vec<Found> {
+    let searched: Vec<SearchedWorkflow> = offer
+        .workflows
+        .iter()
+        .map(|(source, workflow)| SearchedWorkflow {
+            workflow,
+            skills: match *source {
+                YOURS => logic_of_skills(library, workflow),
+                _ => Vec::new(),
+            },
+        })
+        .collect();
+    let hits = rank_workflows(&searched, words);
+    hits.into_iter()
+        .filter_map(|hit| {
+            let mut offered = offer.workflows.iter();
+            let (source, workflow) = offered.find(|(_, w)| w.id == hit.id)?;
+            Some(Found {
+                kind: "workflow",
+                note: note_of_the_skill(library, &hit.id),
+                id: hit.id,
+                name: workflow.title.clone(),
+                source,
+                score: hit.score,
+                reason: hit.reason,
+                summary: workflow.intent.replace('\n', " "),
+            })
+        })
+        .collect()
+}
+
+fn logic_of_skills(library: &Library, workflow: &Workflow) -> Vec<LogicGraph> {
+    let skills: BTreeSet<&String> = workflow.phases.iter().flat_map(|p| &p.skills).collect();
+    skills
+        .into_iter()
+        .filter_map(|id| skill_logic(&library.skills, id))
+        .collect()
+}
+
+fn search(library: &Library, words: &str, json: bool) -> Result<()> {
+    let offer = library.offered()?;
+    offer.report_drafts();
+    let found = ranked(library, offer, words);
+    if json {
+        return print_json(&found);
+    }
+    if found.is_empty() {
+        output::println("0 workflows match.");
+        return Ok(());
+    }
+    let mut table = vec![["ID", "SOURCE", "SCORE", "NAME", "SUMMARY"]
         .map(String::from)
         .to_vec()];
-    table.extend(rows.iter().map(|r| {
-        vec![
-            r.id.clone(),
-            r.category.clone(),
-            r.phases.to_string(),
-            r.gates.to_string(),
-            r.summary.clone(),
-        ]
+    table.extend(found.into_iter().map(|hit| {
+        let score = format!("{:.3}", hit.score);
+        vec![hit.id, hit.source.into(), score, hit.name, hit.summary]
     }));
     output::print(&aligned(&table));
     Ok(())
 }
 
-fn plan(ctx: &RuntimeContext, a: &PlanArgs) -> Result<()> {
-    let catalog = catalog(ctx, &a.from)?;
-    let wf = workflow::load(&catalog, &a.id)?;
-    check_valid(ctx, &catalog, &a.id, &wf)?;
-    let repo = repo_root(ctx, a.repo.as_deref())?;
-    let opts = PlanOptions {
-        include: a.include.clone(),
-        skip: a.skip.clone(),
-        scope: a.scope.clone(),
-        repo_check: a
-            .check
-            .clone()
-            .or_else(|| horch_core::roster::suggested_check(&repo))
-            .or_else(|| a.next.then(|| workflow::REPO_CHECK.to_string())),
+fn show(library: &Library, given: &str, yaml: bool) -> Result<()> {
+    let entry = library.find(given)?;
+    if yaml {
+        output::print(library.file(&entry)?);
+        return Ok(());
+    }
+    let id = entry.id();
+    let workflow = library.load_entry(&entry)?;
+    let steps = library.workflows.final_steps()?;
+    let guide = match library.workflows.guide(id) {
+        Some(guide) => guide.trim_end().to_string(),
+        None => format!("# {}\n\n{}", workflow.title, workflow.intent),
     };
-    let planned = workflow::plan(&wf, &opts)?;
-    if a.next {
-        return next(ctx, &repo, &planned, a.json);
+    output::print(&format!(
+        "{guide}\n\n{}\n{}\n{}\n{}",
+        questions_text(&workflow.questions),
+        phases_text(&workflow.phases),
+        final_steps_text(&workflow, &steps),
+        toolchain_text(&workflow, &steps),
+    ));
+    Ok(())
+}
+
+fn questions_text(questions: &[Question]) -> String {
+    if questions.is_empty() {
+        return "## Questions\n\nNone.\n".into();
     }
-    for w in workflow::gate_warnings(&wf, &planned) {
-        eprintln!("warning: {w}");
-    }
-    match a.out.as_deref().filter(|_| !a.dry_run) {
-        Some(out) => write(ctx, &catalog, &repo, out, a, &planned),
-        None => dry_run(&wf, &planned, a.json),
+    let rows = questions.iter().map(|q| {
+        let answers = match q.choices().as_slice() {
+            [] => format!("{:?}", q.kind).to_lowercase(),
+            choices => choices.join(", "),
+        };
+        let default = q.default.as_ref().map(|d| d.0.clone());
+        [
+            q.id.clone(),
+            q.ask.clone(),
+            answers,
+            default.unwrap_or_else(|| "none: give an answer".into()),
+        ]
+    });
+    let head = ["Id", "Question", "Answers", "Default"];
+    format!("## Questions\n\n{}", markdown_table(head, rows.collect()))
+}
+
+fn phases_text(phases: &[Phase]) -> String {
+    let rows = phases.iter().map(|p| {
+        let output = match &p.fan_out {
+            Some(fan_out) => format!("the tickets of {}", fan_out.map),
+            None => p.artifact.join(", "),
+        };
+        [
+            p.id.clone(),
+            p.title.clone(),
+            p.teammate.primary.clone(),
+            p.after.join(", "),
+            when_text(p.when.as_ref()),
+            output,
+            p.gate.as_ref().map(gate_text).unwrap_or_default(),
+        ]
+    });
+    let head = ["Id", "Title", "Teammate", "After", "When", "Output", "Gate"];
+    format!("## Phases\n\n{}", markdown_table(head, rows.collect()))
+}
+
+fn gate_text(gate: &Gate) -> String {
+    match (&gate.default, gate.timeout_s) {
+        (Some(default), Some(limit)) => {
+            format!("{} (default {default} after {limit}s)", gate.ask)
+        }
+        _ => gate.ask.clone(),
     }
 }
 
-fn check_valid(
-    ctx: &RuntimeContext,
-    catalog: &SkillCatalog,
-    id: &str,
-    wf: &Workflow,
-) -> Result<()> {
-    let roster = super::load_roster_unwarned(ctx, None)?;
-    let links = workflow::skill_links(catalog, id);
-    let problems = workflow::validate_workflow(wf, &roster, catalog, &links);
-    if !problems.is_empty() {
-        bail!(
-            "{} is not a valid workflow:\n{}",
-            workflow::spec_path(id),
-            problems.join("\n")
-        );
+fn final_steps_text(workflow: &Workflow, steps: &FinalSteps) -> String {
+    let rows = workflow.final_steps.iter().map(|step| {
+        let [title, teammate, gate] = match steps.get(&step.step) {
+            Some(FinalStep::Ticket(ticket)) => [
+                ticket.phase.title.clone(),
+                ticket.phase.teammate.primary.clone(),
+                ticket
+                    .phase
+                    .gate
+                    .as_ref()
+                    .map(gate_text)
+                    .unwrap_or_default(),
+            ],
+            Some(FinalStep::Orchestrator { title, .. }) => {
+                [title.clone(), "orchestrator".into(), String::new()]
+            }
+            None => ["not in _final.yaml".into(), String::new(), String::new()],
+        };
+        [
+            step.step.clone(),
+            title,
+            teammate,
+            when_text(step.when.as_ref()),
+            gate,
+        ]
+    });
+    let head = ["Step", "Title", "Teammate", "When", "Gate"];
+    format!("## Final steps\n\n{}", markdown_table(head, rows.collect()))
+}
+
+fn step_tools<'a>(workflow: &'a Workflow, steps: &'a FinalSteps) -> Vec<(&'a str, &'a [String])> {
+    workflow
+        .final_steps
+        .iter()
+        .filter_map(|step| match steps.get(&step.step)? {
+            FinalStep::Ticket(ticket) if !ticket.toolchain.is_empty() => {
+                Some((step.step.as_str(), ticket.toolchain.as_slice()))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn toolchain_text(workflow: &Workflow, steps: &FinalSteps) -> String {
+    let mut out = format!("## Toolchain\n\n{}\n", tools_text(&workflow.toolchain));
+    for (step, tools) in step_tools(workflow, steps) {
+        out.push_str(&format!("The step {step} needs {}.\n", tools_text(tools)));
     }
-    Ok(())
+    out
+}
+
+fn check(library: &Library, id: Option<String>, tools: bool) -> Result<ExitCode> {
+    let entries = match id {
+        Some(id) => vec![library.find(&id)?],
+        None => library.every(),
+    };
+    let mut problems: Vec<String> = Vec::new();
+    for entry in &entries {
+        let mut found = library.problems(entry);
+        if tools {
+            found.extend(absent_tools(library, entry));
+        }
+        found.retain(|problem| !problems.contains(problem));
+        problems.append(&mut found);
+    }
+    for problem in &problems {
+        output::println(problem);
+    }
+    output::println(&format!(
+        "{} workflows, {} problems.",
+        entries.len(),
+        problems.len()
+    ));
+    Ok(match problems.is_empty() {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::from(horch::exit::FAILURE),
+    })
+}
+
+fn absent_tools(library: &Library, entry: &Entry) -> Vec<String> {
+    let steps = library.workflows.final_steps();
+    let (Ok(workflow), Ok(steps)) = (library.load_entry(entry), steps) else {
+        return Vec::new();
+    };
+    let file = match entry {
+        Entry::BuiltIn(id) => spec_path(id),
+        Entry::Yours(stored) => stored.id.clone(),
+    };
+    let of_steps = step_tools(&workflow, &steps);
+    let of_steps = of_steps.iter().flat_map(|(_, tools)| tools.iter());
+    let of_phases = workflow.phases.iter().filter_map(toolchain::of_phase);
+    let yaml_tools = workflow.toolchain.iter().chain(of_steps).cloned();
+    let names: BTreeSet<String> = yaml_tools.chain(of_phases).collect();
+    let names: Vec<String> = names.into_iter().collect();
+    toolchain::absent(&names)
+        .iter()
+        .map(|name| {
+            let hint = toolchain::install_hint(name);
+            format!("{file}: toolchain: '{name}' is not on this host{hint}")
+        })
+        .collect()
+}
+
+fn plan(ctx: &RuntimeContext, args: &PlanArgs) -> Result<()> {
+    let library = Library::load(ctx, &args.from)?;
+    let repo = repo_root(ctx, args.repo.as_deref())?;
+    let repo_check = args
+        .check
+        .clone()
+        .or_else(|| horch_core::roster::suggested_check(&repo))
+        .or_else(|| args.next.then(|| REPO_CHECK.to_string()));
+    let planning = Planning {
+        ctx,
+        args,
+        library,
+        repo,
+        repo_check,
+    };
+    planning.run()
+}
+
+struct Files {
+    map: String,
+    request: RequestFile,
+    tickets: Vec<(String, String)>,
+    gates: usize,
+}
+
+struct RequestFile {
+    name: String,
+    text: String,
+}
+
+struct Planning<'a> {
+    ctx: &'a RuntimeContext,
+    args: &'a PlanArgs,
+    library: Library,
+    repo: PathBuf,
+    repo_check: Option<String>,
+}
+
+impl Planning<'_> {
+    fn run(&self) -> Result<()> {
+        let entry = self.library.find(&self.args.id)?;
+        let id = entry.id();
+        if !self.library.problems(&entry).is_empty() {
+            return Err(self.library.not_valid(&entry));
+        }
+        let mut workflow = self.library.load_entry(&entry)?;
+        let steps = self.library.workflows.final_steps()?;
+        let answers = answers::parse_pairs(&self.args.answer)?;
+        if self.args.next {
+            return self.next(&workflow, &steps, answers);
+        }
+        let request = self.request()?;
+        if matches!(entry, Entry::Yours(_)) && !answers.contains_key(FOLDER_QUESTION) {
+            self.default_to_a_free_folder(&mut workflow, &steps, &answers)?;
+        }
+        let options = self.options(answers);
+        let planned = plan::plan(&workflow, &steps, &options)?;
+        let (refusal, about_old_reports) = self.old_reports(&workflow, &planned, &options)?;
+        let mut warnings = plan::gate_warnings(&workflow, &planned);
+        warnings.extend(about_old_reports);
+        warnings.extend(hooks_that_no_claim_runs(&workflow));
+        for warning in warnings {
+            eprintln!("warning: {warning}");
+        }
+        for tool in toolchain::absent(&planned.toolchain) {
+            let hint = toolchain::install_hint(tool);
+            eprintln!("warning: '{tool}' of the toolchain is not on this host{hint}");
+        }
+        match (self.out(), request) {
+            (Some(out), Some(request)) => {
+                if let Some(refusal) = refusal {
+                    bail!(refusal);
+                }
+                let source = self.library.workflows.source(id, &self.repo)?;
+                let files = plan_files(&planned, &source, &absolute(self.ctx, out)?, request);
+                self.write(out, &files, &planned)
+            }
+            (Some(out), None) => Err(self.request_is_absent(out)),
+            (None, _) => {
+                if let Some(refusal) = refusal {
+                    eprintln!("warning: {refusal}");
+                }
+                self.dry_run(&workflow, &planned)
+            }
+        }
+    }
+
+    fn default_to_a_free_folder(
+        &self,
+        workflow: &mut Workflow,
+        steps: &FinalSteps,
+        answers: &Answers,
+    ) -> Result<()> {
+        let mut folder = workflow.id.clone();
+        for number in 2.. {
+            let mut answers = answers.clone();
+            answers.insert(FOLDER_QUESTION.into(), folder.clone());
+            let options = self.options(answers);
+            let planned = plan::plan(workflow, steps, &options)?;
+            let old = self.old_reports(workflow, &planned, &options)?;
+            if old.0.is_none() {
+                break;
+            }
+            folder = format!("{}-{number}", workflow.id);
+        }
+        let mut questions = workflow.questions.iter_mut();
+        if let Some(question) = questions.find(|q| q.id == FOLDER_QUESTION) {
+            question.default = Some(Scalar(folder));
+        }
+        Ok(())
+    }
+
+    fn old_reports(
+        &self,
+        workflow: &Workflow,
+        planned: &Plan,
+        options: &PlanOptions,
+    ) -> Result<(Option<String>, Vec<String>)> {
+        let git = Git::new(&self.ctx.bins.harness.git);
+        let found = plan::earlier_reports(workflow, planned, options, &git, &self.repo)
+            .context("looking for the reports of an earlier run");
+        match found {
+            Ok(earlier) => Ok((earlier.refusal(&self.repo), earlier.warnings())),
+            Err(error) if self.out().is_none() => Ok((None, vec![format!("{error:#}")])),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn request(&self) -> Result<Option<String>> {
+        let Some(given) = &self.args.request else {
+            return Ok(None);
+        };
+        let text = match given.strip_prefix('@') {
+            Some(file) => {
+                let path = absolute(self.ctx, Path::new(file))?;
+                std::fs::read_to_string(&path)
+                    .with_context(|| format!("--request {given}: reading {}", path.display()))?
+            }
+            None => given.clone(),
+        };
+        if text.trim().is_empty() {
+            bail!("--request: the request is empty");
+        }
+        Ok(Some(text))
+    }
+
+    fn request_is_absent(&self, out: &Path) -> anyhow::Error {
+        anyhow!(
+            "--out needs --request, because each ticket names the request of the operator. \
+             Put the request, word for word, in the place of <request>:\n  {}\n\
+             To read it from a file, use --request @path/to/file",
+            self.args.command_with_a_request(out)
+        )
+    }
+
+    fn options(&self, answers: Answers) -> PlanOptions {
+        PlanOptions {
+            include: self.args.include.clone(),
+            skip: self.args.skip.clone(),
+            scope: self.args.scope.clone(),
+            keep_reports: self.args.keep_report.clone(),
+            repo_check: self.repo_check.clone(),
+            answers,
+            allow_missing_answers: self.args.next,
+        }
+    }
+
+    fn out(&self) -> Option<&Path> {
+        self.args.out.as_deref().filter(|_| !self.args.dry_run)
+    }
+
+    fn next(&self, workflow: &Workflow, steps: &FinalSteps, given: Answers) -> Result<()> {
+        let run = RunTasks::active(self.ctx, &self.repo)?;
+        let map = newest_map(&self.repo, &workflow.id, &run.tasks)?;
+        let mut answers = map.answers()?;
+        answers.extend(given);
+        let recorded = plan::recorded_choice(&map.text);
+        let mut options = self.options(answers);
+        let and_given = |recorded: Vec<String>, given: &[String], undone_by: &[String]| {
+            let kept = recorded.into_iter().filter(|id| !undone_by.contains(id));
+            kept.chain(given.iter().cloned()).collect()
+        };
+        options.include = and_given(recorded.include, &self.args.include, &self.args.skip);
+        options.skip = and_given(recorded.skip, &self.args.skip, &self.args.include);
+        let planned = plan::plan(workflow, steps, &options)?;
+        self.print_progress(&run, &plan::progress(&planned, &run.tasks))
+    }
+
+    fn dry_run(&self, workflow: &Workflow, planned: &Plan) -> Result<()> {
+        if self.args.json {
+            let mut value = serde_json::to_value(planned)?;
+            value["questions"] = json!(workflow.questions);
+            value["gates"] = json!(planned.gates());
+            value["written"] = json!(false);
+            return print_json(&value);
+        }
+        let rows = planned.tickets.iter().map(|t| {
+            [
+                t.id.clone(),
+                t.title.clone(),
+                t.primary.clone(),
+                yes_no(t.parallel),
+                t.own.join(", "),
+                t.check.clone().unwrap_or_else(|| "none".into()),
+                t.blocked_by.join(", "),
+                t.gate.as_ref().map(gate_text).unwrap_or_default(),
+            ]
+        });
+        let questions = questions_text(&workflow.questions);
+        let notes = notes(planned);
+        let head = [questions, notes].join("\n");
+        print_dry_run(head.trim_end(), rows.collect(), planned.gates());
+        Ok(())
+    }
+
+    fn write(&self, out: &Path, files: &Files, planned: &Plan) -> Result<()> {
+        let dir = absolute(self.ctx, out)?;
+        let map_path = out.join("MAP.md");
+        let chosen = super::recipes::verify_setting(self.ctx.settings.verify.as_deref())?;
+        if dir.join("MAP.md").exists() && !self.args.force {
+            bail!("{} exists: pass --force to replace it", map_path.display());
+        }
+        let old = OldFiles::in_dir(&dir, files)?;
+        old.refuse_to_replace(out)?;
+        let staged = staging_dir(&dir)?;
+        let checked = self.write_and_check(&staged, files);
+        let placed = checked.and_then(|()| place(&staged, &dir, &old.unchanged));
+        if staged.exists() {
+            std::fs::remove_dir_all(&staged)
+                .with_context(|| format!("removing {}", staged.display()))?;
+        }
+        placed?;
+        for name in &old.changed {
+            eprintln!(
+                "warning: {} is a ticket of an earlier plan that a person changed or an older \
+                 horch wrote. It stays, and the new map does not use it",
+                out.join(name).display()
+            );
+        }
+        report_written(out, files, planned, &old.unchanged, self.args.json)?;
+        if !self.args.json {
+            output::print(&new_run_text(planned, chosen));
+        }
+        Ok(())
+    }
+
+    fn write_and_check(&self, staged: &Path, files: &Files) -> Result<()> {
+        let map_path = staged.join("MAP.md");
+        fsx::write_atomic(&map_path, files.map.as_bytes(), 0o644)?;
+        let request = &files.request;
+        fsx::write_atomic(&staged.join(&request.name), request.text.as_bytes(), 0o644)?;
+        for (name, text) in &files.tickets {
+            fsx::write_atomic(&staged.join(name), text.as_bytes(), 0o644)?;
+        }
+        let selector = map::Selector::new(
+            self.library.skills.clone(),
+            self.library.roster.clone(),
+            Some(horch::project::project_facts(&self.repo)),
+        )?;
+        let (_, problems) = map::check(&map_path, &self.repo, &selector)?;
+        if !problems.is_empty() {
+            let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
+            bail!("the written map fails the map check:\n{}", lines.join("\n"));
+        }
+        Ok(())
+    }
+
+    fn print_progress(&self, run: &RunTasks, rows: &[PhaseProgress]) -> Result<()> {
+        if self.args.json {
+            return print_json(&rows);
+        }
+        let head = match &run.slug {
+            Some(slug) => format!("Run {slug}:"),
+            None => format!(
+                "No active run in {}. Every phase is unqueued.",
+                self.repo.display()
+            ),
+        };
+        output::print(&format!("{head}\n{}", aligned(&progress_rows(rows))));
+        Ok(())
+    }
+}
+
+fn plan_files(planned: &Plan, source: &str, dir: &Path, request: String) -> Files {
+    let name = request_file_name(dir, &request);
+    let path = dir.join(&name);
+    let ticket = |t: &plan::PlannedPhase| {
+        let text = plan::render_ticket(&planned.id, source, t, &path);
+        (t.ticket_name(), text)
+    };
+    Files {
+        map: plan::render_map(planned, source),
+        request: RequestFile {
+            name,
+            text: request,
+        },
+        tickets: planned.tickets.iter().map(ticket).collect(),
+        gates: planned.gates(),
+    }
+}
+
+fn request_file_name(dir: &Path, request: &str) -> String {
+    let mut name = "request.md".to_string();
+    let mut number = 1;
+    while holds_another_request(&dir.join(&name), request) {
+        number += 1;
+        name = format!("request-{number}.md");
+    }
+    name
+}
+
+fn holds_another_request(path: &Path, request: &str) -> bool {
+    path.exists() && !std::fs::read(path).is_ok_and(|held| held == request.as_bytes())
+}
+
+fn is_request_file(path: &Path) -> bool {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    stem == "request" || stem.starts_with("request-")
+}
+
+fn notes(planned: &Plan) -> String {
+    let mut out = String::new();
+    if let Some(line) = answers::line(&planned.answers) {
+        out.push_str(&format!("{line}\n"));
+    }
+    if !planned.defaulted.is_empty() {
+        let used = planned.defaulted.join(", ");
+        out.push_str(&format!("Default used for: {used}\n"));
+    }
+    for gate in &planned.dropped_gates {
+        let place = match &gate.step {
+            Some(step) => format!("final step {step}"),
+            None => format!("phase {}", gate.phase),
+        };
+        out.push_str(&format!("Question dropped with {place}: {}\n", gate.ask));
+    }
+    for ask in &planned.closing_gates {
+        out.push_str(&format!("Question before the closing steps: {ask}\n"));
+    }
+    out
+}
+
+fn yes_no(value: bool) -> String {
+    if value { "yes" } else { "no" }.into()
+}
+
+fn print_dry_run(head: &str, rows: Vec<[String; 8]>, gates: usize) {
+    let phases = rows.len();
+    let columns = [
+        "Id",
+        "Title",
+        "Persona",
+        "Parallel",
+        "Own",
+        "Check",
+        "Blocked by",
+        "Gate",
+    ];
+    output::print(&format!(
+        "{head}\n\n## Phases\n\n{}\nDry run: {phases} phases ({gates} gates). Nothing was written.\n",
+        markdown_table(columns, rows)
+    ));
 }
 
 fn absolute(ctx: &RuntimeContext, path: &Path) -> Result<PathBuf> {
@@ -213,114 +1153,6 @@ fn repo_root(ctx: &RuntimeContext, repo: Option<&Path>) -> Result<PathBuf> {
     }
 }
 
-fn phase_row(p: &PlannedPhase) -> Vec<String> {
-    let ph = &p.phase;
-    vec![
-        ph.id.clone(),
-        ph.title.clone(),
-        ph.primary.clone(),
-        if p.parallel { "yes" } else { "no" }.into(),
-        p.own.join(", "),
-        ph.check.clone().unwrap_or_else(|| "none".into()),
-        ph.blocked_by.join(", "),
-        ph.gate.clone().unwrap_or_default(),
-    ]
-}
-
-fn markdown_table(rows: &[Vec<String>]) -> String {
-    let line = |r: &Vec<String>| format!("| {} |\n", r.join(" | "));
-    let mut out = String::new();
-    for (i, r) in rows.iter().enumerate() {
-        out.push_str(&line(r).replace("|  |", "| |"));
-        if i == 0 {
-            out.push_str(&format!("|{}\n", "---|".repeat(r.len())));
-        }
-    }
-    out
-}
-
-fn intake_text(wf: &Workflow) -> String {
-    let mut out = String::from("## Intake\n\n");
-    for (i, q) in wf.intake.iter().enumerate() {
-        out.push_str(&format!(
-            "{}. {} [gates: {}]\n",
-            i + 1,
-            q.text,
-            q.gates.join(", ")
-        ));
-    }
-    if !wf.skip_heuristics.is_empty() {
-        out.push_str("\nSkip heuristics:\n");
-        for h in &wf.skip_heuristics {
-            out.push_str(&format!("- {h}\n"));
-        }
-    }
-    out
-}
-
-fn gate_count(planned: &[PlannedPhase]) -> usize {
-    planned.iter().filter(|p| p.phase.gate.is_some()).count()
-}
-
-fn dry_run(wf: &Workflow, planned: &[PlannedPhase], json: bool) -> Result<()> {
-    let gates = gate_count(planned);
-    if json {
-        return print_json(&json!({
-            "intake": wf.intake,
-            "skip_heuristics": wf.skip_heuristics,
-            "phases": planned,
-            "gates": gates,
-            "written": false,
-        }));
-    }
-    let mut rows = vec![[
-        "Id",
-        "Title",
-        "Persona",
-        "Parallel",
-        "Own",
-        "Check",
-        "Blocked by",
-        "Gate",
-    ]
-    .map(String::from)
-    .to_vec()];
-    rows.extend(planned.iter().map(phase_row));
-    output::print(&format!(
-        "{}\n## Phases\n\n{}\nDry run: {} phases ({gates} gates). Nothing was written.\n",
-        intake_text(wf),
-        markdown_table(&rows),
-        planned.len()
-    ));
-    Ok(())
-}
-
-fn write(
-    ctx: &RuntimeContext,
-    catalog: &SkillCatalog,
-    repo: &Path,
-    out: &Path,
-    a: &PlanArgs,
-    planned: &[PlannedPhase],
-) -> Result<()> {
-    let dir = absolute(ctx, out)?;
-    if dir.join("MAP.md").exists() && !a.force {
-        bail!(
-            "{} exists: pass --force to replace it",
-            out.join("MAP.md").display()
-        );
-    }
-    let staged = staging_dir(&dir)?;
-    let checked = write_and_check(ctx, catalog, repo, &staged, &a.id, planned);
-    let placed = checked.and_then(|()| place(&staged, &dir));
-    if staged.exists() {
-        std::fs::remove_dir_all(&staged)
-            .with_context(|| format!("removing {}", staged.display()))?;
-    }
-    placed?;
-    report_written(&out.join("MAP.md"), planned, a.json)
-}
-
 fn staging_dir(dir: &Path) -> Result<PathBuf> {
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         bail!("--out {} names no directory", dir.display());
@@ -334,40 +1166,67 @@ fn staging_dir(dir: &Path) -> Result<PathBuf> {
     Ok(staged)
 }
 
-fn write_and_check(
-    ctx: &RuntimeContext,
-    catalog: &SkillCatalog,
-    repo: &Path,
-    staged: &Path,
-    id: &str,
-    planned: &[PlannedPhase],
-) -> Result<()> {
-    let map_path = staged.join("MAP.md");
-    fsx::write_atomic(
-        &map_path,
-        workflow::render_map(id, planned).as_bytes(),
-        0o644,
-    )?;
-    for p in planned {
-        let ticket = workflow::render_ticket(id, p);
-        fsx::write_atomic(&staged.join(p.ticket_name()), ticket.as_bytes(), 0o644)?;
-    }
-    let selector = map::Selector::new(
-        catalog.clone(),
-        super::load_roster_unwarned(ctx, None)?,
-        Some(horch::project::project_facts(repo)),
-    )?;
-    let (_, problems) = map::check(&map_path, repo, &selector)?;
-    if !problems.is_empty() {
-        let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        bail!("the written map fails the map check:\n{}", lines.join("\n"));
-    }
-    Ok(())
+#[derive(Default)]
+struct OldFiles {
+    in_the_way: Vec<String>,
+    unchanged: Vec<String>,
+    changed: Vec<String>,
 }
 
-fn place(staged: &Path, dir: &Path) -> Result<()> {
+impl OldFiles {
+    fn in_dir(dir: &Path, files: &Files) -> Result<OldFiles> {
+        let mut old = OldFiles::default();
+        if !dir.exists() {
+            return Ok(old);
+        }
+        for entry in std::fs::read_dir(dir)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let mut new_names = files.tickets.iter().map(|(name, _)| name.as_str());
+            let is_new = name.eq_ignore_ascii_case("MAP.md")
+                || new_names.any(|new| name.eq_ignore_ascii_case(new));
+            let is_markdown = path.extension().is_some_and(|e| e == "md");
+            if !is_new && (!is_markdown || !path.is_file() || is_request_file(&path)) {
+                continue;
+            }
+            let text = std::fs::read(&path).unwrap_or_default();
+            let text = String::from_utf8_lossy(&text);
+            let list = match (is_new, plan::is_unchanged_since_the_plan(&text)) {
+                (true, true) => continue,
+                (true, false) => &mut old.in_the_way,
+                (false, true) => &mut old.unchanged,
+                (false, false) if plan::is_of_a_plan(&text) => &mut old.changed,
+                (false, false) => continue,
+            };
+            list.push(name.into_owned());
+        }
+        for list in [&mut old.in_the_way, &mut old.unchanged, &mut old.changed] {
+            list.sort();
+        }
+        Ok(old)
+    }
+
+    fn refuse_to_replace(&self, out: &Path) -> Result<()> {
+        if self.in_the_way.is_empty() {
+            return Ok(());
+        }
+        let names: String = self
+            .in_the_way
+            .iter()
+            .map(|name| format!("  {}\n", out.join(name).display()))
+            .collect();
+        bail!(
+            "the plan has files with these names, and a person wrote or changed the ones that \
+             are there, or an older horch wrote them:\n{names}\
+             Move them away, or pass another folder with --out. --force does not replace them."
+        )
+    }
+}
+
+fn place(staged: &Path, dir: &Path, to_remove: &[String]) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    for old in earlier_plan_files(dir)? {
+    for name in to_remove {
+        let old = dir.join(name);
         std::fs::remove_file(&old).with_context(|| format!("removing {}", old.display()))?;
     }
     for entry in std::fs::read_dir(staged)? {
@@ -379,76 +1238,151 @@ fn place(staged: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn earlier_plan_files(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
-        let path = entry?.path();
-        let is_md = path.extension().is_some_and(|e| e == "md");
-        if is_md
-            && path.is_file()
-            && workflow::written_by_plan(&String::from_utf8_lossy(&std::fs::read(&path)?))
-        {
-            out.push(path);
-        }
-    }
-    Ok(out)
+fn hooks_that_no_claim_runs(workflow: &Workflow) -> Option<String> {
+    let hooks_of = |w: &Workflow| {
+        let of_phases = w.phases.iter().filter(|p| !p.hooks.is_empty());
+        let of_phases: Vec<_> = of_phases.map(|p| (p.id.clone(), p.hooks.clone())).collect();
+        (w.hooks.clone(), of_phases)
+    };
+    let id = &workflow.id;
+    let built_in = WorkflowCatalog::bundled().load(id);
+    let run_by_a_claim = built_in.as_ref().map(hooks_of).unwrap_or_default();
+    (hooks_of(workflow) != run_by_a_claim).then(|| {
+        format!("the hooks of {id} in --dir do not run: a claim reads only the hooks of the built-in workflows")
+    })
 }
 
-fn report_written(map_path: &Path, planned: &[PlannedPhase], json: bool) -> Result<()> {
-    let gates = gate_count(planned);
+fn new_run_text(planned: &Plan, chosen: Option<VerifyProfile>) -> String {
+    let reviewed = planned.tickets.iter().filter(|t| t.review != Review::None);
+    let reviewed: Vec<&str> = reviewed.map(|t| t.id.as_str()).collect();
+    let reviewed = reviewed.join(", ");
+    let local = if planned.is_private() {
+        " --no-push"
+    } else {
+        ""
+    };
+    let command = format!("For a new run: horch ledger run new <slug>{local}");
+    match chosen {
+        _ if reviewed.is_empty() => format!("{command}\n"),
+        None => format!(
+            "{command} --verify full\n\
+             --verify full gives a code review to the phases that ask for one: {reviewed}\n"
+        ),
+        Some(profile) if profile.steps().contains(&StepName::CodeSweep) => format!("{command}\n"),
+        Some(profile) => format!(
+            "{command}\n\
+             {VERIFY_ENV} is {profile}, so the code reviews of these phases do not run: {reviewed}\n"
+        ),
+    }
+}
+
+fn report_written(
+    out: &Path,
+    files: &Files,
+    planned: &Plan,
+    removed: &[String],
+    json: bool,
+) -> Result<()> {
+    let gates = files.gates;
+    let removed: Vec<String> = removed
+        .iter()
+        .map(|name| out.join(name).display().to_string())
+        .collect();
+    let map_path = out.join("MAP.md");
+    let request = out.join(&files.request.name);
     if json {
-        let tickets: Vec<String> = planned.iter().map(PlannedPhase::ticket_name).collect();
+        let tickets: Vec<&String> = files.tickets.iter().map(|(name, _)| name).collect();
         return print_json(&json!({
             "map": map_path,
+            "request": request,
             "tickets": tickets,
             "gates": gates,
+            "defaulted": planned.defaulted,
+            "dropped_gates": planned.dropped_gates,
+            "closing_gates": planned.closing_gates,
+            "removed": removed,
             "written": true,
         }));
     }
-    let shown = map_path.display();
+    output::print(&notes(planned));
+    if !removed.is_empty() {
+        let removed = removed.join(", ");
+        output::println(&format!("Removed from the earlier plan: {removed}"));
+    }
+    output::println(&format!("Request: {}", request.display()));
     output::println(&format!(
-        "Wrote {shown} and {} tickets ({gates} gates). Run next: horch ledger add-map --dry-run {shown}",
-        planned.len()
+        "Wrote {} and {} tickets ({gates} gates). Run next: horch ledger add-map --dry-run {}",
+        map_path.display(),
+        files.tickets.len(),
+        shell_word(&map_path.to_string_lossy())
     ));
     Ok(())
 }
 
-fn run_tasks(ctx: &RuntimeContext, repo: &Path) -> Result<Option<(String, Vec<Task>)>> {
-    if !ctx.paths.ledger_db.exists() {
-        return Ok(None);
-    }
-    let store = Store::open_read_only(&ctx.paths.ledger_db)?;
-    let active = runs::of_project(store.conn(), repo)?
-        .iter()
-        .any(|r| r.status == RunStatus::Active.as_str());
-    if !active {
-        return Ok(None);
-    }
-    let workspace = ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_string());
-    let (run, _) = runs::resolve(store.conn(), repo, None, workspace.as_deref())?;
-    let tasks = tasks::of_run(store.conn(), &run.run_id)?;
-    Ok(Some((run.slug, tasks)))
+#[derive(Default)]
+struct RunTasks {
+    slug: Option<String>,
+    tasks: Vec<Task>,
 }
 
-fn next(ctx: &RuntimeContext, repo: &Path, planned: &[PlannedPhase], json: bool) -> Result<()> {
-    let found = run_tasks(ctx, repo)?;
-    let tasks = found
-        .as_ref()
-        .map(|(_, t)| t.as_slice())
-        .unwrap_or_default();
-    let rows = workflow::progress(planned, tasks);
-    if json {
-        return print_json(&rows);
+impl RunTasks {
+    fn active(ctx: &RuntimeContext, repo: &Path) -> Result<RunTasks> {
+        if !ctx.paths.ledger_db.exists() {
+            return Ok(RunTasks::default());
+        }
+        let store = Store::open_read_only(&ctx.paths.ledger_db)?;
+        let active = runs::of_project(store.conn(), repo)?
+            .iter()
+            .any(|r| r.status == RunStatus::Active.as_str());
+        if !active {
+            return Ok(RunTasks::default());
+        }
+        let workspace = ctx.herdr.workspace.as_ref().map(|w| w.as_str().to_string());
+        let (run, _) = runs::resolve(store.conn(), repo, None, workspace.as_deref())?;
+        Ok(RunTasks {
+            tasks: tasks::of_run(store.conn(), &run.run_id)?,
+            slug: Some(run.slug),
+        })
     }
-    let head = match &found {
-        Some((slug, _)) => format!("Run {slug}:"),
-        None => format!(
-            "No active run in {}. Every phase is unqueued.",
-            repo.display()
-        ),
-    };
-    output::print(&format!("{head}\n{}", aligned(&progress_rows(&rows))));
-    Ok(())
+}
+
+#[derive(Default)]
+struct RecordedMap {
+    path: PathBuf,
+    text: String,
+}
+
+impl RecordedMap {
+    fn answers(&self) -> Result<Answers> {
+        answers::read_line(&self.text).with_context(|| self.path.display().to_string())
+    }
+}
+
+fn newest_map(repo: &Path, id: &str, tasks: &[Task]) -> Result<RecordedMap> {
+    let of_workflow = format!("{id}/");
+    let head = format!("# Map: {id}\n");
+    let mut newest_first: Vec<&Task> = tasks
+        .iter()
+        .filter(|t| {
+            t.phase
+                .as_ref()
+                .is_some_and(|p| p.starts_with(&of_workflow))
+        })
+        .collect();
+    newest_first.sort_by_key(|t| std::cmp::Reverse(t.seq));
+    let maps = newest_first
+        .iter()
+        .filter_map(|t| t.task_file.as_ref())
+        .map(|file| repo.join(file).with_file_name("MAP.md"))
+        .filter(|path| path.is_file());
+    for path in maps {
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("reading {}", path.display()))?;
+        if text.starts_with(&head) {
+            return Ok(RecordedMap { path, text });
+        }
+    }
+    Ok(RecordedMap::default())
 }
 
 fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {
@@ -462,4 +1396,50 @@ fn progress_rows(rows: &[PhaseProgress]) -> Vec<Vec<String>> {
         ]
     }));
     table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn library(names: &[&str]) -> Library {
+        let dir = tempfile::tempdir().unwrap();
+        let store = NamedWorkflows::in_data_root(dir.path());
+        for name in names {
+            let text = json!({
+                "version": 1, "id": "a", "name": name, "description": "d", "edges": [],
+                "nodes": [{"id": "n1", "skill": "tdd", "teammate": "opus", "x": 0, "y": 0}],
+            });
+            store.create(serde_json::from_value(text).unwrap()).unwrap();
+        }
+        Library {
+            workflows: WorkflowCatalog::bundled(),
+            named: store.list().unwrap(),
+            skills: SkillCatalog::bundled().unwrap(),
+            roster: Roster::builtin().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_workflow_is_found_by_its_id_and_by_its_name_in_any_case() {
+        let library = library(&["Blue Door"]);
+        let title = library.workflows.load("wf-video").unwrap().title;
+        for (given, id) in [
+            ("blue-door", "blue-door"),
+            ("BLUE door", "blue-door"),
+            ("wf-video", "wf-video"),
+            (&title.to_uppercase(), "wf-video"),
+        ] {
+            assert_eq!(library.find(given).unwrap().id(), id, "{given}");
+        }
+    }
+
+    #[test]
+    fn the_nearest_names_come_first() {
+        let library = library(&["Blue Door", "Blue Floor"]);
+        assert_eq!(
+            library.nearest("blue dor")[..2],
+            ["blue-door", "blue-floor"]
+        );
+    }
 }

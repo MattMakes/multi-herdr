@@ -1,5 +1,7 @@
 mod engine_harness;
 
+use std::sync::atomic::Ordering;
+
 use engine_harness::{fake, Workspace};
 
 #[test]
@@ -19,7 +21,7 @@ fn an_interrupt_stops_cleanly_writes_the_trace_and_shuts_down() {
         trace.summary.unwrap().message.as_deref(),
         Some("interrupted")
     );
-    assert_eq!(drivers.shutdowns(), 1);
+    assert_eq!(drivers.log.shutdowns.load(Ordering::SeqCst), 1);
 
     let spec = workspace.spec("export const go = step(\"a\");");
     let drivers = fake(r#"{"interrupt_after_actions": 2}"#);

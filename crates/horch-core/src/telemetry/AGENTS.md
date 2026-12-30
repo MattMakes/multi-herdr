@@ -7,8 +7,10 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 ## Ownership
 
 - `collect.rs`, `readers.rs`, `cursor.rs`, `refresh.rs`, `start.rs`, `lock.rs`: the collector and its inputs
+- `checks.rs`: when each record is checked again. `transcripts.rs`: the index of the Claude project folders
 - `context.rs`: the current context of a pane
 - `invocations.rs`, `store.rs`: the invocation log and the store
+- `hook_runs.rs`: 1 line for each hook that the runner judged. It never holds a command, a path, a reason or an output
 - `query.rs`, `query/`: the queries behind the HTTP API
 - `query/run_board/`: the Run Board query engine. It reads the task ledger, the landed commits and the plan folder read-only, with a fixed clock. The Plan rules, the serial chains, the god files and the git history come from `taskledger::contention`, the same engine as `add-map --dry-run`: add no second rule here. It reads the run-facts records only through `taskledger::facts` and `taskledger::run_state`. `GET /api/runs` and `horch ledger facts` call the same query. `Index.end` is the 1 end of a run: the time of the board for an active run. False waiting has 1 source, the Plan rules, and Triage reads it from there. A past run is loaded with its `claimed` events only
 - The server and the page live in `crates/horch/src/cmd/telemetry/` and `crates/horch/ui/`
@@ -21,6 +23,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 - Events are synced before cursors are saved ([ADR 0105](../../../../docs/adr/0105-the-collector-reads-only-changed-inputs-and-a-re-read-is-always-safe.md))
 - An event carries an id that is stable across re-reads ([ADR 0105](../../../../docs/adr/0105-the-collector-reads-only-changed-inputs-and-a-re-read-is-always-safe.md))
 - The collector reads only inputs whose stamp changed, and reads a cold corpus in batches ([ADR 0105](../../../../docs/adr/0105-the-collector-reads-only-changed-inputs-and-a-re-read-is-always-safe.md), [ADR 0128](../../../../docs/adr/0128-the-telemetry-collector-reads-a-cold-corpus-in-batches.md))
+- A tick with no new input reads no session row, no transcript and no settled record. A tick after a ledger write reads only the rows that can still change, and it reads all rows again after 30 s at most. The connection of `LedgerWatch` never writes ([ADR 0105](../../../../docs/adr/0105-the-collector-reads-only-changed-inputs-and-a-re-read-is-always-safe.md))
 - Snapshot costs match the store to the last bit ([ADR 0103](../../../../docs/adr/0103-snapshot-costs-match-the-store-to-the-last-bit.md))
 - Token classes are priced without double counting or guessing ([ADR 0107](../../../../docs/adr/0107-token-classes-are-priced-without-double-counting-or-guessing.md))
 - Current context is read from the transcript tail ([ADR 0098](../../../../docs/adr/0098-current-context-is-read-from-the-transcript-tail.md))
@@ -34,7 +37,7 @@ Live token telemetry for each pane: the collector that reads harness transcripts
 
 ## Verification
 
-- `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared::`
+- `cargo test -p horch-core --test all -- telemetry_collect:: telemetry_readers:: telemetry_invocations:: telemetry_shared:: telemetry_idle_cost::`
 - `cargo test -p horch-core --test all -- telemetry_query_events:: telemetry_query_invocations:: telemetry_query_sessions::`
 - `cargo test -p horch-core --test all run_board::` after you change `query/run_board/`
 - `scripts/check-req-coverage.sh` and `scripts/verify-telemetry-e2e.sh`

@@ -1,0 +1,1 @@
+05=yes. The list of 200 notes needs less than 100 ms and at most 5 queries. The wait of the store stays.

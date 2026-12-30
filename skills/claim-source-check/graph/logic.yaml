@@ -1,6 +1,6 @@
 schema_version: 1
 skill: claim-source-check
-source_digest: "sha256:82dc8225529bf275e3221b954a6ea328ae02a22216e6df26c1d82087c4794965"
+source_digest: "sha256:673429395a1370ec6df89192cf53fbfab811f16273899cadb15aa68d3949a8cd"
 kind: procedure
 category: general
 intent: >-
@@ -94,7 +94,7 @@ scenes:
     steps:
       - id: final-pass
         when: "links and papers are checked"
-        do: "Tie each score, table, chart and comparison to its evidence. Delete, soften or mark the rest, and weaken each summary sentence that says more than the data."
+        do: "Tie each score, table, chart and comparison to its evidence. Delete, soften or mark the rest, and weaken each summary sentence that says more than the data. The marker goes in the check summary when the document is published as it is."
         check: "no visual with invented data is left without a request for it"
         needs: [open-links, check-papers]
         source: {file: SKILL.md, section: 5. Final evidence pass}
@@ -106,13 +106,13 @@ scenes:
     steps:
       - id: number-sources
         when: "all deletions are done"
-        do: "Merge references to the same work, number them by first use, list removed statements, and end with the Sources section."
+        do: "Merge references to the same work, number them by first use, list removed statements in the document, or in the check summary when the document is published as it is, and end with the Sources section."
         check: "each bracketed number leads to 1 entry, and each entry is cited"
         needs: [final-pass]
         source: {file: SKILL.md, section: 6. Number and assemble}
       - id: hand-over
         when: "the document is numbered"
-        do: "Save the full document at the destination, or put it in the reply. Send the check summary beside it."
+        do: "Save the full document at the destination, or put it in the reply. Save the check summary as claims.md in ai_docs/research/<name of the document>/, or put it in the reply when there is no destination."
         check: "the summary has a Checks not done section and 1 row for each claim and each link, and the document is complete"
         needs: [number-sources]
         source: {file: SKILL.md, section: 7. Deliver}

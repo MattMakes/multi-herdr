@@ -1,0 +1,58 @@
+diff --git a/public/app.js b/public/app.js
+index 5056697..d405846 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -1,6 +1,9 @@
+ const form = document.querySelector("#new-note");
+ const list = document.querySelector("#notes");
+ const count = document.querySelector("#count");
++const toast = document.querySelector("#toast");
++const [close, wayBack] = toast.querySelectorAll("button");
++let deleted;
+ 
+ async function read(path) {
+   const response = await fetch(path);
+@@ -26,9 +29,21 @@ function noteItem({ id, text }) {
+ }
+ 
+ async function remove(id, text) {
+-  if (!confirm(`Delete the note "${text}"?`)) return;
+   await fetch(`/api/notes/${id}`, { method: "DELETE" });
+   await show();
++  setTimeout(offerWayBack, 300, text);
++}
++
++function offerWayBack(text) {
++  deleted = text;
++  toast.hidden = false;
++}
++
++async function putBack() {
++  if (!deleted) return;
++  toast.hidden = true;
++  await fetch("/api/notes", { method: "POST", body: JSON.stringify({ text: deleted }) });
++  await show();
+ }
+ 
+ async function add(event) {
+@@ -40,4 +55,6 @@ async function add(event) {
+ }
+ 
+ form.addEventListener("submit", add);
++close.addEventListener("click", () => { toast.hidden = true; });
++wayBack.addEventListener("click", putBack);
+ await show();
+diff --git a/public/index.html b/public/index.html
+index 233512d..e48b18a 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -16,6 +16,9 @@
+       </form>
+       <p>Notes: <output id="count">0</output></p>
+       <ul id="notes"></ul>
++      <p id="toast" role="status" hidden>
++        The note is deleted. <button type="button">Close</button> <button type="button">Get it back</button>
++      </p>
+     </main>
+     <script type="module" src="/app.js"></script>
+   </body>
