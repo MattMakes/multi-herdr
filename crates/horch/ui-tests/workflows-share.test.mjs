@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ApiError, createApi } from '../ui/api.js';
-import { canvasModel } from '../ui/views/workflows/cards.js';
+import { canvasModel, teammateChoices } from '../ui/views/workflows/cards.js';
 import { NODE_H, placed } from '../ui/canvas/layout.js';
+import { worldMarkup } from '../ui/canvas/markup.js';
 import { setSkills } from '../ui/views/workflows/graph.js';
 import { noteOf } from '../ui/views/workflows/picker.js';
 import { inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
@@ -38,15 +39,15 @@ async function recorded(calls, answer, body) {
 }
 
 const detailOf = (graph, source = 'yours') => ({ source, revision: 'r1', problems: [], hints: [], graph });
+const ROWS = { workflows: [COPY_ROW, ORIGINAL_ROW] };
+const LISTS = { canWrite: yes, workflows: always(ROWS), workflowParts: always(PARTS), graphSkill: always(LINKS) };
+const savesInto = saved => recorded.bind(null, saved, { id: 'my-fix', revision: 'r2', problems: [], hints: [] });
+const showsInto = shown => (id, options) => shown.push([id, options?.push ?? false]);
 function contextWith({ graph = COPY, source, workflow = '', api = {} } = {}) {
-  const saved = [];
-  const shown = [];
+  const [saved, shown] = [[], []];
   return {
-    saved, shown, storage: storage(), state: { workflow }, showWorkflow: (id, options) => shown.push([id, options?.push ?? false]),
-    api: {
-      canWrite: yes, workflows: always({ workflows: [COPY_ROW, ORIGINAL_ROW] }), workflowParts: always(PARTS), workflow: always(detailOf(graph, source)), graphSkill: always(LINKS),
-      saveWorkflow: recorded.bind(null, saved, { id: 'my-fix', revision: 'r2', problems: [], hints: [] }), ...api
-    }
+    saved, shown, storage: storage(), state: { workflow }, showWorkflow: showsInto(shown),
+    api: { ...LISTS,workflow: always(detailOf(graph, source)), saveWorkflow: savesInto(saved), ...api }
   };
 }
 
@@ -104,12 +105,15 @@ test('the reply of a copy opens the new workflow and shows it in the address', a
   assert.equal(ctx.shown.at(-1)[0], 'new-copy');
 });
 
+const firstGroup = match => match[1];
+const fieldsOf = markup => [...markup.matchAll(/data-field="([^"]+)"/g)].map(firstGroup).sort();
+const assertHasEach = (text, parts) => parts.forEach(part => assert.ok(text.includes(part), part));
+
 test('a node of a copy shows its gate, review, condition and rule as text, and fields only for what can change', async () => {
   const { store } = await storeWith();
   const markup = inspectorMarkup(withSelection(store, { node: '02' }));
-  for (const text of ['Approve the design?', 'web_ui = yes', 'Touch 1 module.', 'Repair the bug.', 'The test is green.', 'Full, at most 3 rounds']) assert.ok(textOf(markup).includes(text), text);
-  const fields = [...markup.matchAll(/data-field="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(fields.sort(), ['instructions', 'link-in', 'link-out', 'teammate']);
+  assertHasEach(textOf(markup), ['Approve the design?', 'web_ui = yes', 'Touch 1 module.', 'Repair the bug.', 'The test is green.', 'Full, at most 3 rounds']);
+  assert.deepEqual(fieldsOf(markup), ['instructions', 'link-in', 'link-out', 'teammate']);
 });
 
 test('a node with no gate and no condition claims none of them', async () => {
@@ -125,7 +129,7 @@ test('the panel of a copy names its original', async () => {
 test('the name of a node on the canvas says its links by name, its gate, its review and its condition', async () => {
   const { store } = await storeWith();
   const { label } = canvasModel(viewOf(store)).nodes[1];
-  for (const part of ['Repair it (02)', 'opus', 'tdd', 'starts after Find the cause (01)', 'Approve the design?', 'Full, at most 3 rounds', 'web_ui = yes']) assert.ok(label.includes(part), part);
+  assertHasEach(label, ['Repair it (02)', 'opus', 'tdd', 'starts after Find the cause (01)', 'Approve the design?', 'Full, at most 3 rounds', 'web_ui = yes']);
 });
 
 test('the text list gives each node its teammate, skills, links, gate, review and problems', async () => {
@@ -148,6 +152,33 @@ test('each control of the text list has its own id and a name with its node, als
   assert.equal(new Set(labels).size, labels.length);
   assert.equal(ids.length, buttonCount(markup));
   assert.equal(new Set(ids).size, ids.length);
+});
+
+const MATES = Array.from({ length: 12 }, (_, index) => `mate-${index}`);
+const manyParts = { skills: [{ id: 'tdd', description: 'Test first', teammates: MATES }], teammates: [] };
+const manyNodes = Array.from({ length: 60 }, (_, index) => ({ id: `n${index}`, skill: 'tdd', teammate: 'mate-3', x: 0, y: 0 }));
+const valuesOf = markup => [...markup.matchAll(/<option value="([^"]*)"/g)].map(match => match[1]);
+const withMates = nodes => storeWith({ graph: { ...COPY, nodes, edges: [] }, api: { workflowParts: always(manyParts) } });
+
+test('a canvas of 60 nodes holds 1 teammate option for each node, not each teammate of each skill', async () => {
+  const { store } = await withMates(manyNodes);
+  const markup = worldMarkup(canvasModel(viewOf(store)));
+  assert.equal(markup.match(/<select /g).length, 60);
+  assert.deepEqual(valuesOf(markup), manyNodes.map(() => 'mate-3'));
+});
+
+test('a node offers each linked teammate on demand and keeps its present one chosen', async () => {
+  const { store } = await withMates(manyNodes);
+  const markup = teammateChoices(viewOf(store), manyNodes[0]);
+  assert.deepEqual(valuesOf(markup).sort(), [...MATES].sort());
+  assert.match(markup, /<option value="mate-3" selected>/);
+});
+
+test('a node with no teammate asks for a choice before and after its options are filled', async () => {
+  const empty = { ...manyNodes[0], teammate: '' };
+  const { store } = await withMates([empty]);
+  assert.deepEqual(valuesOf(worldMarkup(canvasModel(viewOf(store)))), ['']);
+  assert.equal(valuesOf(teammateChoices(viewOf(store), empty)).length, MATES.length + 1);
 });
 
 test('a built-in workflow offers a copy and the JSON, and no edit', async () => {
@@ -180,8 +211,8 @@ test('the preview of an import shows each instruction in full as text, and says 
 });
 
 test('the preview makes a character visible that a person cannot see', () => {
-  const nodes = [{ ...FIRST, instructions: 'safe\u202Etxt\u200B' }];
-  assert.match(previewMarkup({ ...CHECKED, graph: { ...COPY, nodes, edges: [] } }, []), /safe\[U\+202E\]txt\[U\+200B\]/);
+  const graph = { name: 'Odd', nodes: [{ ...FIRST, instructions: 'safe\u202Etxt\u200B' }], edges: [] };
+  assert.match(previewMarkup({ graph, problems: [], hints: [] }, []), /safe\[U\+202E\]txt\[U\+200B\]/);
 });
 
 test('a refused import shows each place and its repair as text', () => {
@@ -209,9 +240,11 @@ test('a slow check of an older text never replaces the check of the newer one', 
   assert.equal(store.incoming.checked.text, 'new');
 });
 
+const refusing = error => () => Promise.reject(error);
+
 test('a refused text cannot be imported and gives the problems of the server', async () => {
   const error = Object.assign(new ApiError('refused', 400), { problems: [{ node: 'n1', text: 'bad' }] });
-  const { store } = await storeWith({ api: { checkImport: () => Promise.reject(error) } });
+  const { store } = await storeWith({ api: { checkImport: refusing(error) } });
   store.incoming = { turn: 0, checked: { text: 'before' } };
   const answer = await judge(store, '{');
   assert.deepEqual(answer.refused, error.problems);
@@ -219,7 +252,7 @@ test('a refused text cannot be imported and gives the problems of the server', a
 });
 
 test('a check that the server cannot do gives its reason', async () => {
-  const { store } = await storeWith({ api: { checkImport: () => Promise.reject(new ApiError('HTTP 503', 503)) } });
+  const { store } = await storeWith({ api: { checkImport: refusing(new ApiError('HTTP 503', 503)) } });
   store.incoming = { turn: 0, checked: null };
   assert.deepEqual((await judge(store, 'x')).refused, [{ node: null, text: 'HTTP 503' }]);
 });
@@ -252,7 +285,7 @@ test('the address holds the open workflow, only in its view', () => {
 
 test('the address decides which workflow opens first', async () => {
   const asked = [];
-  const { store } = await storeWith({ workflow: 'wf-bug-fix', api: { workflow: async id => recorded(asked, detailOf(COPY), id) } });
+  const { store } = await storeWith({ workflow: 'wf-bug-fix', api: { workflow: recorded.bind(null, asked, detailOf(COPY)) } });
   assert.deepEqual([asked, store.id], [['wf-bug-fix'], 'wf-bug-fix']);
 });
 

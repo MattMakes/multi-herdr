@@ -99,7 +99,7 @@ const FILE_LIFE_MS = 60000;
 function ctxDownload(app, { name, text }) {
   const href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
   Object.assign(app.doc.createElement('a'), { href, download: name }).click();
-  app.win.setTimeout(() => URL.revokeObjectURL(href), FILE_LIFE_MS);
+  app.win.setTimeout(URL.revokeObjectURL, FILE_LIFE_MS, href);
 }
 
 function ctxShowWorkflow(app, id, { push = false } = {}) {

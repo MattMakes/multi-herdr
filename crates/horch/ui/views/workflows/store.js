@@ -164,10 +164,11 @@ export const nameRefusal = (store, name, id = '') => NAME_RULES.find(([applies])
 
 const COPY_ROOM = 9;
 const numberedCopy = stem => (_, index) => index ? `${stem} ${index + 1}` : stem;
+const isFree = store => name => !nameRefusal(store, name);
 export function copyName(store, name) {
   const stem = `${name.trim().slice(0, LIMITS.name - COPY_ROOM)} copy`;
   const names = Array.from({ length: store.list.length + 1 }, numberedCopy(stem));
-  return names.find(candidate => !nameRefusal(store, candidate)) ?? stem;
+  return names.find(isFree(store)) ?? stem;
 }
 
 const refusedName = store => nameRefusal(store, graphOf(store).name, store.id);
@@ -178,8 +179,9 @@ const brokenRule = store => nameRule(refusedName(store)) || emptyRule(store);
 const textOnDisk = instructions => instructions ? { instructions } : {};
 const phaseOnDisk = phase => phase ? { phase } : {};
 const skillsOnDisk = skills => skills?.length > 1 ? { skills } : {};
-const onDisk = ({ id, skill, skills, teammate, phase, instructions, x, y }) =>
-  ({ id, skill, ...skillsOnDisk(skills), teammate, ...phaseOnDisk(phase), ...textOnDisk(instructions), x: Math.round(x), y: Math.round(y) });
+const placeOnDisk = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
+const onDisk = node =>
+  ({ id: node.id, skill: node.skill, ...skillsOnDisk(node.skills), teammate: node.teammate, ...phaseOnDisk(node.phase), ...textOnDisk(node.instructions), ...placeOnDisk(node) });
 const fileOf = (graph, id) => ({ ...graph, id, name: graph.name.trim(), nodes: graph.nodes.map(onDisk) });
 
 const isBadName = error => error.status === BAD_REQUEST && !error.problems.length;
@@ -229,10 +231,13 @@ export async function adopt(store, { id }) {
   await openWorkflow(store, id);
 }
 
+const noHits = () => ({ hits: [] });
+const idOf = hit => hit.id;
+const rankedBy = (store, text, { hits }) => text === store.search ? hits.map(idOf) : store.ranked;
 export async function rankList(store) {
   const text = store.search;
-  const { hits } = await store.ctx.api.searchWorkflows({ q: text }).catch(() => ({ hits: [] }));
-  if (text === store.search) store.ranked = hits.map(hit => hit.id);
+  const reply = await store.ctx.api.searchWorkflows({ q: text }).catch(noHits);
+  store.ranked = rankedBy(store, text, reply);
 }
 
 export async function removeWorkflow(store) {

@@ -2,7 +2,7 @@ import { GraphCanvas } from '../../canvas/canvas.js';
 import { NODE_W, PORT_Y } from '../../canvas/layout.js';
 import { rewrite } from '../../canvas/markup.js';
 import { revealing, toGraph } from '../../canvas/viewport.js';
-import { canvasModel, numbered, skillsOf } from './cards.js';
+import { canvasModel, numbered, skillsOf, teammateChoices, teammateNow } from './cards.js';
 import { LIMITS, addPicked, connect, disconnect, link, linkRefusal, nodeOf, removeNode, setSkills, updateNode } from './graph.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
 import {
@@ -79,9 +79,18 @@ function rewriteBesideChoice(region, markup) {
   return twin && twin.value === live.value ? rewriteAround(region, live, fresh, twin) : rewrite(region, markup);
 }
 
+const MATE_SELECT = 'select[data-of]';
+const isOffered = (select, wanted) => select.dataset.of === wanted || select === select.ownerDocument.activeElement;
+const fillFrom = (view, wanted, filled) => select => {
+  const node = nodeOf(view.graph, select.dataset.of);
+  const markup = isOffered(select, wanted) ? teammateChoices(view, node) : teammateNow(node);
+  if ((filled.get(select) ?? teammateNow(node)) !== markup) select.innerHTML = markup;
+  filled.set(select, markup);
+};
+
 export class Editor {
   constructor(host, store) {
-    Object.assign(this, { host, store, written: {}, picker: null });
+    Object.assign(this, { host, store, written: {}, picker: null, filled: new WeakMap() });
     host.innerHTML = SHELL;
     host.querySelector('#wf-filter').value = store.search;
     this.canvas = new GraphCanvas(host.querySelector('.wf-stage'), hooksOf(this));
@@ -90,6 +99,7 @@ export class Editor {
     host.addEventListener('keydown', this.onKey.bind(this));
     this.canvas.stage.addEventListener('pointerdown', this.onStageDown.bind(this));
     this.canvas.stage.addEventListener('pointerup', this.revealNode.bind(this));
+    this.canvas.stage.addEventListener('focusin', this.onStageFocus.bind(this));
     host.querySelector('#wf-outline').open = matchMedia(PHONE).matches;
     this.paint();
     this.learn();
@@ -107,6 +117,7 @@ export class Editor {
     this.write('toolbar', toolbarMarkup(view));
     this.write('state', stateMarkup(view));
     this.write('inspector', inspectorMarkup(view));
+    this.offerTeammates(view, selection?.node);
     this.isRevealWanted = this.isPanelOpen && !wasOpen;
     return this.canvas.gesture || this.revealNode();
   }
@@ -133,6 +144,19 @@ export class Editor {
     Object.keys(REGIONS).forEach(name => this.write(name, REGIONS[name](view), name === typedIn));
     Object.assign(this.canvas, { selection: view.selection, viewport: view.viewport });
     this.canvas.show(canvasModel(view));
+    this.offerTeammates(view, view.selection?.node);
+  }
+
+  offerTeammates(view, wanted) {
+    this.canvas.world.querySelectorAll(MATE_SELECT).forEach(fillFrom(view, wanted, this.filled));
+  }
+
+  offerIn(select) {
+    return select && this.offerTeammates(model.viewOf(this.store), select.dataset.of);
+  }
+
+  onStageFocus(event) {
+    return this.offerIn(event.target.closest(MATE_SELECT));
   }
 
   write(name, markup, keepsDom) {
@@ -308,6 +332,7 @@ export class Editor {
   }
 
   onStageDown(event) {
+    this.offerIn(event.target.closest(MATE_SELECT));
     return !event.target.closest('.wf-picker') && this.closePicker();
   }
 

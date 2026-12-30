@@ -32,8 +32,10 @@ export const options = (names, selected) => names.map(option(selected)).join('')
 
 const cardChoices = (view, node) => [...new Set([node.teammate, ...linkedTeammates(view.parts, view.known, node.skill)])].filter(Boolean);
 export const chooseFirst = node => node.teammate ? '' : '<option value="" selected>Choose</option>';
-const teammatePicker = (view, node) =>
-  `<label class="cv-field" for="wf-mate-${esc(node.id)}">Teammate<select id="wf-mate-${esc(node.id)}" data-field="teammate" data-of="${esc(node.id)}" aria-label="Teammate of ${esc(numbered(node))}">${chooseFirst(node)}${options(cardChoices(view, node), node.teammate)}</select></label>`;
+export const teammateNow = node => chooseFirst(node) + options([node.teammate].filter(Boolean), node.teammate);
+export const teammateChoices = (view, node) => chooseFirst(node) + options(cardChoices(view, node), node.teammate);
+const teammatePicker = node =>
+  `<label class="cv-field" for="wf-mate-${esc(node.id)}">Teammate<select id="wf-mate-${esc(node.id)}" data-field="teammate" data-of="${esc(node.id)}" aria-label="Teammate of ${esc(numbered(node))}">${teammateNow(node)}</select></label>`;
 const plainTeammate = node => `<p class="cv-field">Teammate<span title="${esc(node.teammate)}">${esc(node.teammate)}</span></p>`;
 const hasSkillLine = node => Boolean(node.title) || skillsOf(node).length > 1;
 const skillLine = node => hasSkillLine(node) ? `<p class="cv-line" title="${esc(skillText(node))}">${esc(skillText(node))}</p>` : '';
@@ -52,7 +54,7 @@ const marksOf = (view, node) => [
 ];
 const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
 const portsOf = (graph, { id }) => ({ in: portOf('After', sourcesOf(graph, id)), out: portOf('Report', targetsOf(graph, id)) });
-const teammateLine = (view, node) => view.isEditable ? teammatePicker(view, node) : plainTeammate(node);
+const teammateLine = (view, node) => view.isEditable ? teammatePicker(node) : plainTeammate(node);
 
 const isProblem = mark => mark.kind === 'problem';
 const factMark = fact => ({ kind: fact.kind, text: factLine(fact) });

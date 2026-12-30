@@ -30,13 +30,19 @@ function showNameError(form, message) {
   return message && field.focus();
 }
 
+const asError = error => ({ error });
+async function answerOf(form, reply) {
+  const button = form.querySelector('.primary');
+  button.disabled = true;
+  const answer = await reply.catch(asError);
+  button.disabled = false;
+  return answer;
+}
+
 async function sendName(store, form, reply, notice) {
   const dialog = form.closest('dialog');
-  const button = form.querySelector('.primary');
   showNameError(form, '');
-  button.disabled = true;
-  const answer = await reply.catch(error => ({ error }));
-  button.disabled = false;
+  const answer = await answerOf(form, reply);
   return answer.error ? showNameError(form, answer.error.message) : openAnswer(store, dialog, answer, notice);
 }
 

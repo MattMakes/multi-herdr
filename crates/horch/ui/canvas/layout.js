@@ -57,16 +57,18 @@ export function freePlace(nodes, place) {
 }
 
 const START = { x: -COLUMN, y: 0 };
+const isOneOf = ids => ({ id }) => ids.includes(id);
 function placeAfterSource(graph, nodes, node) {
-  const sources = sourcesOf(graph, node.id);
-  const source = nodes.find(({ id }) => sources.includes(id)) ?? START;
+  const source = nodes.find(isOneOf(sourcesOf(graph, node.id))) ?? START;
   return [...nodes, { ...node, ...freePlace(nodes, { x: source.x + COLUMN, y: source.y }) }];
 }
 
+const isMissing = node => !isPlaced(node);
+const withId = node => [node.id, node];
 function placeMissing(graph) {
-  const missing = columnsOf(graph).flat().filter(node => !isPlaced(node));
-  const places = new Map(missing.reduce(placeAfterSource.bind(null, graph), graph.nodes.filter(isPlaced)).map(node => [node.id, node]));
-  return { ...graph, nodes: graph.nodes.map(node => places.get(node.id)) };
+  const missing = columnsOf(graph).flat().filter(isMissing);
+  const all = missing.reduce(placeAfterSource.bind(null, graph), graph.nodes.filter(isPlaced));
+  return { ...graph, nodes: graph.nodes.map(movedTo(new Map(all.map(withId)))) };
 }
 
 export const placed = graph => graph.nodes.some(isPlaced) ? placeMissing(graph) : columnLayout(graph);
