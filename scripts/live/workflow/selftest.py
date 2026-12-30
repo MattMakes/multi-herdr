@@ -39,6 +39,7 @@ from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
+SELF_TEST_MARK = "HORCH_SELFTEST"
 NAMED_QUESTION = "Approve docs/stub/late.md?"
 EXTRA_QUESTION = "Shall I also rename the files?"
 SIZE_QUESTION = "Which size do you want?"
@@ -2910,11 +2911,47 @@ def check_evidence_of(full: Case, fixtures: Path) -> None:
     check_score_refused(full)
 
 
+@contextlib.contextmanager
+def nothing_left_running(base: Path):
+    command = [sys.executable, "-B", __file__, "--reap", str(base)]
+    reaper = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+    os.environ[SELF_TEST_MARK] = str(base)
+    with reaper:
+        yield
+
+
+def reap(base: Path) -> int:
+    sys.stdin.read()
+    end_processes_of(base)
+    return 0
+
+
+def end_processes_of(base: Path) -> None:
+    signal_processes_of(base, signal.SIGTERM)
+    if not wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS):
+        wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
+
+
+def signal_processes_of(base: Path, sent: int) -> list:
+    found = processes_under(base)
+    for pid in found:
+        host.signal_process(pid, sent)
+    return found
+
+
+def processes_under(base: Path) -> list:
+    marks = (f" {SELF_TEST_MARK}={base} ", f" HORCH_STATE_DIR={base}/")
+    return [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["--reap"]:
+        return reap(Path(sys.argv[2]))
     started = time.monotonic()
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
-    run_cases(base)
+    with nothing_left_running(base):
+        run_cases(base)
     print(f"self-test: {len(failures)} failures in {time.monotonic() - started:.0f} s")
     if failures:
         print(f"kept: {base}")
