@@ -1,0 +1,48 @@
+import contextlib
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import host
+from host import environments, wait_until
+
+MARK = "HORCH_SELFTEST"
+
+
+@contextlib.contextmanager
+def nothing_left_running(base: Path):
+    command = [sys.executable, "-B", __file__, str(base)]
+    reaper = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
+    os.environ[MARK] = str(base)
+    with reaper:
+        yield
+
+
+def end_processes_of(base: Path) -> None:
+    signal_processes_of(base, signal.SIGTERM)
+    wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS)
+    wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
+
+
+def signal_processes_of(base: Path, sent: int) -> list:
+    found = processes_under(base)
+    for pid in found:
+        host.signal_process(pid, sent)
+    return found
+
+
+def processes_under(base: Path) -> list:
+    marks = (f" {MARK}={base} ", f" HORCH_STATE_DIR={base}/")
+    return [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
+
+
+def reap(base: Path) -> int:
+    sys.stdin.read()
+    end_processes_of(base)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(reap(Path(sys.argv[1])))

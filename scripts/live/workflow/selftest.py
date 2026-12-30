@@ -32,6 +32,7 @@ from host import environments, wait_until
 from ledger import Ledger, Transcript, append_text, jsonl
 from player import ACCEPT_DEMO, Pace, Player, Script
 from quota import claude_hold
+from reaper import nothing_left_running
 from rules import named_inputs, questions_in, skipped_deliverables
 from runfolder import Busy, Places, RunFolder, engine, fire_variables, git, slot
 from workflow_spec import Cli, phase_rows, read_yaml, spec_of
@@ -39,7 +40,6 @@ from workflow_spec import Cli, phase_rows, read_yaml, spec_of
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts/live/workflow.sh"
 WORKFLOW = "wf-stub"
-SELF_TEST_MARK = "HORCH_SELFTEST"
 NAMED_QUESTION = "Approve docs/stub/late.md?"
 EXTRA_QUESTION = "Shall I also rename the files?"
 SIZE_QUESTION = "Which size do you want?"
@@ -2911,52 +2911,13 @@ def check_evidence_of(full: Case, fixtures: Path) -> None:
     check_score_refused(full)
 
 
-@contextlib.contextmanager
-def nothing_left_running(base: Path):
-    command = [sys.executable, "-B", __file__, "--reap", str(base)]
-    reaper = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, start_new_session=True)
-    os.environ[SELF_TEST_MARK] = str(base)
-    with reaper:
-        yield
-
-
-def reap(base: Path) -> int:
-    sys.stdin.read()
-    end_processes_of(base)
-    return 0
-
-
-def end_processes_of(base: Path) -> None:
-    signal_processes_of(base, signal.SIGTERM)
-    gone = wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS)
-    if gone:
-        return
-    wait_until(lambda: not signal_processes_of(base, signal.SIGKILL), host.STOP_WAIT_SECS)
-
-
-def signal_processes_of(base: Path, sent: int) -> list:
-    found = processes_under(base)
-    for pid in found:
-        host.signal_process(pid, sent)
-    return found
-
-
-def processes_under(base: Path) -> list:
-    marks = (f" {SELF_TEST_MARK}={base} ", f" HORCH_STATE_DIR={base}/")
-    return [pid for pid, env in environments().items() if any(mark in env for mark in marks)]
-
-
 def main() -> int:
     started = time.monotonic()
     base = Path.home() / ".local/state" / f"hwfst-{secrets.token_hex(3)}"
     base.mkdir(parents=True, mode=0o700)
     with nothing_left_running(base):
         run_cases(base)
-    return verdict(base, time.monotonic() - started)
-
-
-def verdict(base: Path, seconds: float) -> int:
-    print(f"self-test: {len(failures)} failures in {seconds:.0f} s")
+    print(f"self-test: {len(failures)} failures in {time.monotonic() - started:.0f} s")
     if failures:
         print(f"kept: {base}")
         return 1
@@ -2964,11 +2925,5 @@ def verdict(base: Path, seconds: float) -> int:
     return 0
 
 
-def run(arguments: list) -> int:
-    if arguments[:1] == ["--reap"]:
-        return reap(Path(arguments[1]))
-    return main()
-
-
 if __name__ == "__main__":
-    sys.exit(run(sys.argv[1:]))
+    sys.exit(main())

@@ -20,17 +20,19 @@ daemon = subprocess.Popen({SLEEPS!r}, start_new_session=True, env={{"HORCH_STATE
 print(daemon.pid)
 """
 SELF_TEST = f"""import subprocess, sys
-from pathlib import Path
 sys.path.insert(0, {str(SCRIPTS)!r})
 import selftest
-base, ending = Path(sys.argv[1]), sys.argv[2]
-with selftest.nothing_left_running(base):
+
+def cases(base):
     daemon = subprocess.run([sys.executable, "-c", {STARTS_A_DAEMON!r}, str(base / "a/state")], capture_output=True, text=True)
     waiting = subprocess.Popen({SLEEPS!r}, stdout=subprocess.DEVNULL)
     print(daemon.stdout.strip(), waiting.pid, flush=True)
     sys.stdin.read()
-    if ending == "raise":
+    if sys.argv[1] == "raise":
         raise RuntimeError("a check of the self-test fails")
+
+selftest.run_cases = cases
+sys.exit(selftest.main())
 """
 
 
@@ -65,9 +67,9 @@ class SelfTestLeftoversTest(unittest.TestCase):
         self.folder = Path(folder.name).resolve()
 
     def started(self, ending: str) -> tuple:
-        command = [sys.executable, "-B", "-c", SELF_TEST, str(self.folder / "base"), ending]
+        command = [sys.executable, "-B", "-c", SELF_TEST, ending]
         piped = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, "text": True}
-        self_test = subprocess.Popen(command, **piped)
+        self_test = subprocess.Popen(command, env={**os.environ, "HOME": str(self.folder)}, **piped)
         self.addCleanup(self_test.__exit__, None, None, None)
         self.addCleanup(self_test.kill)
         pids = [int(pid) for pid in self_test.stdout.readline().split()]
@@ -101,7 +103,7 @@ class SelfTestLeftoversTest(unittest.TestCase):
         self.assertEqual(self.left_after("SIGKILL"), [])
 
     def test_the_processes_of_another_self_test_stay(self):
-        other = subprocess.Popen(SLEEPS, env={"HORCH_STATE_DIR": str(self.folder / "base-2/state")})
+        other = subprocess.Popen(SLEEPS, env={"HORCH_STATE_DIR": str(self.folder / ".local/state/hwfst-other/state")})
         self.addCleanup(other.wait)
         self.addCleanup(other.kill)
 
