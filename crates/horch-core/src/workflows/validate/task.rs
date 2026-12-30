@@ -4,10 +4,10 @@ use super::{Problem, Spot, Surroundings};
 use crate::roster::{PermissionMode, Teammate};
 use crate::routing::eligible::trains_on_input;
 use crate::workflows::checks::{self, REPO};
+use crate::workflows::graph::MAX_SKILLS;
 use crate::workflows::schema::{Edits, Gate, Phase, Review};
 use crate::workflows::text::fits_in_a_table_row;
 
-const MAX_SKILLS: usize = 3;
 const GATE_SECONDS: std::ops::RangeInclusive<u32> = 5..=3600;
 
 pub(super) fn problems(

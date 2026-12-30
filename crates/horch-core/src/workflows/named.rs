@@ -2,14 +2,16 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::catalog::WorkflowCatalog;
-use super::graph::{id_of, is_id, Graph, GraphError, Problem, ID_FORM};
+use super::catalog::{LoadError, WorkflowCatalog};
+use super::graph::{id_of, is_id, Graph, GraphError, Problem, ID_FORM, MAX_ID};
+use super::share;
 use super::validate::Surroundings;
 use crate::digest::sha256_bytes;
 use crate::fsx::{self, DirLock, DirLockGuard, FsxError};
 
 const FOLDER: &str = "workflows";
 const EXTENSION: &str = "json";
+const NAME_OF_AN_IMPORT: &str = "Imported workflow";
 const LOCK: &str = "save";
 const LOCK_IS_STALE_AFTER: Duration = Duration::from_secs(60);
 const LOCK_WAIT: Duration = Duration::from_secs(5);
@@ -43,6 +45,7 @@ pub enum StoreError {
     Absent { id: String },
     Conflict { id: String, on_disk: Option<String> },
     Refused { source: GraphError },
+    BuiltIn { source: LoadError },
     File { source: FsxError },
 }
 
@@ -77,6 +80,7 @@ impl fmt::Display for StoreError {
                 "the workflow '{id}' was deleted after you opened it: save it as a new workflow"
             ),
             StoreError::Refused { .. } => f.write_str("the workflow cannot be saved"),
+            StoreError::BuiltIn { .. } => f.write_str("a built-in workflow cannot be read"),
             StoreError::File { .. } => f.write_str("a file of the named workflows failed"),
         }
     }
@@ -86,6 +90,7 @@ impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             StoreError::Refused { source } => Some(source),
+            StoreError::BuiltIn { source } => Some(source),
             StoreError::File { source } => Some(source),
             _ => None,
         }
@@ -140,6 +145,10 @@ impl Stored {
         self.graph.as_ref().map_or(&self.id, |graph| &graph.name)
     }
 
+    pub(super) fn readable_graph(&self) -> Option<Graph> {
+        serde_json::from_str(&self.text).ok()
+    }
+
     pub fn answers_to(&self, name: &str) -> bool {
         is_same_name(name, &self.id) || is_same_name(name, self.label())
     }
@@ -150,6 +159,26 @@ impl Stored {
             Err(error) => error.problems(),
         }
     }
+}
+
+struct TakenName {
+    id: String,
+    label: String,
+}
+
+impl TakenName {
+    fn answers_to(&self, name: &str) -> bool {
+        is_same_name(name, &self.id) || is_same_name(name, &self.label)
+    }
+}
+
+pub fn copy_name(base: &str, number: usize) -> String {
+    let ending = match number {
+        1 => " copy".to_string(),
+        _ => format!(" copy {number}"),
+    };
+    let start: String = base.chars().take(MAX_ID - ending.len()).collect();
+    format!("{}{ending}", start.trim_end())
 }
 
 pub fn is_same_name(a: &str, b: &str) -> bool {
@@ -189,7 +218,7 @@ impl NamedWorkflows {
             return Err(StoreError::NameGivesNoId { name: graph.name });
         }
         let graph = Graph { id, ..graph };
-        graph.require_form()?;
+        share::require_a_file(&graph)?;
         let _lock = self.lock()?;
         self.require_free_name(&graph)?;
         if let Some(other) = self.find(&graph.id)? {
@@ -202,7 +231,7 @@ impl NamedWorkflows {
     }
 
     pub fn replace(&self, graph: &Graph, revision: &str) -> Result<Saved, StoreError> {
-        graph.require_form()?;
+        share::require_a_file(graph)?;
         let _lock = self.lock()?;
         self.require_revision(&graph.id, revision)?;
         self.require_free_name(graph)?;
@@ -210,8 +239,7 @@ impl NamedWorkflows {
     }
 
     fn write(&self, graph: &Graph) -> Result<Saved, StoreError> {
-        let source = |source| GraphError::Syntax { source };
-        let text = serde_json::to_string_pretty(graph).map_err(source)? + "\n";
+        let text = graph.written()?;
         fsx::write_atomic(&self.path(&graph.id)?, text.as_bytes(), FILE_MODE)?;
         Ok(Saved {
             id: graph.id.clone(),
@@ -220,21 +248,47 @@ impl NamedWorkflows {
     }
 
     fn require_free_name(&self, graph: &Graph) -> Result<(), StoreError> {
-        let taken = |by: &str| StoreError::NameIsTaken {
-            name: graph.name.clone(),
-            by: by.to_string(),
-        };
+        let mut others = self.taken_names()?;
+        others.retain(|other| other.id != graph.id);
+        let same = others.iter().find(|other| other.answers_to(&graph.name));
+        same.map_or(Ok(()), |other| {
+            Err(StoreError::NameIsTaken {
+                name: graph.name.clone(),
+                by: other.id.clone(),
+            })
+        })
+    }
+
+    fn taken_names(&self) -> Result<Vec<TakenName>, StoreError> {
         let built_in = WorkflowCatalog::bundled();
-        for id in built_in.ids() {
-            let title = built_in.load(&id).map(|w| w.title).unwrap_or_default();
-            if is_same_name(&graph.name, &title) || is_same_name(&graph.name, &id) {
-                return Err(taken(&id));
-            }
-        }
-        let others = self.list()?;
-        let mut others = others.iter().filter(|other| other.id != graph.id);
-        let same = others.find(|other| other.answers_to(&graph.name));
-        same.map_or(Ok(()), |other| Err(taken(&other.id)))
+        let title_of = |id: &str| built_in.load(id).map(|w| w.title).unwrap_or_default();
+        let built_in = built_in.ids().into_iter().map(|id| TakenName {
+            label: title_of(&id),
+            id,
+        });
+        let named = self.list()?.into_iter().map(|stored| TakenName {
+            label: stored.label().to_string(),
+            id: stored.id,
+        });
+        Ok(built_in.chain(named).collect())
+    }
+
+    pub fn free_name(&self, wanted: &str) -> Result<String, StoreError> {
+        let taken = self.taken_names()?;
+        let is_free = |name: &String| {
+            let id = id_of(name);
+            is_id(&id) && !taken.iter().any(|t| t.id == id || t.answers_to(name))
+        };
+        let names_that_1_workflow_takes = 2;
+        let tries = 1 + names_that_1_workflow_takes * taken.len();
+        let free_one_of = |base: &str| {
+            let copies = (1..=tries).map(|number| copy_name(base, number));
+            std::iter::once(base.to_string())
+                .chain(copies)
+                .find(is_free)
+        };
+        let found = free_one_of(wanted.trim()).or_else(|| free_one_of(NAME_OF_AN_IMPORT));
+        Ok(found.unwrap_or_else(|| NAME_OF_AN_IMPORT.to_string()))
     }
 
     pub fn delete(&self, id: &str, revision: &str) -> Result<(), StoreError> {
@@ -376,6 +430,23 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn a_free_name_can_be_saved_for_each_wanted_name() {
+        let (_dir, store) = store();
+        let long = "Long name ".repeat(8);
+        let wanted = ["Ship a feature", "wf-video", "!!!", "", &long, "Wf Video"];
+        for name in wanted.iter().cycle().take(5 * wanted.len()) {
+            let free = store.free_name(name).unwrap();
+            let saved = store.create(named(&free));
+            assert!(saved.is_ok(), "'{name}' gave '{free}': {saved:?}");
+        }
+        assert_eq!(store.free_name(" New one ").unwrap(), "New one");
+        assert_eq!(
+            store.free_name("Ship a feature").unwrap(),
+            "Ship a feature copy 5"
+        );
     }
 
     #[test]

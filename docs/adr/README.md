@@ -27,6 +27,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed category axis
 - [0227](0227-workflows-live-as-yaml-and-guides-in-workflows.md) Workflows live as YAML and guides in workflows/
 - [0292](0292-a-named-workflow-is-a-graph-file-of-the-operator.md) A named workflow is a graph file of the operator
+- [0300](0300-a-copy-of-a-workflow-names-the-phases-of-its-original.md) A copy of a workflow names the phases of its original
 - [0282](0282-every-skill-change-has-an-evaluation-record.md) Every skill change has an evaluation record
 - [0226](0226-code-standard-is-the-fleet-authority-for-code-rules-and-a-book-skill-loses-every-conflict.md) code-standard is the fleet authority for code rules, and a book skill loses every conflict
 - [0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index

@@ -351,9 +351,18 @@ fn list_prints_the_web_and_toolchain_columns() {
 #[test]
 fn list_json_has_the_web_condition_and_the_tools() {
     let w = World::new();
+    let mut rows = w.json(&["list", "--json"]);
+    let revision = rows[0]["revision"].take();
+    assert_eq!(revision.as_str().unwrap().len(), 64);
     assert_eq!(
-        w.json(&["list", "--json"]),
+        rows,
         json!([{
+            "revision": null,
+            "description": "Find and fix the hotspots of a project.",
+            "nodes": 4,
+            "problems": 0,
+            "skills": ["check", "code-review", "tdd"],
+            "teammates": ["design-critic", "opus", "qa-engineer"],
             "id": "wf-fixture",
             "name": "Fix the hotspots",
             "source": "built-in",

@@ -259,3 +259,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   second quote, so the run could not count the release as one in the words of
   the request, and it failed. An answer that starts with "From the request:"
   now quotes nothing else.
+- Copy and share a workflow (orchestrator briefing): horch got the commands
+  `fork`, `export`, `save` and `import` (2026-12-30). The briefing names them,
+  because an agent that does not know them would write a file in the data
+  folder by hand. It asks for the instructions of an imported file to be shown
+  first, because another person wrote them.

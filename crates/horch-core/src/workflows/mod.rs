@@ -3,9 +3,11 @@ pub mod catalog;
 pub mod checks;
 pub mod flow;
 pub mod graph;
+pub mod library;
 pub mod named;
 pub mod plan;
 pub mod schema;
+mod share;
 pub mod shell;
 pub mod slug;
 #[cfg(test)]

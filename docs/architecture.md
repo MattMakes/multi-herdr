@@ -77,7 +77,7 @@ open first.
 | `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
-| `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`). `graph.rs` is the graph file of a named workflow, with its compile to a `Workflow` and its hints in `graph/`, and `named.rs` is the store of these files | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
+| `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`). `graph.rs` is the graph file of a named workflow, with its compile to a `Workflow`, its copy of a built-in workflow (`copy.rs`) and its hints in `graph/`, and `named.rs` is the store of these files. `share.rs` reads a file of another person, and `library.rs` is the 1 place where the commands and the page read, copy, export, import and save a workflow | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
 | `digest` | sha256 digests | `crates/horch-core/src/digest.rs` |
 
 The harness kinds are in `harness/mod.rs` (`HarnessKind`): `claude`, `codex`,
@@ -137,6 +137,7 @@ in `harness/capabilities.rs`.
 | `usagecmd.rs` | `horch usage` |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
 | `workflow.rs` | `horch workflow list`, `search`, `show`, `check` and `plan` over the workflows of `workflows/` and the named workflows of the operator, or over the ones of `--dir`. The command gathers facts and `horch_core::workflows` decides |
+| `workflow_share.rs` | `horch workflow fork`, `export`, `import` and `save` over `horch_core::workflows::library` |
 | `worktree.rs` | `horch worktree new`, `land`, `list` (outside a ledger run); `horch worktree triage`, `triage apply`, `restore` and `horch ledger gc` (#308) |
 
 Shared files: `crates/horch/src/bootstrap.rs` (the one read of the process

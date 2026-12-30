@@ -112,14 +112,18 @@ pub fn read_post(
     path: &str,
     port: u16,
     lock: &PageLock,
+    limit: usize,
 ) -> Result<Vec<u8>, Reply> {
     let headers = request.headers();
     let may_write = path == UNLOCK_PATH || token_ok(headers, lock.token());
     if !host_ok(headers, port) || !origin_ok(headers, port) || !may_write {
         return Err(Reply::error(403, "forbidden"));
     }
-    request.body(BODY_LIMIT).map_err(|e| match e {
-        BodyError::TooLarge => Reply::error(413, "the request body is larger than 64 KiB"),
+    request.body(limit).map_err(|e| match e {
+        BodyError::TooLarge => {
+            let limit = limit / 1024;
+            Reply::error(413, &format!("the request body is larger than {limit} KiB"))
+        }
         BodyError::Unreadable => Reply::error(400, "the request body could not be read"),
     })
 }

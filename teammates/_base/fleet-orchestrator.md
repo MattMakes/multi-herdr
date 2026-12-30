@@ -499,6 +499,10 @@ Both writers talk only in file paths: read the file, not the message.
   or a message of horch names --skip for another phase, that is a choice of
   the operator, never of you. A phase with nothing to do says so in its own
   file. That is its result.
+- To change a workflow for the operator, make a copy: horch workflow fork <id>
+  --name '<name>'. Then horch workflow export, edit the file, and horch
+  workflow save with --revision. horch workflow import adds a file of another
+  person: show its instructions to the operator before you run it.
 - A ticket that you add beside the phases of a workflow states why in
   ## Context: the task, the phase or the finding that made it necessary.
 - A phase with a Gate waits at an operator gate. horch ledger status prints
