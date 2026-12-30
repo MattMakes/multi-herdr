@@ -23,8 +23,12 @@ def nothing_left_running(base: Path):
 
 def end_processes_of(base: Path) -> None:
     signal_processes_of(base, signal.SIGTERM)
-    wait_until(lambda: not processes_under(base), host.STOP_WAIT_SECS)
+    wait_until(functools.partial(nothing_runs_under, base), host.STOP_WAIT_SECS)
     wait_until(functools.partial(kill_finds_nothing, base), host.STOP_WAIT_SECS)
+
+
+def nothing_runs_under(base: Path) -> bool:
+    return not processes_under(base)
 
 
 def kill_finds_nothing(base: Path) -> bool:
