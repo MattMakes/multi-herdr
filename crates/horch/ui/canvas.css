@@ -13,7 +13,7 @@
 .cv-wire.is-selected :is(.cv-wire-line, .cv-wire-dot) { stroke: var(--accent); stroke-width: 4 }
 .cv-loose { stroke: var(--accent); stroke-dasharray: 8 6 }
 
-.cv-node { position: absolute; width: 280px; height: 140px; border: 2px solid var(--input); border-radius: var(--s2); background: var(--raised); color: var(--ink); font-size: var(--base); cursor: grab }
+.cv-node { position: absolute; border: 2px solid var(--input); border-radius: var(--s2); background: var(--raised); color: var(--ink); font-size: var(--base); cursor: grab }
 .cv-node:active { cursor: grabbing }
 .cv-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px }
 .cv-node.is-alert { border-color: var(--exhausted) }

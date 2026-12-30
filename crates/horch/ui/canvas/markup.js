@@ -1,5 +1,5 @@
 import { esc, tipAttrs } from '../format.js';
-import { routesOf } from './layout.js';
+import { heightOf, routesOf, widthOf } from './layout.js';
 
 const ICONS = {
   note: '<path d="M3 3h10M3 6.5h10M3 10h6"/>',
@@ -34,7 +34,7 @@ export const worldMarkup = ({ nodes, wires }) =>
   `<svg class="cv-wires" aria-hidden="true">${wires.map(wireGroup).join('')}<path class="cv-wire-line cv-loose"/></svg>${nodes.map(nodeCard).join('')}`;
 
 export function placeNode(element, place) {
-  element.style.transform = `translate(${place.x}px, ${place.y}px)`;
+  Object.assign(element.style, { transform: `translate(${place.x}px, ${place.y}px)`, width: `${widthOf(place)}px`, height: `${heightOf(place)}px` });
 }
 
 const placeDot = ({ x, y }) => dot => {

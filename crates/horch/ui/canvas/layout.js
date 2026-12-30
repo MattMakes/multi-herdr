@@ -4,6 +4,11 @@ export const PORT_Y = 66;
 export const GRID = 20;
 export const COLUMN = 360;
 export const ROW = 180;
+const COLUMN_GAP = COLUMN - NODE_W;
+const ROW_GAP = ROW - NODE_H;
+
+export const widthOf = node => node.w ?? NODE_W;
+export const heightOf = node => node.h ?? NODE_H;
 
 export const sourcesOf = (graph, id) => graph.edges.filter(edge => edge.to === id).map(edge => edge.from);
 export const targetsOf = (graph, id) => graph.edges.filter(edge => edge.from === id).map(edge => edge.to);
@@ -32,35 +37,36 @@ const average = values => values.reduce((sum, value) => sum + value, 0) / values
 const averageRow = (rows, ids) => ids.length ? average(ids.map(id => rows.get(id))) : 0;
 const byRowOfSources = (graph, rows) => (a, b) => averageRow(rows, sourcesOf(graph, a.id)) - averageRow(rows, sourcesOf(graph, b.id));
 
-const centredRow = (index, count) => (index - (count - 1) / 2) * ROW;
+const stackHeight = nodes => nodes.reduce((sum, node) => sum + heightOf(node) + ROW_GAP, 0);
+const rowIn = sorted => (node, index) => [node.id, stackHeight(sorted.slice(0, index)) - stackHeight(sorted.slice(1)) / 2];
 
-const keepRow = (rows, count) => (node, index) => rows.set(node.id, centredRow(index, count));
-const placeIn = (rows, index) => node => [node.id, { x: index * COLUMN, y: rows.get(node.id) }];
-function placeColumn(graph, rows, column, index) {
+const placeIn = (rows, x) => node => [node.id, { x, y: rows.get(node.id) }];
+function placeColumn(graph, { rows, places, x }, column) {
   const sorted = column.toSorted(byRowOfSources(graph, rows));
-  sorted.forEach(keepRow(rows, sorted.length));
-  return sorted.map(placeIn(rows, index));
+  const allRows = new Map([...rows, ...sorted.map(rowIn(sorted))]);
+  return { rows: allRows, places: [...places, ...sorted.map(placeIn(allRows, x))], x: x + Math.max(...sorted.map(widthOf)) + COLUMN_GAP };
 }
 
 const movedTo = places => node => ({ ...node, ...places.get(node.id) });
 export function columnLayout(graph) {
-  const placeNext = placeColumn.bind(null, graph, new Map());
-  const places = new Map(columnsOf(graph).flatMap(placeNext));
-  return { ...graph, nodes: graph.nodes.map(movedTo(places)) };
+  const { places } = columnsOf(graph).reduce(placeColumn.bind(null, graph), { rows: new Map(), places: [], x: 0 });
+  return { ...graph, nodes: graph.nodes.map(movedTo(new Map(places))) };
 }
 
 export const snap = value => Math.round(value / GRID) * GRID;
-const covers = place => node => Math.abs(node.x - place.x) < NODE_W && Math.abs(node.y - place.y) < NODE_H;
-export function freePlace(nodes, place) {
-  const blocker = nodes.find(covers(place));
-  return blocker ? freePlace(nodes, { x: place.x, y: blocker.y + ROW }) : place;
+const overlaps = (start, length, otherStart, otherLength) => start < otherStart + otherLength && otherStart < start + length;
+const covers = card => node => overlaps(node.x, widthOf(node), card.x, widthOf(card)) && overlaps(node.y, heightOf(node), card.y, heightOf(card));
+export function freePlace(nodes, card) {
+  const blocker = nodes.find(covers(card));
+  return blocker ? freePlace(nodes, { ...card, y: blocker.y + heightOf(blocker) + ROW_GAP }) : { x: card.x, y: card.y };
 }
 
 const START = { x: -COLUMN, y: 0 };
+export const columnAfter = node => node.x + widthOf(node) + COLUMN_GAP;
 const isOneOf = ids => ({ id }) => ids.includes(id);
 function placeAfterSource(graph, nodes, node) {
   const source = nodes.find(isOneOf(sourcesOf(graph, node.id))) ?? START;
-  return [...nodes, { ...node, ...freePlace(nodes, { x: source.x + COLUMN, y: source.y }) }];
+  return [...nodes, { ...node, ...freePlace(nodes, { ...node, x: columnAfter(source), y: source.y }) }];
 }
 
 const isMissing = node => !isPlaced(node);
@@ -73,16 +79,16 @@ function placeMissing(graph) {
 
 export const placed = graph => graph.nodes.some(isPlaced) ? placeMissing(graph) : columnLayout(graph);
 
-export const outPort = node => ({ x: node.x + NODE_W, y: node.y + PORT_Y });
+export const outPort = node => ({ x: node.x + widthOf(node), y: node.y + PORT_Y });
 export const inPort = node => ({ x: node.x, y: node.y + PORT_Y });
 
 const xOf = node => node.x;
 const yOf = node => node.y;
+const rightOf = node => node.x + widthOf(node);
+const bottomOf = node => node.y + heightOf(node);
 export function boundsOf(nodes) {
-  const xs = nodes.map(xOf);
-  const ys = nodes.map(yOf);
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  return { left, top, width: Math.max(...xs) + NODE_W - left, height: Math.max(...ys) + NODE_H - top };
+  const [left, top] = [Math.min(...nodes.map(xOf)), Math.min(...nodes.map(yOf))];
+  return { left, top, width: Math.max(...nodes.map(rightOf)) - left, height: Math.max(...nodes.map(bottomOf)) - top };
 }
 
 const bendOf = (from, to) => Math.max(40, Math.min(180, Math.abs(to.x - from.x) / 2));
@@ -103,15 +109,15 @@ const pointOn = (from, to) => t => ({
   x: curveValue(from.x, from.x + bendOf(from, to), to.x - bendOf(from, to), to.x, t), y: curveValue(from.y, from.y, to.y, to.y, t)
 });
 
-const isUnder = card => ({ x, y }) => x > card.x - CLEARANCE && x < card.x + NODE_W + CLEARANCE && y > card.y - CLEARANCE && y < card.y + NODE_H + CLEARANCE;
+const isUnder = card => ({ x, y }) => x > card.x - CLEARANCE && x < rightOf(card) + CLEARANCE && y > card.y - CLEARANCE && y < bottomOf(card) + CLEARANCE;
 const isCrossedBy = points => card => points.some(isUnder(card));
-const isBetween = (from, to) => card => card.x < to.x && card.x + NODE_W > from.x;
+const isBetween = (from, to) => card => card.x < to.x && rightOf(card) > from.x;
 const hasRoomToTurn = (from, to) => to.x - from.x > 2 * TURN;
-const isFreeOf = cards => y => cards.every(card => y <= card.y - CLEARANCE || y >= card.y + NODE_H + CLEARANCE);
+const isFreeOf = cards => y => cards.every(card => y <= card.y - CLEARANCE || y >= bottomOf(card) + CLEARANCE);
 const isApartFrom = (lanes, from, to) => y => lanes.every(lane => lane.y !== y || lane.to <= from.x || lane.from >= to.x);
 
 const laneAt = middle => (_, index) => middle + Math.ceil(index / 2) * (index % 2 ? -LANE_GAP : LANE_GAP);
-const distanceTo = middle => card => Math.abs(card.y - middle) + NODE_H + CLEARANCE;
+const distanceTo = middle => card => Math.abs(card.y - middle) + heightOf(card) + CLEARANCE;
 const laneCount = reach => 2 * Math.ceil(reach / LANE_GAP + LANES_BESIDE) + 1;
 function lanesAround(from, to, cards) {
   const middle = Math.round((from.y + to.y) / 2 / LANE_GAP) * LANE_GAP;

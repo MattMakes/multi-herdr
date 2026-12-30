@@ -46,7 +46,7 @@ class DragGesture {
 
   placeAt(point) {
     const { node, start, canvas: { viewport: { zoom } } } = this;
-    return { x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) };
+    return { ...node, x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) };
   }
 
   isStill(point) {
