@@ -41,6 +41,14 @@
 .wf-skills { display: grid; gap: var(--s2) }
 .wf-skills h3 { margin: 0 }
 .wf-skills > button { justify-self: start }
+.wf-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); justify-items: start }
+.wf-choice > :is(label, details) { width: 100% }
+.wf-choice h3 { margin: 0 }
+.wf-warn { color: var(--tight); font-size: var(--sm); overflow-wrap: anywhere }
+.wf-second summary { cursor: pointer; padding-block: var(--s1); font-size: var(--sm) }
+.wf-second summary span { display: block; color: var(--muted); overflow-wrap: anywhere }
+.wf-second[open] summary { margin-bottom: var(--s3) }
+.wf-second .wf-choice { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--rule) }
 .wf-skill-line, .wf-text-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4) }
 .wf-text-tools { justify-content: start }
 .wf-sign h3 { display: flex; align-items: center; gap: var(--s1) }

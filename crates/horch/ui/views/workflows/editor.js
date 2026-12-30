@@ -10,8 +10,10 @@ import {
 } from './panels.js';
 import { linkedTeammates } from './parts.js';
 import { SkillPicker, pickerLabel } from './picker.js';
+import { approve, chooseEffort, chooseModel, chooseTeammate, goToDefault, secondOf } from './runs-on.js';
 import { copyJson, exportJson, openCopy, openImport } from './share.js';
 import * as model from './store.js';
+import { withWorker, workerOf } from './workers.js';
 
 const NOTICE_MS = 6000;
 const RANK_WAIT_MS = 150;
@@ -71,6 +73,16 @@ function rewriteAround(region, live, fresh, twin) {
   kept.after(...nodes.slice(nodes.indexOf(copy) + 1));
 }
 
+const keepOpen = region => ({ id, open }) => {
+  const twin = region.querySelector(`#${CSS.escape(id)}`);
+  if (twin) twin.open = open;
+};
+function rewriteKeepingOpen(region, markup) {
+  const details = [...region.querySelectorAll('details[id]')].map(({ id, open }) => ({ id, open }));
+  rewriteBesideChoice(region, markup);
+  details.forEach(keepOpen(region));
+}
+
 function rewriteBesideChoice(region, markup) {
   const live = region.querySelector('select[id]:focus');
   const fresh = region.cloneNode(false);
@@ -117,6 +129,7 @@ export class Editor {
     this.store.selection = selection;
     this.showSelection(model.viewOf(this.store));
     this.isRevealWanted = this.isPanelOpen && !wasOpen;
+    this.learn();
     return this.canvas.gesture || this.revealNode();
   }
 
@@ -168,7 +181,7 @@ export class Editor {
   write(name, markup, keepsDom) {
     const isNew = this.written[name] !== markup;
     this.written[name] = markup;
-    return isNew && !keepsDom && rewriteBesideChoice(this.host.querySelector(`[data-region="${name}"]`), markup);
+    return isNew && !keepsDom && rewriteKeepingOpen(this.host.querySelector(`[data-region="${name}"]`), markup);
   }
 
   tell(text) {
@@ -200,8 +213,19 @@ export class Editor {
   }
 
   async learn() {
-    const isNew = await model.learnLinks(this.store);
-    return isNew && this.store.editor.showLinks();
+    const [hasLinks, hasChoices] = await Promise.all([model.learnLinks(this.store), model.learnChoices(this.store)]);
+    return (hasLinks || hasChoices) && this.store.editor.showLinks();
+  }
+
+  askAgain() {
+    model.forgetFailedChoices(this.store);
+    this.settle();
+  }
+
+  editWorker({ of, role }, edit) {
+    const node = nodeOf(this.graph(), of);
+    const { worker, notice } = edit(workerOf(node, role));
+    this.changeAndSay(updateNode(this.graph(), of, withWorker(node, role, worker)), notice);
   }
 
   showLinks() {
@@ -312,7 +336,8 @@ export class Editor {
 
   replaceSkill(id, skill, teammate) {
     const [old, ...others] = skillsOf(nodeOf(this.graph(), id));
-    const graph = updateNode(this.graph(), id, { teammate });
+    const node = nodeOf(this.graph(), id);
+    const graph = updateNode(this.graph(), id, teammate === node.teammate ? node : chooseTeammate(node, 'run', teammate));
     this.changeAndSay(setSkills(graph, id, [skill, ...others]), `Replaced ${old} with ${skill}.`);
     this.canvas.goTo(id);
   }
@@ -551,6 +576,9 @@ const CLICKS = {
   delete: editor => editor.deleteSelection(),
   skill: (editor, { id }) => editor.store.ctx.openSkill(id),
   teammate: (editor, { id }) => editor.store.ctx.openTeammate(id),
+  approve: (editor, at) => editor.editWorker(at, worker => ({ worker: approve(worker, at.slot), notice: 'You approved this model for this step.' })),
+  default: (editor, at) => editor.editWorker(at, worker => ({ worker: goToDefault(worker, at.slot), notice: 'This choice is the default again.' })),
+  'ask-again': editor => editor.askAgain(),
   'ask-delete': editor => editor.store.ctx.openDialog(deleteMarkup(editor.graph().name))
 };
 
@@ -560,6 +588,12 @@ const moveEnd = (editor, end, id) => {
   const next = { ...edge, [end]: id };
   editor.apply(link(editor.graph(), edge, next), { edge: next }, linked(editor, next));
 };
+const mateIn = (editor, worker, slot) => slot === 'alt' ? secondOf(editor.store.choices, worker) : worker.teammate;
+const pickModel = (editor, value, { slot }) => worker => chooseModel(editor.store.choices.get(mateIn(editor, worker, slot)), worker, slot, value);
+const pickEffort = (value, { slot }) => worker => ({ worker: chooseEffort(worker, slot, value), notice: value ? `The effort is now ${value}.` : 'The effort is the default again.' });
+const pickSecond = value => worker => ({ worker: chooseTeammate(worker, 'alt', value), notice: value ? `${value} takes over when the first choice is not available.` : 'The second choice is the default again.' });
+const lostChoice = worker => worker.runs_on ? ' The model is the default of the new teammate.' : '';
+const pickTeammate = (editor, value, { of }) => worker => ({ worker: chooseTeammate(worker, 'run', value), notice: `${nameIn(editor, of)} goes to ${value}.${lostChoice(worker)}` });
 const linkNodes = (editor, from, to) => editor.apply(connect(editor.graph(), from, to), editor.store.selection, linked(editor, { from, to }));
 const FIELDS = {
   search(editor, value) {
@@ -570,7 +604,10 @@ const FIELDS = {
   name: (editor, value) => typeInto(editor, { name: value }, 'name'),
   description: (editor, value) => typeInto(editor, { description: value }, 'description'),
   instructions: (editor, value, { of }) => editor.change(updateNode(editor.graph(), of, { instructions: value }), `instructions:${of}`, 'inspector'),
-  teammate: (editor, value, { of }) => editor.changeAndSay(updateNode(editor.graph(), of, { teammate: value }), `${nameIn(editor, of)} goes to ${value}.`),
+  teammate: (editor, value, at) => editor.editWorker(at, pickTeammate(editor, value, at)),
+  mate: (editor, value, at) => editor.editWorker(at, pickSecond(value)),
+  model: (editor, value, at) => editor.editWorker(at, pickModel(editor, value, at)),
+  effort: (editor, value, at) => editor.editWorker(at, pickEffort(value, at)),
   'link-in': (editor, value) => linkNodes(editor, value, editor.store.selection.node),
   'link-out': (editor, value) => linkNodes(editor, editor.store.selection.node, value),
   'end-from': (editor, value) => moveEnd(editor, 'from', value),

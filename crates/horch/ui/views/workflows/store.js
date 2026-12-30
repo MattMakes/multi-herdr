@@ -1,7 +1,9 @@
 import { SLUG_LENGTH, emptyGraph, slugOf } from './graph.js';
 import { record, startHistory } from './history.js';
 import { placed } from '../../canvas/layout.js';
+import { sized } from './kinds.js';
 import { EMPTY_PARTS, skillOf } from './parts.js';
+import { matesToAsk } from './workers.js';
 
 const LAST_KEY = 'horch.telemetry.workflow.last';
 const DRAFT_KEY = 'horch.telemetry.workflow.draft';
@@ -11,7 +13,7 @@ const NOT_FOUND = 404;
 const YOURS = 'yours';
 
 export const createStore = () => ({
-  ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), request: null, search: '', ranked: [], selection: null, viewport: null,
+  ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), choices: new Map(), request: null, search: '', ranked: [], selection: null, viewport: null,
   source: YOURS, id: '', saved: { graph: null, revision: null, problems: [], hints: [] }, history: startHistory(emptyGraph()),
   status: 'idle', message: '', field: '', notice: '', incoming: null, opened: false, turn: 0, isListOpen: false, isAboutOpen: false
 });
@@ -63,7 +65,9 @@ export function startNew(store) {
   store.ctx.showWorkflow('', { push: true });
 }
 
-const opened = (id, body) => ({ id, source: body.source, revision: body.revision, problems: body.problems, hints: body.hints ?? [], graph: placed(body.graph) });
+const placeFrom = places => (node, index) => ({ ...node, x: places[index].x, y: places[index].y });
+const withPlaces = graph => ({ ...graph, nodes: graph.nodes.map(placeFrom(placed({ ...graph, nodes: graph.nodes.map(sized) }).nodes)) });
+const opened = (id, body) => ({ id, source: body.source, revision: body.revision, problems: body.problems, hints: body.hints ?? [], graph: withPlaces(body.graph) });
 
 export async function openWorkflow(store, id) {
   await readWorkflow(store, id);
@@ -178,12 +182,12 @@ const nameRule = message => message && { message, field: 'name' };
 const emptyRule = store => graphOf(store).nodes.length ? null : { message: 'Add a skill first.', field: '' };
 const brokenRule = store => nameRule(refusedName(store)) || emptyRule(store);
 
-const textOnDisk = instructions => instructions ? { instructions } : {};
-const phaseOnDisk = phase => phase ? { phase } : {};
+const present = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
 const skillsOnDisk = skills => skills?.length > 1 ? { skills } : {};
 const placeOnDisk = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
-const onDisk = node =>
-  ({ id: node.id, skill: node.skill, ...skillsOnDisk(node.skills), teammate: node.teammate, ...phaseOnDisk(node.phase), ...textOnDisk(node.instructions), ...placeOnDisk(node) });
+const workOnDisk = ({ skill, skills, teammate, phase, instructions, runs_on, fallback }) =>
+  ({ skill, ...skillsOnDisk(skills), teammate, ...present({ phase, instructions, runs_on, fallback }) });
+const onDisk = node => ({ id: node.id, ...workOnDisk(node), ...placeOnDisk(node) });
 const fileOf = (graph, id) => ({ ...graph, id, name: graph.name.trim(), nodes: graph.nodes.map(onDisk) });
 
 const isBadName = error => error.status === BAD_REQUEST && !error.problems.length;
@@ -248,7 +252,7 @@ export async function removeWorkflow(store) {
   await refreshList(store);
 }
 
-const partOf = node => node && [node.skill, ...node.skills ?? [], node.teammate, node.instructions ?? ''].join('\u0000');
+const partOf = node => node && JSON.stringify(workOnDisk(node));
 const findNode = (graph, id) => graph?.nodes.find(node => node.id === id);
 const isCurrent = store => ({ node }) => !node || partOf(findNode(store.saved.graph, node)) === partOf(findNode(graphOf(store), node));
 export const problemsOf = store => store.saved.problems.filter(isCurrent(store));
@@ -271,4 +275,22 @@ export async function learnLinks(store, ids = skillsIn(graphOf(store))) {
   const missing = ids.filter(isUnknown(store));
   await Promise.all(missing.map(learn.bind(null, store)));
   return missing.length > 0;
+}
+
+const failedChoices = error => ({ error: error.message });
+async function askChoices(store, teammate) {
+  store.choices.set(teammate, null);
+  store.choices.set(teammate, await store.ctx.api.workflowChoices(teammate).catch(failedChoices));
+}
+
+export async function learnChoices(store) {
+  const missing = matesToAsk(graphOf(store), store.choices, store.selection).filter(name => !store.choices.has(name));
+  if (!missing.length) return false;
+  await Promise.all(missing.map(askChoices.bind(null, store)));
+  await learnChoices(store);
+  return true;
+}
+
+export function forgetFailedChoices(store) {
+  [...store.choices].filter(([, choices]) => choices?.error).forEach(([name]) => store.choices.delete(name));
 }

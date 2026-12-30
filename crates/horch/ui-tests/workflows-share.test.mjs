@@ -159,7 +159,7 @@ test('a node of a copy shows its gate, review, condition and rule as text, and f
   const { store } = await storeWith();
   const markup = inspectorMarkup(withSelection(store, { node: '02' }));
   assertHasEach(textOf(markup), ['Approve the design?', 'web_ui = yes', 'Touch 1 module.', 'Repair the bug.', 'The test is green.', 'Full, at most 3 rounds']);
-  assert.deepEqual(fieldsOf(markup), ['instructions', 'link-in', 'link-out', 'teammate']);
+  assert.deepEqual(fieldsOf(markup), ['instructions', 'link-in', 'link-out', 'mate', 'teammate']);
 });
 
 test('a node with no gate and no condition claims none of them', async () => {

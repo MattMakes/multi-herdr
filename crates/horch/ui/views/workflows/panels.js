@@ -1,10 +1,11 @@
 import { emptyState, esc, title } from '../../format.js';
 import { columnsOf, sourcesOf, targetsOf } from '../../canvas/layout.js';
 import { iconMarkup } from '../../canvas/markup.js';
-import { afterText, chooseFirst, factLine, factsOf, linkText, nextText, numbered, options, plural, sentence, skillText, skillsOf, titleOf } from './cards.js';
+import { afterText, chooseFirst, factLine, factsOf, linkText, nextText, numbered, options, plural, runsPhrase, sentence, skillText, skillsOf, titleOf } from './cards.js';
 import { LIMITS, nodeOf, refusalOf } from './graph.js';
 import { canRedo, canUndo } from './history.js';
 import { categoryOf, linkedTeammates, otherTeammates, skillColor, skillOf } from './parts.js';
+import { choiceFacts, choicePanel } from './runs-panel.js';
 
 const READ_ONLY = 'This page only reads now. Run <code>horch telemetry open</code> in a terminal to open it for writing.';
 const NOT_WRITABLE = 'This page only reads now, so it cannot make a workflow. See the note above the canvas.';
@@ -138,6 +139,13 @@ function teammateSelect(view, node) {
 const teammateButton = node => node.teammate ? `<button class="text-button" data-wf="teammate" id="wf-show-teammate" data-id="${esc(node.teammate)}">Open ${esc(node.teammate)}</button>` : '';
 const teammateField = (view, node) => `<div>${view.isEditable ? teammateSelect(view, node) : '<h3>Teammate</h3>'}${teammateButton(node)}</div>`;
 
+const allMates = (view, skill) => {
+  const linked = linkedTeammates(view.parts, view.known, skill);
+  return [...linked, ...otherTeammates(view.parts, linked)];
+};
+const placeOf = node => ({ of: node.id, role: '', name: numbered(node) });
+const choiceSection = (view, node) => view.isEditable ? choicePanel(view, placeOf(node), node, allMates(view, node.skill)) : choiceFacts(view, node);
+
 const entryTexts = (entries, node, className) => entries.filter(entry => entry.node === node.id).map(entry => `<p class="${className}">${esc(sentence(entry.text))}</p>`).join('');
 const problemTexts = (view, node) => entryTexts(view.problems, node, 'form-error');
 const openSkill = id => `<button class="text-button" data-wf="skill" id="wf-show-skill-${esc(id)}" data-id="${esc(id)}">Open ${esc(id)}</button>`;
@@ -156,7 +164,7 @@ const categoryLine = (view, id) => categoryOf(view.parts, id)
   ? `<p class="note"><i class="swatch ${skillColor(view.parts, id)}"></i>Category: ${esc(title(categoryOf(view.parts, id)))}</p>` : '';
 const nodeHints = texts => texts ? `<section class="wf-hints"><h3>Hints</h3>${texts}</section>` : '';
 
-const FIXED_NOTE = 'You can change the teammate, the skills, the instructions and the links. The other parts come from the original.';
+const FIXED_NOTE = 'You can change the teammate, the model, the skills, the instructions and the links. The other parts come from the original.';
 const fixedNote = (view, node) => view.isEditable && node.phase ? `<p class="note">${FIXED_NOTE}</p>` : '';
 const factSection = ({ kind, heading, text }) => `<section class="wf-sign"><h3>${iconMarkup(kind)}${heading}</h3><p class="wf-fact">${esc(text)}</p></section>`;
 const LONG_FACTS = [['Goal', 'goal'], ['Rule', 'rule'], ['Done when', 'done_when']];
@@ -170,7 +178,7 @@ const nodeDelete = (view, node) => view.isEditable ? `<button data-wf="delete" i
 const nodeNotes = (view, node) => `${problemTexts(view, node)}${nodeHints(entryTexts(view.hints, node, 'note'))}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}`;
 const nodePanel = (view, node) => `${panelHead(esc(titleOf(node)))}${categoryLine(view, skillsOf(node)[0])}
 ${nodeNotes(view, node)}
-${teammateField(view, node)}${skillSection(view, node)}
+${teammateField(view, node)}${choiceSection(view, node)}${skillSection(view, node)}
 ${view.isEditable ? instructionsField(node) : instructionsFact(view, node)}
 ${linkSection(view, node, 'in')}${linkSection(view, node, 'out')}${longFacts(node)}${nodeDelete(view, node)}`;
 
@@ -193,7 +201,7 @@ const nodeTools = node => textButton('add-after', `wf-text-add-${node.id}`, ofNo
 const line = text => `<p>${esc(sentence(text))}</p>`;
 const workLine = node => `Teammate ${node.teammate || 'missing'}. Skills ${skillText(node)}`;
 const addedLine = (view, node) => node.instructions && !view.isBuiltIn ? line(`Instructions: ${node.instructions}`) : '';
-const nodeLines = (view, node) => [workLine(node), afterText(view.graph, node), nextText(view.graph, node), ...factsOf(node).map(factLine)].map(line).join('');
+const nodeLines = (view, node) => [workLine(node), ...runsPhrase(view, node), afterText(view.graph, node), nextText(view.graph, node), ...factsOf(node).map(factLine)].map(line).join('');
 const outlineRow = view => node =>
   `<li>${textButton('edit', `wf-text-${node.id}`, ofNode(node), `Details of ${numbered(node)}`, numbered(node))}${nodeLines(view, node)}${addedLine(view, node)}${problemTexts(view, node)}${view.isEditable ? `<div class="wf-text-tools">${nodeTools(node)}</div>` : ''}</li>`;
 

@@ -45,6 +45,7 @@
 .cv-field > span { color: var(--ink); line-height: 24px }
 .cv-field select { width: 100%; min-width: 0; min-height: 36px; padding-inline-start: var(--s2); border-radius: var(--s2); font-size: var(--sm) }
 .cv-line + .cv-field select { min-height: 28px }
+.cv-runs { margin-top: var(--s1); color: var(--ink) }
 
 .cv-hint { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s6); text-align: center; color: var(--muted); pointer-events: none }
 .cv-hint[hidden] { display: none }

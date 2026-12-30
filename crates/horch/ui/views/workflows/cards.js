@@ -1,8 +1,10 @@
 import { esc } from '../../format.js';
 import { sourcesOf, targetsOf } from '../../canvas/layout.js';
 import { nodeOf } from './graph.js';
+import { sizeOf } from './kinds.js';
 import { knownLink } from './links.js';
 import { linkedTeammates, skillColor } from './parts.js';
+import { runsText } from './runs-panel.js';
 
 export const skillsOf = node => node.skills ?? [node.skill];
 export const titleOf = node => node.title ?? node.skill;
@@ -47,8 +49,9 @@ const textsFor = (entries, node) => entries.filter(entry => entry.node === node.
 const markOf = (kind, texts) => texts.length ? [{ kind, text: texts.join(' ') }] : [];
 const addedText = (view, node) => view.isBuiltIn ? '' : node.instructions;
 
+export const runsPhrase = (view, node) => runsText(view, node) ? [`runs on ${runsText(view, node)}`] : [];
 const labelOf = (view, node) => [
-  numbered(node), `teammate ${node.teammate || 'missing'}`, `skills ${skillText(node)}`, afterText(view.graph, node), nextText(view.graph, node),
+  numbered(node), `teammate ${node.teammate || 'missing'}`, ...runsPhrase(view, node), `skills ${skillText(node)}`, afterText(view.graph, node), nextText(view.graph, node),
   ...factsOf(node).map(factLine), ...textsFor(view.problems, node).map(text => `Problem: ${text}`)
 ].join('; ');
 
@@ -59,17 +62,19 @@ const portOf = (label, ids) => ({ label, isLinked: ids.length > 0 });
 const portsOf = (graph, { id }) => ({ in: portOf('After', sourcesOf(graph, id)), out: portOf('Report', targetsOf(graph, id)) });
 const teammateLine = (view, node) => view.isEditable ? teammatePicker(node) : plainTeammate(node);
 
+const runsLine = text => text ? `<p class="cv-line cv-runs" title="${esc(text)}">${esc(text)}</p>` : '';
+
 const isProblem = mark => mark.kind === 'problem';
 const tagOf = fact => ({ kind: fact.kind, word: fact.word, text: factLine(fact) });
 function cardOf(view, node) {
   const marks = marksOf(view, node);
   return {
-    id: node.id, x: node.x, y: node.y, title: titleOf(node), label: labelOf(view, node), color: skillColor(view.parts, skillsOf(node)[0]),
+    id: node.id, x: node.x, y: node.y, ...sizeOf(node), title: titleOf(node), label: labelOf(view, node), color: skillColor(view.parts, skillsOf(node)[0]),
     isAlert: marks.some(isProblem),
     marks,
     tags: factsOf(node).map(tagOf),
     ports: portsOf(view.graph, node),
-    foot: skillLine(node) + teammateLine(view, node)
+    foot: skillLine(node) + teammateLine(view, node) + runsLine(runsText(view, node))
   };
 }
 

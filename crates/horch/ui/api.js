@@ -81,6 +81,7 @@ const workflowRoutes = (get, post, getFile) => ({
   workflows: signal => get('workflows', {}, signal),
   workflow: (id, signal) => get(`workflows/${encodeURIComponent(id)}`, {}, signal),
   workflowParts: signal => get('workflow-parts', {}, signal),
+  workflowChoices: (teammate, signal) => get('workflow-parts/choices', { teammate }, signal),
   searchParts: (params, signal) => get('workflow-parts/search', params, signal),
   searchWorkflows: (params, signal) => get('workflow-search', params, signal),
   exportWorkflow: (id, signal) => getFile(`workflows/${encodeURIComponent(id)}/export`, signal),
