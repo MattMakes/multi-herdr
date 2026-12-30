@@ -23,11 +23,12 @@ use crate::taskledger::searches::{
 };
 use crate::taskledger::status::{skill_step_row, SKILL_STEP_COLUMNS};
 use crate::taskledger::Store;
-use crate::telemetry::cursor::SkillLoadTail;
+use crate::telemetry::cursor::{poll_lines_until, Cursor, SkillLoadTail};
 use crate::telemetry::invocations::{Invocation, InvocationOutcome};
+use crate::telemetry::readers::{self, claude_subagent_files, Located};
 use crate::telemetry::skill_loads::SkillLoadRecord;
 use crate::telemetry::transcripts::ClaudeTranscripts;
-use crate::usage::{self, Locations};
+use crate::usage::{Locations, SkillLines, SkillLoad};
 
 pub const LOW_USAGE_SESSIONS: u64 = 3;
 pub const LOW_USAGE_RATE: f64 = 0.25;
@@ -68,7 +69,7 @@ impl MeasuredLoad {
         }
     }
 
-    pub fn from_transcript(record: &Record, n: usize, load: &usage::SkillLoad) -> MeasuredLoad {
+    pub fn from_transcript(record: &Record, n: usize, load: &SkillLoad) -> MeasuredLoad {
         MeasuredLoad {
             id: format!("{}#{n}", record.record_id),
             ts: load.ts.clone(),
@@ -96,43 +97,91 @@ fn stamp(path: &Path) -> Option<Stamp> {
 
 #[derive(Debug)]
 struct CachedSession {
+    session_id: Option<String>,
     updated_at: String,
-    file: Option<(PathBuf, Option<Stamp>)>,
+    main: Option<(PathBuf, Option<Stamp>)>,
+    files: Vec<TailedTranscript>,
     loads: Vec<MeasuredLoad>,
 }
 
 impl CachedSession {
     fn missing(r: &Record) -> CachedSession {
         CachedSession {
+            session_id: r.session_id.clone(),
             updated_at: r.updated_at.clone(),
-            file: None,
+            main: None,
+            files: Vec::new(),
             loads: Vec::new(),
         }
     }
 
-    fn read(loc: &Locations, r: &Record) -> CachedSession {
-        let found = usage::read_session_events(loc, &r.agent, r.session_id.as_deref());
-        let (file, loads) = match found {
-            Ok(session) => (
-                Some((session.path.clone(), stamp(&session.path))),
-                (session.skill_loads.iter().enumerate())
-                    .map(|(n, l)| MeasuredLoad::from_transcript(r, n, l))
-                    .collect(),
-            ),
-            Err(_) => (None, Vec::new()),
-        };
-        CachedSession {
-            updated_at: r.updated_at.clone(),
-            file,
-            loads,
-        }
+    fn is_session_of(&self, r: &Record) -> bool {
+        self.session_id == r.session_id
     }
 
     fn is_current(&self, r: &Record) -> bool {
-        match &self.file {
-            Some((path, at)) => stamp(path) == *at,
-            None => self.updated_at == r.updated_at,
+        self.is_session_of(r)
+            && match &self.main {
+                Some((path, at)) => stamp(path) == *at,
+                None => self.updated_at == r.updated_at,
+            }
+    }
+
+    fn known_files(&self, r: &Record) -> Option<Vec<PathBuf>> {
+        let (main, _) = self.main.as_ref().filter(|(path, _)| path.is_file())?;
+        let subagents = match r.agent.as_str() {
+            "claude" => claude_subagent_files(main),
+            _ => Vec::new(),
+        };
+        Some(std::iter::once(main.clone()).chain(subagents).collect())
+    }
+
+    fn follow(&mut self, r: &Record, paths: Vec<PathBuf>) {
+        self.updated_at.clone_from(&r.updated_at);
+        self.main = paths.first().map(|path| (path.clone(), stamp(path)));
+        let mut known = std::mem::take(&mut self.files);
+        for path in paths {
+            let at = known.iter().position(|file| file.path == path);
+            let mut file = at.map_or_else(|| TailedTranscript::at(path), |at| known.remove(at));
+            file.read_new_lines(&r.agent);
+            self.files.push(file);
         }
+        self.loads = (self.files.iter().flat_map(|file| &file.loads).enumerate())
+            .map(|(n, load)| MeasuredLoad::from_transcript(r, n, load))
+            .collect();
+    }
+}
+
+#[derive(Debug)]
+struct TailedTranscript {
+    path: PathBuf,
+    cursor: Cursor,
+    lines: SkillLines,
+    loads: Vec<SkillLoad>,
+}
+
+impl TailedTranscript {
+    fn at(path: PathBuf) -> TailedTranscript {
+        TailedTranscript {
+            path,
+            cursor: Cursor::default(),
+            lines: SkillLines::default(),
+            loads: Vec::new(),
+        }
+    }
+
+    fn read_new_lines(&mut self, agent: &str) {
+        let Ok(meta) = std::fs::metadata(&self.path) else {
+            return;
+        };
+        if self.cursor.starts_over(&self.path, &meta) {
+            *self = TailedTranscript::at(std::mem::take(&mut self.path));
+        }
+        let (lines, loads) = (&mut self.lines, &mut self.loads);
+        let _ = poll_lines_until(&self.path, &mut self.cursor, |_, _, line| {
+            loads.extend(lines.read(agent, line));
+            true
+        });
     }
 }
 
@@ -155,11 +204,10 @@ impl TranscriptLoads {
             if !std::mem::replace(&mut indexed, true) {
                 self.claude.refresh(&loc.claude_projects);
             }
-            let session = if self.has_no_transcript(r) {
-                CachedSession::missing(r)
-            } else {
-                CachedSession::read(loc, r)
-            };
+            let known = (self.sessions.remove(&r.record_id)).filter(|c| c.is_session_of(r));
+            let mut session = known.unwrap_or_else(|| CachedSession::missing(r));
+            let paths = session.known_files(r);
+            session.follow(r, paths.unwrap_or_else(|| self.locate(loc, r)));
             self.sessions.insert(r.record_id.clone(), session);
         }
         (self.sessions.values())
@@ -167,9 +215,22 @@ impl TranscriptLoads {
             .collect()
     }
 
-    fn has_no_transcript(&self, r: &Record) -> bool {
-        let session = r.session_id.as_deref().unwrap_or_default();
-        r.agent == "claude" && self.claude.find(session).is_none()
+    fn locate(&self, loc: &Locations, r: &Record) -> Vec<PathBuf> {
+        let Some(session) = r.session_id.as_deref().filter(|id| !id.is_empty()) else {
+            return Vec::new();
+        };
+        let located = match r.agent.as_str() {
+            "claude" => {
+                let main = self.claude.find(session).map(Path::to_path_buf);
+                readers::located_claude(loc, session, main)
+            }
+            "codex" | "pi" | "prime" => readers::locate(loc, &r.agent, session),
+            _ => return Vec::new(),
+        };
+        match located {
+            Ok(Located::Files(files)) => files,
+            Ok(Located::OpenCode(_)) | Err(_) => Vec::new(),
+        }
     }
 }
 
