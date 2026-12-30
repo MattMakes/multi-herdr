@@ -11,7 +11,7 @@ from pathlib import Path
 
 import runfolder
 from evidence import Facts, append, cells, collect_logs, newest_section, save_cost, section
-from evidence import tables_of, verify_section
+from evidence import tables_of, verify_section, without_home
 from host import EXIT_NO_ANSWER, Host, limited_run
 from ledger import HELD_BY_QUOTA, Ledger
 from player import IDLE_LIMIT_SECS, NOT_STARTED, SETTLED, START_LIMIT_SECS, WAIT_LIMIT_SECS
@@ -379,7 +379,7 @@ def scored_section(places: runfolder.Places, fire: dict) -> str:
 def earlier_section(record: Path, base: str) -> str:
     text = record.read_text() if record.is_file() else ""
     sections = re.split(r"(?m)^(?=## )", text)[1:]
-    return next((found for found in reversed(sections) if f"| {base} |" in found), "")
+    return next((found for found in reversed(sections) if f"| {without_home(base)} |" in without_home(found)), "")
 
 
 def results_of(section: str) -> dict:

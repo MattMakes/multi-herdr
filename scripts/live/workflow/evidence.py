@@ -809,10 +809,16 @@ def save_cost(run: RunFolder, env: dict, since: str) -> None:
     (run.base / "cost/report.json").write_text(found or "{}")
 
 
+def without_home(text: str) -> str:
+    home = str(Path.home())
+    dashed = re.sub(r"[^A-Za-z0-9]", "-", home)
+    return re.sub(rf"{re.escape(home)}(?![\w-])|{dashed}(?![A-Za-z0-9])", "~", text)
+
+
 def append(target: Path, workflow: str, text: str) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     head = "" if target.exists() else f"# Fires of {workflow}\n"
-    append_text(target, f"{head}\n{text}")
+    append_text(target, f"{head}\n{without_home(text)}")
 
 
 def newest_section(target: Path) -> str:
@@ -837,7 +843,7 @@ def cells(row: str) -> list:
 def fire_of(written: dict) -> dict:
     rows = [cells(row) for row in written.get("Run", "").splitlines()]
     folder = next((parts[1] for parts in rows if parts[:1] == ["folder of the raw logs"]), "")
-    saved = Path(folder) / "fire.json"
+    saved = Path(folder).expanduser() / "fire.json"
     return json.loads(saved.read_text()) if folder and saved.is_file() else {}
 
 
@@ -845,7 +851,7 @@ def changed_tables(facts: Facts, written: dict) -> list:
     return [
         f"the table {name} is not equal to a new read"
         for name in REREAD
-        if written.get(name) != table(name, BUILDERS[name](facts))
+        if without_home(written.get(name, "")) != without_home(table(name, BUILDERS[name](facts)))
     ]
 
 
