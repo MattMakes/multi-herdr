@@ -375,19 +375,19 @@ fn a_passed_step_stands_until_the_tree_changes_and_after_the_land() {
         )
     );
     assert_eq!(r.stopped_at, None);
-    assert_eq!(runs(), 2, "check, then the check of the land");
+    assert_eq!(runs(), 1, "the land takes the result of the check");
     let r = w.finish(&id);
     assert!(r.complete);
-    assert_eq!(runs(), 2, "nothing runs again on the same tree");
+    assert_eq!(runs(), 1, "nothing runs again on the same tree");
     git(&path, &["reset", "--quiet", "--hard", &w.base]);
     let r = w.finish(&id);
     assert!(r.complete);
-    assert_eq!(runs(), 2);
+    assert_eq!(runs(), 1);
     git(&path, &["reset", "--quiet", "--hard", RUN_BRANCH]);
     let new = commit(&path, "more.txt", "y\n");
     let r = w.finish(&id);
     assert!(r.complete, "{r:?}");
-    assert_eq!(runs(), 4, "check and land run again");
+    assert_eq!(runs(), 2, "the check runs again on the new tree");
     assert_eq!(w.rev(RUN_BRANCH), new);
 }
 

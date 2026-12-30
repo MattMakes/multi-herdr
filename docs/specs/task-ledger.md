@@ -962,6 +962,15 @@ folder is gone. It never judges the main checkout for a worktree task.
    a language that the analyser (TypeScript, JavaScript, Python) or clippy
    (Rust) reads.
 4. **recheck** - the `land_check` again, because steps 2 and 3 changed code.
+   When nothing changed since the last check that passed, the check does not
+   run again in `recheck`, also when a review ended the earlier `finish`, or in
+   the `land` of the same `finish`
+   ([ADR 0299](../adr/0299-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md)):
+   the folder, the commit, the command, its sandbox, variables and `PATH`, and
+   each file, also an ignored one, are the same. The verdict of the step then says
+   `passed on the same code at <time>`, and the evidence of `recheck` is the
+   log of that run. After a failed check, for a replacement worker, for a `land`
+   that starts a later `finish` and in the shared checkout, the check runs.
 5. **land** - rebases on `run_branch`, runs `land_check` outside the
    landing lock, then under the lock fast-forwards `run_branch` (only when
    it did not move meanwhile; else it rebases and checks again), pushes it

@@ -3,11 +3,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use rusqlite::params;
 
-use super::check::{check_command, check_in, require_clean, CHECK_TIMEOUT};
+use super::check::{check_command, check_in, require_clean, CheckResult, CHECK_TIMEOUT};
 use super::group::{self, Part};
 use super::locks::{
     broker_lock, land_lock_noted, lock_stale_age, write_note_keeping_waits, LAND_LOCK, PUSH_LOCK,
 };
+use super::reuse::EarlierRun;
 use super::{all_through, cleaned_worktree, set_worktree, worktree_of, Ctx, Outcome, WorktreeRow};
 use crate::messaging::broker::{Broker, Reply, Request};
 use crate::taskledger::debug;
@@ -74,7 +75,8 @@ pub fn land(store: &mut Store, cx: &Ctx<'_>) -> Result<Outcome> {
     match land_stages(store, cx, &wt, &dir, &run_branch, &log) {
         Ok((_lock, landed)) => {
             record_changed_files(store, cx, &landed.files)?;
-            finish_landed(store, cx, &wt, &run_branch, &landed.commit, log)
+            let outcome = finish_landed(store, cx, &wt, &run_branch, &landed.commit, log)?;
+            Ok(naming_the_check(outcome, landed.earlier_check))
         }
         Err(Stop::Red(why)) => red(store, cx, &wt, log, why, &[]),
         Err(Stop::Conflict { why, files }) => red(store, cx, &wt, log, why, &files),
@@ -252,6 +254,19 @@ pub(super) fn about<'a>(cx: &'a Ctx<'_>) -> About<'a> {
 struct LandedWork {
     commit: String,
     files: Vec<String>,
+    earlier_check: Option<EarlierRun>,
+}
+
+fn naming_the_check(landed: Outcome, earlier_check: Option<EarlierRun>) -> Outcome {
+    let Some(earlier) = earlier_check else {
+        return landed;
+    };
+    let name = |text: &str| format!("{text}; the check {earlier}");
+    Outcome {
+        verdict: landed.verdict.as_deref().map(name),
+        note: name(&landed.note),
+        ..landed
+    }
 }
 
 fn record_changed_files(store: &mut Store, cx: &Ctx<'_>, files: &[String]) -> Result<()> {
@@ -321,15 +336,24 @@ fn land_stages(
     let tip = cx.tools.git.rev(dir, "HEAD")?;
     let mut head = tip.clone();
     write_log(log, "").map_err(anyhow::Error::from)?;
-    let landed = rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(
-        |(lock, target_before, commit)| {
+    let landed =
+        rebase_and_check(store, cx, dir, run_branch, log, &mut head).and_then(|(lock, checked)| {
+            let CheckedWork {
+                target_before,
+                commit,
+                earlier_check,
+            } = checked;
             let git = &cx.tools.git;
             let files = git.changed_files_range(&cx.root, &target_before, &commit)?;
             still_mine(store, cx)?;
             fast_forward(cx, run_branch, &commit)?;
-            Ok((lock, LandedWork { commit, files }))
-        },
-    );
+            let landed = LandedWork {
+                commit,
+                files,
+                earlier_check,
+            };
+            Ok((lock, landed))
+        });
     landed.map_err(|stop| undo_rebase(&cx.tools.git, dir, &tip, &head, stop))
 }
 
@@ -341,9 +365,10 @@ fn land_by_broker(
     log: PathBuf,
 ) -> Result<Outcome> {
     match broker_stages(store, cx, wt, broker, &log) {
-        Ok((reply, files)) => {
+        Ok((reply, files, earlier_check)) => {
             record_changed_files(store, cx, &files)?;
-            advanced(cx, wt, reply, log)
+            let outcome = advanced(cx, wt, reply, log)?;
+            Ok(naming_the_check(outcome, earlier_check))
         }
         Err(Stop::Red(why) | Stop::Conflict { why, .. }) => red(store, cx, wt, log, why, &[]),
         Err(Stop::NotMine(o)) => Ok(*o),
@@ -386,7 +411,7 @@ fn broker_stages(
     wt: &WorktreeRow,
     broker: &Broker,
     log: &Path,
-) -> Result<(Reply, Vec<String>), Stop> {
+) -> Result<(Reply, Vec<String>, Option<EarlierRun>), Stop> {
     let dir = Path::new(&wt.path);
     let run_branch = cx.run.run_branch.as_deref().unwrap_or_default();
     require_no_rebase(&cx.tools.git, dir)?;
@@ -395,16 +420,14 @@ fn broker_stages(
     land_started(store, cx, wt, run_branch)?;
     for _ in 0..MAX_LAND_TRIES {
         let head = broker_rebase(store, cx, broker, run_branch, log)?;
-        if let Some((_, why)) = check_in(cx, dir, log)? {
-            return Err(Stop::Red(format!("after the rebase: {why}")));
-        }
+        let earlier_check = check_after_rebase(cx, dir, log)?;
         require_unchanged(&cx.tools.git, dir, &head)?;
         still_mine(store, cx)?;
         let git = &cx.tools.git;
         let target_before = git.rev(&cx.root, run_branch)?;
         let files = git.changed_files_range(&cx.root, &target_before, &head)?;
         if let Some(reply) = broker_advance(cx, broker, run_branch, &head)? {
-            return Ok((reply, files));
+            return Ok((reply, files, earlier_check));
         }
     }
     Err(moved_too_often(run_branch))
@@ -595,19 +618,19 @@ fn rebase_and_check(
     run_branch: &str,
     log: &Path,
     head: &mut String,
-) -> Result<(crate::fsx::DirLockGuard, String, String), Stop> {
+) -> Result<(crate::fsx::DirLockGuard, CheckedWork), Stop> {
     let mut held: Option<crate::fsx::DirLockGuard> = None;
     for _ in 0..MAX_LAND_TRIES {
         if let Some(lock) = &held {
             lock.refresh().map_err(anyhow::Error::from)?;
         }
-        let (target_before, new) = rebased_and_checked(store, cx, dir, run_branch, log, head)?;
+        let checked = rebased_and_checked(store, cx, dir, run_branch, log, head)?;
         let lock = match held.take() {
             Some(lock) => lock,
             None => land_lock_noted(store, cx, log).map_err(lock_wait_stop)?,
         };
-        if cx.tools.git.rev(&cx.root, run_branch)? == target_before {
-            return Ok((lock, target_before, new));
+        if cx.tools.git.rev(&cx.root, run_branch)? == checked.target_before {
+            return Ok((lock, checked));
         }
         held = Some(lock);
     }
@@ -624,6 +647,19 @@ fn lock_wait_stop(e: anyhow::Error) -> Stop {
     }
 }
 
+struct CheckedWork {
+    target_before: String,
+    commit: String,
+    earlier_check: Option<EarlierRun>,
+}
+
+fn check_after_rebase(cx: &Ctx<'_>, dir: &Path, log: &Path) -> Result<Option<EarlierRun>, Stop> {
+    match check_in(cx, dir, log)? {
+        CheckResult::Green(earlier) => Ok(earlier),
+        CheckResult::Red(_, why) => Err(Stop::Red(format!("after the rebase: {why}"))),
+    }
+}
+
 fn rebased_and_checked(
     store: &Store,
     cx: &Ctx<'_>,
@@ -631,18 +667,20 @@ fn rebased_and_checked(
     run_branch: &str,
     log: &Path,
     head: &mut String,
-) -> Result<(String, String), Stop> {
+) -> Result<CheckedWork, Stop> {
     let git = &cx.tools.git;
     require_unchanged(git, dir, head)?;
     let target_before = git.rev(&cx.root, run_branch)?;
     rebase(store, cx, dir, run_branch, &target_before, log)?;
     *head = git.rev(dir, "HEAD")?;
-    if let Some((_, why)) = check_in(cx, dir, log)? {
-        return Err(Stop::Red(format!("after the rebase: {why}")));
-    }
+    let earlier_check = check_after_rebase(cx, dir, log)?;
     require_unchanged(git, dir, head)?;
     if git.is_ancestor(&cx.root, &target_before, head) {
-        Ok((target_before, head.clone()))
+        Ok(CheckedWork {
+            target_before,
+            commit: head.clone(),
+            earlier_check,
+        })
     } else {
         Err(Stop::Red(
             "the rebased branch does not contain the run branch".into(),

@@ -152,6 +152,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0089](0089-ledger-git-calls-never-force.md) The ledger's git calls never force and never lose work
 - [0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md) A process that is older than the worktree does not keep it
 - [0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md) The finish pipeline keeps a passed step while its judged tree stands, and lands by fast-forward under a lock
+- [0299](0299-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md) A finish runs the check 1 time for each state of the code
 - [0086](0086-complexity-sweep-sends-each-language-to-a-tool-that-parses-it.md) The complexity sweep sends each language to a tool that parses it
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
 - [0234](0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md) A run has 1 pull request, and horch merges it only when the operator opted in

@@ -795,3 +795,21 @@ fn a_member_is_not_blocked_by_an_unformatted_file_of_a_sibling() {
     let blocked = w.finish(&a);
     assert_eq!(blocked.stopped_at.as_deref(), Some("hook rust-format"));
 }
+
+#[test]
+fn the_close_of_a_group_does_not_repeat_the_check_of_its_last_member() {
+    let mut w = world(&[StepName::Check, StepName::Recheck, StepName::Land]);
+    let runs = w.top.join("runs");
+    let (a, b) = w.pair(&format!("echo run >> '{}'", runs.display()));
+    w.commit(&a, "src/a.rs", "pub fn a() {}\n");
+    w.commit(&b, "src/b.rs", "pub fn b() {}\n");
+    assert!(w.finish(&a).complete);
+    let count = || std::fs::read_to_string(&runs).unwrap().lines().count();
+    assert_eq!(count(), 1);
+
+    let r = w.finish(&b);
+
+    assert!(r.complete, "{r:?}");
+    assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs"]);
+    assert_eq!(count(), 2, "1 run for each finish");
+}

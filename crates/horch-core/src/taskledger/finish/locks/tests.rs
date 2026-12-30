@@ -172,6 +172,7 @@ fn trf_06_the_land_lock_is_stale_after_the_check_timeout_plus_10_min() {
         seq: 1,
         default_check: None,
         part: Part::Alone,
+        passed_check: &Default::default(),
     };
     let stale_after = |g: &crate::fsx::DirLockGuard| {
         let owner: serde_json::Value =

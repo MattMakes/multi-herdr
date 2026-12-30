@@ -653,3 +653,42 @@ fn finish_finds_the_code_sweep_skill_in_the_plugins_of_the_home() {
         "the plugin prompt: {ticket}"
     );
 }
+
+fn finish_1_that_waits_for_its_review(name: &str, runs: &Path) -> (Harness, String) {
+    let h = finish_world(name);
+    let steps = "check,code-sweep,recheck,land";
+    let check = format!("echo run >> '{}'", runs.display());
+    let (w, _) = claimed_with_commit(&h, steps, Some(&check), "a.txt");
+    let (_, r) = finish_json(&h, &w);
+    let n = r["queued_reviews"].as_array().unwrap().len();
+    assert!(n > 0, "{r}");
+    review_all(&h, n, CLEAN);
+    (h, w)
+}
+
+#[test]
+fn the_finish_after_a_review_takes_the_check_that_passed_before_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let runs = tmp.path().join("runs");
+    let (h, w) = finish_1_that_waits_for_its_review("tl-review-check", &runs);
+
+    let (code, r) = finish_json(&h, &w);
+
+    assert_eq!(code, Some(0), "{r}");
+    assert_eq!(std::fs::read_to_string(runs).unwrap(), "run\n");
+}
+
+#[test]
+fn the_finish_after_a_review_runs_the_check_again_with_another_path() {
+    let tmp = tempfile::tempdir().unwrap();
+    let runs = tmp.path().join("runs");
+    let (h, w) = finish_1_that_waits_for_its_review("tl-review-path", &runs);
+    let mut finish = h.horch(&["ledger", "finish", "--json"]);
+    let path = format!("{}:{}", h.bin.display(), tmp.path().display());
+
+    let o = finish.env("HORCH_WORKER_ID", &w).env("PATH", path).output();
+
+    let o = o.unwrap();
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(std::fs::read_to_string(runs).unwrap(), "run\nrun\n");
+}

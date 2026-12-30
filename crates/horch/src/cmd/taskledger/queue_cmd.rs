@@ -1162,6 +1162,7 @@ mod tests {
             seq: 1,
             default_check: None,
             part: finish::group::Part::Alone,
+            passed_check: &Default::default(),
         };
         let check = finish::check::check(&cx, StepName::Check).unwrap();
         let land = finish::land::land(store, &cx).unwrap();
