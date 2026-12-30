@@ -54,6 +54,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0256](0256-horch-runs-1-shared-chrome-headless-shell-per-fleet-and-never-the-operators-chrome.md) horch runs 1 shared chrome-headless-shell per fleet, and never the operator's Chrome
 - [0289](0289-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md) The line for the exclusive browser lock gives an order and never the lock
 - [0290](0290-programs-that-horch-installs-live-in-the-data-root.md) Programs that horch installs live in the data root
+- [0297](0297-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md) A browser MCP server keeps no tab and no context after its connection ends
 - [0271](0271-each-git-call-uses-the-strict-options.md) Each git call uses the strict options
 
 ## Application recreation

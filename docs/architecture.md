@@ -238,7 +238,10 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
   closes, and has a limit only with `--limit`. It sets `HORCH_EXCLUSIVE_HELD` in the child. A nested
   `run-exclusive` call sees that variable, prints a message and exits 2.
 - `mcp <server>` runs the Playwright or the Chrome DevTools MCP server on
-  stdio, attached to the shared Chrome.
+  stdio, attached to the shared Chrome. The tabs and contexts that the server
+  opens close when its connection ends. The Chrome DevTools server connects
+  through `browser/tether.rs` for this
+  ([ADR 0297](adr/0297-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md)).
 
 ## How teammates and skills get into the binary
 
