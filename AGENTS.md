@@ -146,20 +146,25 @@ A file in one of these folders is read by the build or by a test. Put their rule
 - Start with the contributor handbook `docs/README.md`, then `docs/architecture.md` to find the file for a concern
 - Use the recipes in `docs/recipes/` to add a harness, a skill, a teammate, a command or a workflow
 - Use the terms of `GLOSSARY.md`, and not the words an entry lists under "Avoid"
-- While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run the full gate once, before you report ready
+- While you work, run only the tests you touch: `cargo test -p <crate> --test all <file>::` in `horch`, `horch-core` and `horch-e2e`, which build their integration tests as 1 target, and `cargo test -p <crate> --test <file>` elsewhere. Run `just gate` once, before you report ready. It runs only the suites that your change can affect
+- A test names the file that it reads as 1 string literal, so that `scripts/affected.py` finds the link
 - A user-visible change adds 1 fragment file `changelog.d/<kebab-slug>.md`. Never edit `## Unreleased` in `CHANGELOG.md`: `scripts/check-changelog-fragments.sh` fails when it is not empty. `auto-release.yml` runs after `ci.yml` passes on a push to `main` ([ADR 0254](docs/adr/0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md)). Use `/push-pr` to open a pull request and `/release` to follow a release
 - Set `HORCH_BLESS=1` only when the plan says an oracle changes. The rules are in `crates/horch-core/tests/AGENTS.md`
 
 ## Verification
 
-- The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh` and prints `GATE GREEN`. `docs/testing-and-gates.md` explains each step and each failure
-- CI (`.github/workflows/ci.yml`), on a pull request and on a push to `main`: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check, the check of the evaluation records and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, `cargo clippy --all-targets` with `-D warnings` on Linux, a Windows build, and the job `deny` (`cargo deny check advisories sources`)
+- The gate: `HORCH_REQUIRE_GIT=1 HORCH_REQUIRE_SQLITE=1 just gate`. It runs `scripts/phase-gate.sh`, which asks `scripts/affected.py` for the suites that the change can affect, and prints `GATE GREEN`. `just gate --all` runs every suite: use it for a large combined landing ([ADR 0304](docs/adr/0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)). `docs/testing-and-gates.md` explains each step and each failure
+- CI (`.github/workflows/ci.yml`) makes the same choice for a pull request. A push to `main` runs every suite, or none when the pull request passed every suite on an equal tree. The suites: the unit and the integration tests of the workspace as 2 parallel jobs on Linux and on macOS, the comment lint, the dead-code check, the check of the evaluation records and `scripts/script-tests.sh` (every test suite that is not Rust; a slow one only when its files change), `cargo doc` with `-D warnings`, `cargo clippy --release` with `-D warnings`, `cargo clippy --all-targets` with `-D warnings` on Linux, a Windows build, and the job `deny` (`cargo deny check advisories sources`)
 - Roster: `just teammates-check`
 - Mutation tests, outside the gate and CI: `just mutants`. It needs `cargo-mutants`, runs 1 pass per file of `.cargo/mutants.toml` and writes its reports to `target/mutants/`. `docs/specs/mutation-tests.md` section 4 has the limits of the tool
 
 ## User Preferences
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
+
+### A test runs only when it makes sense
+
+The operator, 2026-12-30: "We should make sure that tests only run locally and in CI when they make sense (we changed something that the test checks)." Do not run the complete gate by habit. Run the tests of what you changed and of its users, 1 time, on the final state
 
 ### A check or a doc line describes the project as it is now
 

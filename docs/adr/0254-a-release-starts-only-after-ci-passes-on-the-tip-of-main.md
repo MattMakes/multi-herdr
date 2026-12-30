@@ -14,6 +14,10 @@ and the rule would block the push.
 
 ## Consequences
 
+- The CI run of a push to `main` runs every suite, also when the pull request
+  ran a part of them. It runs none when the pull request passed every suite on
+  an equal tree. The run then ends with `success`, and the release starts
+  ([ADR 0304](0304-a-test-runs-only-when-something-that-it-checks-has-changed.md)).
 - The workflow checks out the tip of `main`, not the sha of the push. A
   queued run must see the release commit that an earlier run pushed, or it
   would release again from stale state.
@@ -40,7 +44,7 @@ and the rule would block the push.
 - A red CI run on `main` holds every release until a fix lands. This includes
   the job `deny`, which can fail with no change in the repository when a new
   advisory names a dependency. `deny.toml` holds the exceptions, each with its
-  reason.
+  reason. A push that runs no suite does not look for new advisories again.
 - `workflow_dispatch` starts a release without a look at CI. It is the manual
   way out, so check CI on the tip of `main` first.
 - `rust-toolchain.toml` names the Rust version, and `ci.yml`, `auto-release.yml`

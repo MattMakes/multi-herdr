@@ -165,6 +165,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0301](0301-a-ticket-says-what-its-teammates-run-on.md) A ticket says what its teammates run on
 - [0083](0083-a-watchdog-is-replaced-only-when-its-binary-changed-and-reads-the-on-screen-timer.md) A watchdog is replaced only when its binary changed, and it reads the agent's on-screen timer to see a long turn
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
+- [0303](0303-a-running-background-program-keeps-a-quiet-worker-for-6-hours.md) A running background program keeps a quiet worker for 6 hours
 - [0281](0281-a-safeguard-stop-is-held-for-the-operator.md) A safeguard stop is held for the operator
 - [0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md) A worker hands an error to a debugger through the ledger
 - [0285](0285-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
@@ -260,6 +261,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0244](0244-a-slow-script-suite-runs-only-when-its-files-change.md) A slow script suite runs only when its files change
+- [0304](0304-a-test-runs-only-when-something-that-it-checks-has-changed.md) A test runs only when something that it checks has changed
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0254](0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md) A release starts only after CI passes on the tip of main
 - [0267](0267-a-release-waits-out-a-missing-macos-runner.md) A release waits out a missing macOS runner

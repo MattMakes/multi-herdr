@@ -21,6 +21,7 @@ use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
+use horch_core::taskledger::background::{self, BackgroundProgram};
 use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::gates;
@@ -119,6 +120,11 @@ impl Observer for Live<'_> {
             transcript_mtime,
             screen: screen.and_then(Result::ok),
             no_answer,
+            background_programs: if agent_alive {
+                background_programs(w)
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -128,6 +134,17 @@ fn agent_alive(w: &Worker) -> bool {
         (Some(p), Some(s)) => horch_core::procid::is_same(p as u32, s as u64),
         _ => false,
     }
+}
+
+fn background_programs(w: &Worker) -> Vec<BackgroundProgram> {
+    let agent = w.agent_pid.and_then(|pid| u32::try_from(pid).ok());
+    let (Some(agent), Some(claimed_at)) = (agent, w.claimed_at.as_deref()) else {
+        return Vec::new();
+    };
+    background::programs_of(agent, claimed_at).unwrap_or_else(|e| {
+        eprintln!("horch ledger watch: the background programs of a worker were not read: {e:#}");
+        Vec::new()
+    })
 }
 
 fn transcript_facts(w: &Worker) -> (Option<i64>, Option<String>) {
@@ -1354,6 +1371,7 @@ mod reconcile_tests {
     fn stalled(verdict: &str) -> watchdog::Checked {
         watchdog::Checked {
             verdict: verdict.into(),
+            round: 1,
             note: "no signal moved".into(),
             first_stall: true,
             permission: None,
@@ -1369,6 +1387,7 @@ mod reconcile_tests {
             rows(&store, &run, "held"),
             [
                 "[horch] NOTE: rust-developer-3 on T-11 shows no progress (no signal moved). \
+                 The watchdog reaps it in about 20 min if nothing moves. \
                  Ask it for an update: horch tell rust-developer-3 \
                  \"[orchestrator] QUESTION: What is your status?\""
             ]

@@ -118,7 +118,8 @@ respawns and the stop.
 `horch worker` records the supervisor's and the agent's PIDs and checks in
 every 30 s. A watchdog checks every working worker every 10 minutes and
 reaps a worker whose process is gone or that shows no progress for 3
-checks; its task is queued again first, and the replacement
+checks (a running background program of the worker holds that back for up
+to 6 h); its task is queued again first, and the replacement
 (`horch spawn <persona> --replaces <worker>`) gets the dead worker's
 transcript path and worktree. `horch ledger stop` stops 1 worker;
 `horch ledger cancel` and `run close --abandon` stop the worker of each task

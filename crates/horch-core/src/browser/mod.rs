@@ -327,7 +327,7 @@ impl BrowserRuntime for OsRuntime {
     }
 
     fn processes(&self) -> std::io::Result<Vec<String>> {
-        guard::ps_lines()
+        guard::ps_lines("ppid=,command=")
     }
 }
 

@@ -744,13 +744,19 @@ so `ledger show` explains a reap.
 
 Each wait of a pass has a limit
 ([ADR 0269](../adr/0269-the-watchdog-and-the-spawns-have-time-limits.md)). The
-orchestrator gets 1 `held` wake when one is reached:
+orchestrator gets 1 `held` wake when one is reached, or as the item says:
 
 - A pane host call ends after 10 s. The state of the pane is then unknown: the
   verdict is `no_progress` with the same `stall_rounds`, and the pane never
   counts as gone.
 - A pane that shows a line of `USAGE_LIMIT_LINES` gives `no_progress` with
   `stall_rounds = 0` for 6 h after `last_progress_at`. Then step 6 applies.
+- A program that the harness started in its own process group after the claim
+  gives `no_progress` with `stall_rounds = 0` for 6 h after `last_progress_at`,
+  in place of the verdict of step 4, 5 or 6. The wake comes at the first such
+  check. It names the program, its age and the time of the reap. Then the
+  verdicts of the steps apply
+  ([ADR 0303](../adr/0303-a-running-background-program-keeps-a-quiet-worker-for-6-hours.md)).
 - A `background` wait of 2 h is told with its reason. It still holds for 24 h.
 - While the question files cannot be read, a worker whose process runs is not
   reaped. The checks go on.
