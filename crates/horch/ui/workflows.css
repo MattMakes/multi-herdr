@@ -53,7 +53,7 @@
 
 .wf-drop { padding: var(--s3); border: 1px dashed var(--input); border-radius: var(--radius) }
 .is-dropping .wf-drop { border-color: var(--accent); background: var(--control) }
-.wf-drop input { width: 100%; padding: 0; border: 0; background: var(--clear); line-height: var(--target) }
+.wf-drop input { width: 100%; padding: 2px 0; border: 0; background: var(--clear); line-height: var(--target) }
 .wf-drop input::file-selector-button { min-height: var(--target); margin-inline-end: var(--s3); padding: 0 var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; line-height: calc(var(--target) - 2px); cursor: pointer }
 #wf-import-text, .wf-json { width: 100%; font: var(--sm)/1.5 var(--mono) }
 #wf-import-status:empty, #wf-import-result:empty { display: none }
