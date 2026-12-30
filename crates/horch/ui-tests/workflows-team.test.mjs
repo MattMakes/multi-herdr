@@ -7,7 +7,7 @@ import { inspectorMarkup, outlineMarkup } from '../ui/views/workflows/panels.js'
 import { fixedRows } from '../ui/views/workflows/picker.js';
 import { previewMarkup } from '../ui/views/workflows/share-panels.js';
 import { change, createStore, loadStore, save, viewOf } from '../ui/views/workflows/store.js';
-import { addMember, changeCount, dropMember, newTeam, setAtLeast, setCombine, setPlanner, setRange, setWay } from '../ui/views/workflows/team.js';
+import { addMember, changeCount, dropMember, newTeam, openSize, setAtLeast, setCombine, setPlanner, setRange, setWay } from '../ui/views/workflows/team.js';
 
 const HOSTILE = '<img src=x onerror=alert(1)>';
 const PARTS = {
@@ -97,6 +97,14 @@ test('a new team after a step has 3 of its teammate and a lead, and without a st
   const after = newTeam(STEP, PARTS);
   assert.deepEqual([after.members, after.planner], [[{ teammate: 'opus', count: 3, skills: ['tdd'] }], { by: 'lead', teammate: 'opus' }]);
   assert.deepEqual([newTeam(null, PARTS).members[0].teammate, newTeam(null, PARTS).planner.by], ['researcher', 'orchestrator']);
+});
+
+const crewOfSix = (...members) => ({ way: 'split', planner: { by: 'orchestrator' }, members });
+test('an open team is only as high as its rows, and a third line makes its own row higher', () => {
+  const plain = openSize(crewOfSix({ teammate: 'opus', count: 6 }));
+  const withModel = openSize(crewOfSix({ teammate: 'opus', count: 5 }, { teammate: 'debugger', count: 1, runs_on: { model: 'sol' } }));
+  assert.deepEqual(plain, { w: 500, h: 374 });
+  assert.equal(withModel.h - plain.h, 18);
 });
 
 test('a closed team shows each kind with its number, how it works and who plans', async () => {

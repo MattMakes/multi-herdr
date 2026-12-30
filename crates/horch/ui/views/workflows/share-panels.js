@@ -31,7 +31,7 @@ export const jsonDialog = ({ text, refusal }) =>
 const codeOf = char => `[U+${char.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}]`;
 const shown = text => esc(String(text ?? '').replace(/\p{Cf}/gu, codeOf));
 
-const placeOf = ({ node }) => node ? `<strong>Node ${shown(node)}:</strong> ` : '';
+const placeOf = ({ node }) => node ? `<strong>Step ${shown(node)}:</strong> ` : '';
 const problemItem = problem => `<li>${placeOf(problem)}${shown(sentence(problem.text))}</li>`;
 const problemItems = problems => `<ul class="wf-problem-list">${problems.map(problemItem).join('')}</ul>`;
 export const refusalMarkup = problems => `<section class="wf-refusal"><h3>Repair this first</h3>${problemItems(problems)}</section>`;
@@ -65,7 +65,7 @@ export const previewMarkup = ({ graph, problems, hints }, list) =>
   `<section class="wf-preview"><h3>${shown(graph.name)}</h3><p class="wf-warning">Agents will follow this text. Read all of it, and import it only when you trust it.</p>
 <p>${shown(graph.description || 'No text for “When to use it”.')}</p>${originNote(graph, list)}${draftNote(problems)}${hintNote(hints)}<ol class="wf-preview-nodes">${columnsOf(graph).flat().map(previewNode(graph)).join('')}</ol></section>`;
 
-const sizeText = graph => `${plural(graph.nodes.length, 'node')}, ${plural(graph.edges.length, 'link')}`;
+const sizeText = graph => `${plural(graph.nodes.length, 'step')}, ${plural(graph.edges.length, 'link')}`;
 export const readyText = ({ graph, problems }) => problems.length
   ? `The text is correct: ${sizeText(graph)}. It has ${plural(problems.length, 'problem')}, so it imports as a draft.` : `The text is correct: ${sizeText(graph)}. Nothing is saved yet.`;
 export const refusedText = problems => `The text cannot be imported: ${plural(problems.length, 'problem')}.`;

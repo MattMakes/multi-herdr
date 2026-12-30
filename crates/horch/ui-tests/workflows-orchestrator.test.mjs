@@ -82,7 +82,7 @@ test('the preview of an import shows the complete prompt as plain text, and the 
   const [step, ...others] = graph.nodes;
   const preview = previewMarkup({ graph: { ...graph, nodes: [{ ...step, runs_on: { model: 'fable' } }, ...others] }, problems: [], hints: [] }, []);
   assert.match(preview, /Pick\. &lt;img src=x/);
-  assert.match(preview, /Runs on fable\./);
+  assert.match(preview, /Runs on Fable\./);
   assert.doesNotMatch(preview, /<img|undefined/);
 });
 

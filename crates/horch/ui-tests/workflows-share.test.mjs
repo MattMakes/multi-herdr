@@ -194,18 +194,18 @@ test('the text list gives each node its teammate, skills, links, gate, review an
   for (const part of ['Find the cause (01)', 'qa-engineer', 'debug, tdd', 'Leads to Repair it (02)', 'Starts after Find the cause (01)', 'Approve the design?', 'Full, at most 3 rounds', 'The phase is gone']) assert.ok(text.includes(part), part);
 });
 
-const labelsOf = markup => [...markup.matchAll(/<button[^>]*>/g)].map(([tag]) => /aria-label="([^"]*)"/.exec(tag)?.[1]).filter(Boolean);
+const labelsOf = markup => [...markup.matchAll(/<(?:button|input)[^>]*>/g)].map(([tag]) => /aria-label="([^"]*)"/.exec(tag)?.[1]).filter(Boolean);
 const idsOf = markup => [...markup.matchAll(/ id="([^"]*)"/g)].map(match => match[1]);
-const buttonCount = markup => markup.match(/<button/g).length;
+const controlCount = markup => markup.match(/<(?:button|input)/g).length;
 
 test('each control of the text list has its own id and a name with its node, also for 2 nodes with 1 skill', async () => {
   const twin = id => ({ id, skill: 'tdd', teammate: 'opus', x: 0, y: 0 });
   const { store } = await storeWith({ graph: { ...COPY, nodes: [twin('n1'), twin('n2')], edges: [{ from: 'n1', to: 'n2' }] } });
   const markup = outlineMarkup(viewOf(store));
   const [labels, ids] = [labelsOf(markup), idsOf(markup)];
-  assert.equal(labels.length, buttonCount(markup));
+  assert.equal(labels.length, controlCount(markup));
   assert.equal(new Set(labels).size, labels.length);
-  assert.equal(ids.length, buttonCount(markup));
+  assert.equal(ids.length, controlCount(markup));
   assert.equal(new Set(ids).size, ids.length);
 });
 
@@ -324,7 +324,7 @@ test('a text with nothing to turn is not written again', () => {
 test('a refused import shows each place and its repair as text', () => {
   const markup = refusalMarkup([{ node: 'n2', text: HOSTILE }, { node: null, text: 'the file closes a cycle' }]);
   assert.doesNotMatch(markup, /<img/);
-  assert.match(textOf(markup), /Node n2/);
+  assert.match(textOf(markup), /Step n2/);
   assert.match(textOf(markup), /The file closes a cycle\./);
 });
 
@@ -487,7 +487,7 @@ test('an empty search for a skill shows 10 skills and says how to find the other
 });
 
 test('the key l says where it goes', () => {
-  assert.match(textOf(KEYS_MARKUP), /Go to “Add a node after”/);
+  assert.match(textOf(KEYS_MARKUP), /Go to “Add a step after”/);
 });
 
 test('a search that is no longer wanted changes nothing', async () => {

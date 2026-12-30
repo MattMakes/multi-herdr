@@ -18,6 +18,7 @@
 .cv-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px }
 .cv-node.is-alert { border-color: var(--exhausted) }
 .cv-node.is-selected { border-color: var(--accent) }
+.cv-node.is-marked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--raised)) }
 .cv-node.is-refused { opacity: .4 }
 .cv-node.is-target { border-color: var(--ink) }
 .cv-head { display: flex; align-items: center; gap: var(--s1); height: 44px; padding: 0 var(--s2) 0 var(--s3); border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--bar-color) 40%, var(--panel)) }

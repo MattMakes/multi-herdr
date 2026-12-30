@@ -62,6 +62,7 @@ const ASSETS: &[(&str, &[u8], &str)] = &[
     asset!("views/workflows/history.js", JS),
     asset!("views/workflows/kinds.js", JS),
     asset!("views/workflows/links.js", JS),
+    asset!("views/workflows/make-team.js", JS),
     asset!("views/workflows/panel-parts.js", JS),
     asset!("views/workflows/panels.js", JS),
     asset!("views/workflows/parts.js", JS),

@@ -59,7 +59,7 @@ function createCanvas(document) {
   stage.setAttribute('aria-label', 'Workflow graph of this run. The phases are also a text list below.');
   stage.addEventListener('click', onClick);
   stage.addEventListener('keydown', onKey);
-  return { stage, canvas: new GraphCanvas(stage) };
+  return { stage, canvas: new GraphCanvas(stage, { noun: 'phase' }) };
 }
 
 const renewed = (document, run) => Object.assign(kept, createCanvas(document), { run });

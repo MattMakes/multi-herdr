@@ -7,8 +7,9 @@ import { canvasModel, cardsOf, numbered, offersAll, teammateChoices, teammateNow
 import { LIMITS, addPicked, addWork, connect, disconnect, link, linkRefusal, nodeOf, removeNode, resized, setSkills, updateNode } from './graph.js';
 import { canRedo, canUndo, redo, undo } from './history.js';
 import { skillsOf, withSkills } from './kinds.js';
+import { makeTeam, teamRefusal, toggled } from './make-team.js';
 import {
-  KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, inspectorMarkup, listMarkup, outlineMarkup, startMarkup, stateMarkup, titleMarkup, toolbarMarkup
+  KEYS_MARKUP, LEAVE_MARKUP, bannerMarkup, chooserMarkup, deleteMarkup, hasMarks, inspectorMarkup, listMarkup, marksMarkup, outlineMarkup, startMarkup, stateMarkup, titleMarkup, toolbarMarkup
 } from './panels.js';
 import { linkedTeammates, otherTeammates } from './parts.js';
 import { SkillPicker, pickerLabel } from './picker.js';
@@ -23,24 +24,29 @@ const RANK_WAIT_MS = 150;
 const PHONE = '(max-width: 540px)';
 const SHELL = `<aside class="rb-picker" aria-label="Workflows"><div data-region="chooser"></div><div class="stack wf-list-body" id="wf-list-body"><div class="stack" data-region="start"></div><label for="wf-filter">Search workflows<input id="wf-filter" type="search" data-field="search" autocomplete="off"></label><div class="stack" data-region="list" role="group" aria-label="Workflows. The arrow keys go from one to the next."></div></div></aside>
 <section class="rb-main wf-main" aria-label="Editor"><div class="rb-bar wf-bar"><div class="wf-title" data-region="title"></div><div class="wf-state" role="status" data-region="state"></div><div class="lineup" role="group" aria-label="Actions of the workflow" data-region="toolbar"></div></div><div data-region="banner"></div>
-<div class="wf-stage" role="application" aria-label="Workflow canvas. The nodes and links are also a text list below."></div></section>
+<div class="wf-stage" role="application" aria-label="Workflow canvas. The nodes and links are also a text list below."></div><div class="wf-marks-place" role="group" aria-label="Selected steps" data-region="marks"></div></section>
 <aside class="card wf-inspector" aria-label="Details" data-region="inspector"></aside>
-<div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary id="wf-outline-toggle">Nodes and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary id="wf-keys-toggle">Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
+<div class="wf-texts"><details class="rb-ideas" id="wf-outline"><summary id="wf-outline-toggle">Steps and links as text</summary><div data-region="outline"></div></details><details class="rb-ideas"><summary id="wf-keys-toggle">Keys of the canvas</summary>${KEYS_MARKUP}</details></div>`;
 
-const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, title: titleMarkup, state: stateMarkup, toolbar: toolbarMarkup, banner: bannerMarkup, outline: outlineMarkup, inspector: inspectorMarkup };
+const REGIONS = { chooser: chooserMarkup, start: startMarkup, list: listMarkup, title: titleMarkup, state: stateMarkup, toolbar: toolbarMarkup, banner: bannerMarkup, marks: view => marksMarkup(view), outline: outlineMarkup, inspector: inspectorMarkup };
 
 const isLost = (graph, selection) => selection?.edge
   ? !graph.edges.some(edge => edge.from === selection.edge.from && edge.to === selection.edge.to)
   : Boolean(selection) && !nodeOf(graph, selection.node);
 const hasRole = (graph, { node, role }) => Boolean(role && workerOf(nodeOf(graph, node), role)?.teammate !== undefined);
 const kept = (graph, selection) => selection?.role && !hasRole(graph, selection) ? { node: selection.node } : selection;
-const stillThere = (graph, selection) => isLost(graph, selection) ? null : kept(graph, selection);
+const withKnownMarks = (graph, { many, ...selection }) => {
+  const known = many.filter(id => nodeOf(graph, id));
+  return known.length ? { ...selection, many: known } : selection;
+};
+const keptMarks = (graph, selection) => selection?.many ? withKnownMarks(graph, selection) : selection;
+const stillThere = (graph, selection) => isLost(graph, selection) ? null : keptMarks(graph, kept(graph, selection));
 const isTyping = target => Boolean(target.closest('input, textarea, select, button, summary'));
 
 const HOOKS = {
   onSelect: (editor, selection) => editor.keepSelection(selection),
   onMove: (editor, id, place, group) => editor.change(updateNode(editor.graph(), id, editor.homeOf({ id }, place)), group),
-  onTap: (editor, id) => editor.store.selection?.role && editor.select({ node: id }),
+  onTap: (editor, id, event) => event.shiftKey ? editor.markWithPointer(id) : editor.store.selection?.role && editor.select({ node: id }),
   onConnect: (editor, pair, old) => editor.apply(link(editor.graph(), old, pair), old ? { edge: pair } : editor.store.selection, linked(editor, pair)),
   onDropOutside: (editor, point, fixed) => editor.openPicker(point, { ...fixed, isWire: true }),
   onBlank: (editor, point) => editor.openPicker(point, null),
@@ -55,7 +61,7 @@ const unlinked = (editor, pair) => `Removed the link from ${pairIn(editor, pair)
 const boundTo = editor => ([name, run]) => [name, run.bind(null, editor)];
 const hooksOf = editor => Object.fromEntries(Object.entries(HOOKS).map(boundTo(editor)));
 
-const FULL = `A workflow has at most ${LIMITS.nodes} nodes.`;
+const FULL = `A workflow has at most ${LIMITS.nodes} steps.`;
 const hasCommandKey = event => event.metaKey || event.ctrlKey;
 const commandFor = event => hasCommandKey(event) ? COMMAND_KEYS[event.key.toLowerCase()] : null;
 const leavesButton = ({ key, target }) => key === 'Escape' && Boolean(target.closest('.cv-node button'));
@@ -175,6 +181,48 @@ export class Editor {
     return homeOf(cardsOf(model.viewOf(this.store)), card, place);
   }
 
+  mark(id, marks) {
+    const many = toggled(marks, id);
+    this.store.selection = { node: id, ...many.length ? { many } : {} };
+    this.paint();
+    this.canvas.say(many.length === 1 ? 'Selected 1 step for a team. Select 1 more: go to it and press m, or Shift and click it.' : '');
+  }
+
+  markWithPointer(id) {
+    const { node, many = node && node !== id ? [node] : [] } = this.store.selection ?? {};
+    this.mark(id, many);
+    this.canvas.nodeElement(id).focus({ preventScroll: true });
+  }
+
+  markSelected() {
+    const node = this.selectedNode();
+    return node && model.canEdit(this.store) && this.mark(node.id, this.store.selection.many);
+  }
+
+  clearMarks() {
+    const { node } = this.store.selection;
+    this.store.selection = { node };
+    this.paint();
+    this.canvas.nodeElement(node).focus({ preventScroll: true });
+  }
+
+  makeTeam() {
+    const { selection } = this.store;
+    return selection?.node && model.canEdit(this.store) && this.makeTeamOf(hasMarks(this.store) ? selection.many : [selection.node]);
+  }
+
+  makeTeamOf(ids) {
+    const refusal = teamRefusal(this.graph(), ids);
+    return refusal ? this.canvas.say(refusal) : this.showTeam(makeTeam(this.graph(), ids));
+  }
+
+  showTeam({ graph, id, notice }) {
+    this.store.selection = { node: id };
+    this.changeAndSay(graph, notice);
+    this.canvas.goTo(id);
+    this.focusField('wf-goal');
+  }
+
   toggleTeam(id) {
     const { openTeams } = this.store;
     const isOpen = !openTeams.has(id);
@@ -236,7 +284,7 @@ export class Editor {
   }
 
   frame(view) {
-    this.isPanelOpen = view.isAboutOpen || Boolean(view.selection);
+    this.isPanelOpen = !hasMarks(view) && (view.isAboutOpen || Boolean(view.selection));
     this.host.classList.toggle('is-panel-open', this.isPanelOpen);
     this.host.classList.toggle('is-list-open', view.isListOpen);
   }
@@ -465,9 +513,15 @@ export class Editor {
   deleteSelection() {
     const { selection } = this.store;
     if (!selection || !model.canEdit(this.store)) return;
+    if (hasMarks(this.store)) return this.deleteMarked(selection.many);
     const { node, edge } = selection;
     const notice = node ? `Deleted ${nameIn(this, node)}. Undo brings it back.` : unlinked(this, edge);
     this.changeAndSay(node ? removeNode(this.graph(), node) : disconnect(this.graph(), edge.from, edge.to), notice);
+    this.canvas.focus();
+  }
+
+  deleteMarked(ids) {
+    this.changeAndSay(ids.reduce(removeNode, this.graph()), `Deleted ${ids.length} steps. Undo brings them back.`);
     this.canvas.focus();
   }
 
@@ -523,6 +577,7 @@ export class Editor {
   }
 
   deselect() {
+    if (this.store.selection?.many) return this.clearMarks();
     return this.store.selection?.role ? this.leaveRole(this.store.selection.node) : this.selectNothing();
   }
 
@@ -661,7 +716,7 @@ const COMMAND_KEYS = {
 const middleOf = canvas => ({ x: canvas.middle().x - NODE_W / 2, y: canvas.middle().y / 2 });
 const STAGE_KEYS = {
   ' ': editor => editor.openPickerForSelection(editor.canvas.pointer ?? middleOf(editor.canvas)),
-  Enter: editor => editor.focusPanel(), o: editor => editor.toggleSelectedTeam(), l: editor => editor.focusField('wf-link-out'),
+  Enter: editor => editor.focusPanel(), o: editor => editor.toggleSelectedTeam(), m: editor => editor.markSelected(), t: editor => editor.makeTeam(), l: editor => editor.focusField('wf-link-out'),
   Delete: editor => editor.deleteSelection(), Backspace: editor => editor.deleteSelection(), Escape: editor => editor.escape()
 };
 
@@ -689,6 +744,8 @@ const CLICKS = {
   remove: (editor, { id }) => editor.remove({ node: id }),
   grow: (editor, at) => editor.growNode(at),
   'drop-skill': (editor, at) => editor.dropSkill(at),
+  'make-team': editor => editor.makeTeam(),
+  'clear-marks': editor => editor.clearMarks(),
   'open-team': (editor, { id }) => editor.toggleTeam(id),
   role: (editor, { id, role }) => editor.showRole(id, role),
   'edit-role': (editor, { id, role }) => editor.editRole(id, role),
@@ -746,6 +803,7 @@ const FIELDS = {
   name: (editor, value) => typeInto(editor, { name: value }, 'name'),
   description: (editor, value) => typeInto(editor, { description: value }, 'description'),
   instructions: (editor, value, { of, role }) => typeInWorker(editor, { of, role }, { instructions: value }),
+  mark: (editor, value, { of }) => editor.mark(of, editor.store.selection?.many),
   goal: (editor, value, { of }) => typeInTeam(editor, of, { goal: value }),
   'plan-text': (editor, value, { of }) => typeInTeam(editor, of, { planner: { by: 'orchestrator', prompt: value } }),
   way: (editor, value, { of }) => editor.editTeamAndSay(of, team => setWay(team, value)),

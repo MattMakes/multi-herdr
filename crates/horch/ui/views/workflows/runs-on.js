@@ -21,7 +21,9 @@ export function effective(choices, runs) {
   const own = runs ?? {};
   return { harness: own.harness ?? base.harness, model: own.model ?? defaultModel(base, own), effort: own.effort ?? base.effort };
 }
-export const modelText = ({ harness, model }) => [title(harness), model].filter(Boolean).join(' · ');
+const nextWord = (_, letter) => ` ${letter.toUpperCase()}`;
+export const modelName = (id = '') => id.includes('/') ? id : title(id.replace(/^gpt-/, 'GPT-').replace(/-([a-z])/g, nextWord));
+export const modelText = ({ harness, model }) => [title(harness), modelName(model)].filter(Boolean).join(' · ');
 export const chosenText = (choices, runs) => {
   const now = effective(choices, runs);
   return [modelText(now), now.effort].filter(Boolean).join(' · ');
@@ -45,7 +47,7 @@ function effortFor(choices, runs, wanted) {
   const efforts = modelOf(choices, wanted)?.efforts ?? [];
   if (!effort || efforts.includes(effort)) return { effort: runs?.effort, notice: '' };
   const next = newEffort(efforts);
-  return { effort: next, notice: `${title(wanted.harness)} has no effort “${effort}” for ${wanted.model}.${next ? ` The effort is now ${next}.` : ''}` };
+  return { effort: next, notice: `${title(wanted.harness)} has no effort “${effort}” for ${modelName(wanted.model)}.${next ? ` The effort is now ${next}.` : ''}` };
 }
 
 const DEFAULT_MODEL = { harness: undefined, model: undefined, approved: undefined };

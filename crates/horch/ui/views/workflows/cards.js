@@ -26,7 +26,7 @@ export const factLine = ({ heading, text }) => `${heading}: ${text}`;
 
 export const namesOf = (graph, ids) => ids.map(id => numbered(nodeOf(graph, id))).join(', ');
 export const afterText = (graph, { id }) => sourcesOf(graph, id).length ? `starts after ${namesOf(graph, sourcesOf(graph, id))}` : 'starts at once';
-export const nextText = (graph, { id }) => targetsOf(graph, id).length ? `leads to ${namesOf(graph, targetsOf(graph, id))}` : 'leads to no node';
+export const nextText = (graph, { id }) => targetsOf(graph, id).length ? `leads to ${namesOf(graph, targetsOf(graph, id))}` : 'leads to no step';
 export const skillText = node => skillsOf(node).join(', ') || 'no skill';
 
 const option = selected => name => `<option value="${esc(name)}"${name === selected ? ' selected' : ''}>${esc(name)}</option>`;
@@ -60,8 +60,9 @@ const WORK_LINES = {
 };
 export const workLines = (view, node) => WORK_LINES[kindOf(node)](view, node);
 
+export const isMarked = (view, { id }) => Boolean(view.selection?.many?.includes(id));
 const labelOf = (view, node) => [
-  numbered(node), ...workLines(view, node).map(shortened), afterText(view.graph, node), nextText(view.graph, node),
+  numbered(node), ...isMarked(view, node) ? ['selected for a team'] : [],...workLines(view, node).map(shortened), afterText(view.graph, node), nextText(view.graph, node),
   ...factsOf(node).map(factLine), ...textsFor(view.problems, node).map(text => `Problem: ${text}`)
 ].join('; ');
 
@@ -108,7 +109,7 @@ const firstLink = (view, from, to) => skillsOf(from).flatMap(a => skillsOf(to).m
 export const linkText = (view, edge) => firstLink(view, nodeOf(view.graph, edge.from), nodeOf(view.graph, edge.to));
 const wireOf = view => edge => ({ ...edge, color: colorOf(view, nodeOf(view.graph, edge.from)), tip: linkText(view, edge) });
 
-const EMPTY_HINTS = { true: 'Add a step to start: choose “Add” above.', false: 'This workflow has no node.' };
+const EMPTY_HINTS = { true: 'Add a step to start: choose “Add” above.', false: 'This workflow has no step.' };
 export const cardsOf = view => view.graph.nodes.map(node => cardOf(view, node));
 export const canvasModel = view => ({
   nodes: spread(cardsOf(view)), wires: view.graph.edges.map(wireOf(view)), isEditable: view.isEditable,

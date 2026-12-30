@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { canvasModel } from '../ui/views/workflows/cards.js';
 import { addNode, emptyGraph, updateNode } from '../ui/views/workflows/graph.js';
 import { inspectorMarkup, outlineMarkup } from '../ui/views/workflows/panels.js';
-import { approve, chooseEffort, chooseModel, chooseTeammate, chosenText, goToDefault } from '../ui/views/workflows/runs-on.js';
+import { approve, chooseEffort, chooseModel, chooseTeammate, chosenText, goToDefault, modelName } from '../ui/views/workflows/runs-on.js';
 import { change, createStore, learnChoices, loadStore, problemsOf, save, viewOf } from '../ui/views/workflows/store.js';
 
 const RESERVED = 'fable is of the reserved tier fable, so it needs the approval of the operator';
@@ -13,7 +13,7 @@ const OPUS = {
   teammate: 'opus', default: { harness: 'claude', model: 'opus', effort: 'max' }, fallback: 'codex-sol',
   harnesses: [
     { harness: 'claude', problem: null, unlisted: null, falls_away: [], models: [model('opus', ['high', 'max']), model('fable', ['high', 'max'], RESERVED)] },
-    { harness: 'codex', problem: null, unlisted: null, falls_away: ['hooks: all'], models: [model('gpt-6', ['low', 'medium']), model('org/pay', ['low'], MONEY)] },
+    { harness: 'codex', problem: null, unlisted: null, falls_away: ['hooks: all', 'MCP servers: godot'], models: [model('gpt-6', ['low', 'medium']), model('org/pay', ['low'], MONEY)] },
     { harness: 'pi', problem: 'pi is not on this computer; install it', unlisted: null, falls_away: [], models: [] },
     { harness: 'opencode', problem: null, unlisted: 'opencode gave no answer', falls_away: [], models: [] }
   ]
@@ -54,7 +54,7 @@ async function panelWith(fields) {
 test('a chosen model names its harness, and a harness with an effort that is not there gets another one and says so', () => {
   const { worker, notice } = chooseModel(OPUS, STEP, 'run', 'codex/gpt-6');
   assert.deepEqual(worker.runs_on, { harness: 'codex', model: 'gpt-6', effort: 'medium' });
-  assert.match(notice, /Codex has no effort “max” for gpt-6\. The effort is now medium\./);
+  assert.match(notice, /Codex has no effort “max” for GPT-6\. The effort is now medium\./);
 });
 
 test('a model id with a slash stays complete', () => {
@@ -93,9 +93,13 @@ test('an approval can be given to a model that the file already names', () => {
 });
 
 test('the text of a choice fills in the default of the teammate', () => {
-  assert.equal(chosenText(OPUS, { effort: 'high' }), 'Claude · opus · high');
-  assert.equal(chosenText(OPUS, { harness: 'codex', model: 'gpt-6' }), 'Codex · gpt-6 · max');
-  assert.equal(chosenText(undefined, { model: 'gpt-6' }), 'gpt-6');
+  assert.equal(chosenText(OPUS, { effort: 'high' }), 'Claude · Opus · high');
+  assert.equal(chosenText(OPUS, { harness: 'codex', model: 'gpt-6' }), 'Codex · GPT-6 · max');
+  assert.equal(chosenText(undefined, { model: 'gpt-6' }), 'GPT-6');
+});
+
+test('a model has the name that people use, and an id with a slash stays as it is', () => {
+  assert.deepEqual(['sol', 'gemini-pro', 'gpt-6-sol', 'org/pay', undefined].map(modelName), ['Sol', 'Gemini Pro', 'GPT-6 Sol', 'org/pay', '']);
 });
 
 test('the file on disk holds the choice, and a step with no choice holds no new key', async () => {
@@ -127,24 +131,23 @@ test('only a card with a choice has a line for it, and it is higher', async () =
   const cardFor = async fields => canvasModel(viewOf((await storeWith(fields)).store)).nodes[0];
   const [plain, chosen] = [await cardFor({}), await cardFor({ runs_on: { harness: 'codex', model: 'gpt-6' } })];
   assert.doesNotMatch(plain.foot, /cv-runs/);
-  assert.match(chosen.foot, /Codex · gpt-6/);
-  assert.match(chosen.label, /runs on Codex · gpt-6/);
+  assert.match(chosen.foot, /Codex · GPT-6/);
+  assert.match(chosen.label, /runs on Codex · GPT-6/);
   assert.equal(chosen.h - plain.h, 28);
 });
 
 test('the list has 1 group for each harness, marks a reserved model and disables a harness with a problem', async () => {
   const panel = await panelWith({});
-  assert.match(panel, /<option value="claude\/fable">Claude · fable \(reserved\)<\/option>/);
-  assert.match(panel, /<option value="codex\/org\/pay">Codex · org\/pay \(reserved, can cost money\)<\/option>/);
+  assert.match(panel, /<option value="claude\/fable">Claude · Fable · reserved, choosing it is your approval<\/option>/);
+  assert.match(panel, /<option value="codex\/org\/pay">Codex · org\/pay · reserved, can cost money, choosing it is your approval<\/option>/);
   assert.match(panel, /<option disabled>Pi: pi is not on this computer; install it<\/option>/);
-  assert.match(panel, /Default \(Claude · opus\)/);
-  assert.match(panel, /Opencode gave no answer\. This list can lack some\./);
+  assert.match(panel, /Default \(Claude · Opus\)/);
+  assert.match(panel, /<optgroup label="Opencode"><option disabled>Some models can be missing: opencode gave no answer<\/option><\/optgroup>/);
 });
 
-test('the words of the approval stand in the panel before a choice', async () => {
-  const panel = await panelWith({});
-  assert.match(panel, /needs your approval\. When you choose it, you approve it for this step\./);
-  assert.match(panel, /Codex · org\/pay: This can cost money outside your subscription\./);
+test('a remark on a model that is not chosen stands only in the list', async () => {
+  const outside = (await panelWith({})).replace(/<select[\s\S]*?<\/select>/g, '');
+  assert.doesNotMatch(outside, /reserved|cost money|missing|without its/);
 });
 
 test('a reserved model without an approval says so and has a button, and an approved one says that it is approved', async () => {
@@ -152,18 +155,20 @@ test('a reserved model without an approval says so and has a button, and an appr
   assert.match(open, /is not approved/);
   assert.match(open, /data-wf="approve"/);
   assert.doesNotMatch(approved, /data-wf="approve"/);
-  assert.match(approved, /fable is a reserved model\. This choice is your approval/);
+  assert.match(approved, /Fable is a reserved model\. This choice is your approval/);
+  assert.match(approved, /selected>Claude · Fable · reserved<\/option>/);
 });
 
 test('a choice shows what falls away, and 2 choices on 1 harness give a warning', async () => {
   const panel = await panelWith({ runs_on: { harness: 'codex', model: 'gpt-6', effort: 'low' } });
-  assert.match(panel, /Falls away: hooks: all/);
+  assert.match(panel, /Codex runs this teammate without its hooks\./);
+  assert.match(panel, /Codex runs this teammate without its MCP servers: godot\./);
   assert.match(panel, /Both choices use Codex\. When Codex is not available, this step cannot start\./);
-  assert.doesNotMatch(await panelWith({}), /Both choices use|Falls away/);
+  assert.doesNotMatch(await panelWith({}), /Both choices use|without its/);
 });
 
 test('a model that is not in the list stays selected and says that it is not here', async () => {
-  assert.match(await panelWith({ runs_on: { harness: 'codex', model: 'old-1' } }), /<option value="codex\/old-1" selected>Codex · old-1 \(not here\)<\/option>/);
+  assert.match(await panelWith({ runs_on: { harness: 'codex', model: 'old-1' } }), /<option value="codex\/old-1" selected>Codex · Old-1 \(not here\)<\/option>/);
 });
 
 test('choices that do not load show the reason and a button to ask again', async () => {
@@ -174,5 +179,5 @@ test('choices that do not load show the reason and a button to ask again', async
 
 test('the text list says the choice', async () => {
   const { store } = await storeWith({ runs_on: { harness: 'codex', model: 'gpt-6' } });
-  assert.match(outlineMarkup(viewOf(store)), /Runs on Codex · gpt-6/);
+  assert.match(outlineMarkup(viewOf(store)), /Runs on Codex · GPT-6/);
 });

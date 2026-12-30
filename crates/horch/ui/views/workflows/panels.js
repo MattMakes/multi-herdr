@@ -1,10 +1,11 @@
 import { emptyState, esc, title } from '../../format.js';
 import { columnsOf, targetsOf } from '../../canvas/layout.js';
 import { iconMarkup } from '../../canvas/markup.js';
-import { afterText, factLine, factsOf, linkText, nextText, numbered, plannedTeams, plural, sentence, workLines } from './cards.js';
+import { afterText, factLine, factsOf, isMarked, linkText, nextText, numbered, plannedTeams, plural, sentence, workLines } from './cards.js';
 import { LIMITS, nodeOf } from './graph.js';
 import { canRedo, canUndo } from './history.js';
-import { kindOf, skillsOf, titleOf } from './kinds.js';
+import { isStep, kindOf, skillsOf, titleOf } from './kinds.js';
+import { teamRefusal } from './make-team.js';
 import {
   choiceSection, factOf, instructionsField, linkName, linkSections, nodeDelete, nodeOption, noteLine, panelHead, placeOf, problemTexts, problemsAndHints, requiredText,
   selectButton, skillSection, teammateField, unlinkButton
@@ -21,14 +22,15 @@ const STATES = {
   saving: ['cooling', 'Saving…'], conflict: ['exhausted', 'Conflict'], error: ['exhausted', 'Not saved'], dirty: ['tight', 'Unsaved changes'], saved: ['ok', 'Saved'], fresh: ['unknown', 'New']
 };
 const KEYS = [
-  ['Space', 'Add a skill, the orchestrator or a team'], ['← ↑ → ↓', 'Go to the nearest node'], ['Shift + arrows', 'Move the node'],
-  ['Enter', 'Go to the details of the node'], ['o', 'Open or close the team'], ['l', 'Go to “Add a node after” in the details of the node'], ['Delete', 'Delete the node or the link'],
+  ['Space', 'Add a skill, the orchestrator or a team'], ['← ↑ → ↓', 'Go to the nearest step'], ['Shift + arrows', 'Move the step'],
+  ['Enter', 'Go to the details of the step'], ['o', 'Open or close the team'],
+  ['m', 'Select the step for a team, or clear it. With the pointer: Shift + click'], ['t', 'Make a team from the selected steps'], ['l', 'Go to “Add a step after” in the details of the step'], ['Delete', 'Delete the step or the link'],
   ['⌘/Ctrl + z', 'Undo. With Shift: redo'], ['⌘/Ctrl + s', 'Save'], ['f', 'Show the whole graph'], ['+ −', 'Zoom'],
   ['○', 'A ring on a wire marks a link of the skill graph. Point at the wire to read the reason.']
 ];
 const SIGNS = [
-  ['gate', 'The node waits for your approval.'], ['review', 'A reviewer checks the work of the node.'], ['condition', 'The node runs only for some answers.'],
-  ['note', 'The node has instructions.'], ['hint', 'The node has a hint.'], ['problem', 'The node has a problem.']
+  ['gate', 'The step waits for your approval.'], ['review', 'A reviewer checks the work of the step.'], ['condition', 'The step runs only for some answers.'],
+  ['note', 'The step has instructions.'], ['hint', 'The step has a hint.'], ['problem', 'The step has a problem.']
 ];
 const off = isOff => isOff ? ' disabled' : '';
 
@@ -39,7 +41,7 @@ const SOURCES = { yours: 'Yours', 'built-in': 'Built-in' };
 const isSearched = view => view.search.trim() !== '';
 const sourceText = (view, { source }) => isSearched(view) ? ` · ${SOURCES[source]}` : '';
 const listItem = (view, tabStop) => workflow =>
-  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === view.id}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'node')}${sourceText(view, workflow)} ${problemCount(workflow)}${unproven(workflow)}</span>${useLine(workflow)}</button></li>`;
+  `<li><button class="rb-run" id="wf-open-${esc(workflow.id)}" data-wf="open" data-id="${esc(workflow.id)}" tabindex="${workflow.id === tabStop ? 0 : -1}" aria-pressed="${workflow.id === view.id}"><strong>${esc(workflow.name)}</strong><span class="rb-run-headline">${plural(workflow.nodes, 'step')}${sourceText(view, workflow)} ${problemCount(workflow)}${unproven(workflow)}</span>${useLine(workflow)}</button></li>`;
 const hasText = (workflow, text) => `${workflow.name} ${workflow.description}`.toLowerCase().includes(text.trim().toLowerCase());
 const matching = view => workflow => view.ranked.includes(workflow.id) || hasText(workflow, view.search);
 const rankOf = (view, { id }) => view.ranked.includes(id) ? view.ranked.indexOf(id) : view.ranked.length;
@@ -114,7 +116,7 @@ const workflowFields = view => `<label for="wf-name">Name<input id="wf-name" dat
 <label for="wf-description">When to use it<span id="wf-description-rule">${USE_RULE}</span><textarea id="wf-description" data-field="description" rows="4" maxlength="${LIMITS.description}" aria-required="true" aria-describedby="wf-description-rule">${esc(view.graph.description)}</textarea></label>`;
 const workflowFacts = view => factOf('Name', view.graph.name) + factOf('When to use it', view.graph.description);
 const workflowPanel = view => `${panelHead('Workflow')}${view.isEditable ? workflowFields(view) : workflowFacts(view)}
-<p class="note">${plural(view.graph.nodes.length, 'node')}, ${plural(view.graph.edges.length, 'link')}</p>${originLine(view)}${problemList(view)}${hintList(view)}${deleteWorkflow(view)}`;
+<p class="note">${plural(view.graph.nodes.length, 'step')}, ${plural(view.graph.edges.length, 'link')}</p>${originLine(view)}${problemList(view)}${hintList(view)}${deleteWorkflow(view)}`;
 
 const categoryLine = (view, id) => categoryOf(view.parts, id)
   ? `<p class="note"><i class="swatch ${skillColor(view.parts, id)}"></i>Category: ${esc(title(categoryOf(view.parts, id)))}</p>` : '';
@@ -128,11 +130,13 @@ const longFacts = node => LONG_FACTS.filter(([, key]) => node[key]).map(([headin
 const ADDED_RULE = 'The agent gets this text after the rule of the original.';
 const instructionsFact = (view, node) => view.isBuiltIn ? '' : factOf('Instructions', node.instructions);
 const instructions = (view, node) => view.isEditable ? instructionsField(placeOf(node), node, { rule: node.phase && ADDED_RULE }) : instructionsFact(view, node);
+const growTeam = (view, node) => view.isEditable && !teamRefusal(view.graph, [node.id])
+  ? '<button data-wf="make-team" id="wf-grow-team">Make this a team</button>' : '';
 const workParts = (view, node) => [teammateField, choiceSection, skillSection].map(part => part(view, placeOf(node), node)).join('');
 const stepPanel = (view, node) => `${panelHead(esc(titleOf(node)))}${categoryLine(view, skillsOf(node)[0])}
 ${problemsAndHints(view, node)}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}
 ${workParts(view, node)}${instructions(view, node)}
-${linkSections(view, node)}${longFacts(node)}${nodeDelete(view, node)}`;
+${linkSections(view, node)}${longFacts(node)}${growTeam(view, node)}${nodeDelete(view, node)}`;
 
 const ORCHESTRATOR_NOTE = 'The orchestrator does this step itself. No worker starts. The next steps wait until it is done.';
 const promptField = ({ id, orchestrator: { prompt } }) =>
@@ -156,16 +160,27 @@ const endPicker = (view, edge, end, label) =>
 const endField = (view, edge, end, label) => view.isEditable ? endPicker(view, edge, end, label) : factOf(label, numbered(nodeOf(view.graph, edge[end])));
 const reasonOf = text => text ? `<section><h3>In the skill graph</h3><p class="note">${esc(text)}</p></section>` : '';
 const linkDelete = (view, { from, to }) => view.isEditable ? `<button data-wf="delete" id="wf-delete" aria-label="Delete link ${esc(linkName(view, [from, to]))}">Delete link</button>` : '';
-const linkPanel = (view, edge) => `${panelHead('Link')}<p class="note">The second node starts after the first one is done, and reads its report.</p>
+const linkPanel = (view, edge) => `${panelHead('Link')}<p class="note">The second step starts after the first one is done, and reads its report.</p>
 ${reasonOf(linkText(view, edge))}${endField(view, edge, 'from', 'First')}${endField(view, edge, 'to', 'Second')}${linkDelete(view, edge)}`;
 
 const nodeOrWorkflow = (view, node) => node ? nodePanel(view, node) : workflowPanel(view);
 export const inspectorMarkup = view =>
   view.selection?.edge ? linkPanel(view, view.selection.edge) : nodeOrWorkflow(view, nodeOf(view.graph, view.selection?.node));
 
+const marksOf = view => view.selection?.many ?? [];
+export const hasMarks = view => marksOf(view).length > 1;
+const makeButton = (id, refusal) => `<button data-wf="make-team" id="${id}"${refusal ? ' disabled' : ' class="primary"'}>Make a team</button>`;
+export function marksMarkup(view, id = 'wf') {
+  if (!hasMarks(view)) return '';
+  const refusal = teamRefusal(view.graph, marksOf(view));
+  return `<div class="wf-marks${refusal ? ' is-bad' : ''}"><p role="status"><strong>${marksOf(view).length} steps selected.</strong> ${esc(refusal)}</p>${makeButton(`${id}-make-team`, refusal)}<button data-wf="clear-marks" id="${id}-clear-marks">Clear</button></div>`;
+}
+
 const textButton = (action, id, data, label, text) => `<button class="text-button" data-wf="${action}" id="${esc(id)}" ${data} aria-label="${esc(label)}">${esc(text)}</button>`;
 const ofNode = ({ id }) => `data-id="${esc(id)}"`;
-const nodeTools = node => textButton('add-after', `wf-text-add-${node.id}`, ofNode(node), `Add after ${numbered(node)}`, 'Add after')
+const markBox = (view, node) => isStep(node)
+  ? `<label class="wf-check" for="wf-mark-${esc(node.id)}"><input type="checkbox" id="wf-mark-${esc(node.id)}" data-field="mark" data-of="${esc(node.id)}" aria-label="Select ${esc(numbered(node))} for a team"${isMarked(view, node) ? ' checked' : ''}>Select for a team</label>` : '';
+const nodeTools = (view, node) => markBox(view, node) + textButton('add-after', `wf-text-add-${node.id}`, ofNode(node), `Add after ${numbered(node)}`, 'Add after')
   + textButton('remove', `wf-text-delete-${node.id}`, ofNode(node), `Delete ${numbered(node)}`, 'Delete');
 const line = text => `<p>${esc(sentence(text))}</p>`;
 const addedLine = (view, node) => node.instructions && !view.isBuiltIn ? line(`Instructions: ${node.instructions}`) : '';
@@ -175,7 +190,7 @@ const roleList = (view, node) => node.team ? `<ul class="flow-list">${rolesOf(vi
 const linesOf = (view, node) => node.team ? teamLines(view, node) : workLines(view, node);
 const nodeLines = (view, node) => [...linesOf(view, node), afterText(view.graph, node), nextText(view.graph, node), ...factsOf(node).map(factLine)].map(line).join('');
 const outlineRow = view => node =>
-  `<li>${textButton('edit', `wf-text-${node.id}`, ofNode(node), `Details of ${numbered(node)}`, numbered(node))}${nodeLines(view, node)}${roleList(view, node)}${addedLine(view, node)}${problemTexts(view, node)}${view.isEditable ? `<div class="wf-text-tools">${nodeTools(node)}</div>` : ''}</li>`;
+  `<li>${textButton('edit', `wf-text-${node.id}`, ofNode(node), `Details of ${numbered(node)}`, numbered(node))}${nodeLines(view, node)}${roleList(view, node)}${addedLine(view, node)}${problemTexts(view, node)}${view.isEditable ? `<div class="wf-text-tools">${nodeTools(view, node)}</div>` : ''}</li>`;
 
 const ofLink = ({ from, to }) => `data-from="${esc(from)}" data-to="${esc(to)}"`;
 const linkItem = view => edge => {
@@ -185,7 +200,7 @@ const linkItem = view => edge => {
 };
 const linkList = view => view.graph.edges.length ? `<h3>Links</h3><ul class="flow-list">${view.graph.edges.map(linkItem(view)).join('')}</ul>` : '';
 export const outlineMarkup = view => view.graph.nodes.length
-  ? `<div class="wf-outline"><ol>${columnsOf(view.graph).flat().map(outlineRow(view)).join('')}</ol>${linkList(view)}</div>` : emptyState('No node yet.');
+  ? `<div class="wf-outline">${marksMarkup(view, 'wf-text')}<ol>${columnsOf(view.graph).flat().map(outlineRow(view)).join('')}</ol>${linkList(view)}</div>` : emptyState('No step yet.');
 
 const keyRow = ([key, text]) => `<dt><kbd>${key}</kbd></dt><dd>${text}</dd>`;
 const signRow = ([kind, text]) => `<dt class="wf-sign-key cv-mark-${kind}">${iconMarkup(kind)}</dt><dd>${text}</dd>`;

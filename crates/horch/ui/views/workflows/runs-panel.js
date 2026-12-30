@@ -1,10 +1,10 @@
 import { esc, title } from '../../format.js';
 import { sentence } from './cards.js';
-import { chosenText, effective, harnessOf, isOwn, modelOf, modelText, runsIn, secondOf } from './runs-on.js';
+import { chosenText, effective, harnessOf, isOwn, modelName, modelOf, modelText, runsIn, secondOf } from './runs-on.js';
 
 const COSTS_MONEY = 'can cost money outside your subscription';
 const MONEY = 'This can cost money outside your subscription.';
-const APPROVAL = 'A model with the word “reserved” needs your approval. When you choose it, you approve it for this step.';
+const APPROVAL = 'choosing it is your approval';
 
 const costsMoney = ({ needs_approval }) => Boolean(needs_approval?.includes(COSTS_MONEY));
 const note = text => `<p class="note">${esc(text)}</p>`;
@@ -14,13 +14,18 @@ const when = (isShown, markup) => isShown ? markup : '';
 
 const option = (value, text, isSelected) => `<option value="${esc(value)}"${isSelected ? ' selected' : ''}>${esc(text)}</option>`;
 const deadOption = text => `<option disabled>${esc(text)}</option>`;
-const reservedWord = model => costsMoney(model) ? ' (reserved, can cost money)' : ' (reserved)';
-const nameIn = (harness, model) => `${modelText({ harness, model: model.model })}${model.needs_approval ? reservedWord(model) : ''}`;
-const modelOption = ({ harness }, value) => model => option(`${harness}/${model.model}`, nameIn(harness, model), value === `${harness}/${model.model}`);
-const harnessGroup = value => entry => `<optgroup label="${esc(title(entry.harness))}">${entry.models.map(modelOption(entry, value)).join('')}</optgroup>`;
+const reservedWord = (model, isSelected) => ['reserved', ...isSelected ? [] : [...costsMoney(model) ? ['can cost money'] : [], APPROVAL]].join(', ');
+const nameIn = (harness, model, isSelected) => [modelText({ harness, model: model.model }), ...model.needs_approval ? [reservedWord(model, isSelected)] : []].join(' · ');
+const modelOption = ({ harness }, value) => model => {
+  const isSelected = value === `${harness}/${model.model}`;
+  return option(`${harness}/${model.model}`, nameIn(harness, model, isSelected), isSelected);
+};
+const missingRow = ({ unlisted }) => unlisted ? deadOption(`Some models can be missing: ${unlisted}`) : '';
+const harnessGroup = value => entry => `<optgroup label="${esc(title(entry.harness))}">${entry.models.map(modelOption(entry, value)).join('')}${missingRow(entry)}</optgroup>`;
 
 const hasProblem = entry => Boolean(entry.problem);
 const canChoose = entry => !entry.problem && entry.models.length > 0;
+const hasRows = entry => canChoose(entry) || Boolean(!entry.problem && entry.unlisted);
 const problemRow = ({ harness, problem }) => deadOption(`${title(harness)}: ${problem}`);
 const problemGroup = harnesses => harnesses.some(hasProblem) ? `<optgroup label="Not possible here">${harnesses.filter(hasProblem).map(problemRow).join('')}</optgroup>` : '';
 
@@ -33,31 +38,28 @@ const slotData = ({ of, role, slot }) => `data-of="${esc(of)}" data-role="${esc(
 const field = (place, name, label, markup) =>
   `<label for="wf-${place.slot}-${name}">${label}<select id="wf-${place.slot}-${name}" data-field="${name}" ${slotData(place)} aria-label="${label} of ${esc(place.name)}${place.slot === 'alt' ? ', when the first choice is not available' : ''}">${markup}</select></label>`;
 const modelField = (place, choices, now, value) => field(place, 'model', 'Harness and model',
-  `${option('', `Default (${modelText(choices.default)})`, !value)}${unlistedOption(choices, now, value)}${choices.harnesses.filter(canChoose).map(harnessGroup(value)).join('')}${problemGroup(choices.harnesses)}`);
+  `${option('', `Default (${modelText(choices.default)})`, !value)}${unlistedOption(choices, now, value)}${choices.harnesses.filter(hasRows).map(harnessGroup(value)).join('')}${problemGroup(choices.harnesses)}`);
 
 const effortOption = chosen => effort => option(effort, title(effort), effort === chosen);
 const effortsIn = (choices, now, own) => [...new Set([...modelOf(choices, now)?.efforts ?? [], own].filter(Boolean))];
 const defaultEffort = ({ default: { effort } }) => effort ? `Default (${effort})` : 'Default';
 const effortField = (place, choices, now, own) => field(place, 'effort', 'Effort', option('', defaultEffort(choices), !own) + effortsIn(choices, now, own).map(effortOption(own)).join(''));
 
-const withHarness = ({ harness, models }) => models.map(model => ({ ...model, harness }));
-const reservedModels = choices => choices.harnesses.filter(canChoose).flatMap(withHarness).filter(model => model.needs_approval);
-const moneyNote = model => note(`${modelText(model)}: ${MONEY}`);
-const approvalWords = models => when(models.length > 0, note(APPROVAL)) + models.filter(costsMoney).map(moneyNote).join('');
-const isUnlisted = entry => entry.unlisted && !entry.problem;
-const unlistedNote = ({ harness, unlisted }) => note(`${title(harness)} did not list its models: ${sentence(unlisted)} This list can lack some.`);
-
 const approveButton = place => `<button data-wf="approve" id="wf-${place.slot}-approve" ${slotData(place)}>Approve this model</button>`;
-const approvedText = ({ model }) => warning(`${model} is a reserved model. This choice is your approval for this step.`);
-const openText = ({ model }) => error(`${model} is a reserved model and it is not approved. No run uses this workflow until you approve it or choose another model.`);
+const approvedText = ({ model }) => warning(`${modelName(model)} is a reserved model. This choice is your approval for this step.`);
+const openText = ({ model }) => error(`${modelName(model)} is a reserved model and it is not approved. No run uses this workflow until you approve it or choose another model.`);
 const approvalState = (place, now, runs) => runs.approved ? approvedText(now) : openText(now) + approveButton(place);
 function reservedState(place, choices, now, runs) {
   const model = modelOf(choices, now);
   return runs?.model && model?.needs_approval ? approvalState(place, now, runs) + when(costsMoney(model), warning(MONEY)) : '';
 }
 
-const lossText = text => warning(`Falls away: ${text}`);
-const harnessState = entry => entry ? when(entry.problem, error(`${title(entry.harness)}: ${sentence(entry.problem ?? '')}`)) + entry.falls_away.map(lossText).join('') : '';
+const lossText = ({ harness }) => text => {
+  const [what, ...parts] = text.split(': ');
+  const names = parts.join(': ');
+  return warning(`${title(harness)} runs this teammate without its ${what}${names === 'all' || !names ? '' : `: ${names}`}.`);
+};
+const harnessState = entry => entry ? when(entry.problem, error(`${title(entry.harness)}: ${sentence(entry.problem ?? '')}`)) + entry.falls_away.map(lossText(entry)).join('') : '';
 const goneState = (choices, now) => when(!isListed(choices, now) && isGone(choices, now) && !harnessOf(choices, now)?.problem,
   error(`This computer has no “${modelText(now)}”. Choose another model.`));
 const ownState = (place, choices, now, runs) => runs?.harness || runs?.model
@@ -66,8 +68,7 @@ const defaultButton = (place, isShown) => when(isShown, `<button class="text-but
 
 function choiceFields(place, choices, runs, isChanged) {
   const now = effective(choices, runs);
-  return `${modelField(place, choices, now, valueOf(now, runs))}${approvalWords(reservedModels(choices))}${choices.harnesses.filter(isUnlisted).map(unlistedNote).join('')}
-${effortField(place, choices, now, runs?.effort)}${ownState(place, choices, now, runs)}${defaultButton(place, isChanged)}`;
+  return `${modelField(place, choices, now, valueOf(now, runs))}${effortField(place, choices, now, runs?.effort)}${ownState(place, choices, now, runs)}${defaultButton(place, isChanged)}`;
 }
 
 const failedText = failure => `${error(`The models did not load: ${sentence(failure)}`)}<button data-wf="ask-again" id="wf-ask-again">Try again</button>`;

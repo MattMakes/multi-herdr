@@ -12,24 +12,25 @@ const moreButton = ([side, [before, after]]) => `<button type="button" class="cv
 const SHELL = `<div class="cv-world"></div>${Object.entries(ARROWS).map(moreButton).join('')}<p class="cv-hint" hidden></p><p class="cv-notice" role="status"></p>
 <div class="cv-zoom segmented" role="group" aria-label="Zoom"><button type="button" id="cv-zoom-out" data-zoom="out" aria-label="Zoom out">−</button><button type="button" id="cv-zoom-full" data-zoom="full" aria-label="Zoom to 100 percent">100%</button><button type="button" id="cv-zoom-in" data-zoom="in" aria-label="Zoom in">+</button><button type="button" id="cv-zoom-fit" data-zoom="fit" aria-label="Fit: show the whole graph">Fit</button></div>`;
 
-const NO_HOOKS = { onSelect() {}, onMove() {}, onTap() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
+const NO_HOOKS = { noun: 'step', onSelect() {}, onMove() {}, onTap() {}, onConnect() {}, onDropOutside() {}, onBlank() {}, onView() {}, refusal: () => null };
 const samePair = (edge, { dataset }) => Boolean(edge) && dataset.from === edge.from && dataset.to === edge.to;
 const isInput = target => Boolean(target.closest('input, textarea, select, button'));
 const isCommand = event => event.metaKey || event.ctrlKey || event.altKey || isInput(event.target);
 const hasId = id => node => node.id === id;
 
 const setTab = tab => control => control.setAttribute('tabindex', tab);
-const paintNode = (active, selected) => element => {
+const paintNode = (active, { node: selected, many = [] }) => element => {
   const tab = element.dataset.node === active ? '0' : '-1';
   element.classList.toggle('is-selected', element.dataset.node === selected);
+  element.classList.toggle('is-marked', many.includes(element.dataset.node));
   setTab(tab)(element);
   element.querySelectorAll('select, button').forEach(setTab(tab));
 };
-const paintMore = counts => button => {
+const paintMore = (counts, noun) => button => {
   const count = counts[button.dataset.more];
   button.hidden = !count;
   button.querySelector('b').textContent = count;
-  button.querySelector('span').textContent = count === 1 ? ' node' : ' nodes';
+  button.querySelector('span').textContent = ` ${noun}${count === 1 ? '' : 's'}`;
 };
 const paintWire = edge => wire => wire.classList.toggle('is-selected', samePair(edge, wire));
 
@@ -118,9 +119,14 @@ export class GraphCanvas {
     this.hooks.onSelect(selection);
   }
 
+  goOnTo(id) {
+    const many = this.selection?.many;
+    this.choose({ node: id, ...many ? { many } : {} });
+  }
+
   paintSelection() {
     const active = this.nodeOf(this.selection?.node)?.id ?? this.nodes[0]?.id;
-    this.world.querySelectorAll('[data-node]').forEach(paintNode(active, this.selection?.node));
+    this.world.querySelectorAll('[data-node]').forEach(paintNode(active, this.selection ?? {}));
     this.wireElements().forEach(paintWire(this.selection?.edge));
   }
 
@@ -140,7 +146,7 @@ export class GraphCanvas {
   }
 
   showMore() {
-    this.moreButtons.forEach(paintMore(hiddenNodes(this.nodes, this.viewport, this.size())));
+    this.moreButtons.forEach(paintMore(hiddenNodes(this.nodes, this.viewport, this.size()), this.hooks.noun));
   }
 
   onResize() {
@@ -173,7 +179,7 @@ export class GraphCanvas {
   goTo(id) {
     this.setViewport(revealing(this.viewport, this.nodeOf(id), this.size()));
     this.nodeElement(id).focus({ preventScroll: true });
-    this.choose({ node: id });
+    this.goOnTo(id);
   }
 
   focus() {
@@ -205,6 +211,7 @@ export class GraphCanvas {
   }
 
   startGesture(event) {
+    if (event.shiftKey) event.preventDefault();
     this.gesture = gestureFor(this, event.target, this.pointOf(event));
     return this.gesture && this.stage.setPointerCapture(event.pointerId);
   }
@@ -244,7 +251,7 @@ export class GraphCanvas {
 
   onFocus(event) {
     const id = event.target.dataset.node;
-    return id && id !== this.selection?.node && this.choose({ node: id });
+    return id && id !== this.selection?.node && this.goOnTo(id);
   }
 
   onClick(event) {

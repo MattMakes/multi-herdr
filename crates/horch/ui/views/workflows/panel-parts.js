@@ -20,8 +20,8 @@ const nodeHints = texts => texts ? `<section class="wf-hints"><h3>Hints</h3>${te
 export const problemsAndHints = (view, node) => `<div id="wf-problem-texts">${problemTexts(view, node)}</div>${nodeHints(entryTexts(view.hints, node, 'note'))}`;
 
 const SIDES = {
-  in: { ids: sourcesOf, title: 'Starts after', add: 'Add a node before', pair: (node, other) => [other, node] },
-  out: { ids: targetsOf, title: 'Leads to', add: 'Add a node after', pair: (node, other) => [node, other] }
+  in: { ids: sourcesOf, title: 'Starts after', add: 'Add a step before', pair: (node, other) => [other, node] },
+  out: { ids: targetsOf, title: 'Leads to', add: 'Add a step after', pair: (node, other) => [node, other] }
 };
 export const linkName = (view, [from, to]) => `from ${numbered(nodeOf(view.graph, from))} to ${numbered(nodeOf(view.graph, to))}`;
 export const unlinkButton = (view, place, [from, to]) =>
@@ -34,10 +34,10 @@ const linkPicker = (view, node, side) =>
   `<select id="wf-link-${side}" data-field="link-${side}" aria-label="${SIDES[side].add} ${esc(numbered(node))}"><option value="">${SIDES[side].add}</option>${linkable(view, node, side).map(nodeOption()).join('')}</select>`;
 function linkSection(view, node, side) {
   const ids = SIDES[side].ids(view.graph, node.id);
-  return `<section><h3>${SIDES[side].title}</h3>${ids.length ? `<ul class="flow-list">${ids.map(linkRow(view, node, side)).join('')}</ul>` : emptyState('No node.')}${view.isEditable ? linkPicker(view, node, side) : ''}</section>`;
+  return `<section><h3>${SIDES[side].title}</h3>${ids.length ? `<ul class="flow-list">${ids.map(linkRow(view, node, side)).join('')}</ul>` : emptyState('No step.')}${view.isEditable ? linkPicker(view, node, side) : ''}</section>`;
 }
 export const linkSections = (view, node) => linkSection(view, node, 'in') + linkSection(view, node, 'out');
-export const nodeDelete = (view, node) => view.isEditable ? `<button data-wf="delete" id="wf-delete" aria-label="Delete node ${esc(numbered(node))}">Delete node</button>` : '';
+export const nodeDelete = (view, node) => view.isEditable ? `<button data-wf="delete" id="wf-delete" aria-label="Delete step ${esc(numbered(node))}">Delete step</button>` : '';
 
 export const placeOf = node => ({ of: node.id, role: '', name: numbered(node) });
 export const placeData = ({ of, role }) => `data-of="${esc(of)}" data-role="${esc(role)}"`;
@@ -70,7 +70,7 @@ const about = (view, place, worker) => id => {
   return skill ? knownSkill(skill, drop) : unknownText(view, place, id) + drop;
 };
 const canGrow = (view, worker) => view.isEditable && skillsOf(worker).length < LIMITS.skills;
-const growWord = place => place.role === '' ? 'Add a skill to this node' : 'Add a skill';
+const growWord = place => place.role === '' ? 'Add a skill to this step' : 'Add a skill';
 const growButton = (view, place, worker) => canGrow(view, worker)
   ? `<button data-wf="grow" id="wf-add-to-node" ${placeData(place)} aria-label="${growWord(place)}, ${esc(place.name)}">${growWord(place)}</button>` : '';
 export function skillSection(view, place, worker) {

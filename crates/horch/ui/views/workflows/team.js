@@ -1,3 +1,5 @@
+import { isOwn } from './runs-on.js';
+
 export const MOST_MEMBERS = 12;
 const FIRST_COUNT = 3;
 const FIRST_TEAMMATE = 'researcher';
@@ -41,15 +43,24 @@ export const closedSize = team => ({ w: CLOSED_W, h: CLOSED_FRAME + KIND_ROW * M
 
 const MANY = 6;
 const WIDTHS = { 2: 500, 3: 692 };
-const OPEN_FRAME = 288;
-const CREW_ROW = 76;
+const OPEN_FRAME = 172;
+const TEXT_ROW = 24;
+const CARD_ROW = 46;
+const TALL_ROW = 64;
+const ROW_GAP = 8;
 const NOTES_ROW = 40;
-const LEAST_CREW = 48;
 export const openColumns = team => high(team) > MANY ? 3 : 2;
+const cardOrText = isCard => isCard ? CARD_ROW : TEXT_ROW;
+const isTall = ({ member, isMaybe }) => isMaybe || isOwn(member.runs_on);
+const rowHeight = (crew, columns) => (_, row) => crew.slice(row * columns, (row + 1) * columns).some(isTall) ? TALL_ROW : CARD_ROW;
+function crewHeight(crew, columns) {
+  const rows = Array.from({ length: Math.ceil(crew.length / columns) }, rowHeight(crew, columns));
+  return rows.length ? rows.reduce(sum, 0) + ROW_GAP * (rows.length - 1) : TEXT_ROW;
+}
 export function openSize(team) {
   const columns = openColumns(team);
-  const crew = Math.max(LEAST_CREW, Math.ceil(high(team) / columns) * CREW_ROW - 8);
-  return { w: WIDTHS[columns], h: OPEN_FRAME + crew + (team.way === 'together' ? NOTES_ROW : 0) };
+  const rows = cardOrText(team.planner.by === 'lead') + crewHeight(crewOf(team), columns) + cardOrText(team.combine);
+  return { w: WIDTHS[columns], h: OPEN_FRAME + rows + (team.way === 'together' ? NOTES_ROW : 0) };
 }
 
 const withoutRange = member => ({ ...member, up_to: undefined });

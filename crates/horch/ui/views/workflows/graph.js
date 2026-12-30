@@ -10,7 +10,7 @@ export const SLUG_LENGTH = 63;
 export const slugOf = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim().replaceAll(' ', '-').slice(0, SLUG_LENGTH);
 
 const idNumber = node => Number(/^n(\d+)$/.exec(node.id)?.[1] ?? 0);
-const nextId = graph => `n${Math.max(0, ...graph.nodes.map(idNumber)) + 1}`;
+export const nextId = graph => `n${Math.max(0, ...graph.nodes.map(idNumber)) + 1}`;
 const isFull = graph => graph.nodes.length >= LIMITS.nodes;
 const withNode = (graph, fields) => ({ ...graph, nodes: [...graph.nodes, { id: nextId(graph), ...fields }] });
 export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph, fields);
@@ -42,8 +42,8 @@ export function reaches(graph, from, goal) {
 }
 
 const REFUSALS = [
-  [(graph, from, to) => from === to, 'A node cannot link to itself.'],
-  [hasEdge, 'These 2 nodes are already linked.'],
+  [(graph, from, to) => from === to, 'A step cannot link to itself.'],
+  [hasEdge, 'These 2 steps are already linked.'],
   [graph => graph.edges.length >= LIMITS.edges, `A workflow has at most ${LIMITS.edges} links.`],
   [(graph, from, to) => reaches(graph, to, from), 'This link would close a cycle, and a run needs an end.']
 ];
