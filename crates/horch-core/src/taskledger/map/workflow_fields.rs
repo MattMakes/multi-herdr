@@ -1,6 +1,8 @@
 use std::path::{Component, Path};
 
-use super::{field_block, field_name, plain, version_of, MapItem, TicketFacts, TICKET_VERSION};
+use super::{
+    field_block, field_name, plain, team_fields, version_of, MapItem, TicketFacts, TICKET_VERSION,
+};
 use crate::roster::{Roster, Teammate};
 use crate::taskledger::tasks::{GateAnswer, GateSpec};
 use crate::workflows::graph::is_id as is_named_workflow;
@@ -50,8 +52,10 @@ pub(super) fn second_line_problem(line: &str) -> Option<String> {
 pub(super) fn pair_problem(text: &str) -> Option<(usize, String)> {
     let fields = fields_of(text);
     let find = |name| fields.iter().find(|f| f.name == name);
+    let has_members = team_fields::has_members(text);
     let (alone, missing) = match (find("Fan-out"), find("Team")) {
-        (Some(fan_out), None) => (fan_out, "Team"),
+        (Some(_), None) if has_members => return None,
+        (Some(fan_out), None) => (fan_out, "Team or Member"),
         (None, Some(team)) => (team, "Fan-out"),
         _ => return None,
     };

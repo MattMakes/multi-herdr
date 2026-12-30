@@ -1,9 +1,14 @@
+mod left_behind;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
+
+pub(crate) use left_behind::LeftBehind;
+pub use left_behind::WithCancelled;
 
 use super::clean_copy::{judge_copy, CopyOf, Source};
 use super::reuse::PassedCheck;
@@ -62,8 +67,16 @@ pub fn land_group(
     tools: &Tools,
     run_id: &str,
     group: &str,
+    consent: &WithCancelled,
 ) -> Result<GroupLand> {
-    close(store, tools, run_id, group, &PassedCheck::default())
+    close(
+        store,
+        tools,
+        run_id,
+        group,
+        consent,
+        &PassedCheck::default(),
+    )
 }
 
 fn close(
@@ -71,12 +84,19 @@ fn close(
     tools: &Tools,
     run_id: &str,
     group: &str,
+    consent: &WithCancelled,
     passed_check: &PassedCheck,
 ) -> Result<GroupLand> {
     let _lock = close_lock(tools, run_id, group)?;
     let run = runs::get(store.conn(), run_id)?;
     let members = group_members(store.conn(), run_id, group)?;
     let (task, worker) = closer(store.conn(), &run, group, &members)?;
+    consent.require_reason()?;
+    LeftBehind::of(store.conn(), &tools.git, &run, group)?.require_consent(
+        store.conn(),
+        &task,
+        consent,
+    )?;
     let landing = with_closer(members, &task.task_id);
     let mut attempt = Attempt::of(store, tools, worker, task, passed_check)?;
     attempt.task = with_group_check(&attempt, &landing)?;
@@ -164,6 +184,46 @@ pub(crate) fn rebasing_worktree(conn: &Connection, run: &Run, task: &Task) -> Re
 pub(crate) fn waits_for_no_task(conn: &Connection, run_id: &str, group: &str) -> Result<bool> {
     let members = group_members(conn, run_id, group)?;
     Ok(members.iter().any(GroupMember::is_ready) && members.iter().all(GroupMember::is_settled))
+}
+
+pub(crate) struct Unlanded {
+    pub group: String,
+    pub finished: Vec<String>,
+}
+
+impl Unlanded {
+    pub(crate) fn command(&self) -> String {
+        format!("horch ledger group land {}", shell_word(&self.group))
+    }
+}
+
+pub(crate) fn with_no_open_task(conn: &Connection, run_id: &str) -> Result<Vec<Unlanded>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT worktree_group FROM tasks
+          WHERE run_id = ?1 AND worktree_group IS NOT NULL AND status = {landing}
+          ORDER BY worktree_group",
+        landing = word(TaskStatus::Landing)
+    ))?;
+    let groups = stmt
+        .query_map([run_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    let mut unlanded = Vec::new();
+    for group in groups {
+        if waits_for_no_task(conn, run_id, &group)? {
+            let members = group_members(conn, run_id, &group)?;
+            let finished = members.iter().filter(|m| m.is_ready());
+            unlanded.push(Unlanded {
+                finished: finished.map(|m| m.task.short()).collect(),
+                group,
+            });
+        }
+    }
+    Ok(unlanded)
+}
+
+pub(crate) fn is_ready_to_land(conn: &Connection, task: &Task) -> Result<bool> {
+    Ok(task.status == TaskStatus::Landing.as_str()
+        && is_ready(task, membership(conn, &task.task_id)?.as_ref()))
 }
 
 fn joined_worktree(conn: &Connection, task: &Task) -> Result<WorktreeRow> {
@@ -265,7 +325,15 @@ pub(super) fn leave_or_close(store: &mut Store, attempt: &Attempt<'_>) -> Result
     }
     let group = group_of(&attempt.task)?;
     let run_id = &attempt.run.run_id;
-    match close(store, attempt.tools, run_id, group, attempt.passed_check) {
+    let nobody = WithCancelled::default();
+    match close(
+        store,
+        attempt.tools,
+        run_id,
+        group,
+        &nobody,
+        attempt.passed_check,
+    ) {
         Ok(landed) => ran.hooks = landed.hooks,
         Err(e) => {
             let stopped = e.downcast::<GroupStopped>()?;

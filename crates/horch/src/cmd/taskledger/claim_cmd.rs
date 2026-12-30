@@ -25,9 +25,11 @@ use horch_core::taskledger::model::{
     EventKind, ProgressSource, SearchFollowVia, SearchKind, SearchSource, SkillStepStatus,
     WorkerKind,
 };
+use horch_core::taskledger::orchestrator_steps::{self, Report};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch};
 use horch_core::taskledger::tasks::{self, ClaimOutcome, Claimed, ONE_OFF_TICKET};
+use horch_core::taskledger::teams::{self, Missing, TeamView};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{self, Store};
 use horch_core::workflows::catalog::WorkflowCatalog;
@@ -324,6 +326,9 @@ pub struct ClaimDelivery {
     pub triggers: String,
     pub language_rules: Option<String>,
     pub gate_releases: Vec<Release>,
+    pub decisions: Vec<Report>,
+    pub missing: Vec<Missing>,
+    pub team: Option<TeamView>,
 }
 
 impl ClaimDelivery {
@@ -334,6 +339,9 @@ impl ClaimDelivery {
             triggers: String::new(),
             language_rules: None,
             gate_releases: Vec::new(),
+            decisions: Vec::new(),
+            missing: Vec::new(),
+            team: None,
         }
     }
 }
@@ -354,6 +362,9 @@ fn claim_delivery(
     Ok(ClaimDelivery {
         language_rules: claim_rules(ctx, c, claimant),
         gate_releases: gates::releases(store.conn(), &c.task.task_id)?,
+        decisions: orchestrator_steps::decisions_before(store.conn(), &c.task.task_id)?,
+        missing: teams::missing_before(store.conn(), &c.task)?,
+        team: teams::view_for_member(store.conn(), &c.task)?,
         ..delivery
     })
 }
@@ -486,6 +497,9 @@ fn graph_delivery(
         triggers,
         language_rules: None,
         gate_releases: Vec::new(),
+        decisions: Vec::new(),
+        missing: Vec::new(),
+        team: None,
     })
 }
 
@@ -547,6 +561,11 @@ pub fn render_claim(c: &Claimed, delivery: &ClaimDelivery) -> String {
     }
     render_ticket(c, &mut out);
     render_gate_releases(&delivery.gate_releases, &mut out);
+    render_decisions(&delivery.decisions, &mut out);
+    for missing in &delivery.missing {
+        out.push_str(&missing.to_string());
+    }
+    render_team(delivery.team.as_ref(), &mut out);
     if let Some(p) = &t.phase {
         out.push_str(&format!("Phase: {p}.\n"));
         out.push_str(WORK_BETWEEN_GATES);
@@ -622,6 +641,22 @@ fn render_gate_releases(releases: &[Release], out: &mut String) {
             ),
         });
     }
+}
+
+fn render_decisions(decisions: &[Report], out: &mut String) {
+    for Report { task, title, path } in decisions {
+        out.push_str(&format!(
+            "The orchestrator decided in {task} ({title}). Read this file before you start, and follow it: {path}\n"
+        ));
+    }
+}
+
+fn render_team(team: Option<&TeamView>, out: &mut String) {
+    let Some(team) = team else { return };
+    out.push_str(&format!(
+        "You work together with the other members of this team.\n{team}Your part is the ticket above. Tell the team what it needs to know: horch ledger note \"<text>\". Read the notes and the present members again: horch ledger show {}\n",
+        team.team
+    ));
 }
 
 fn render_workplace(c: &Claimed, out: &mut String) {

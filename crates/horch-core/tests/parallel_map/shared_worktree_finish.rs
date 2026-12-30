@@ -179,7 +179,7 @@ impl World {
         self.root.join(".worktrees/G-pair")
     }
 
-    fn commit_by_hand(&self, files: &[(&str, &str)]) -> String {
+    pub(super) fn commit_by_hand(&self, files: &[(&str, &str)]) -> String {
         let dir = self.shared();
         for (file, text) in files {
             write(&dir, file, text);
@@ -217,8 +217,25 @@ impl World {
         self.finish(member)
     }
 
+    pub(super) fn task_named(&self, key: &str) -> Task {
+        tasks::resolve(self.store.conn(), &self.run.run_id, key).unwrap()
+    }
+
     pub(super) fn land_group(&mut self) -> anyhow::Result<group::GroupLand> {
-        group::land_group(&mut self.store, &self.tools, &self.run.run_id, GROUP)
+        self.land_group_with(&[], "")
+    }
+
+    pub(super) fn land_group_with(
+        &mut self,
+        names: &[&str],
+        reason: &str,
+    ) -> anyhow::Result<group::GroupLand> {
+        let consent = group::WithCancelled {
+            names: names.iter().map(|name| name.to_string()).collect(),
+            reason: reason.into(),
+        };
+        let run = &self.run.run_id;
+        group::land_group(&mut self.store, &self.tools, run, GROUP, &consent)
     }
 
     pub(super) fn cancel(&self, member: &Member) {

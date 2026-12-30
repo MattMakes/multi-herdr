@@ -1256,10 +1256,9 @@ The `Gate` cell reads
 
 **Fan-out**
 ([ADR 0286](../adr/0286-fan-out-phases-expand-with-add-map-into.md)). A ticket
-with `Fan-out` and `Team` is a placeholder that no worker claims. It waits at
-its gate, and `requeue` refuses it. With no gate it is a step of the
-orchestrator: horch spawns no worker for it, and `status` names the command
-that expands it.
+with `Fan-out` is a placeholder that no worker claims. It waits at its gate,
+and `requeue` refuses it. With no gate it is a step of the orchestrator: horch
+spawns no worker for it, and `status` names the command that expands it.
 
 ```bash
 horch ledger add-map <MAP.md> --into T-<n> --dry-run
@@ -1269,11 +1268,64 @@ horch ledger add-map <MAP.md> --into T-<n> --answer "<words of the operator>"
 1 transaction queues the tickets of the map, makes each open task that waits
 for T-n also wait for every new ticket, and ends T-n as `done` with the summary
 `expanded into T-a to T-b`. It queues nothing when a blocker of T-n is not
-done, when a primary or a fallback is not in `Team`, when a ticket has
+done, when a primary or a fallback is not in `Team` or a `Member` line, when
+the map has too many or too few of a `Member` kind, when a ticket has
 `Check: none`, or when T-n waits at a gate and there is no `--answer`. Each new
 ticket gets the phase of T-n, at least its `Review` mode, and its `Reviewers`.
 horch reads the map from the tip of the run branch, and from the project
 folder when the branch does not have it.
+
+**Steps of the orchestrator**
+([ADR 0302](../adr/0302-a-ticket-says-that-the-orchestrator-or-a-team-does-it.md)).
+A ticket with `Orchestrator` is a task that the orchestrator does itself. It
+has no hold: `orchestrator_steps::next_action` reads it from the stored ticket,
+and the board, the claim, the spawns, `status`, the heartbeat and the run state
+ask that 1 function. So a restart, a compaction or a requeue cannot give it to
+a worker.
+
+- When its blockers are done, horch wakes the orchestrator 1 time with the
+  paths of their reports. The heartbeat then names the step every 30 minutes,
+  the text after a restart names it, and a dead watchdog starts again at the
+  next command.
+- `horch ledger orchestrator-step show T-<n>` prints the prompt, the paths of
+  the reports, the members of a team that gave no result, and the next command.
+- `horch ledger orchestrator-step done T-<n> --result <file>` ends a `decide`
+  step. It copies the file to the evidence folder, and the claim of each next
+  task names the copy. The same file again changes nothing. Another file is
+  refused.
+- `horch ledger add-map <MAP.md> --into T-<n>` ends a `plan` step.
+
+**Teams.** A ticket with `Member` lines is a placeholder too.
+
+- Each ticket of the team gets `**In team:** `T-<n>``, and the harness, the
+  model, the effort and the skills of its `Member` line. A choice in the
+  `Member` line wins over the one in the map. `refresh` keeps them.
+- With no `Fan-out`, horch makes the tickets itself when the blockers are done,
+  in 1 transaction. A gate of the team opens first, and each member shows its
+  answer.
+- `horch ledger show T-<n>` prints the goal, the state and the present role of
+  each member, and the notes of all members. The claim of a member of a
+  `together` team prints the same. Members write with `horch ledger note` and
+  `horch tell <role>`. They do not always run at the same time: the limits of
+  workers, load and pace stay in force.
+- A task that is added later with `--blocked-by T-<n>` waits for each member too.
+- With `at least <n>`, the team goes on when n members are done and each
+  other member is cancelled, is held after failed attempts, or waits for such a
+  member. horch cancels those members, and the claim of each next task names
+  them. A member that works, or that the operator or a safeguard holds, is
+  never cancelled: the team waits for it.
+- A member that is ready and only waits for its shared worktree counts as done.
+  When no open task is left in the group, horch wakes the orchestrator with
+  `horch ledger group land <group>`, and the heartbeat repeats it. The group
+  lands without the cancelled members, and then the next tasks start.
+- A group does not land while its worktree holds a commit or an uncommitted file
+  of a cancelled member or of an unknown author. The refusal and the wake name
+  the task, the commits and the files. A member reverts the commits, or the
+  orchestrator lands them with `--with-cancelled <T-n or commit> --reason
+  "<why>"`, which the ledger keeps. horch deletes and reverts nothing.
+- The fix task of a review loop goes to a member and never to the orchestrator,
+  also when horch made the tickets of the team.
+- 1 wrong team stops no other team: each team changes in its own transaction.
 
 **Review loops**
 ([ADR 0287](../adr/0287-artifact-review-loops-advance-in-completion-transaction.md)).
@@ -1491,6 +1543,8 @@ All under `horch ledger`. `--json` on every read command.
 | `add-map <MAP.md> --into T-<n> [--answer "<text>"] [--dry-run]` | orchestrator | queue the tickets of the map in place of a fan-out ticket, and end it (5.5c). `--into` excludes `--again` |
 | `gate ask <task>` | orchestrator | print the question of a gate with a default, and restart its time 1 time (5.5c) |
 | `gate answer <task> yes\|no` | orchestrator | record the answer of the operator (5.5c) |
+| `orchestrator-step show <task>` | all | print the prompt, the reports and the next command of a step of the orchestrator (5.5c) |
+| `orchestrator-step done <task> --result <file>` | orchestrator | end a `decide` step with its result (5.5c) |
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6). The line `Reviews:` of its output names the review steps of the run |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |

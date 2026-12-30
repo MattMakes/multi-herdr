@@ -117,7 +117,7 @@ fn group_land_takes_the_late_commit_when_the_last_member_is_cancelled() {
     done(&mut w, &b).unwrap();
     w.cancel(&a);
 
-    w.land_group().unwrap();
+    w.land_group_with(&["T-1"], "it is complete").unwrap();
 
     assert_eq!(w.on_run_branch(), ["src/a.rs", "src/b.rs", "src/b.rs"]);
     assert_eq!(w.task(&b).status, "done");

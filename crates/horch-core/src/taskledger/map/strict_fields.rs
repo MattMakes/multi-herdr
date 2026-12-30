@@ -1,16 +1,28 @@
 use std::collections::BTreeSet;
 
-use super::{field_block, field_name, runs_on, version_of, FIELDS, TICKET_VERSION};
+use super::{field_block, field_name, runs_on, team_fields, version_of, FIELDS, TICKET_VERSION};
 
-const STRICT: [(&str, &str); 1] = [(
-    runs_on::NAME,
-    "**Runs on:** primary harness `<harness>` model `<model>` effort `<effort>`, fallback model \
-     `<model>`",
-)];
+const STRICT: [(&str, &str); 4] = [
+    (
+        runs_on::NAME,
+        "**Runs on:** primary harness `<harness>` model `<model>` effort `<effort>`, fallback model \
+         `<model>`",
+    ),
+    (team_fields::ORCHESTRATOR, "**Orchestrator:** decide|plan"),
+    (team_fields::MEMBER, "**Member:** <number> x `<teammate>`"),
+    (
+        team_fields::TEAMWORK,
+        "**Teamwork:** split|same|together · at least <number>",
+    ),
+];
 
 const LETTERS_FOR_A_NEAR_NAME: usize = 5;
 
 pub(super) fn misread(text: &str) -> Vec<(usize, String)> {
+    misread_among(text, |_| true)
+}
+
+pub(super) fn misread_among(text: &str, wanted: impl Fn(&str) -> bool) -> Vec<(usize, String)> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let block = readable_lines(&lines);
     let mut is_code = false;
@@ -27,7 +39,9 @@ pub(super) fn misread(text: &str) -> Vec<(usize, String)> {
         let meant = labels(line)
             .skip(usize::from(is_a_field))
             .find_map(|label| {
-                let (_, form) = STRICT.iter().find(|(name, _)| means(label, name))?;
+                let (_, form) = STRICT
+                    .iter()
+                    .find(|(name, _)| wanted(name) && means(label, name))?;
                 Some((label, form))
             });
         if let Some((label, form)) = meant {

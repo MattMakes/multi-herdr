@@ -16,6 +16,7 @@ use super::model::{
     EventKind, OutboxEvent, ProgressSource, RunStatus, SpawnRefusalReason, Verdict,
 };
 use super::orchestrator_heartbeat::{self, Lists};
+use super::orchestrator_steps;
 use super::outbox::Wake;
 use super::run_state::{self, Observed};
 use super::runs::Run;
@@ -23,6 +24,7 @@ use super::safeguard;
 use super::sql_words::{self, word};
 use super::store::{begin_write, optional, Store};
 use super::tasks;
+use super::teams;
 use super::timer;
 use super::util;
 use super::wait_reason::{self, SpawnRefusal};
@@ -1133,7 +1135,11 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
     let alive = run
         .watchdog_pid
         .is_some_and(|p| crate::procid::alive(p as u32, run.watchdog_started.map(|s| s as u64)));
-    if waits_for_a_spawn(conn, run)? || !gates::pending(conn, run)?.is_empty() {
+    if waits_for_a_spawn(conn, run)?
+        || !gates::pending(conn, run)?.is_empty()
+        || !orchestrator_steps::open(conn, run)?.is_empty()
+        || !teams::ready(conn, run)?.is_empty()
+    {
         return Ok(!alive);
     }
     if running == 0 {

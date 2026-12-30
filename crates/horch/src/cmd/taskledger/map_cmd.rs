@@ -29,8 +29,8 @@ use serde::Serialize;
 use tempfile::TempDir;
 
 use super::queue_cmd::{
-    cwd_or_root, note_choices, record_shortlist, record_ticket, warn_missing_reviews,
-    warn_no_review_for,
+    cwd_or_root, note_choices, record_shortlist, record_ticket, refuse_approval_by_a_worker,
+    warn_missing_reviews, warn_no_review_for,
 };
 use super::{exit_of, json, project_root, resolve_run, RunArg};
 use crate::cmd::agentlist::cached_view;
@@ -353,6 +353,10 @@ pub(super) fn add_map(
         None => MapSource::in_folder(cwd_or_root(ctx, &root).join(&args.map), &root),
     };
     let mut parsed = map::read_with_history(&source.path, &source.root, &selector, &history)?;
+    if args.into.is_none() {
+        let new = parsed.items.iter().map(|item| &item.task);
+        refuse_approval_by_a_worker(ctx, store, new)?;
+    }
     if let Some(outside) = source.tickets_outside(&parsed.items).first() {
         bail!("{outside}. Nothing was queued.");
     }

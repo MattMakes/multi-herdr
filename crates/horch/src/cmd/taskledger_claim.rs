@@ -278,7 +278,7 @@ struct Caller {
     pane: String,
 }
 
-fn is_worker(ctx: &RuntimeContext, store: &Store) -> Result<bool> {
+pub(super) fn is_worker(ctx: &RuntimeContext, store: &Store) -> Result<bool> {
     let role = ctx.worker.as_ref().and_then(|w| w.role.as_deref());
     if role.is_some_and(|r| r != orchestrator::ROLE) {
         return Ok(true);

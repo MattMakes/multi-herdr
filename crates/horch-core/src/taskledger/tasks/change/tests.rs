@@ -399,6 +399,47 @@ fn a_held_task_that_moves_to_the_same_teammate_on_another_model_can_be_queued_ag
     release(&mut store, &moved).unwrap();
 }
 
+const TEAM: &str = "# 01: Parser\n\n<!-- horch-ticket: 1 -->\n**Kind:** feature\n**Fan-out:** `x/MAP.md`\n**Member:** 1 x `opus` · effort `high`\n";
+
+#[test]
+fn a_refresh_keeps_a_member_in_its_team_with_the_choice_of_its_member_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    queue(&mut store, &run, "team", "orchestrator", |n| {
+        n.ticket_snapshot = Some(TEAM.into());
+    });
+    std::fs::create_dir_all(dir.path().join("tickets")).unwrap();
+    std::fs::write(dir.path().join("tickets/b.md"), NEW_TICKET).unwrap();
+    let member = queue(&mut store, &run, "b", "opus", |n| {
+        n.ticket_snapshot = Some(OLD_TICKET.trim_end().to_string() + "\n**In team:** `T-1`\n");
+    });
+    let text = do_refresh(&mut store, &member)
+        .unwrap()
+        .ticket_snapshot
+        .unwrap();
+    assert!(text.contains("**In team:** `T-1`"), "{text}");
+    assert!(
+        text.contains("**Runs on:** primary effort `high`"),
+        "{text}"
+    );
+    assert!(text.contains("**Own:** `src/b.rs`"), "{text}");
+}
+
+#[test]
+fn a_step_of_the_orchestrator_refreshes_without_a_persona() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let step = "# 01: Pick\n\n<!-- horch-ticket: 1 -->\n**Orchestrator:** decide\n\nPick 1.\n";
+    std::fs::create_dir_all(dir.path().join("tickets")).unwrap();
+    std::fs::write(dir.path().join("tickets/a.md"), step.replace("1.", "2.")).unwrap();
+    let task = queue(&mut store, &run, "a", "orchestrator", |n| {
+        n.ticket_snapshot = Some(step.into());
+    });
+    let fresh = do_refresh(&mut store, &task).unwrap();
+    assert_eq!(fresh.primary_persona.as_deref(), Some("orchestrator"));
+    assert!(fresh.ticket_snapshot.unwrap().contains("Pick 2."));
+}
+
 #[test]
 fn a_worker_on_its_way_keeps_the_choice_of_its_ticket_until_it_is_stopped() {
     let dir = tempfile::tempdir().unwrap();

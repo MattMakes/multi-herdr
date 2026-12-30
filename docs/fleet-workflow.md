@@ -65,6 +65,8 @@ orchestrator only queues work, and workers claim it:
 | hand the task to a fresh worker | worker | `horch ledger handoff <path>` |
 | read the board | anyone | `horch ledger status` (exit 0 = the run is settled) |
 | hold a task, or release a hold or a workflow gate | orchestrator | `horch ledger hold <T-n> "<reason>"`, `horch ledger requeue <T-n> "<reason>"` |
+| do a step that `status` names as yours | orchestrator | `horch ledger orchestrator-step show <T-n>`, `horch ledger orchestrator-step done <T-n> --result <file>` |
+| see a team and its notes | all | `horch ledger show <T-n>` |
 | ask and answer a workflow gate with a default answer | orchestrator | `horch ledger gate ask <T-n>`, `horch ledger gate answer <T-n> yes\|no` |
 | repair a queued task | orchestrator | `horch ledger set-check <T-n> "<cmd>"\|none --reason "<why>"`, `horch ledger refresh <T-n>` |
 | let a task change 1 more path | orchestrator | `horch ledger task-own add <T-n> <path> --reason "<why>"` |
@@ -380,7 +382,8 @@ has the reasons.
   of `HEAD`, and that result counts.
 - The group lands once. The `finish` of the last open task runs `recheck`,
   `land`, `pr` and `cleanup` for all of them. When that last task is cancelled
-  instead, the orchestrator runs `horch ledger group land <group>`.
+  instead, the orchestrator runs `horch ledger group land <group>`. Work that a
+  cancelled task left there lands only with `--with-cancelled` and a reason.
 
 The Run Board shows a group in the Triage lanes `By worktree` and as a
 `G-<group>` badge in Check-in.

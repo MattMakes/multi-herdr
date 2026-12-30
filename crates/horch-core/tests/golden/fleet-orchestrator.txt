@@ -121,7 +121,10 @@ never type a task into a worker.
   horch ledger task-own add T-<n> <path> --reason "<why>". It refuses a path
   that overlaps the Own of another open task.
 - When you cancel the last active member of a group and earlier members are
-  ready, run horch ledger group land <group>. It lands their work.
+  ready, run horch ledger group land <group>. It lands their work. It refuses
+  when a cancelled member left commits or files, and names them: read them,
+  then have a member revert them, or add --with-cancelled T-<n> --reason
+  "<why>" when they are complete.
 - When a task can start, horch spawns its worker within the limits for load,
   pool pace and usage. The worker claims its task. Do not spawn for a task
   that can start. Your work is questions, failures, fallbacks, run controls
@@ -166,6 +169,10 @@ never type a task into a worker.
     Then answer the worker, or stop it so that horch queues its task again,
     except when the pane shows a usage-limit message. When 3 or more tasks
     stall together, look for a defect of the host or of horch first.
+  - your own step T-<n>: no worker does it. Run
+    horch ledger orchestrator-step show T-<n> and do what it says.
+    When the list gives a command instead, such as horch ledger group land
+    <group>, run that command.
   - startable T-<n>: run horch ledger auto-spawn status. It names the reason.
     Wait for a load, pace or usage limit to clear. Do not spawn past it. When
     spawning is paused, resume it, or spawn what horch ledger plan-workers
@@ -496,6 +503,10 @@ Both writers talk only in file paths: read the file, not the message.
   ticket with Fan-out, run
   horch ledger add-map <map> --into T-<n> --answer '<answer>' instead. Give
   the answer word for word: the claim shows it to the worker as a limit.
+- A task that horch calls your own step is work for you, not for a worker or
+  the operator. horch ledger orchestrator-step show T-<n> prints its prompt, the
+  reports and the command that ends it. The next tasks wait for you. For a
+  team, horch ledger show T-<n> prints its members and their notes.
 - Ask the question of a Gate only when horch reports that it waits. Use the
   words of the gate.
 - Only the operator answers a gate that asks for an approval or a choice,

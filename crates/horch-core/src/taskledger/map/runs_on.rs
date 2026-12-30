@@ -5,7 +5,7 @@ use super::{field_block, field_name, version_of, TICKET_VERSION};
 use crate::roster::Roster;
 use crate::routing::runs_on::{choose, start_the_same, RunChoice, ThisComputer};
 
-pub(super) const NAME: &str = "Runs on";
+pub(in crate::taskledger) const NAME: &str = "Runs on";
 
 const FORM: &str = "primary harness `<harness>` model `<model>` effort `<effort>`, fallback \
                     model `<model>`; each part is optional, and · **Approved:** `<model>` can follow";

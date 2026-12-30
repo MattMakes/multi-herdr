@@ -57,7 +57,11 @@ fn trf_31_a_task_with_a_starting_worker_of_its_persona_holds_its_slot() {
     ));
 }
 
-const STEPS: &[&str] = &["**Fan-out:** `x/MAP.md`\n**Team:** `dev`"];
+const STEPS: &[&str] = &[
+    "**Persona:** primary `dev`\n**Fan-out:** `x/MAP.md`\n**Team:** `dev`",
+    "**Orchestrator:** decide",
+    "**Fan-out:** `x/MAP.md`\n**Orchestrator:** plan\n**Team:** `dev`",
+];
 
 struct World {
     _dir: tempfile::TempDir,
@@ -66,13 +70,25 @@ struct World {
     step: Task,
 }
 
+const WRONG: &[&str] = &[
+    "**Orchestrator:** Decide",
+    "**Persona:** primary `dev`\n**Orchestrator:** decide",
+    "**Persona:** primary `dev`\n\n**Orchestrator:** decide",
+    "**Persona:** primary `dev`\n**Orchestrater:** decide",
+    "**Persona:** primary `dev`\n- **Member:** 2 x `dev`",
+    "**Kind:** report\n**Member:** 13 x `dev`\n**Teamwork:** same",
+    "**Kind:** report\n**Member:** 2 x `dev`\n**Teamwork:** same · at least 5",
+    "**Kind:** feature\n**Member:** 2 x `dev`",
+    "**Kind:** report\n**Teamwork:** same",
+];
+
 fn world(fields: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let (mut store, run) = store_with_run(dir.path());
     let step = queue(&mut store, &run, "step", "dev", |new| {
         new.skills = vec!["tdd".into()];
         new.ticket_snapshot = Some(format!(
-            "# 01: A\n\n<!-- horch-ticket: 1 -->\n**Persona:** primary `dev`\n{fields}\n"
+            "# 01: A\n\n<!-- horch-ticket: 1 -->\n{fields}\n\n## Goal\n\nWrite `a-{{member}}.md`.\n"
         ));
     });
     World {
@@ -125,8 +141,8 @@ impl World {
 }
 
 #[test]
-fn no_path_gives_a_step_of_the_orchestrator_to_a_worker() {
-    for fields in STEPS {
+fn no_path_gives_a_step_of_the_orchestrator_or_a_wrong_ticket_to_a_worker() {
+    for fields in STEPS.iter().chain(WRONG) {
         let mut w = world(fields);
         w.assert_no_worker_is_asked_for();
         let free = hire(&mut w.store, &w.run, "dev");
@@ -150,5 +166,19 @@ fn a_step_that_the_operator_held_and_released_stays_with_the_orchestrator() {
             })
             .unwrap();
         w.assert_no_worker_is_asked_for();
+    }
+}
+
+#[test]
+fn a_wrong_ticket_waits_for_the_orchestrator_with_the_reason_and_the_repair() {
+    for fields in WRONG {
+        let w = world(fields);
+        let waits = waits(w.store.conn(), &w.run.run_id).unwrap();
+        let Some((_, Wait::Orchestrator { next })) = waits.first() else {
+            panic!("{fields}: {waits:?}");
+        };
+        assert!(next.contains("horch ledger refresh T-1"), "{next}");
+        let open = orchestrator_steps::open(w.store.conn(), &w.run).unwrap();
+        assert_eq!(open.len(), 1, "{fields}");
     }
 }

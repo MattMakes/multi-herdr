@@ -2,6 +2,7 @@ pub mod own;
 pub mod report;
 pub mod runs_on;
 mod strict_fields;
+pub mod team_fields;
 pub mod workflow_fields;
 
 use std::collections::BTreeMap;
@@ -622,6 +623,9 @@ pub fn ticket_facts(text: &str) -> TicketFacts {
         read_own_fields(&mut f, l, &lower);
     }
     workflow_fields::read(&mut f, text);
+    if team_fields::has_no_teammate(text) {
+        f.primary = Some(team_fields::NO_TEAMMATE.to_string());
+    }
     f.runs_on = runs_on::read(text);
     f
 }
@@ -642,7 +646,7 @@ fn read_own_fields(f: &mut TicketFacts, line: &str, lower: &str) {
     }
 }
 
-const FIELDS: [&str; 16] = [
+const FIELDS: [&str; 19] = [
     "Persona",
     runs_on::NAME,
     "Kind",
@@ -656,8 +660,11 @@ const FIELDS: [&str; 16] = [
     "Do not touch",
     "Phase",
     "Reviewers",
+    "Orchestrator",
     "Fan-out",
     "Team",
+    team_fields::MEMBER,
+    "Teamwork",
     "Loop",
 ];
 const PERSONA: usize = 0;
@@ -791,6 +798,10 @@ fn field_problem(idx: usize, line: &str, catalog: &SkillCatalog) -> Option<Strin
         "Worktree" => own::parse_worktree_line(line).err(),
         runs_on::NAME => runs_on::parse(line).err(),
         name if workflow_fields::NAMES.contains(&name) => workflow_fields::value_problem(line),
+        name if team_fields::NAMES.contains(&name) => {
+            let value = line.split_once(":**").map_or("", |(_, value)| value);
+            team_fields::value_problem(name, value.trim(), catalog)
+        }
         _ => ticked_list(line).is_empty().then(|| {
             format!(
                 "{} names no backticked path",
@@ -902,18 +913,23 @@ fn line_problems(text: &str, catalog: &SkillCatalog) -> (LineProblems, LineProbl
             ));
             continue;
         };
-        if seen.last().is_some_and(|&last| idx <= last) {
+        let is_next_member = FIELDS[idx] == team_fields::MEMBER && seen.last() == Some(&idx);
+        if !is_next_member && seen.last().is_some_and(|&last| idx <= last) {
             out.push((i + 1, order_problem(name, l, seen.contains(&idx))));
             continue;
         }
         seen.push(idx);
         out.extend(field_problem(idx, l, catalog).map(|p| (i + 1, p)));
     }
+    if out.is_empty() {
+        out.extend(team_fields::rule_problem(text));
+    }
     let kind = ticket_facts(text).kind;
+    let has_teammate = !team_fields::has_no_teammate(text);
     let missing = [
-        (PERSONA, !AUTO_PERSONA_ENABLED),
-        (KIND, true),
-        (OWN, kind != Some(WorkKind::Report)),
+        (PERSONA, !AUTO_PERSONA_ENABLED && has_teammate),
+        (KIND, team_fields::needs_a_kind(text)),
+        (OWN, kind != Some(WorkKind::Report) && has_teammate),
     ];
     let missing = missing
         .into_iter()
@@ -1192,6 +1208,10 @@ fn map_item(
         problems.extend(map_problem(&ctx.map_file, row.line, p));
         None
     });
+    if gate.is_some() && team_fields::is_decision(&text) {
+        let problem = format!("ticket {key}: {}", team_fields::GATE_ON_A_DECISION);
+        problems.extend(map_problem(&ctx.map_file, row.line, problem));
+    }
     let task = NewTask {
         title,
         task_file: file,
@@ -1280,20 +1300,27 @@ fn chosen_personas(
         )]);
     };
     let line = persona_line(text);
-    let unknown: Vec<(usize, String)> = ctx
-        .selector
-        .persona_problems(key, Some(&primary), fallback.as_deref())
+    let has_teammate = !team_fields::has_no_teammate(text);
+    let selector = ctx.selector;
+    let unknown: Vec<(usize, String)> = selector
+        .persona_problems(
+            key,
+            has_teammate.then_some(primary.as_str()),
+            fallback.as_deref(),
+        )
         .into_iter()
         .map(|p| (line, p))
-        .chain(workflow_fields::teammate_problems(
+        .chain(workflow_fields::teammate_problems(text, &selector.roster))
+        .chain(team_fields::member_problems(
             text,
-            &ctx.selector.roster,
+            &selector.roster,
+            &selector.computer,
         ))
         .collect();
     if !unknown.is_empty() {
         return Err(unknown);
     }
-    let (roster, computer) = (&ctx.selector.roster, &ctx.selector.computer);
+    let (roster, computer) = (&selector.roster, &selector.computer);
     if let Some(problem) = runs_on::problem(text, &primary, fallback.as_deref(), roster, computer) {
         return Err(vec![problem]);
     }
@@ -1477,7 +1504,10 @@ fn parse(
         &mut problems,
     );
     order_problems(&rows, &ctx, &mut problems);
-    for (at, problem) in workflow_fields::waited_default_problems(&rows.items) {
+    let of_items = workflow_fields::waited_default_problems(&rows.items)
+        .into_iter()
+        .chain(team_fields::loops_that_nobody_can_fix(&rows.items));
+    for (at, problem) in of_items {
         problems.extend(map_problem(&ctx.map_file, rows.lines[at], problem));
     }
     if rows.items.is_empty() && problems.is_empty() {

@@ -1,3 +1,4 @@
+pub mod approval;
 mod board;
 mod cancel;
 mod change;
@@ -13,6 +14,8 @@ use rusqlite::{params, Connection, Row, Transaction};
 use serde::Serialize;
 
 use super::contention::grouping::WorktreeOverride;
+use approval::Approval;
+
 use super::map::{self, runs_on::RunsOn};
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, Origin, ProgressSource, ReviewMode, SkillStepReport,
@@ -21,6 +24,7 @@ use super::model::{
 use super::runs::{Run, SOLO_PREFIX};
 use super::sql_words;
 use super::store::optional;
+use super::teams;
 use super::util::{self, About};
 use super::workers;
 use crate::roster::Roster;
@@ -30,6 +34,7 @@ use crate::skill_graph::Category;
 pub(crate) use board::waits_on;
 pub use board::{startable, waits, Wait};
 pub use cancel::{remove_empty_worktrees, CancelledWorktree, EmptyWorktreeRemoval};
+pub(in crate::taskledger) use change::cancel_for_team;
 pub use change::{
     attempt_ends, cancel, fallback, hold, refresh, repeat_by_operator, requeue,
     requeue_by_operator, set_check, ticket_text, Requeue,
@@ -117,12 +122,8 @@ impl Task {
     }
 
     pub(super) fn approved_models(&self) -> Vec<String> {
-        let RunsOn { primary, fallback } = self.runs_on();
-        let mut models: Vec<String> = [primary, fallback]
-            .into_iter()
-            .filter(|choice| choice.is_approved)
-            .filter_map(|choice| choice.model)
-            .collect();
+        let approved = Approval::all_of(self).into_iter();
+        let mut models: Vec<String> = approved.map(|a| a.model).collect();
         models.dedup();
         models
     }
@@ -540,7 +541,7 @@ pub fn add(conn: &Connection, run: &Run, new: &NewTask, actor: Actor) -> Result<
         .map(|b| resolve(conn, &run.run_id, b))
         .collect::<Result<_>>()?;
     let id = insert(conn, run, new)?;
-    for b in &blockers {
+    for b in &teams::with_members(conn, blockers)? {
         gate::wait_for(conn, &id, &b.task_id)?;
     }
     let task = get(conn, &id)?;
@@ -622,12 +623,15 @@ fn insert_in_order(
     for &i in order {
         let (_, new) = &items[i];
         let id = insert(conn, run, new)?;
+        let mut blockers = Vec::new();
         for b in &new.blocked_by {
-            let blocker = match keys.get(b.as_str()) {
-                Some(&j) => ids[j].clone().expect("blockers insert first"),
-                None => resolve(conn, &run.run_id, b)?.task_id,
-            };
-            gate::wait_for(conn, &id, &blocker)?;
+            blockers.push(match keys.get(b.as_str()) {
+                Some(&j) => get(conn, ids[j].as_ref().expect("blockers insert first"))?,
+                None => resolve(conn, &run.run_id, b)?,
+            });
+        }
+        for blocker in &teams::with_members(conn, blockers)? {
+            gate::wait_for(conn, &id, &blocker.task_id)?;
         }
         ids[i] = Some(id);
     }

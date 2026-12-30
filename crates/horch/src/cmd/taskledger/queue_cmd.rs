@@ -11,7 +11,11 @@ use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::map::{self, runs_on, workflow_fields::silent_reviewer};
+use horch_core::taskledger::map::{
+    self, runs_on,
+    team_fields::{member_problems, shared_own_problem},
+    workflow_fields::silent_reviewer,
+};
 use horch_core::taskledger::model::{
     Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
     WorktreeMode,
@@ -20,6 +24,7 @@ use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
 use horch_core::taskledger::status::unshown_approvals;
 use horch_core::taskledger::stop;
+use horch_core::taskledger::tasks::approval::Approval;
 use horch_core::taskledger::tasks::{self, EmptyWorktreeRemoval, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
@@ -32,7 +37,7 @@ use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
 };
-use crate::cmd::taskledger_claim::{self, run_to_change};
+use crate::cmd::taskledger_claim::{self, is_worker, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
 use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
@@ -606,7 +611,10 @@ fn refuse_bad_format(ctx: &RuntimeContext, root: &Path, new: &NewTask) -> Result
     if !problems.is_empty() {
         bail!("{}\nNothing was queued.", problems.join("\n"));
     }
-    Ok(())
+    match shared_own_problem(text, &new.own) {
+        Some(problem) => bail!("{problem}\nNothing was queued."),
+        None => Ok(()),
+    }
 }
 
 fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roster) -> Result<()> {
@@ -631,9 +639,27 @@ fn refuse_bad_choice(
     };
     let of_the_ticket = map::ticket_facts(text).fallback;
     let fallback = fallback.or(of_the_ticket.as_deref());
-    match runs_on::problem(text, primary, fallback, roster, computer) {
+    let problem = member_problems(text, roster, computer)
+        .into_iter()
+        .next()
+        .or_else(|| runs_on::problem(text, primary, fallback, roster, computer));
+    match problem {
         Some((line, problem)) => bail!("{file}:{line}: {problem}"),
         None => Ok(()),
+    }
+}
+
+pub(super) fn refuse_approval_by_a_worker<'a>(
+    ctx: &RuntimeContext,
+    store: &Store,
+    new: impl IntoIterator<Item = &'a NewTask>,
+) -> Result<()> {
+    let approval = new.into_iter().flat_map(Approval::of_a_new_task).next();
+    match approval {
+        Some(approval) if is_worker(ctx, store)? => bail!(
+            "the ticket {approval}. Nothing was queued. Send the orchestrator a QUESTION: horch tell orchestrator \"QUESTION: ...\""
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -657,6 +683,7 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, text, a);
+    refuse_approval_by_a_worker(ctx, store, [&new])?;
     refuse_bad_skills(ctx, &new)?;
     refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;
@@ -738,6 +765,7 @@ pub(super) fn queue_one_off_in(
         bail!("horch ledger task needs a herdr workspace. Run it in a herdr pane, or queue the task with horch ledger add --run <slug>");
     };
     let new = one_off_task(ctx, &root, a)?;
+    refuse_approval_by_a_worker(ctx, store, [&new])?;
     refuse_bad_skills(ctx, &new)?;
     refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;

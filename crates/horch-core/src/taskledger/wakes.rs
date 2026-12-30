@@ -2,15 +2,18 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, Transaction};
 
 use super::debug;
+use super::finish::group::with_no_open_task;
 use super::gates::{self, Gate};
 use super::model::{EventKind, OutboxEvent, TaskStatus};
+use super::orchestrator_steps;
 use super::outbox::{self, Wake};
 use super::runs::Run;
 use super::safeguard;
 use super::sql_words;
 use super::status;
 use super::stop::ReapReport;
-use super::tasks::{self, GateAnswer, Task};
+use super::tasks::{self, GateAnswer, Task, ONE_OFF_TICKET};
+use super::teams;
 use super::util;
 use super::watchdog::{self, Checked};
 use super::workers::{self, Preclaim};
@@ -145,6 +148,11 @@ fn stuck_line(conn: &Connection, run: &Run) -> Option<String> {
         return None;
     }
     if !gates::pending(conn, run).ok()?.is_empty() {
+        return None;
+    }
+    let is_for_the_orchestrator = !orchestrator_steps::open(conn, run).ok()?.is_empty()
+        || !with_no_open_task(conn, &run.run_id).ok()?.is_empty();
+    if is_for_the_orchestrator {
         return None;
     }
     let now = util::now();
@@ -284,9 +292,21 @@ fn held_after_attempts(conn: &Connection, task: &Task) -> Option<Wake> {
         return None;
     }
     let ends = tasks::attempt_ends(conn, task).unwrap_or_default();
+    let team = teams::members_done(conn, task).ok().flatten();
+    let repair = match task.task_file.as_deref() {
+        Some(ONE_OFF_TICKET) => format!(
+            "repeat it with the same ticket (horch ledger requeue {} --same \"<why>\"), because it has no ticket file to change",
+            task.short()
+        ),
+        _ => format!(
+            "change the ticket and refresh it (horch ledger refresh {})",
+            task.short()
+        ),
+    };
     let question = format!(
-        "QUESTION: {t} is held: {held} ({}). Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), change the ticket and refresh it (horch ledger refresh {t}), {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
+        "QUESTION: {t} is held: {held} ({}). {}Decide: send the evidence to a researcher (horch ledger add --file <ticket> --primary researcher), {repair}, {}or cancel it (horch ledger cancel {t} \"<reason>\"). After a change, the last step is horch ledger requeue {t} \"<reason>\". Spawn no replacement.",
         ends.join("; "),
+        team.map(|team| format!("{team}. ")).unwrap_or_default(),
         fallback_choice(task).unwrap_or_default(),
         t = task.short()
     );

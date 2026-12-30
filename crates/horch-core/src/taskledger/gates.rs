@@ -256,7 +256,7 @@ impl Gate {
     }
 }
 
-fn is_active(conn: &Connection, run: &Run) -> Result<bool> {
+pub(super) fn is_active(conn: &Connection, run: &Run) -> Result<bool> {
     Ok(runs::get(conn, &run.run_id)?.status == RunStatus::Active.as_str())
 }
 

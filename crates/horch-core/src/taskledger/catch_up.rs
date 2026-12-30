@@ -8,6 +8,7 @@ use rusqlite::{Connection, Transaction};
 use super::gates::{self, Gate};
 use super::model::{OutboxEvent, TaskStatus};
 use super::orchestrator::ROLE;
+use super::orchestrator_steps;
 use super::outbox::{self, Row, Wake};
 use super::runs::Run;
 use super::sql_words::TASKS_ENDED;
@@ -239,6 +240,7 @@ struct Now {
     workers: Vec<Worker>,
     ready: ReadySet,
     gates: Vec<Gate>,
+    steps: Vec<Task>,
     settled: bool,
 }
 
@@ -252,6 +254,7 @@ impl Now {
                 .collect(),
             ready: ReadySet::now(conn, run)?,
             gates: gates::held(conn, run)?,
+            steps: orchestrator_steps::open(conn, run)?,
             settled: status::unsettled(conn, &run.run_id)?.is_empty(),
         })
     }
@@ -371,6 +374,7 @@ fn held(now: &Now, head: &str, rest: &str, text: &str) -> bool {
     match (head, now.task(head)) {
         ("heartbeat", _) => false,
         ("stuck", _) => now.is_stuck(),
+        ("step", _) => now.steps.iter().any(|t| t.task_id == id),
         ("gate", _) => now.task(id).is_some_and(|t| now.asks_at_gate(t)),
         (_, Some(t)) => t.held_reason.is_some() && is_open(t),
         _ => now.names_something_open(text),

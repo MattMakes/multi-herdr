@@ -5,6 +5,7 @@ mod finish_cmd;
 mod gate_cmd;
 mod group_cmd;
 mod map_cmd;
+mod orchestrator_step_cmd;
 mod queue_cmd;
 mod read_cmd;
 mod run_cmd;
@@ -36,6 +37,7 @@ use finish_cmd::{
 use gate_cmd::{run_gate, GateCommand};
 use group_cmd::{run_group, run_task_own, GroupCommand, TaskOwnCommand};
 use map_cmd::{add_map, answer_dry_run, AddMapArgs};
+use orchestrator_step_cmd::{run_orchestrator_step, OrchestratorStepCommand};
 use queue_cmd::{
     add, cancel_cmd, fallback_cmd, hold_cmd, plan_workers_cmd, refresh_cmd, requeue_cmd,
     set_check_cmd, task_cmd, unblock_cmd, waive_cmd, AddArgs, CheckChange, RequeueWhy,
@@ -104,6 +106,11 @@ pub enum LedgerCommand {
     Gate {
         #[command(subcommand)]
         command: GateCommand,
+    },
+    /// The steps of a run that the orchestrator does itself.
+    OrchestratorStep {
+        #[command(subcommand)]
+        command: OrchestratorStepCommand,
     },
     /// Per persona: how many workers to spawn now.
     PlanWorkers {
@@ -602,6 +609,7 @@ fn group_of(command: &LedgerCommand) -> Group {
             | C::TaskOwn { .. }
             | C::Group { .. }
             | C::Gate { .. }
+            | C::OrchestratorStep { .. }
     ) {
         Group::Control
     } else if matches!(
@@ -696,6 +704,7 @@ fn changes_waits(command: &LedgerCommand) -> bool {
             | C::TaskOwn { .. }
             | C::Group { .. }
             | C::Gate { .. }
+            | C::OrchestratorStep { .. }
     )
 }
 
@@ -757,6 +766,9 @@ fn control_cmd(ctx: &RuntimeContext, mut store: Store, command: LedgerCommand) -
     }
     if let LedgerCommand::Gate { command } = command {
         return run_gate(ctx, &mut store, command);
+    }
+    if let LedgerCommand::OrchestratorStep { command } = command {
+        return run_orchestrator_step(ctx, &mut store, command);
     }
     if let LedgerCommand::Fallback { task, reason, run } = command {
         return fallback_cmd(ctx, &mut store, &task, &reason, &run);
@@ -1057,8 +1069,9 @@ impl stop::Panes for HerdrPanes {
 mod tests {
     use super::finish_cmd::Stopper;
     use super::{
-        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, gate_cmd, group_cmd, map_cmd, queue_cmd,
-        read_cmd, run_cmd, step_back_cmd, Git, LedgerCommand, Run,
+        autospawn_cmd, claim_cmd, debug_cmd, finish_cmd, gate_cmd, group_cmd, map_cmd,
+        orchestrator_step_cmd, queue_cmd, read_cmd, run_cmd, step_back_cmd, Git, LedgerCommand,
+        Run,
     };
     use clap::{FromArgMatches, Subcommand};
     use horch_core::roster::{ExecDecision, Roster};
@@ -1152,6 +1165,9 @@ mod tests {
             gate_cmd::CLAIMS,
             gate_cmd::WRITES_WITHOUT_A_CLAIM,
             gate_cmd::READS,
+            orchestrator_step_cmd::CLAIMS,
+            orchestrator_step_cmd::WRITES_WITHOUT_A_CLAIM,
+            orchestrator_step_cmd::READS,
             claim_cmd::CLAIMS,
             claim_cmd::WRITES_WITHOUT_A_CLAIM,
             claim_cmd::READS,

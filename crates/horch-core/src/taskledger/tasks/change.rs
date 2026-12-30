@@ -4,8 +4,9 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
+use super::approval::Approval;
 use super::claim::reservations;
-use super::expand::refuse_requeue;
+use super::expand::{as_member, refuse_requeue};
 use super::{get, ticket_sha, GateAnswer, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
 use crate::taskledger::finish;
@@ -19,6 +20,7 @@ use crate::taskledger::runs;
 use crate::taskledger::safeguard;
 use crate::taskledger::sql_words::{self, word};
 use crate::taskledger::store::optional;
+use crate::taskledger::teams;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
 
@@ -85,6 +87,14 @@ fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> 
 
 pub fn cancel(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     cancel_by(conn, task, reason, Actor::Orchestrator)
+}
+
+pub(in crate::taskledger) fn cancel_for_team(
+    conn: &Connection,
+    member: &Task,
+    reason: &str,
+) -> Result<Task> {
+    cancel_by(conn, member, reason, Actor::Horch)
 }
 
 impl Task {
@@ -280,6 +290,26 @@ fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String
     }
 }
 
+fn still_in_its_team(conn: &Connection, task: &Task, text: &str) -> Result<String> {
+    let Some(placeholder) = teams::placeholder_of(conn, task)? else {
+        return Ok(text.to_string());
+    };
+    let team = teams::team_of(&placeholder)?
+        .with_context(|| format!("{} has no Member line", placeholder.short()))?;
+    let facts = map::ticket_facts(text);
+    let persona = facts.primary.unwrap_or_default();
+    let approved = Approval::all_of(&placeholder);
+    let own = Approval::all_in(Some(text), Some(&persona), facts.fallback.as_deref());
+    if let Some(approval) = own.iter().find(|a| !approved.contains(a)) {
+        bail!(
+            "the ticket of {t} {approval}, and its team {} does not. Ask the operator. After a yes, cancel {t} and queue the work as a new ticket with horch ledger add",
+            placeholder.short(),
+            t = task.short()
+        );
+    }
+    as_member(text, &persona, &placeholder, &team)
+}
+
 fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
     let f = map::ticket_facts(text);
     let primary = f
@@ -344,7 +374,7 @@ impl Task {
     ) -> Result<Task> {
         require_refreshable(self)?;
         require_ticket_format(self, text, catalog, root)?;
-        store_ticket(conn, self, text)?;
+        store_ticket(conn, self, &still_in_its_team(conn, self, text)?)?;
         let new = get(conn, &self.task_id)?;
         refuse_change_during_a_start(conn, self, &new)?;
         orchestrator_note(
