@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::process::Command;
 use std::sync::OnceLock;
 
 use horch_core::roster::Roster;
@@ -8,7 +9,9 @@ use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::map::{self, Selector};
 use horch_core::workflows::answers::{combinations, read_line, Answers};
 use horch_core::workflows::catalog::WorkflowCatalog;
-use horch_core::workflows::plan::{plan, render_map, render_ticket, Plan, PlanOptions};
+use horch_core::workflows::plan::{
+    plan, render_map, render_ticket, Plan, PlanOptions, PlannedPhase,
+};
 use horch_core::workflows::schema::{FinalSteps, QuestionType, Workflow};
 use horch_core::workflows::validate::{check, Surroundings};
 
@@ -248,4 +251,64 @@ fn no_bundled_workflow_takes_the_main_checkout_from_the_list_of_worktrees() {
             "{id}"
         );
     }
+}
+
+fn redesign_tickets() -> Vec<PlannedPhase> {
+    let workflow = WorkflowCatalog::bundled().load("wf-redesign").unwrap();
+    let answers = workflow.fire.answers.iter();
+    let options = PlanOptions {
+        answers: answers.map(|(k, a)| (k.clone(), a.0.clone())).collect(),
+        repo_check: Some("true".into()),
+        ..PlanOptions::default()
+    };
+    plan(&workflow, &final_steps(), &options).unwrap().tickets
+}
+
+fn accepts_the_report(ticket: &PlannedPhase, report: &str) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(&ticket.artifacts[0]);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("{report}Verdict: accept\n")).unwrap();
+    let mut shell = Command::new("sh");
+    let check = ticket.check.as_deref().unwrap();
+    shell.args(["-c", check]).current_dir(dir.path());
+    shell.status().unwrap().success()
+}
+
+fn focus_lines(engine: &str) -> String {
+    ["320", "390", "768", "1440"]
+        .map(|width| format!("Focus {engine} {width} px: cut 0, hidden 2\n"))
+        .concat()
+}
+
+#[test]
+fn each_focus_phase_of_the_redesign_needs_3_engines_or_names_the_missing_one() {
+    let [chromium, firefox, webkit] = ["Chromium", "Firefox", "WebKit"].map(focus_lines);
+    let all = format!("{chromium}{firefox}{webkit}");
+    let silent = format!("{chromium}{firefox}");
+    let named = format!("{silent}Focus WebKit: missing, it does not start on this host\n");
+    let no_reason = format!("{silent}Focus WebKit: missing\n");
+    let one_width_short = all.replace("Focus Firefox 320 px: cut 0, hidden 2\n", "");
+    let tickets = redesign_tickets();
+    for id in ["08", "09", "12", "13"] {
+        let ticket = tickets.iter().find(|t| t.id == id).unwrap();
+        assert!(accepts_the_report(ticket, &all), "{id}: all measured");
+        assert!(accepts_the_report(ticket, &named), "{id}: 1 named");
+        for report in [&silent, &no_reason, &one_width_short] {
+            assert!(!accepts_the_report(ticket, report), "{id}: {report}");
+        }
+    }
+}
+
+fn input_comparison(id: &str) -> String {
+    let workflow = WorkflowCatalog::bundled().load("wf-redesign").unwrap();
+    let rule = &workflow.phases.iter().find(|p| p.id == id).unwrap().rule;
+    let start = rule.find("Compare how the old and the new pages take input");
+    let end = rule.find("ignores a press or moves the view.");
+    rule[start.unwrap()..end.unwrap()].to_string()
+}
+
+#[test]
+fn the_build_and_the_review_of_the_redesign_compare_input_the_same_way() {
+    assert_eq!(input_comparison("12"), input_comparison("13"));
 }

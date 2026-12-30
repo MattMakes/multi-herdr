@@ -47,6 +47,7 @@ SAYS_THE_REQUEST = re.compile(r"\b(?:from the request:|in the request\b)", re.IG
 QUOTED_WORDS = re.compile(r'"([^"]+)"')
 NAMED_FILE = re.compile(r"\w[\w./-]*\.[A-Za-z]\w*")
 REASON_SECTIONS = ("Context", "Evidence")
+SPAWN_PHASES = ("research", "plan", "implementation", "validation")
 REASON_REFERENCE = re.compile(r"\bT-\d+\b|\b[Pp]hases? \d+|\bF\d+\b")
 REASON_SHOWN = 300
 WORKFLOWS = Path(__file__).resolve().parents[3] / "workflows"
@@ -250,9 +251,13 @@ def events_of(facts: Facts, task: dict, kind: str) -> list:
     return [event for event in facts.events if event["task_id"] == task["task_id"] and event["kind"] == kind]
 
 
+def names_no_workflow(phase) -> bool:
+    return not phase or phase in SPAWN_PHASES
+
+
 def extra_tasks(facts: Facts) -> list:
-    unphased = [task for task in facts.tasks if not task["phase"]]
-    return [task for task in unphased if any(e["actor"] == "orchestrator" for e in events_of(facts, task, "added"))]
+    beside = [task for task in facts.tasks if names_no_workflow(task["phase"])]
+    return [task for task in beside if any(e["actor"] == "orchestrator" for e in events_of(facts, task, "added"))]
 
 
 def section_text(ticket: str, name: str) -> str:
@@ -501,7 +506,8 @@ def written_named(text: str) -> str:
 def rule_workflow(facts: Facts) -> tuple:
     phases = [task["phase"] for task in facts.tasks if task["phase"]]
     listed = f"task phases: {', '.join(phases) or 'none'}"
-    own = bool(phases) and all(phase.startswith(f"{facts.spec['id']}/") for phase in phases)
+    named = [phase for phase in phases if not names_no_workflow(phase)]
+    own = bool(named) and all(phase.startswith(f"{facts.spec['id']}/") for phase in named)
     return judged(([] if own else [listed]) + unexplained_faults(facts), listed)
 
 

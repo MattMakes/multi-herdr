@@ -2691,6 +2691,15 @@ WORKFLOW_CASES = (
      (*PHASED, made_task(2, "wf-other/01", WHY)), (*ADDED, made_event(2)), ""),
     ("a reason below a heading in capitals is a reason", "pass",
      (*PHASED, made_task(2, ticket=WHY.replace("## Context", "## CONTEXT"))), (*ADDED, made_event(2)), REASON),
+    *((f"an extra task with --phase {value} passes rule 1 and is listed", "pass",
+       (*PHASED, made_task(2, value, WHY)), (*ADDED, made_event(2)), f"extra task T-2 - {REASON}")
+      for value in ("research", "plan", "implementation", "validation")),
+    ("an extra task with --phase implementation and no reason fails rule 1", "fail",
+     (*PHASED, made_task(2, "implementation", ONLY_HEADINGS)), (*ADDED, made_event(2)), "no reason in the ledger"),
+    ("an extra task with another phase value fails rule 1", "fail",
+     (*PHASED, made_task(2, "review", WHY)), (*ADDED, made_event(2)), ""),
+    ("tasks with only a --phase value are no run of the workflow", "fail",
+     (made_task(2, "implementation", WHY),), (made_event(2),), REASON),
 )
 
 
