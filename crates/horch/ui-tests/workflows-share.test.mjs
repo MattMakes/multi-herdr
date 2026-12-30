@@ -116,11 +116,9 @@ test('a suggested name never cuts a sign in 2 parts', async () => {
 test('a copy of a workflow that no live test proved says so in the list and in the search', async () => {
   const { store } = await storeWith();
   store.list = [{ ...COPY_ROW, not_fired: true }, { ...COPY_ROW, id: 'other', name: 'Other fix' }];
-  for (const search of ['', 'fix']) {
-    store.search = search;
-    const marks = listMarkup(viewOf(store)).match(/Not proven by a live test/g);
-    assert.equal(marks?.length, 1);
-  }
+  const marks = search => listMarkup(viewOf(Object.assign(store, { search }))).match(/Not proven by a live test/g);
+  assert.equal(marks('')?.length, 1);
+  assert.equal(marks('fix')?.length, 1);
 });
 
 test('the state line names the hints of the last save, so that a lost approval is not silent', async () => {

@@ -164,11 +164,12 @@ export const nameRefusal = (store, name, id = '') => NAME_RULES.find(([applies])
 
 const copyEnding = number => number === 1 ? ' copy' : ` copy ${number}`;
 const withEnding = (name, ending) => `${[...name].slice(0, SLUG_LENGTH - ending.length).join('').trimEnd()}${ending}`;
+const numberedCopy = name => (_, index) => withEnding(name, copyEnding(index + 1));
 const hasFreeId = (store, name) => store.list.every(({ id }) => id !== slugOf(name));
 const isFree = store => name => !nameRefusal(store, name) && hasFreeId(store, name);
 const NAMES_OF_A_WORKFLOW = 2;
 export function copyName(store, name) {
-  const names = Array.from({ length: NAMES_OF_A_WORKFLOW * store.list.length + 1 }, (_, index) => withEnding(name.trim(), copyEnding(index + 1)));
+  const names = Array.from({ length: NAMES_OF_A_WORKFLOW * store.list.length + 1 }, numberedCopy(name.trim()));
   return names.find(isFree(store)) ?? names[0];
 }
 
