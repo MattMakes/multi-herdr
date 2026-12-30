@@ -34,6 +34,10 @@ const isHarness = id => entry => entry.harness === id;
 const isModel = id => entry => entry.model === id;
 export const harnessOf = (choices, { harness }) => choices?.harnesses?.find(isHarness(harness));
 export const modelOf = (choices, now) => harnessOf(choices, now)?.models.find(isModel(now.model));
+export function needsApproval({ choices }, { teammate, runs_on }) {
+  const known = choices.get(teammate);
+  return Boolean(runs_on?.model && !runs_on.approved && modelOf(known, effective(known, runs_on))?.needs_approval);
+}
 
 const SLOTS = {
   run: { read: worker => worker.runs_on, write: (worker, runs) => ({ ...worker, runs_on: runs }) },

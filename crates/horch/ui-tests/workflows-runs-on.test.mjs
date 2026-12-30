@@ -160,6 +160,19 @@ test('a reserved model without an approval says so and has a button, and an appr
   assert.match(approved, /selected>Claude · Fable · reserved<\/option>/);
 });
 
+test('a missing approval is said 1 time, and other problems of the step stay', async () => {
+  const approval = 'Runs on, primary opus: fable is of the reserved tier fable, so it needs the approval of the operator; choose another model';
+  const { store } = await storeWith({ runs_on: { model: 'fable' } }, [{ node: 'n1', text: approval }, { node: 'n1', text: 'the link is wrong' }]);
+  await save(store);
+  store.selection = { node: 'n1' };
+  await learnChoices(store);
+  const panel = inspectorMarkup(viewOf(store));
+  assert.doesNotMatch(panel, /needs the approval of the operator/);
+  assert.match(panel, /Fable is a reserved model and it is not approved/);
+  assert.match(panel, /The link is wrong/);
+  assert.match(outlineMarkup(viewOf(store)), /needs the approval of the operator/);
+});
+
 test('a choice shows what falls away, and 2 choices on 1 harness give a warning', async () => {
   const panel = await panelWith({ runs_on: { harness: 'codex', model: 'gpt-6', effort: 'low' } });
   assert.match(panel, /Without on Codex: the hooks of this teammate, the MCP server godot\./);

@@ -6,6 +6,7 @@ import { LIMITS, nodeOf } from './graph.js';
 import { canRedo, canUndo } from './history.js';
 import { isStep, kindOf, skillsOf, titleOf } from './kinds.js';
 import { teamRefusal } from './make-team.js';
+import { needsApproval } from './runs-on.js';
 import {
   choiceSection, factOf, instructionsField, linkName, linkSections, nodeDelete, nodeOption, noteLine, panelHead, placeOf, problemTexts, problemsAndHints, requiredText,
   selectButton, skillSection, teammateField, unlinkButton
@@ -133,8 +134,10 @@ const instructions = (view, node) => view.isEditable ? instructionsField(placeOf
 const growTeam = (view, node) => view.isEditable && !teamRefusal(view.graph, [node.id])
   ? '<button data-wf="make-team" id="wf-grow-team">Make this a team</button>' : '';
 const workParts = (view, node) => [teammateField, choiceSection, skillSection].map(part => part(view, placeOf(node), node)).join('');
+const isSaidAtModel = ({ text }) => /^Runs on, primary .* needs the approval of the operator/.test(text);
+const withoutRepeated = (view, node) => view.isEditable && needsApproval(view, node) ? { ...view, problems: view.problems.filter(problem => !isSaidAtModel(problem)) } : view;
 const stepPanel = (view, node) => `${panelHead(esc(titleOf(node)))}${categoryLine(view, skillsOf(node)[0])}
-${problemsAndHints(view, node)}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}
+${problemsAndHints(withoutRepeated(view, node), node)}${fixedNote(view, node)}${factsOf(node).map(factSection).join('')}
 ${workParts(view, node)}${instructions(view, node)}
 ${linkSections(view, node)}${longFacts(node)}${growTeam(view, node)}${nodeDelete(view, node)}`;
 
