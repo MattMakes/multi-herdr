@@ -116,7 +116,9 @@ impl<'a> View<'a> {
             .chain(map)
             .filter(|(_, path)| self.flow.writers_before(path, &phase.id).is_empty())
             .map(|(key, path)| {
-                let text = format!("no phase before it in after writes '{path}'");
+                let text = format!(
+                    "no phase before it writes '{path}': link the phase that writes it to this one"
+                );
                 self.problem(phase, "V10", key, text)
             })
             .collect()
@@ -141,7 +143,7 @@ impl<'a> View<'a> {
             .map(|path| format!("the gate names {path}, which no phase before it writes"));
         let late_phases = named_phases(&gate.ask)
             .into_iter()
-            .filter(|id| !self.flow.is_before(id, &phase.id))
+            .filter(|id| !self.flow.is_before(id, &phase.id) && !self.subject.is_left_out(id))
             .map(|id| format!("the gate names phase {id}, which it does not wait for"));
         let mut found: Vec<Problem> = late_paths
             .chain(late_phases)
@@ -231,7 +233,8 @@ impl<'a> View<'a> {
     }
 
     fn loop_without_fix(&self, phase: &Phase, active: &BTreeSet<&str>) -> Option<Problem> {
-        let fix = &phase.review_loop.as_ref()?.fix;
+        let mut fix = phase.review_loop.as_ref()?.fix.clone();
+        fix.retain(|id| !self.subject.is_left_out(id));
         let is_lost = !fix.is_empty() && !fix.iter().any(|id| active.contains(id.as_str()));
         is_lost.then(|| {
             let text = "these answers leave no phase of loop.fix".to_string();

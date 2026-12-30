@@ -61,20 +61,34 @@ pub struct Ctx {
     pub part_search: PartSearch,
 }
 
+const JSON: &str = "application/json";
+
 pub struct Reply {
     pub status: u16,
     pub content_type: &'static str,
     pub body: Vec<u8>,
     pub page: bool,
+    pub download: Option<String>,
 }
 
 impl Reply {
     pub fn json(status: u16, value: &serde_json::Value) -> Reply {
         Reply {
             status,
-            content_type: "application/json",
+            content_type: JSON,
             body: value.to_string().into_bytes(),
             page: false,
+            download: None,
+        }
+    }
+
+    pub fn file(name: String, text: String) -> Reply {
+        Reply {
+            status: 200,
+            content_type: JSON,
+            body: text.into_bytes(),
+            page: false,
+            download: Some(name),
         }
     }
 
@@ -88,7 +102,9 @@ impl Reply {
 }
 
 pub fn respond(request: Request<'_>, reply: Reply) {
-    let headers = security::headers(reply.content_type, reply.page);
+    let mut headers: Vec<(&str, &str)> = security::headers(reply.content_type, reply.page);
+    let download = reply.download.map(|name| format!("attachment; filename=\"{name}\""));
+    headers.extend(download.iter().map(|value| ("Content-Disposition", value.as_str())));
     request.respond(reply.status, &headers, &reply.body);
 }
 
@@ -340,7 +356,11 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
     if runs::is_runs_path(path) {
         return respond(request, runs::refuse_write());
     }
-    let body = match security::read_post(&mut request, path, ctx.info.port, &ctx.lock) {
+    let limit = match workflows::takes_a_file(path) {
+        true => workflows::BODY_LIMIT,
+        false => security::BODY_LIMIT,
+    };
+    let body = match security::read_post(&mut request, path, ctx.info.port, &ctx.lock, limit) {
         Ok(body) => body,
         Err(reply) => return respond(request, reply),
     };
@@ -349,9 +369,7 @@ fn post(ctx: &Arc<Ctx>, mut request: Request<'_>, path: &str) {
         "/api/quota/override" => writes::quota_override(ctx, &body),
         "/api/refresh" => writes::refresh(ctx, &body),
         "/api/focus" => agents::focus(ctx, &body),
-        "/api/workflows/save" => workflows::save(ctx, &body),
-        "/api/workflows/delete" => workflows::delete(ctx, &body),
-        _ => Reply::not_found(),
+        _ => workflows::post(ctx, path, &body).unwrap_or_else(Reply::not_found),
     };
     respond(request, reply)
 }

@@ -16,6 +16,8 @@ pub mod task;
 #[cfg(test)]
 mod tests;
 
+pub(super) use links::used_questions;
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Problem {
     pub rule: String,
@@ -47,9 +49,14 @@ struct Subject<'a> {
     guide: Option<&'a str>,
     steps: &'a FinalSteps,
     around: &'a Surroundings<'a>,
+    left_out: &'a [String],
 }
 
 impl<'a> Subject<'a> {
+    fn is_left_out(&self, phase: &str) -> bool {
+        self.left_out.iter().any(|id| id == phase)
+    }
+
     fn tickets(&self) -> impl Iterator<Item = (&'a str, &'a FinalTicket)> + '_ {
         self.workflow.final_steps.iter().filter_map(|step| {
             match self.steps.get_key_value(&step.step)? {
@@ -113,7 +120,26 @@ pub fn check(catalog: &WorkflowCatalog, id: &str, around: &Surroundings) -> Vec<
         guide: catalog.guide(id),
         steps: &steps,
         around,
+        left_out: &[],
     })
+}
+
+pub(super) fn problems_of_a_copy(
+    workflow: &Workflow,
+    left_out: &[String],
+    steps: &FinalSteps,
+    around: &Surroundings,
+) -> Vec<Problem> {
+    let subject = &Subject {
+        workflow,
+        guide: None,
+        steps,
+        around,
+        left_out,
+    };
+    let mut found = of_each_task(subject);
+    found.extend(of_the_whole(subject));
+    found
 }
 
 pub(super) fn phase_texts(phase: &Phase, around: &Surroundings) -> Vec<String> {
@@ -140,8 +166,17 @@ fn unreadable(error: LoadError) -> Problem {
 }
 
 fn problems(subject: &Subject) -> Vec<Problem> {
-    let workflow = subject.workflow;
     let mut found = document::problems(subject);
+    found.extend(of_each_task(subject));
+    found.extend(of_the_whole(subject));
+    let guide = guide_path(&subject.workflow.id);
+    found.extend(document::guide_problems(subject, &guide));
+    found
+}
+
+fn of_each_task(subject: &Subject) -> Vec<Problem> {
+    let workflow = subject.workflow;
+    let mut found = Vec::new();
     for phase in &workflow.phases {
         let spot = subject.phase_spot(&phase.id);
         found.extend(task::problems(
@@ -168,12 +203,15 @@ fn problems(subject: &Subject) -> Vec<Problem> {
             found.push(spot.problem("V15", "gate.default", text));
         }
     }
-    found.extend(hooks::problems(subject));
+    found
+}
+
+fn of_the_whole(subject: &Subject) -> Vec<Problem> {
+    let mut found = hooks::problems(subject);
     let (links, is_sound) = links::problems(subject);
     found.extend(links);
     if is_sound {
         found.extend(every_answer::problems(subject));
     }
-    found.extend(document::guide_problems(subject, &guide_path(&workflow.id)));
     found
 }

@@ -26,9 +26,7 @@ fn forks_and_joins(name: &str, description: &str) -> Graph {
         id: id.into(),
         skill: "tdd".into(),
         teammate: "backend-developer".into(),
-        instructions: String::new(),
-        x: 0.0,
-        y: 0.0,
+        ..Node::default()
     };
     let edge = |(from, to): (&str, &str)| Edge {
         from: from.into(),
@@ -41,6 +39,7 @@ fn forks_and_joins(name: &str, description: &str) -> Graph {
         description: description.into(),
         nodes: ["start", "left", "right", "x", "y", "end"].map(node).into(),
         edges: LINKS.map(edge).into(),
+        ..Graph::default()
     }
 }
 
