@@ -96,11 +96,12 @@ function rewriteKeepingOpen(region, markup) {
   details.forEach(keepOpen(region));
 }
 
-const nameLike = twin => option => {
-  option.textContent = [...twin.options].find(({ value }) => value === option.value)?.textContent ?? option.textContent;
+const nameOfOption = ({ value, textContent }) => [value, textContent];
+const nameFrom = names => option => {
+  option.textContent = names.get(option.value) ?? option.textContent;
 };
 function keepChoice(region, live, fresh, twin) {
-  [...live.options].forEach(nameLike(twin));
+  [...live.options].forEach(nameFrom(new Map([...twin.options].map(nameOfOption))));
   rewriteAround(region, live, fresh, twin);
 }
 function rewriteBesideChoice(region, markup) {
