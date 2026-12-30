@@ -1,9 +1,9 @@
-import { IMPORT_DIALOG, byHandDialog, copyDialog, previewMarkup, readyText, refusalMarkup, refusedText } from './share-panels.js';
+import { IMPORT_DIALOG, byHandDialog, copyDialog, leftToRight, previewMarkup, readyText, refusalMarkup, refusedText } from './share-panels.js';
 import { adopt, copyName, graphOf, isDirty, nameRefusal } from './store.js';
 
-const FILE_LIMIT = 1024 * 1024;
+const FILE_LIMIT = 2 * 1024 * 1024;
 const CHECK_WAIT_MS = 250;
-const TOO_LARGE = 'the file is larger than 1 MiB, so it is not a workflow file: choose another one';
+const TOO_LARGE = 'the file is larger than 2 MiB, so it is not a workflow file: choose another one';
 const NOT_SAVED = 'Save first: the JSON holds the saved workflow.';
 
 export function openCopy(store) {
@@ -106,7 +106,7 @@ export const chooseFile = (store, field) => field.files.length ? readFile(store,
 
 async function readFile(store, form, file) {
   const isTooLarge = file.size > FILE_LIMIT;
-  const text = isTooLarge ? '' : await file.text();
+  const text = isTooLarge ? '' : leftToRight(await file.text());
   form.querySelector('#wf-import-text').value = text;
   return isTooLarge ? refuseFile(store, form) : checkNow(store, form, text);
 }
@@ -116,8 +116,18 @@ function refuseFile(store, form) {
   showAnswer(store, form, { refused: [{ node: null, text: TOO_LARGE }] });
 }
 
+export function turnField(field) {
+  const text = leftToRight(field.value);
+  if (text === field.value) return text;
+  const place = leftToRight(field.value.slice(0, field.selectionStart)).length;
+  field.value = text;
+  field.setSelectionRange(place, place);
+  return text;
+}
+
 export function checkLater(store, field) {
-  const { form, value } = field;
+  const { form } = field;
+  const value = turnField(field);
   forget(store);
   showWaiting(form, value);
   store.incoming.timer = setTimeout(checkNow, CHECK_WAIT_MS, store, form, value);

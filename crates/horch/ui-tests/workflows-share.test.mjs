@@ -7,8 +7,8 @@ import { worldMarkup } from '../ui/canvas/markup.js';
 import { setSkills } from '../ui/views/workflows/graph.js';
 import { noteOf } from '../ui/views/workflows/picker.js';
 import { inspectorMarkup, listMarkup, outlineMarkup, stateMarkup, toolbarMarkup } from '../ui/views/workflows/panels.js';
-import { copyDialog, previewMarkup, refusalMarkup } from '../ui/views/workflows/share-panels.js';
-import { judge } from '../ui/views/workflows/share.js';
+import { byHandDialog, copyDialog, leftToRight, previewMarkup, refusalMarkup } from '../ui/views/workflows/share-panels.js';
+import { judge, turnField } from '../ui/views/workflows/share.js';
 import { adopt, change, copyName, createStore, graphOf, loadStore, openWorkflow, rankList, save, startNew, viewOf } from '../ui/views/workflows/store.js';
 import * as state from '../ui/state.js';
 
@@ -132,6 +132,15 @@ test('the name of a node on the canvas says its links by name, its gate, its rev
   assertHasEach(label, ['Repair it (02)', 'opus', 'tdd', 'starts after Find the cause (01)', 'Approve the design?', 'Full, at most 3 rounds', 'web_ui = yes']);
 });
 
+const tagsIn = markup => markup.match(/<span class="cv-tag [^]*?<\/span>/g) ?? [];
+
+test('a card says each fact of its node in a word', async () => {
+  const { store } = await storeWith();
+  const tags = tagsIn(worldMarkup(canvasModel(viewOf(store))));
+  assert.equal(textOf(tags.join('')).trim(), 'Approval Review Condition');
+  assert.match(tags[0], /cv-tag-gate.*aria-label="Waits for your approval: Approve the design\?"/);
+});
+
 test('the text list gives each node its teammate, skills, links, gate, review and problems', async () => {
   const { store } = await storeWith();
   store.saved.problems = [{ node: '02', text: 'the phase is gone' }];
@@ -213,6 +222,31 @@ test('the preview of an import shows each instruction in full as text, and says 
 test('the preview makes a character visible that a person cannot see', () => {
   const graph = { name: 'Odd', nodes: [{ ...FIRST, instructions: 'safe\u202Etxt\u200B' }], edges: [] };
   assert.match(previewMarkup({ graph, problems: [], hints: [] }, []), /safe\[U\+202E\]txt\[U\+200B\]/);
+});
+
+const TURNED = 'a\u202Eb \u2066\u05D0';
+
+test('a character that turns the text around is written as its JSON escape, with the same value', () => {
+  const text = JSON.stringify({ t: TURNED });
+  assert.equal(leftToRight(text), '{"t":"a\\u202Eb \\u2066\u05D0"}');
+  assert.deepEqual(JSON.parse(leftToRight(text)), { t: TURNED });
+});
+
+test('the text to copy by hand holds no character that turns it around', () => {
+  const markup = byHandDialog({ text: JSON.stringify({ t: TURNED }), reason: 'no' });
+  assert.match(markup, /a\\u202Eb/);
+  assert.doesNotMatch(markup, /\p{Bidi_Control}/u);
+});
+
+test('a pasted text is shown left to right and keeps the cursor at its place', () => {
+  const field = { value: 'a\u202Eb', selectionStart: 2, setSelectionRange: (...range) => Object.assign(field, { range }) };
+  turnField(field);
+  assert.deepEqual([field.value, field.range], ['a\\u202Eb', [7, 7]]);
+});
+
+test('a text with nothing to turn is not written again', () => {
+  const field = Object.freeze({ value: 'plain', selectionStart: 2 });
+  assert.equal(turnField(field), 'plain');
 });
 
 test('a refused import shows each place and its repair as text', () => {

@@ -14,11 +14,11 @@ export const plural = (number, word) => `${number} ${word}${number === 1 ? '' : 
 const REVIEW_TEXTS = { light: 'Light, 1 round', full: 'Full, at most 3 rounds' };
 const GATE_WITHOUT_TEXT = 'the orchestrator asks you before the work goes on';
 const FACTS = [
-  { kind: 'gate', heading: 'Waits for your approval', textOf: ({ gate }) => gate && (gate.ask || GATE_WITHOUT_TEXT) },
-  { kind: 'review', heading: 'Review', textOf: ({ review }) => REVIEW_TEXTS[review] },
-  { kind: 'condition', heading: 'Runs only when', textOf: ({ when }) => when }
+  { kind: 'gate', word: 'Approval', heading: 'Waits for your approval', textOf: ({ gate }) => gate && (gate.ask || GATE_WITHOUT_TEXT) },
+  { kind: 'review', word: 'Review', heading: 'Review', textOf: ({ review }) => REVIEW_TEXTS[review] },
+  { kind: 'condition', word: 'Condition', heading: 'Runs only when', textOf: ({ when }) => when }
 ];
-const factIn = node => ({ kind, heading, textOf }) => ({ kind, heading, text: textOf(node) });
+const factIn = node => ({ textOf, ...fact }) => ({ ...fact, text: textOf(node) });
 export const factsOf = node => FACTS.map(factIn(node)).filter(fact => fact.text);
 export const factLine = ({ heading, text }) => `${heading}: ${text}`;
 
@@ -57,14 +57,14 @@ const portsOf = (graph, { id }) => ({ in: portOf('After', sourcesOf(graph, id)),
 const teammateLine = (view, node) => view.isEditable ? teammatePicker(node) : plainTeammate(node);
 
 const isProblem = mark => mark.kind === 'problem';
-const factMark = fact => ({ kind: fact.kind, text: factLine(fact) });
+const tagOf = fact => ({ kind: fact.kind, word: fact.word, text: factLine(fact) });
 function cardOf(view, node) {
   const marks = marksOf(view, node);
   return {
     id: node.id, x: node.x, y: node.y, title: titleOf(node), label: labelOf(view, node), color: skillColor(view.parts, skillsOf(node)[0]),
     isAlert: marks.some(isProblem),
     marks,
-    facts: factsOf(node).map(factMark),
+    tags: factsOf(node).map(tagOf),
     ports: portsOf(view.graph, node),
     foot: skillLine(node) + teammateLine(view, node)
   };

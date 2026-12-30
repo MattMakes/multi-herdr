@@ -16,12 +16,13 @@ const mark = ({ kind, text }) =>
 
 const port = (side, { label, isLinked }) => `<span class="cv-port cv-port-${side}${isLinked ? ' is-linked' : ''}" data-port="${side}"><i></i>${esc(label)}</span>`;
 
-const factMarks = (facts = []) => facts.length ? `<span class="cv-facts">${facts.map(mark).join('')}</span>` : '';
+const tag = ({ kind, word, text }) => `<span class="cv-tag cv-tag-${kind}" role="img" ${tipAttrs(text)}>${esc(word)}</span>`;
+const tagRow = (tags = []) => tags.length ? `<span class="cv-tags">${tags.map(tag).join('')}</span>` : '';
 
 const nodeCard = node =>
   `<div class="cv-node ${node.color}${node.isAlert ? ' is-alert' : ''}" id="cv-node-${esc(node.id)}" data-node="${esc(node.id)}" role="group" tabindex="-1" aria-label="${esc(node.label)}">
 <div class="cv-head"><strong title="${esc(node.title)}">${esc(node.title)}</strong>${node.marks.map(mark).join('')}</div>
-<div class="cv-ports">${port('in', node.ports.in)}${factMarks(node.facts)}${port('out', node.ports.out)}</div>
+<div class="cv-ports">${port('in', node.ports.in)}${tagRow(node.tags)}${port('out', node.ports.out)}</div>
 <div class="cv-foot">${node.foot}</div></div>`;
 
 const wireTip = wire => wire.tip ? ` data-tip="${esc(wire.tip)}"` : '';
