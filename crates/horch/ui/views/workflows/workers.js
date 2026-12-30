@@ -25,8 +25,9 @@ const matesWithChoice = choices => worker => [
   ...mateIf(isOwn(runsIn(worker, 'run')), worker.teammate), ...mateIf(isOwn(runsIn(worker, 'alt')), secondOf(choices, worker))
 ];
 const matesInPanel = (choices, worker) => worker ? [worker.teammate, secondOf(choices, worker)] : [];
+const hasId = wanted => ({ id }) => id === wanted;
 const selectedWorker = (graph, selection) => {
-  const node = graph.nodes.find(({ id }) => id === selection?.node);
+  const node = graph.nodes.find(hasId(selection?.node));
   return node && workerOf(node, selection.role);
 };
 export const matesToAsk = (graph, choices, selection) => [...new Set([

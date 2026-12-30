@@ -69,12 +69,15 @@ const unplanned = team => ({ ...team, planner: { by: 'nobody' }, members: team.m
 const fixedNotice = team => team.members.some(hasRange) ? ' The numbers are fixed now, because nobody can choose them.' : '';
 const isPlanned = team => team.planner.by !== 'nobody';
 
+const asItIs = team => ({ team, also: '' });
+const dropPlanner = team => ({ team: unplanned(team), also: ` Nobody plans now, because each member gets the same task.${fixedNotice(team)}` });
+const needPlanner = team => ({ team: { ...team, planner: { by: 'orchestrator' } }, also: ' The orchestrator plans now, because somebody must make the tasks.' });
+const FIT_PLANNER = {
+  same: team => isPlanned(team) ? dropPlanner(team) : asItIs(team), split: team => isPlanned(team) ? asItIs(team) : needPlanner(team), together: asItIs
+};
 export function setWay(team, way) {
-  const next = { ...team, way };
-  const says = `${WAYS[way].does}.`;
-  if (way === 'same' && isPlanned(team)) return { team: unplanned(next), notice: `${says} Nobody plans now, because each member gets the same task.${fixedNotice(team)}` };
-  if (way === 'split' && !isPlanned(team)) return { team: { ...next, planner: { by: 'orchestrator' } }, notice: `${says} The orchestrator plans now, because somebody must make the tasks.` };
-  return { team: next, notice: says };
+  const { team: next, also } = FIT_PLANNER[way]({ ...team, way });
+  return { team: next, notice: `${WAYS[way].does}.${also}` };
 }
 
 const NEW_PLANNERS = { orchestrator: () => ({ by: 'orchestrator' }), nobody: () => ({ by: 'nobody' }), lead: teammate => ({ by: 'lead', teammate }) };
@@ -96,10 +99,9 @@ export const changeCount = (team, role, by) => patchMember(team, role, member =>
 });
 export const setRange = (team, role, upTo) => patchMember(team, role, ({ count }) => ({ up_to: rangeAbove(count, upTo) }));
 export const dropMember = (team, role) => ({ ...team, members: team.members.toSpliced(role, 1) });
-export const addMember = (team, names) => {
-  const taken = team.members.map(member => member.teammate);
-  return { ...team, members: [...team.members, { teammate: names.find(name => !taken.includes(name)) ?? '', count: 1 }] };
-};
+const isTakenBy = name => member => member.teammate === name;
+const isFreeIn = team => name => !team.members.some(isTakenBy(name));
+export const addMember = (team, names) => ({ ...team, members: [...team.members, { teammate: names.find(isFreeIn(team)) ?? '', count: 1 }] });
 export const setAtLeast = (team, number) => ({ ...team, at_least: number || undefined });
 export const setCombine = (team, teammate) => ({ ...team, combine: teammate ? { teammate } : undefined });
 

@@ -16,14 +16,15 @@ const graphWith = prompt => ({ ...connect(addNode(addNode(emptyGraph(), STEP), o
 
 const answer = value => async () => value;
 const noStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const canWrite = () => true;
+const saveInto = (sent, problems) => async body => {
+  sent.push(body);
+  return { id: 'flow', revision: 'r1', problems, hints: [] };
+};
 async function storeWith(graph, problems = []) {
   const sent = [];
   const store = createStore();
-  const saveWorkflow = async body => {
-    sent.push(body);
-    return { id: 'flow', revision: 'r1', problems, hints: [] };
-  };
-  const api = { workflows: answer({ workflows: [] }), workflowParts: answer(PARTS), canWrite: () => true, saveWorkflow, graphSkill: answer({ outgoing: [], incoming: [], teammates: [] }) };
+  const api = { workflows: answer({ workflows: [] }), workflowParts: answer(PARTS), canWrite, saveWorkflow: saveInto(sent, problems), graphSkill: answer({ outgoing: [], incoming: [], teammates: [] }) };
   await loadStore(store, { api, storage: noStorage, state: { workflow: '' }, showWorkflow() {} });
   change(store, graph);
   store.selection = { node: 'n2' };
@@ -94,9 +95,10 @@ test('the list to add starts with the orchestrator, also when a person types its
   assert.equal(pickerLabel({ name: 'tdd (n1)', side: 'out' }), 'Add after tdd (n1)');
 });
 
+const groupTitle = ({ title }) => title;
 test('a list that only adds a skill to a step has no orchestrator', () => {
   const start = startOf({ parts: { skills: [{ id: 'tdd', description: '' }] }, known: new Map() }, null, false);
-  assert.deepEqual(start.groups.map(group => group.title), ['Skills']);
+  assert.deepEqual(start.groups.map(groupTitle), ['Skills']);
 });
 
 test('an orchestrator step that is added after a step is linked and beside it', () => {

@@ -24,14 +24,15 @@ const graphWith = changes => ({ ...connect(addNode(addNode(emptyGraph(), STEP), 
 
 const answer = value => async () => value;
 const noStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+const canWrite = () => true;
+const saveInto = sent => async body => {
+  sent.push(body);
+  return { id: 'flow', revision: 'r1', problems: [], hints: [] };
+};
 async function storeWith(graph, selection = { node: 'n2' }) {
   const sent = [];
   const store = createStore();
-  const saveWorkflow = async body => {
-    sent.push(body);
-    return { id: 'flow', revision: 'r1', problems: [], hints: [] };
-  };
-  const api = { workflows: answer({ workflows: [] }), workflowParts: answer(PARTS), canWrite: () => true, saveWorkflow };
+  const api = { workflows: answer({ workflows: [] }), workflowParts: answer(PARTS), canWrite, saveWorkflow: saveInto(sent) };
   await loadStore(store, { api, storage: noStorage, state: { workflow: '' }, showWorkflow() {} });
   change(store, graph);
   store.selection = selection;
@@ -64,9 +65,10 @@ test('nobody plans a split only as the same task, and a planner brings the split
   assert.equal(setPlanner({ ...TEAM, way: 'together' }, 'nobody', 'opus').team.way, 'together');
 });
 
+const upTo = member => member.up_to;
 test('when nobody plans, each number is fixed and the page says it', () => {
   const { team: next, notice } = setPlanner(TEAM, 'nobody', 'opus');
-  assert.deepEqual(next.members.map(member => member.up_to), [undefined, undefined]);
+  assert.deepEqual(next.members.map(upTo), [undefined, undefined]);
   assert.match(notice, /numbers are fixed/);
 });
 
@@ -151,14 +153,14 @@ test('a member with its own model says which teammate takes over', async () => {
   assert.match(inspectorMarkup(viewOf(store)), /When this model is not available, codex-sol takes over\./);
 });
 
-test('a lead and a combiner have a second choice and an optional text', async () => {
+async function assertHasSecondChoiceAndText(role) {
   const graph = graphWith({ planner: { by: 'lead', teammate: 'opus' }, combine: { teammate: 'debugger' } });
-  for (const role of ['planner', 'combine']) {
-    const panel = inspectorMarkup(await viewWith(graph, { node: 'n2', role }));
-    assert.match(panel, /If that is not available/);
-    assert.ok(fieldsOf(panel).includes('instructions'));
-  }
-});
+  const panel = inspectorMarkup(await viewWith(graph, { node: 'n2', role }));
+  assert.match(panel, /If that is not available/);
+  assert.ok(fieldsOf(panel).includes('instructions'));
+}
+test('a lead has a second choice and an optional text', () => assertHasSecondChoiceAndText('planner'));
+test('a combiner has a second choice and an optional text', () => assertHasSecondChoiceAndText('combine'));
 
 test('the texts of a team are plain text in the card, the panel, the text list and the preview', async () => {
   const graph = graphWith({ goal: HOSTILE, planner: { by: 'orchestrator', prompt: HOSTILE }, combine: { teammate: 'opus', instructions: HOSTILE } });
@@ -177,6 +179,7 @@ test('the text list says the members, who plans, what happens at the end, and op
   assert.match(outline, /id="wf-text-n2-0"/);
 });
 
+const firstKind = word => fixedRows(word)[0]?.kind;
 test('the words of a swarm find the team', () => {
-  ['swarm', 'fan out', 'parallel', 'team'].forEach(word => assert.equal(fixedRows(word)[0]?.kind, 'team', word));
+  assert.deepEqual(['swarm', 'fan out', 'parallel', 'team'].map(firstKind), ['team', 'team', 'team', 'team']);
 });

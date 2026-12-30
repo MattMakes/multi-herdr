@@ -53,13 +53,12 @@ const THEIR_WORK = {
   }
 };
 const noteLine = text => `<p class="note">${shown(text)}</p>`;
-function previewNode(graph) {
-  return node => {
-    const { lines, texts } = THEIR_WORK[kindOf(node)](node);
-    const work = [...lines, afterText(graph, node)].map(sentence).join(' ');
-    return `<li><strong>${shown(numbered(node))}</strong>${noteLine(work)}${factsOf(node).map(factLine).map(noteLine).join('')}${texts.map(textBlock).join('')}</li>`;
-  };
+function previewRow(graph, node) {
+  const { lines, texts } = THEIR_WORK[kindOf(node)](node);
+  const work = [...lines, afterText(graph, node)].map(sentence).join(' ');
+  return `<li><strong>${shown(numbered(node))}</strong>${noteLine(work)}${factsOf(node).map(factLine).map(noteLine).join('')}${texts.map(textBlock).join('')}</li>`;
 }
+const previewNode = graph => node => previewRow(graph, node);
 
 export const previewMarkup = ({ graph, problems, hints }, list) =>
   `<section class="wf-preview"><h3>${shown(graph.name)}</h3><p class="wf-warning">Agents will follow this text. Read all of it, and import it only when you trust it.</p>

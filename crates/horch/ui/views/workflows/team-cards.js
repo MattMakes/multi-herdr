@@ -40,8 +40,10 @@ const wayRow = team => `<div class="wf-way">${wayIcon(team.way)}<b>${WAYS[team.w
 const closedFoot = (view, { team }) =>
   `${goal(team)}<ul class="wf-kinds">${team.members.map(kindRow(view)).join('') || '<li><span class="cv-empty">No members yet</span></li>'}</ul>${wayRow(team)}`;
 
-const mini = (node, role, { id = role, worker, second, third = '', color = 'cv-color-team', isMaybe = false, isWide = false, label }) =>
-  `<button type="button" class="wf-mini ${color}${isMaybe ? ' is-maybe' : ''}${isWide ? ' is-wide' : ''}" id="wf-mini-${esc(node.id)}-${id}" data-wf="role" data-id="${esc(node.id)}" data-role="${role}" aria-label="${esc(label)}"><strong>${esc(worker.teammate || 'No teammate')}</strong><span>${esc(second)}</span>${third && `<span>${esc(third)}</span>`}</button>`;
+const miniClass = ({ color = 'cv-color-team', isMaybe, isWide }) => `wf-mini ${color}${isMaybe ? ' is-maybe' : ''}${isWide ? ' is-wide' : ''}`;
+const miniLines = ({ worker, second, third }) => `<strong>${esc(worker.teammate || 'No teammate')}</strong><span>${esc(second)}</span>${third ? `<span>${esc(third)}</span>` : ''}`;
+const mini = (node, role, look) =>
+  `<button type="button" class="${miniClass(look)}" id="wf-mini-${esc(node.id)}-${look.id ?? role}" data-wf="role" data-id="${esc(node.id)}" data-role="${role}" aria-label="${esc(look.label)}">${miniLines(look)}</button>`;
 const crewCard = (view, node) => ({ member, role, index, isMaybe }, place) => mini(node, role, {
   id: `${role}-${index}`, worker: member, second: skillsOf(member).join(', ') || 'No skill', color: colorOf(view, member), isMaybe,
   third: isMaybe ? 'If the planner wants it' : runsText(view, member),

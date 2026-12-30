@@ -50,20 +50,21 @@ const newEffort = efforts => efforts.includes(MIDDLE_EFFORT) ? MIDDLE_EFFORT : e
 function effortFor(choices, runs, wanted) {
   const { effort } = effective(choices, runs);
   const efforts = modelOf(choices, wanted)?.efforts ?? [];
-  if (!effort || efforts.includes(effort)) return { effort: runs?.effort, notice: '' };
+  if (!effort || efforts.includes(effort)) return { effort: runs?.effort };
   const next = newEffort(efforts);
   return { effort: next, notice: `${title(wanted.harness)} has no effort “${effort}” for ${modelName(wanted.model)}.${next ? ` The effort is now ${next}.` : ''}` };
 }
 
 const DEFAULT_MODEL = { harness: undefined, model: undefined, approved: undefined };
 const nameOf = (worker, slot) => slot === 'alt' ? 'The second choice' : worker.teammate;
-export function chooseModel(choices, worker, slot, value) {
-  if (!value) return { worker: patchRuns(worker, slot, DEFAULT_MODEL), notice: `${nameOf(worker, slot)} uses the default model again.` };
-  const wanted = splitValue(value);
-  const { effort, notice } = effortFor(choices, runsIn(worker, slot), wanted);
-  const approved = Boolean(modelOf(choices, wanted)?.needs_approval);
-  return { worker: patchRuns(worker, slot, { ...wanted, effort, approved }), notice: notice || `${nameOf(worker, slot)} runs on ${modelText(wanted)}.` };
+const isReserved = (choices, wanted) => Boolean(modelOf(choices, wanted)?.needs_approval);
+const useDefault = (worker, slot) => ({ worker: patchRuns(worker, slot, DEFAULT_MODEL), notice: `${nameOf(worker, slot)} uses the default model again.` });
+const modelNotice = (worker, slot, wanted) => `${nameOf(worker, slot)} runs on ${modelText(wanted)}.`;
+function useModel(choices, worker, slot, wanted) {
+  const { effort, notice = modelNotice(worker, slot, wanted) } = effortFor(choices, runsIn(worker, slot), wanted);
+  return { worker: patchRuns(worker, slot, { ...wanted, effort, approved: isReserved(choices, wanted) }), notice };
 }
+export const chooseModel = (choices, worker, slot, value) => value ? useModel(choices, worker, slot, splitValue(value)) : useDefault(worker, slot);
 
 export const chooseEffort = (worker, slot, effort) => patchRuns(worker, slot, { effort });
 export const approve = (worker, slot) => patchRuns(worker, slot, { approved: true });

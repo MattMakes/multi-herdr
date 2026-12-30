@@ -26,8 +26,10 @@ const addButton = (node, team) => isFull(team) ? noteLine(`${MOST_MEMBERS} membe
 const membersSection = (view, node) =>
   `<section class="wf-choice"><h3>Members</h3><ul class="flow-list wf-members">${node.team.members.map(memberRow(view, node, rolesOf(view, node))).join('')}</ul>${view.isEditable ? addButton(node, node.team) : ''}</section>`;
 
-const radio = (node, { name, value, title, text, isOn, icon = '' }) =>
-  `<label class="wf-radio" for="wf-${name}-${value}"><input type="radio" id="wf-${name}-${value}" name="wf-${name}" value="${value}" data-field="${name}" data-of="${esc(node.id)}"${isOn ? ' checked' : ''}><span>${title}</span>${icon}<small>${text}</small></label>`;
+const radioInput = (node, { name, value, isOn }) =>
+  `<input type="radio" id="wf-${name}-${value}" name="wf-${name}" value="${value}" data-field="${name}" data-of="${esc(node.id)}"${isOn ? ' checked' : ''}>`;
+const radio = (node, choice) =>
+  `<label class="wf-radio" for="wf-${choice.name}-${choice.value}">${radioInput(node, choice)}<span>${choice.title}</span>${choice.icon ?? ''}<small>${choice.text}</small></label>`;
 const wayRadio = node => ([value, { title, text }]) => radio(node, { name: 'way', value, title, text, isOn: node.team.way === value, icon: wayIcon(value) });
 const radios = (title, markup) => `<fieldset class="wf-choice wf-radios"><legend>${title}</legend>${markup}</fieldset>`;
 const waySection = node => radios('How they work', Object.entries(WAYS).map(wayRadio(node)).join(''));
@@ -65,9 +67,10 @@ const wholeTeam = (view, node) => `${panelHead('Team')}${noteLine(workersText(no
 ${view.isEditable ? editParts(view, node) : readParts(view, node)}${linkSections(view, node)}${nodeDelete(view, node)}`;
 
 const back = node => `<button class="text-button" id="wf-back" data-wf="back-to-team" data-id="${esc(node.id)}">← Back to the team</button>`;
+const countFrom = first => (_, index) => first + index;
 const mostOptions = (team, member) => {
   const most = Math.max(member.up_to ?? 0, MOST_MEMBERS - high(team) + (member.up_to ?? member.count));
-  return Array.from({ length: most - member.count }, (_, index) => member.count + 1 + index);
+  return Array.from({ length: most - member.count }, countFrom(member.count + 1));
 };
 const mostField = (place, team, member) => member.up_to
   ? `<label for="wf-up-to">At most<select id="wf-up-to" data-field="up-to" ${placeData(place)}>${mostOptions(team, member).map(number => option(number, number, number === member.up_to)).join('')}</select></label>` : '';
@@ -88,10 +91,10 @@ const instructions = (view, place, worker) => view.isEditable ? instructionsFiel
 const otherParts = (view, place, node, worker) => `${teammateField(view, place, worker)}${choiceSection(view, place, worker)}${skillSection(view, place, worker)}${instructions(view, place, worker)}`;
 
 const ROLES = { planner: { title: 'Lead', parts: otherParts }, combine: { title: 'Combines the reports', parts: otherParts } };
+const rolePlace = (node, role, title) => ({ of: node.id, role, name: `${title} of ${numbered(node)}` });
 function rolePanel(view, node, role, worker) {
   const { title, parts } = ROLES[role] ?? { title: worker.teammate || 'Member', parts: memberParts };
-  const place = { of: node.id, role, name: `${title} of ${numbered(node)}` };
-  return `${panelHead(esc(title), back(node))}${problemsAndHints(view, node)}${parts(view, place, node, worker)}`;
+  return `${panelHead(esc(title), back(node))}${problemsAndHints(view, node)}${parts(view, rolePlace(node, role, title), node, worker)}`;
 }
 
 export function teamPanel(view, node) {

@@ -68,10 +68,10 @@ function choiceFields(place, choices, runs, isChanged) {
 }
 
 const failedText = failure => `${error(`The models did not load: ${sentence(failure)}`)}<button data-wf="ask-again" id="wf-ask-again">Try again</button>`;
+const loadedFields = (place, choices, runs, isChanged) => choices.error ? failedText(choices.error) : choiceFields(place, choices, runs, isChanged);
 const fieldsFor = (view, place, teammate, runs, isChanged) => {
   const choices = view.choices.get(teammate);
-  if (!choices) return note('Loading the models…');
-  return choices.error ? failedText(choices.error) : choiceFields(place, choices, runs, isChanged);
+  return choices ? loadedFields(place, choices, runs, isChanged) : note('Loading the models…');
 };
 
 const defaultMate = (view, { teammate }) => view.choices.get(teammate)?.fallback ?? 'none';

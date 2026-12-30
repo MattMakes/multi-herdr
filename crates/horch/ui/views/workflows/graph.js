@@ -18,10 +18,10 @@ export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph
 const patched = (id, patch) => node => node.id === id ? { ...node, ...patch } : node;
 export const updateNode = (graph, id, patch) => ({ ...graph, nodes: graph.nodes.map(patched(id, patch)) });
 export const nodeOf = (graph, id) => graph.nodes.find(node => node.id === id);
+const placedAs = places => (node, index) => ({ ...node, x: places[index].x, y: places[index].y });
 export function resized(graph, id, patch) {
   const roomy = makeRoom(graph.nodes.map(sized), id, sizeOf({ ...nodeOf(graph, id), ...patch }));
-  const moved = graph.nodes.map((node, index) => ({ ...node, x: roomy[index].x, y: roomy[index].y }));
-  return updateNode({ ...graph, nodes: moved }, id, patch);
+  return updateNode({ ...graph, nodes: graph.nodes.map(placedAs(roomy)) }, id, patch);
 }
 export const setSkills = (graph, id, skills) => updateNode(graph, id, withSkills(nodeOf(graph, id), skills));
 

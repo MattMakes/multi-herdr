@@ -126,10 +126,11 @@ async function openFirst(store, signal) {
   return draft ? keepUnsaved(store, draft, signal) : openAddress(store, signal);
 }
 
+const placeInView = ({ viewport, selection, isListOpen, isAboutOpen, openTeams }) => ({ viewport, selection, isListOpen, isAboutOpen, openTeams });
 function showAgain(store, body) {
-  const { viewport, selection, isListOpen, isAboutOpen, openTeams } = store;
+  const place = placeInView(store);
   show(store, opened(store.id, body));
-  Object.assign(store, { viewport, selection, isListOpen, isAboutOpen, openTeams });
+  Object.assign(store, place);
 }
 
 const showOrLeave = (store, body) => body ? showAgain(store, body) : startNew(store);
@@ -194,9 +195,9 @@ const plannerOnDisk = planner => ({ by: planner.by, ...picked(planner, PLANNER_K
 const teamOnDisk = ({ goal, members, way, planner, at_least, combine }) => ({
   goal, members: members.map(memberOnDisk), way, planner: plannerOnDisk(planner), ...present({ at_least, combine: combine && picked(combine, WORKER_KEYS) })
 });
+const STEP_KEYS = ['phase', 'instructions', 'runs_on', 'fallback'];
 const WORK_ON_DISK = {
-  step: ({ skill, skills, teammate, phase, instructions, runs_on, fallback }) =>
-    ({ skill, ...skillsOnDisk(skills), teammate, ...present({ phase, instructions, runs_on, fallback }) }),
+  step: node => ({ skill: node.skill, ...skillsOnDisk(node.skills), teammate: node.teammate, ...picked(node, STEP_KEYS) }),
   orchestrator: ({ orchestrator: { prompt } }) => ({ orchestrator: { prompt } }),
   team: ({ team }) => ({ team: teamOnDisk(team) })
 };
@@ -273,9 +274,11 @@ export const problemsOf = store => store.saved.problems.filter(isCurrent(store))
 export const hintsOf = store => store.saved.hints.filter(isCurrent(store));
 
 const isSame = (a, b) => a.node === b.node && a.text.replace(/\.$/, '') === b.text;
+const isSameAs = missing => problem => isSame(problem, missing);
+const isNotIn = saved => missing => !saved.some(isSameAs(missing));
 const shownProblems = store => {
   const saved = problemsOf(store);
-  return [...saved, ...missingIn(graphOf(store)).filter(missing => !saved.some(problem => isSame(problem, missing)))];
+  return [...saved, ...missingIn(graphOf(store)).filter(isNotIn(saved))];
 };
 
 export const viewOf = store => ({
@@ -303,14 +306,17 @@ async function askChoices(store, teammate) {
   store.choices.set(teammate, await store.ctx.api.workflowChoices(teammate).catch(failedChoices));
 }
 
-export async function learnChoices(store) {
-  const missing = matesToAsk(graphOf(store), store.choices, store.selection).filter(name => !store.choices.has(name));
-  if (!missing.length) return false;
-  await Promise.all(missing.map(askChoices.bind(null, store)));
+const isUnasked = store => name => !store.choices.has(name);
+async function askAll(store, names) {
+  await Promise.all(names.map(askChoices.bind(null, store)));
   await learnChoices(store);
   return true;
 }
-
-export function forgetFailedChoices(store) {
-  [...store.choices].filter(([, choices]) => choices?.error).forEach(([name]) => store.choices.delete(name));
+export async function learnChoices(store) {
+  const missing = matesToAsk(graphOf(store), store.choices, store.selection).filter(isUnasked(store));
+  return missing.length > 0 && askAll(store, missing);
 }
+
+const hasFailed = ([, choices]) => Boolean(choices?.error);
+const forgetIn = store => ([name]) => store.choices.delete(name);
+export const forgetFailedChoices = store => [...store.choices].filter(hasFailed).forEach(forgetIn(store));

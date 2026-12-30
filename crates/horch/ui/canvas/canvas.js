@@ -211,7 +211,7 @@ export class GraphCanvas {
   }
 
   startGesture(event) {
-    if (event.shiftKey) event.preventDefault();
+    event.shiftKey && event.preventDefault();
     this.gesture = gestureFor(this, event.target, this.pointOf(event));
     return this.gesture && this.stage.setPointerCapture(event.pointerId);
   }

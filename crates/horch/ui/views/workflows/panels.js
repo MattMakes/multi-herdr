@@ -173,8 +173,8 @@ export const inspectorMarkup = view =>
 const marksOf = view => view.selection?.many ?? [];
 export const hasMarks = view => marksOf(view).length > 1;
 const makeButton = (id, refusal) => `<button data-wf="make-team" id="${id}"${refusal ? ' disabled' : ' class="primary"'}>Make a team</button>`;
-export function marksMarkup(view, id = 'wf') {
-  if (!hasMarks(view)) return '';
+export const marksMarkup = (view, id = 'wf') => hasMarks(view) ? marksBar(view, id) : '';
+function marksBar(view, id) {
   const refusal = teamRefusal(view.graph, marksOf(view));
   return `<div class="wf-marks${refusal ? ' is-bad' : ''}"><p role="status"><strong>${marksOf(view).length} steps selected.</strong> ${esc(refusal)}</p>${makeButton(`${id}-make-team`, refusal)}<button data-wf="clear-marks" id="${id}-clear-marks">Clear</button></div>`;
 }

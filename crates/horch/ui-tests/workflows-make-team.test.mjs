@@ -14,17 +14,19 @@ const FAN = graphOf([
 ], [['n1', 'n2'], ['n1', 'n3'], ['n1', 'n4'], ['n2', 'n5'], ['n3', 'n5'], ['n4', 'n5']]);
 const IDS = ['n2', 'n3', 'n4'];
 
+const idOf = node => node.id;
+const hasId = id => node => node.id === id;
+const teamIn = ({ graph, id }) => graph.nodes.find(hasId(id)).team;
+
 test('equal teammates become 1 kind with a number, and the links go to the team', () => {
   const { graph, id } = makeTeam(FAN, IDS);
-  const { team } = graph.nodes.find(node => node.id === id);
-  assert.deepEqual(team.members, [{ teammate: 'opus', count: 2, skills: ['tdd'] }, { teammate: 'debugger', count: 1, skills: ['debug'] }]);
+  assert.deepEqual(teamIn({ graph, id }).members, [{ teammate: 'opus', count: 2, skills: ['tdd'] }, { teammate: 'debugger', count: 1, skills: ['debug'] }]);
   assert.deepEqual(graph.edges, [{ from: 'n1', to: id }, { from: id, to: 'n5' }]);
-  assert.deepEqual(graph.nodes.map(node => node.id), ['n1', 'n5', id]);
+  assert.deepEqual(graph.nodes.map(idOf), ['n1', 'n5', id]);
 });
 
 test('the instructions of the steps become the instructions for the plan', () => {
-  const { graph, id } = makeTeam(FAN, IDS);
-  const { planner } = graph.nodes.find(node => node.id === id).team;
+  const { planner } = teamIn(makeTeam(FAN, IDS));
   assert.equal(planner.by, 'orchestrator');
   assert.match(planner.prompt, /opus with tdd: The parser\.\n.*opus with tdd: The page\./);
 });
@@ -45,11 +47,15 @@ test('steps that cannot be a team give the reason', () => {
   assert.match(refusalFor({ phase: '01' }, {}), /comes from the original/);
 });
 
-test('a team, an orchestrator step and more than 12 steps are refused', () => {
+test('an orchestrator step cannot be a member', () => {
   const mixed = graphOf([step('n1', 'opus', 'tdd'), { id: 'n2', orchestrator: { prompt: '' }, x: 0, y: 0 }]);
   assert.match(teamRefusal(mixed, ['n1', 'n2']), /only steps with a skill/);
-  const many = Array.from({ length: 13 }, (_, index) => step(`n${index}`, 'opus', 'tdd'));
-  assert.match(teamRefusal(graphOf(many), many.map(node => node.id)), /12 members is the most/);
+});
+
+const numberedStep = (_, index) => step(`n${index}`, 'opus', 'tdd');
+const THIRTEEN = Array.from({ length: 13 }, numberedStep);
+test('more than 12 steps are refused', () => {
+  assert.match(teamRefusal(graphOf(THIRTEEN), THIRTEEN.map(idOf)), /12 members is the most/);
 });
 
 test('a dependency through a step that is not selected is refused too', () => {
@@ -71,10 +77,8 @@ test('a step is marked and cleared again, and the last one leaves nothing', () =
   assert.deepEqual(toggled(undefined, 'n1'), ['n1']);
 });
 
-const viewWith = many => {
-  const store = Object.assign(createStore(), { ctx: { api: { canWrite: () => true } }, history: startHistory(FAN), selection: { node: many.at(-1), many } });
-  return viewOf(store);
-};
+const canWrite = () => true;
+const viewWith = many => viewOf({ ...createStore(), ctx: { api: { canWrite } }, history: startHistory(FAN), selection: { node: many.at(-1), many } });
 
 test('2 selected steps show their number with the action, and a refusal disables it', () => {
   assert.equal(marksMarkup(viewWith(['n2'])), '');

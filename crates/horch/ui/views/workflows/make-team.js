@@ -18,11 +18,11 @@ function promptOf(steps) {
   return parts.length ? [PARTS_START, ...parts].join('\n') : '';
 }
 
-const waits = graph => (first, later) => first !== later && reaches(graph, first.id, later.id);
+const isBefore = (graph, later) => first => first !== later && reaches(graph, first.id, later.id);
+const waitsForAny = (graph, steps) => later => steps.some(isBefore(graph, later));
 function dependency(graph, steps) {
-  const isLater = waits(graph);
-  const later = steps.find(step => steps.some(first => isLater(first, step)));
-  return later && { later, first: steps.find(first => isLater(first, later)) };
+  const later = steps.find(waitsForAny(graph, steps));
+  return later && { later, first: steps.find(isBefore(graph, later)) };
 }
 
 const hasManySkills = steps => allSkills(steps).length > LIMITS.skills;
@@ -50,10 +50,8 @@ const REFUSALS = [
   (graph, steps) => promptOf(steps).length > LIMITS.prompt && `The instructions of these steps are together longer than ${LIMITS.prompt} characters. Make them shorter first.`
 ];
 const stepsIn = (graph, ids) => ids.map(id => nodeOf(graph, id));
-export function teamRefusal(graph, ids) {
-  const steps = stepsIn(graph, ids);
-  return REFUSALS.map(refuse => refuse(graph, steps)).find(Boolean) || '';
-}
+const reasonFor = (graph, steps) => refuse => refuse(graph, steps);
+export const teamRefusal = (graph, ids) => REFUSALS.map(reasonFor(graph, stepsIn(graph, ids))).find(Boolean) || '';
 
 const unapproved = ({ approved, ...runs }) => runs;
 const memberOf = steps => ({
@@ -66,19 +64,18 @@ const plannerOf = steps => {
 const teamOf = steps => ({ goal: '', way: 'split', planner: plannerOf(steps), members: byTeammate(steps).map(memberOf) });
 
 const average = numbers => numbers.reduce((sum, number) => sum + number, 0) / numbers.length;
+const xOf = ({ x }) => x;
+const yOf = ({ y }) => y;
 function placeFor(others, steps, size) {
-  const wanted = { x: Math.min(...steps.map(({ x }) => x)), y: snap(average(steps.map(({ y }) => y))) };
+  const wanted = { x: Math.min(...steps.map(xOf)), y: snap(average(steps.map(yOf))) };
   return freePlace(others.map(sized), { ...wanted, w: size.w, h: size.h + GRID });
 }
 
 const renamed = (ids, id) => end => ids.includes(end) ? id : end;
 const isLink = ({ from, to }) => from !== to;
-const linkKey = ({ from, to }) => `${from} ${to}`;
-function linksWith(edges, ids, id) {
-  const endOf = renamed(ids, id);
-  const links = edges.map(({ from, to }) => ({ from: endOf(from), to: endOf(to) })).filter(isLink);
-  return [...new Map(links.map(link => [linkKey(link), link])).values()];
-}
+const withKey = link => [`${link.from} ${link.to}`, link];
+const movedLink = endOf => ({ from, to }) => ({ from: endOf(from), to: endOf(to) });
+const linksWith = (edges, ids, id) => [...new Map(edges.map(movedLink(renamed(ids, id))).filter(isLink).map(withKey)).values()];
 
 const isApproved = step => Boolean(step.runs_on?.approved);
 const hasSecond = step => Boolean(step.fallback);
@@ -87,11 +84,13 @@ const noticeFor = steps => [
   steps.some(hasSecond) ? 'A member has no second choice, so that choice is gone.' : ''
 ].filter(Boolean).join(' ');
 
+function teamNode(id, steps, others) {
+  const work = { team: teamOf(steps) };
+  return { id, ...work, ...placeFor(others, steps, sizeOf(work)) };
+}
 export function makeTeam(graph, ids) {
   const steps = stepsIn(graph, ids);
-  const work = { team: teamOf(steps) };
-  const rest = ids.reduce(removeNode, graph);
+  const { nodes } = ids.reduce(removeNode, graph);
   const id = nextId(graph);
-  const node = { id, ...work, ...placeFor(rest.nodes, steps, sizeOf(work)) };
-  return { graph: { ...graph, nodes: [...rest.nodes, node], edges: linksWith(graph.edges, ids, id) }, id, notice: noticeFor(steps) };
+  return { graph: { ...graph, nodes: [...nodes, teamNode(id, steps, nodes)], edges: linksWith(graph.edges, ids, id) }, id, notice: noticeFor(steps) };
 }

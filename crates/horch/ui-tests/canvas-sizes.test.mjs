@@ -69,8 +69,9 @@ test('a card that grows moves the cards below it by the same height', () => {
   assert.equal(makeRoom(CROWD, 'team', { w: 280, h: 160 }), CROWD);
 });
 
+const withoutOpen = ({ open, ...node }) => node;
 test('a team that is not open moves nothing', () => {
-  const closed = CROWD.map(({ open, ...node }) => node);
+  const closed = CROWD.map(withoutOpen);
   assert.deepEqual(spread(closed), closed);
 });
 

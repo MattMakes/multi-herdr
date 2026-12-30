@@ -35,8 +35,9 @@ const isLost = (graph, selection) => selection?.edge
   : Boolean(selection) && !nodeOf(graph, selection.node);
 const hasRole = (graph, { node, role }) => Boolean(role && workerOf(nodeOf(graph, node), role)?.teammate !== undefined);
 const kept = (graph, selection) => selection?.role && !hasRole(graph, selection) ? { node: selection.node } : selection;
+const isIn = graph => id => Boolean(nodeOf(graph, id));
 const withKnownMarks = (graph, { many, ...selection }) => {
-  const known = many.filter(id => nodeOf(graph, id));
+  const known = many.filter(isIn(graph));
   return known.length ? { ...selection, many: known } : selection;
 };
 const keptMarks = (graph, selection) => selection?.many ? withKnownMarks(graph, selection) : selection;
@@ -87,12 +88,10 @@ function rewriteAround(region, live, fresh, twin) {
   kept.after(...nodes.slice(nodes.indexOf(copy) + 1));
 }
 
-const keepOpen = region => ({ id, open }) => {
-  const twin = region.querySelector(`#${CSS.escape(id)}`);
-  if (twin) twin.open = open;
-};
+const keepOpen = region => ({ id, open }) => Object.assign(region.querySelector(`#${CSS.escape(id)}`) ?? {}, { open });
+const openState = ({ id, open }) => ({ id, open });
 function rewriteKeepingOpen(region, markup) {
-  const details = [...region.querySelectorAll('details[id]')].map(({ id, open }) => ({ id, open }));
+  const details = [...region.querySelectorAll('details[id]')].map(openState);
   rewriteBesideChoice(region, markup);
   details.forEach(keepOpen(region));
 }
@@ -132,6 +131,11 @@ const fillFrom = (view, wanted, filled) => select => {
 };
 
 const isOther = skill => other => other !== skill;
+const always = value => () => value;
+const withoutMember = role => team => dropMember(team, Number(role));
+const withSkill = (skill, name) => worker => ({ worker: withSkills(worker, [...skillsOf(worker), skill]), notice: `Added the skill ${skill} to ${name}.` });
+const withoutSkill = (skill, name) => worker => ({ worker: withSkills(worker, skillsOf(worker).filter(isOther(skill))), notice: `Removed the skill ${skill} from ${name}.` });
+const withMate = (graph, node, teammate) => teammate === node.teammate ? graph : updateNode(graph, node.id, chooseTeammate(node, 'run', teammate));
 const toastIn = ({ ctx }) => error => ctx.toast(error.message);
 
 export class Editor {
@@ -258,15 +262,18 @@ export class Editor {
 
   editTeamAndSay(id, edit) {
     const { team, notice } = edit(nodeOf(this.graph(), id).team);
-    this.editTeam(id, () => team, notice);
+    this.editTeam(id, always(team), notice);
   }
 
   count({ of, role, by }) {
     const { team } = nodeOf(this.graph(), of);
-    if (Number(by) > 0 && high(team) >= MOST_MEMBERS) return this.canvas.say(`${MOST_MEMBERS} members is the most.`);
-    const next = changeCount(team, Number(role), Number(by));
-    const member = next.members[role];
-    return this.editTeam(of, () => next, `${member.teammate}: ${countText(member)}. The team has ${sizeText(next)}.`);
+    const isOver = Number(by) > 0 && high(team) >= MOST_MEMBERS;
+    return isOver ? this.canvas.say(`${MOST_MEMBERS} members is the most.`) : this.showCount(of, role, changeCount(team, Number(role), Number(by)));
+  }
+
+  showCount(of, role, team) {
+    const member = team.members[role];
+    this.editTeam(of, always(team), `${member.teammate}: ${countText(member)}. The team has ${sizeText(team)}.`);
   }
 
   addMember(id) {
@@ -279,7 +286,7 @@ export class Editor {
 
   dropMember({ of, role }) {
     this.store.selection = { node: of };
-    this.editTeam(of, team => dropMember(team, Number(role)), 'Removed the member. Undo brings it back.');
+    this.editTeam(of, withoutMember(role), 'Removed the member. Undo brings it back.');
     this.focusField('wf-panel-title');
   }
 
@@ -440,12 +447,12 @@ export class Editor {
 
   addToNode(at, row) {
     this.closePicker();
-    this.editWorker(at, worker => ({ worker: withSkills(worker, [...skillsOf(worker), row.id]), notice: `Added the skill ${row.id} to ${this.workerName(at)}.` }));
+    this.editWorker(at, withSkill(row.id, this.workerName(at)));
     return at.role ? this.editRole(at.of, at.role) : this.canvas.goTo(at.of);
   }
 
   dropSkill({ id: skill, ...at }) {
-    this.editWorker(at, worker => ({ worker: withSkills(worker, skillsOf(worker).filter(isOther(skill))), notice: `Removed the skill ${skill} from ${this.workerName(at)}.` }));
+    this.editWorker(at, withoutSkill(skill, this.workerName(at)));
     this.focusField('wf-panel-title');
   }
 
@@ -493,10 +500,9 @@ export class Editor {
   }
 
   replaceSkill(id, skill, teammate) {
-    const [old, ...others] = skillsOf(nodeOf(this.graph(), id));
     const node = nodeOf(this.graph(), id);
-    const graph = updateNode(this.graph(), id, teammate === node.teammate ? node : chooseTeammate(node, 'run', teammate));
-    this.changeAndSay(setSkills(graph, id, [skill, ...others]), `Replaced ${old} with ${skill}.`);
+    const [old, ...others] = skillsOf(node);
+    this.changeAndSay(setSkills(withMate(this.graph(), node, teammate), id, [skill, ...others]), `Replaced ${old} with ${skill}.`);
     this.canvas.goTo(id);
   }
 
@@ -577,8 +583,11 @@ export class Editor {
   }
 
   deselect() {
-    if (this.store.selection?.many) return this.clearMarks();
-    return this.store.selection?.role ? this.leaveRole(this.store.selection.node) : this.selectNothing();
+    return this.store.selection?.many ? this.clearMarks() : this.leaveSelection(this.store.selection ?? {});
+  }
+
+  leaveSelection({ role, node }) {
+    return role ? this.leaveRole(node) : this.selectNothing();
   }
 
   leaveRole(id) {
