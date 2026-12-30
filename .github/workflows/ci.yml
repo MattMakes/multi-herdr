@@ -15,23 +15,47 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  choose:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      choice: ${{ steps.affected.outputs.choice }}
+      tree: ${{ steps.affected.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: affected
+        name: Choose the suites that the change can affect
+        env:
+          CHANGE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event_name == 'push' && '--push' || '--all' }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUSTUP_TOOLCHAIN: stable
+        run: python3 scripts/affected.py "$CHANGE" --github >> "$GITHUB_OUTPUT"
+
   test:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).tests
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-15]
-        part: [unit, integration]
-        include:
-          - part: unit
-            opt-level: 0
-          - part: integration
-            opt-level: 1
+        part: ${{ fromJSON(needs.choose.outputs.choice).test_parts }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_DEV_OPT_LEVEL: ${{ matrix.opt-level }}
+      CARGO_PROFILE_DEV_OPT_LEVEL: ${{ matrix.part == 'integration' && '1' || '0' }}
       RUST_TEST_THREADS: 16
+      TESTED: ${{ fromJSON(needs.choose.outputs.choice).test_crates }}
+      TARGETS: ${{ fromJSON(needs.choose.outputs.choice).unit_targets }}
+      LIBRARIES: ${{ fromJSON(needs.choose.outputs.choice).library_crates }}
+      INTEGRATION: ${{ fromJSON(needs.choose.outputs.choice).integration_crates }}
+      STARTED: ${{ fromJSON(needs.choose.outputs.choice).started_crates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
@@ -47,14 +71,19 @@ jobs:
           version: 0.13.17
       - if: matrix.part == 'unit'
         run: |
-          cargo build --workspace --locked --bins
-          cargo test --workspace --locked --lib --bins --no-fail-fast
-      - if: ${{ !cancelled() && matrix.part == 'unit' }}
-        run: cargo test --workspace --locked --doc --no-fail-fast
-      - if: ${{ !cancelled() && matrix.part == 'unit' && matrix.os == 'ubuntu-latest' }}
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo build $TESTED --locked --bins
+          cargo test $TESTED --locked $TARGETS --no-fail-fast
+      - if: ${{ !cancelled() && matrix.part == 'unit' && env.LIBRARIES != '' }}
+        run: cargo test $LIBRARIES --locked --doc --no-fail-fast
+      - if: ${{ !cancelled() && matrix.part == 'unit' && matrix.os == 'ubuntu-latest' && fromJSON(needs.choose.outputs.choice).clippy }}
+        env:
+          LINTED: ${{ fromJSON(needs.choose.outputs.choice).clippy_crates }}
+        run: cargo clippy $LINTED --all-targets --locked -- -D warnings
+      - if: matrix.part == 'integration' && env.STARTED != ''
+        name: Build the programs that the end-to-end tests start
+        run: cargo build $STARTED --locked --bins
       - if: matrix.part == 'integration' && matrix.os != 'macos-15'
-        run: cargo test --workspace --locked --test '*' --no-fail-fast
+        run: cargo test $INTEGRATION --locked --test '*' --no-fail-fast
       - if: matrix.part == 'integration' && matrix.os == 'macos-15'
         name: Start the integration tests and a record of the machine
         env:
@@ -64,7 +93,7 @@ jobs:
           import os, subprocess
           trace = os.environ["RUNNER_TEMP"] + "/trace"
           os.mkdir(trace)
-          tests = "cargo test --workspace --locked --test '*' --no-fail-fast"
+          tests = "cargo test $INTEGRATION --locked --test '*' --no-fail-fast"
           machine = "date -u; sysctl vm.loadavg vm.swapusage; memory_pressure | tail -1; ps -axo rss=,comm= | sort -rn | head -15"
           for script in [
               f"{tests} > {trace}/tests.log 2>&1; echo $? > {trace}/code.new; mv {trace}/code.new {trace}/exit-code",
@@ -124,14 +153,58 @@ jobs:
           tail -20 "$RUNNER_TEMP/trace/machine.log"
           exit "$(cat "$RUNNER_TEMP/trace/exit-code")"
 
+  named-tests:
+    needs: choose
+    if: >-
+      fromJSON(needs.choose.outputs.choice).read_tests ||
+      (fromJSON(needs.choose.outputs.choice).clippy && !fromJSON(needs.choose.outputs.choice).tests)
+    runs-on: ubuntu-latest
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_OPT_LEVEL: ${{ fromJSON(needs.choose.outputs.choice).started_crates != '' && '1' || '0' }}
+      RUST_TEST_THREADS: 16
+      STARTED: ${{ fromJSON(needs.choose.outputs.choice).started_crates }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.17
+      - if: env.STARTED != ''
+        run: cargo build $STARTED --locked --bins
+      - name: Run the tests that read a changed file
+        env:
+          NAMED: ${{ join(fromJSON(needs.choose.outputs.choice).named_tests, '|') }}
+        run: |
+          failed=0
+          IFS='|' read -ra commands <<<"$NAMED"
+          for command in "${commands[@]}"; do
+            read -ra tests <<<"$command"
+            cargo test --locked --no-fail-fast "${tests[@]}" || failed=1
+          done
+          exit "$failed"
+      - if: ${{ !cancelled() && fromJSON(needs.choose.outputs.choice).clippy && !fromJSON(needs.choose.outputs.choice).tests }}
+        env:
+          LINTED: ${{ fromJSON(needs.choose.outputs.choice).clippy_crates }}
+        run: cargo clippy $LINTED --all-targets --locked -- -D warnings
+
   scripts:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).text
     strategy:
       fail-fast: false
       matrix:
-        suite: [other, skill-intake, app-recreate]
+        suite: ${{ fromJSON(needs.choose.outputs.choice).script_suites }}
     runs-on: ubuntu-latest
     env:
-      SCRIPT_TESTS_BASE: ${{ github.event_name != 'workflow_dispatch' && 'HEAD^1' || '' }}
+      SCRIPT_TESTS_BASE: ${{ fromJSON(needs.choose.outputs.choice).script_base }}
+      RECORDS_BASE: ${{ github.event_name != 'workflow_dispatch' && 'HEAD^1' || 'origin/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +216,7 @@ jobs:
         run: |
           python3 scripts/comments/comment_lint.py check
           python3 scripts/deadcode/dead_lint.py check
-          python3 scripts/skill-evals/evals.py check --base "${SCRIPT_TESTS_BASE:-origin/main}"
+          python3 scripts/skill-evals/evals.py check --base "$RECORDS_BASE"
           scripts/check-changelog-fragments.sh
       - if: matrix.suite == 'other'
         name: Check that the workflows use the Rust version of rust-toolchain.toml
@@ -153,9 +226,12 @@ jobs:
             echo "::error::rust-toolchain.toml names Rust $version; set the same version in the lines above"
             exit 1
           fi
-      - run: scripts/script-tests.sh ${{ matrix.suite }}
+      - if: matrix.suite != 'other' || fromJSON(needs.choose.outputs.choice).other
+        run: scripts/script-tests.sh ${{ matrix.suite }}
 
   deny:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).deny
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,6 +240,8 @@ jobs:
           command: check advisories sources
 
   docs:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).docs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,11 +251,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo doc --workspace --no-deps --all-features --locked
+      - run: cargo doc $DOCUMENTED --no-deps --all-features --locked
         env:
+          DOCUMENTED: ${{ fromJSON(needs.choose.outputs.choice).docs_crates }}
           RUSTDOCFLAGS: -D warnings
 
   release-lint:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).release_lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -191,6 +272,8 @@ jobs:
       - run: cargo clippy --workspace --bins --release --locked -- -D warnings
 
   build-windows:
+    needs: choose
+    if: fromJSON(needs.choose.outputs.choice).windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,3 +284,11 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo build --workspace --locked
+
+  complete:
+    name: Every suite passed on the tree ${{ needs.choose.outputs.tree }}
+    needs: [choose, test, scripts, deny, docs, release-lint, build-windows]
+    if: github.event_name == 'pull_request' && fromJSON(needs.choose.outputs.choice).everything
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "A push of the tree ${{ needs.choose.outputs.tree }} to main needs no second run."
