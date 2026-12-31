@@ -12,7 +12,8 @@ pub enum Reason {
     PidReused,
     BeforeBoot,
     PaneHoldsAnotherSession,
-    ProcessUnknown,
+    ProcessUnreadable,
+    PanesUnreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +30,9 @@ pub enum State {
     Interrupted {
         reason: Reason,
     },
+    Unknown {
+        reason: Reason,
+    },
 }
 
 pub trait Evidence {
@@ -36,13 +40,11 @@ pub trait Evidence {
     fn started_at(&self, started: u64) -> Option<SystemTime>;
     fn process(&self, pid: u32, started: Option<u64>) -> Identity;
     fn pid_alive(&self, pid: u32) -> bool;
-    fn pane(&self, backend: Backend, pane_id: &str) -> Option<Pane>;
-    fn panes(&self, backend: Backend, workspace_id: &str) -> Vec<Pane>;
+    fn panes(&self, backend: Backend) -> anyhow::Result<Vec<Pane>>;
 }
 
 pub struct Os<'a> {
-    pub pane: &'a dyn Fn(Backend, &str) -> Option<Pane>,
-    pub panes: &'a dyn Fn(Backend, &str) -> Vec<Pane>,
+    pub panes: &'a dyn Fn(Backend) -> anyhow::Result<Vec<Pane>>,
 }
 
 impl Evidence for Os<'_> {
@@ -62,86 +64,134 @@ impl Evidence for Os<'_> {
         crate::fsx::pid_alive(pid)
     }
 
-    fn pane(&self, backend: Backend, pane_id: &str) -> Option<Pane> {
-        (self.pane)(backend, pane_id)
-    }
-
-    fn panes(&self, backend: Backend, workspace_id: &str) -> Vec<Pane> {
-        (self.panes)(backend, workspace_id)
+    fn panes(&self, backend: Backend) -> anyhow::Result<Vec<Pane>> {
+        (self.panes)(backend)
     }
 }
 
 pub fn of(session: &Worker, evidence: &dyn Evidence) -> State {
-    let backend = session.backend;
-    let workspace = session.workspace_id.as_deref();
-    if let (Some(session_id), Some(workspace)) = (session.session_id.as_deref(), workspace) {
-        if let Some(pane) = evidence
-            .panes(backend, workspace)
-            .into_iter()
-            .filter(|pane| Some(pane.pane_id.as_str()) != session.pane_id.as_deref())
-            .find(|pane| pane.agent_session_id().as_deref() == Some(session_id))
-        {
-            return State::Running {
-                workspace_id: pane.workspace_id.unwrap_or_else(|| workspace.to_owned()),
-                pane_id: pane.pane_id,
-                backend,
-            };
-        }
+    let panes = evidence.panes(session.backend);
+    let panes = panes.as_deref().ok();
+    let matching = matching_pane(session, panes.unwrap_or_default());
+    if let Some(pane) = matching {
+        return running(session, pane);
     }
-    let pid = session.agent_pid.and_then(|p| u32::try_from(p).ok());
-    let started = session.agent_started.and_then(|s| u64::try_from(s).ok());
-    let (Some(pid), Some(started)) = (pid, started) else {
-        return State::Interrupted {
-            reason: Reason::ProcessGone,
-        };
-    };
-    if let (Some(boot), Some(process_start)) = (evidence.boot_time(), evidence.started_at(started))
-    {
-        if process_start < boot {
-            return State::Interrupted {
-                reason: Reason::BeforeBoot,
-            };
-        }
+    let process = recorded_process(session, evidence);
+    classify_process(session, process, panes).unwrap_or_else(unknown)
+}
+
+fn matching_pane<'a>(session: &Worker, panes: &'a [Pane]) -> Option<&'a Pane> {
+    let session_id = session.session_id.as_deref()?;
+    let expected = Some(session_id);
+    let recorded = session.pane_id.as_deref();
+    let matches_session = |pane: &&Pane| pane.agent_session_id().as_deref() == expected;
+    let prefer_recorded = |pane: &&Pane| Some(pane.pane_id.as_str()) != recorded;
+    let matching = panes.iter().filter(matches_session);
+    matching.min_by_key(prefer_recorded)
+}
+
+fn classify_process(
+    session: &Worker,
+    process: Result<LiveProcess, Reason>,
+    panes: Option<&[Pane]>,
+) -> Result<State, Reason> {
+    let process_unreadable = matches!(process, Err(Reason::ProcessUnreadable));
+    if process_unreadable {
+        return Err(Reason::ProcessUnreadable);
     }
-    match evidence.process(pid, Some(started)) {
-        Identity::Same => {}
-        Identity::Gone => {
-            let reason = if evidence.pid_alive(pid) {
-                Reason::PidReused
-            } else {
-                Reason::ProcessGone
-            };
-            return State::Interrupted { reason };
-        }
-        Identity::Unknown => {
-            return State::Interrupted {
-                reason: Reason::ProcessUnknown,
-            };
-        }
-    }
-    let pane = session
-        .pane_id
-        .as_deref()
-        .and_then(|pane_id| evidence.pane(backend, pane_id))
-        .filter(|pane| backend != Backend::Hc || pane.agent.is_some());
+    let panes = panes.ok_or(Reason::PanesUnreadable)?;
+    let classify = |process| classify_pane(session, panes, process);
+    let state = process.map_or_else(interrupted, classify);
+    Ok(state)
+}
+
+fn classify_pane(session: &Worker, panes: &[Pane], process: LiveProcess) -> State {
+    let pane = recorded_pane(session, panes);
+    let LiveProcess { pid, started } = process;
+    let without_window = State::RunningWithoutWindow { pid, started };
     let Some(pane) = pane else {
-        return State::RunningWithoutWindow { pid, started };
+        return without_window;
     };
-    if let Some(pane_session) = pane.agent_session_id() {
-        if Some(pane_session.as_str()) != session.session_id.as_deref() {
-            return State::Interrupted {
-                reason: Reason::PaneHoldsAnotherSession,
-            };
-        }
+    if pane.agent_session_id().is_some() {
+        return interrupted(Reason::PaneHoldsAnotherSession);
     }
+    running(session, pane)
+}
+
+fn recorded_pane<'a>(session: &Worker, panes: &'a [Pane]) -> Option<&'a Pane> {
+    let recorded = session.pane_id.as_deref()?;
+    let pane = panes.iter().find(|pane| pane.pane_id == recorded)?;
+    let has_window = session.backend != Backend::Hc || pane.agent.is_some();
+    has_window.then_some(pane)
+}
+
+fn unknown(reason: Reason) -> State {
+    State::Unknown { reason }
+}
+
+fn interrupted(reason: Reason) -> State {
+    State::Interrupted { reason }
+}
+
+fn running(session: &Worker, pane: &Pane) -> State {
     State::Running {
         workspace_id: pane
             .workspace_id
-            .or_else(|| session.workspace_id.clone())
+            .as_ref()
+            .or(session.workspace_id.as_ref())
+            .cloned()
             .unwrap_or_default(),
-        pane_id: pane.pane_id,
-        backend,
+        pane_id: pane.pane_id.clone(),
+        backend: session.backend,
     }
+}
+
+struct LiveProcess {
+    pid: u32,
+    started: u64,
+}
+
+fn recorded_process(session: &Worker, evidence: &dyn Evidence) -> Result<LiveProcess, Reason> {
+    let recorded_pid = session.agent_pid.ok_or(Reason::ProcessGone)?;
+    let pid = u32::try_from(recorded_pid).or(Err(Reason::ProcessGone))?;
+    let recorded_start = session.agent_started;
+    let started = recorded_start.and_then(|time| u64::try_from(time).ok());
+    let Some(started) = started else {
+        return Err(process_failure(pid, evidence, Reason::ProcessUnreadable));
+    };
+    process_with_start(pid, started, evidence)
+}
+
+fn process_with_start(
+    pid: u32,
+    started: u64,
+    evidence: &dyn Evidence,
+) -> Result<LiveProcess, Reason> {
+    if starts_before_boot(started, evidence) {
+        return Err(Reason::BeforeBoot);
+    }
+    let identity = evidence.process(pid, Some(started));
+    if identity == Identity::Same {
+        return Ok(LiveProcess { pid, started });
+    }
+    let reused = (identity == Identity::Gone).then_some(Reason::PidReused);
+    let reason = reused.unwrap_or(Reason::ProcessUnreadable);
+    Err(process_failure(pid, evidence, reason))
+}
+
+fn starts_before_boot(started: u64, evidence: &dyn Evidence) -> bool {
+    let started_at = evidence.started_at(started);
+    let boot_time = evidence.boot_time();
+    let start_and_boot = started_at.zip(boot_time);
+    start_and_boot.is_some_and(|(start, boot)| start < boot)
+}
+
+fn process_failure(pid: u32, evidence: &dyn Evidence, if_alive: Reason) -> Reason {
+    let alive = evidence.pid_alive(pid);
+    if alive {
+        return if_alive;
+    }
+    Reason::ProcessGone
 }
 
 #[cfg(test)]
@@ -219,6 +269,7 @@ mod tests {
         process: Identity,
         alive: bool,
         panes: Vec<Pane>,
+        panes_readable: bool,
     }
 
     impl Facts {
@@ -229,6 +280,7 @@ mod tests {
                 process: Identity::Same,
                 alive: true,
                 panes: vec![pane("p1", None)],
+                panes_readable: true,
             }
         }
     }
@@ -250,16 +302,9 @@ mod tests {
             self.alive
         }
 
-        fn pane(&self, _backend: Backend, pane_id: &str) -> Option<Pane> {
-            self.panes.iter().find(|p| p.pane_id == pane_id).cloned()
-        }
-
-        fn panes(&self, _backend: Backend, workspace_id: &str) -> Vec<Pane> {
-            self.panes
-                .iter()
-                .filter(|p| p.workspace_id.as_deref() == Some(workspace_id))
-                .cloned()
-                .collect()
+        fn panes(&self, _backend: Backend) -> anyhow::Result<Vec<Pane>> {
+            anyhow::ensure!(self.panes_readable, "pane list unavailable");
+            Ok(self.panes.clone())
         }
     }
 
@@ -279,9 +324,88 @@ mod tests {
         facts.alive = false;
         facts.started = Some(at(500));
         facts.panes = vec![pane("p9", Some("s1"))];
+        assert_eq!(of(&session, &facts), running("w1", "p9", Backend::Herdr));
+    }
+
+    #[test]
+    fn a_restored_pane_can_keep_its_id() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            process: Identity::Gone,
+            alive: false,
+            panes: vec![pane("p1", Some("s1"))],
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
+    }
+
+    #[test]
+    fn a_restored_pane_can_move_to_another_workspace() {
+        let session = worker(Backend::Herdr);
+        let mut restored = pane("p9", Some("s1"));
+        restored.workspace_id = Some("w9".into());
+        let facts = Facts {
+            process: Identity::Gone,
+            alive: false,
+            panes: vec![restored],
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w9", "p9", Backend::Herdr));
+    }
+
+    #[test]
+    fn the_recorded_pane_wins_when_two_panes_hold_the_session() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            panes: vec![pane("p9", Some("s1")), pane("p1", Some("s1"))],
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
+    }
+
+    #[test]
+    fn the_first_match_wins_when_neither_pane_is_recorded() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            panes: vec![pane("p9", Some("s1")), pane("p8", Some("s1"))],
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p9", Backend::Herdr));
+    }
+
+    #[test]
+    fn two_missing_session_ids_do_not_match() {
+        let mut session = worker(Backend::Herdr);
+        session.session_id = None;
+        let facts = Facts {
+            process: Identity::Gone,
+            alive: false,
+            panes: vec![pane("p9", None)],
+            ..Facts::new()
+        };
         assert_eq!(
             of(&session, &facts),
-            running("w1", "p9", Backend::Herdr)
+            State::Interrupted {
+                reason: Reason::ProcessGone
+            }
+        );
+    }
+
+    #[test]
+    fn two_empty_session_ids_do_not_match() {
+        let mut session = worker(Backend::Herdr);
+        session.session_id = Some(String::new());
+        let facts = Facts {
+            process: Identity::Gone,
+            alive: false,
+            panes: vec![pane("p9", Some(""))],
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Interrupted {
+                reason: Reason::ProcessGone
+            }
         );
     }
 
@@ -290,10 +414,7 @@ mod tests {
         let session = worker(Backend::Herdr);
         let mut facts = Facts::new();
         facts.panes = vec![pane("p9", Some("other")), pane("p1", Some("s1"))];
-        assert_eq!(
-            of(&session, &facts),
-            running("w1", "p1", Backend::Herdr)
-        );
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
     }
 
     #[test]
@@ -301,10 +422,7 @@ mod tests {
         let session = worker(Backend::Herdr);
         let mut facts = Facts::new();
         facts.panes = vec![pane("p1", Some("s1"))];
-        assert_eq!(
-            of(&session, &facts),
-            running("w1", "p1", Backend::Herdr)
-        );
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
     }
 
     #[test]
@@ -312,10 +430,7 @@ mod tests {
         let session = worker(Backend::Herdr);
         let mut facts = Facts::new();
         facts.panes = vec![pane("p1", None)];
-        assert_eq!(
-            of(&session, &facts),
-            running("w1", "p1", Backend::Herdr)
-        );
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
     }
 
     #[test]
@@ -413,16 +528,144 @@ mod tests {
     }
 
     #[test]
-    fn rule_4_an_unknown_process_is_interrupted() {
+    fn a_live_pid_with_unreadable_identity_is_unknown() {
         let session = worker(Backend::Herdr);
-        let mut facts = Facts::new();
-        facts.process = Identity::Unknown;
+        let facts = Facts {
+            process: Identity::Unknown,
+            started: None,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::ProcessUnreadable,
+            }
+        );
+    }
+
+    #[test]
+    fn a_gone_pid_with_unreadable_identity_is_interrupted() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            process: Identity::Unknown,
+            alive: false,
+            ..Facts::new()
+        };
         assert_eq!(
             of(&session, &facts),
             State::Interrupted {
-                reason: Reason::ProcessUnknown
+                reason: Reason::ProcessGone
             }
         );
+    }
+
+    #[test]
+    fn a_live_pid_without_a_recorded_start_is_unknown() {
+        let mut session = worker(Backend::Herdr);
+        session.agent_started = None;
+        let facts = Facts::new();
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::ProcessUnreadable
+            }
+        );
+    }
+
+    #[test]
+    fn a_gone_pid_without_a_recorded_start_is_interrupted() {
+        let mut session = worker(Backend::Herdr);
+        session.agent_started = None;
+        let facts = Facts {
+            alive: false,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Interrupted {
+                reason: Reason::ProcessGone
+            }
+        );
+    }
+
+    #[test]
+    fn unreadable_boot_still_allows_a_verified_process() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            boot: None,
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
+    }
+
+    #[test]
+    fn an_unconvertible_start_still_allows_a_verified_process() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            started: None,
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
+    }
+
+    #[test]
+    fn an_unreadable_pane_list_with_a_verified_process_is_unknown() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            panes_readable: false,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::PanesUnreadable
+            }
+        );
+    }
+
+    #[test]
+    fn an_unreadable_pane_list_can_hide_a_restored_session() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            process: Identity::Gone,
+            alive: false,
+            panes: vec![pane("p9", Some("s1"))],
+            panes_readable: false,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::PanesUnreadable
+            }
+        );
+    }
+
+    #[test]
+    fn an_unknown_process_takes_priority_over_an_unreadable_list() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            process: Identity::Unknown,
+            panes_readable: false,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::ProcessUnreadable
+            }
+        );
+    }
+
+    #[test]
+    fn a_matching_pane_takes_priority_over_an_unknown_process() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            process: Identity::Unknown,
+            panes: vec![pane("p1", Some("s1"))],
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
     }
 
     #[test]
@@ -439,23 +682,17 @@ mod tests {
     }
 
     #[test]
-    fn os_evidence_reads_the_panes_it_is_given() {
-        let pane = pane("p1", Some("s1"));
-        let get = |_: Backend, id: &str| (id == "p1").then(|| pane.clone());
-        let list = |_: Backend, workspace: &str| {
-            if workspace == "w1" {
-                vec![pane.clone()]
-            } else {
-                vec![]
-            }
+    fn os_evidence_lists_the_backend_once() {
+        let mut session = worker(Backend::Herdr);
+        session.agent_pid = None;
+        let calls = std::cell::Cell::new(0);
+        let list = |backend| {
+            assert_eq!(backend, Backend::Herdr);
+            calls.set(calls.get() + 1);
+            Ok(vec![pane("p9", Some("s1"))])
         };
-        let os = Os {
-            pane: &get,
-            panes: &list,
-        };
-        assert_eq!(os.pane(Backend::Herdr, "p1").unwrap().pane_id, "p1");
-        assert!(os.pane(Backend::Herdr, "p2").is_none());
-        assert_eq!(os.panes(Backend::Herdr, "w1").len(), 1);
-        assert!(os.panes(Backend::Herdr, "w2").is_empty());
+        let os = Os { panes: &list };
+        assert_eq!(of(&session, &os), running("w1", "p9", Backend::Herdr));
+        assert_eq!(calls.get(), 1);
     }
 }

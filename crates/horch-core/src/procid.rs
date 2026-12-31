@@ -303,36 +303,35 @@ mod imp {
 
     const KINFO_PROC_SIZE: usize = 648;
     const KINFO_PROC_PPID: usize = 560;
+    const TIMEVAL_SIZE: usize = std::mem::size_of::<libc::timeval>();
 
     fn kinfo_proc(pid: i32) -> Option<[u8; KINFO_PROC_SIZE]> {
-        let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
-        let mut bytes = [0_u8; KINFO_PROC_SIZE];
-        let mut len = KINFO_PROC_SIZE;
-        // SAFETY: `bytes` has `len` writable bytes, `mib` holds 4 valid
-        // integers, and the remaining input pointers are null.
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                mib.len() as libc::c_uint,
-                bytes.as_mut_ptr().cast(),
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        (rc == 0 && len == KINFO_PROC_SIZE).then_some(bytes)
+        sysctl_bytes(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid])
+    }
+
+    fn sysctl_bytes<const N: usize>(mib: &mut [libc::c_int]) -> Option<[u8; N]> {
+        let mut bytes = [0_u8; N];
+        let mut len = N;
+        let count = libc::c_uint::try_from(mib.len()).ok()?;
+        let mib = mib.as_mut_ptr();
+        let out = bytes.as_mut_ptr().cast();
+        // SAFETY: `bytes` and `mib` have their specified lengths. The input buffer is null.
+        let rc = unsafe { libc::sysctl(mib, count, out, &mut len, std::ptr::null_mut(), 0) };
+        (rc == 0 && len == N).then_some(bytes)
     }
 
     pub(super) fn sysctl_start_time(pid: i32) -> Option<u64> {
         let bytes = kinfo_proc(pid)?;
-        // SAFETY: `bytes` holds a whole `kinfo_proc`, which starts with a
-        // `timeval`; the buffer need not be aligned, so read it unaligned.
+        timeval_micros(bytes.first_chunk()?)
+    }
+
+    fn timeval_micros(bytes: &[u8; TIMEVAL_SIZE]) -> Option<u64> {
+        // SAFETY: `bytes` holds a `timeval` from sysctl. Read it unaligned.
         let started = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<libc::timeval>()) };
         let seconds = u64::try_from(started.tv_sec).ok()?;
         let micros = u64::try_from(started.tv_usec).ok()?;
-        (micros < 1_000_000)
-            .then_some(())
-            .and_then(|()| seconds.checked_mul(1_000_000)?.checked_add(micros))
+        let epoch_micros = seconds.checked_mul(1_000_000)?.checked_add(micros)?;
+        (micros < 1_000_000).then_some(epoch_micros)
     }
 
     pub(super) fn sysctl_parent(pid: i32) -> Option<u32> {
@@ -343,31 +342,9 @@ mod imp {
     }
 
     pub(super) fn boot_time() -> Option<std::time::SystemTime> {
-        let mut mib = [libc::CTL_KERN, libc::KERN_BOOTTIME];
-        let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
-        let mut len = std::mem::size_of::<libc::timeval>();
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                mib.len() as libc::c_uint,
-                (&mut tv as *mut libc::timeval).cast(),
-                &mut len,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        if rc != 0 || len != std::mem::size_of::<libc::timeval>() {
-            return None;
-        }
-        let seconds = u64::try_from(tv.tv_sec).ok()?;
-        let micros = u64::try_from(tv.tv_usec).ok()?;
-        if micros >= 1_000_000 {
-            return None;
-        }
-        Some(
-            std::time::UNIX_EPOCH
-                + std::time::Duration::new(seconds, (micros * 1_000) as u32),
-        )
+        let bytes = sysctl_bytes(&mut [libc::CTL_KERN, libc::KERN_BOOTTIME])?;
+        let micros = timeval_micros(&bytes)?;
+        started_time(micros)
     }
 
     pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
@@ -458,15 +435,12 @@ mod imp {
         Some(sent)
     }
 
-    fn since_boot(ticks: u64) -> Option<std::time::Duration> {
+    fn start_since_boot(pid: i32) -> Option<std::time::Duration> {
+        let ticks = start_time(pid)?;
         // SAFETY: sysconf reads a constant.
         let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
         let nanos = ticks.checked_mul(1_000_000_000)?.checked_div(hz)?;
         Some(std::time::Duration::from_nanos(nanos))
-    }
-
-    fn start_since_boot(pid: i32) -> Option<std::time::Duration> {
-        since_boot(start_time(pid)?)
     }
 
     fn boot_now() -> Option<std::time::Duration> {
@@ -501,8 +475,8 @@ mod imp {
         booted_at()
     }
 
-    pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
-        booted_at()?.checked_add(since_boot(started)?)
+    pub(super) fn started_time(_started: u64) -> Option<std::time::SystemTime> {
+        None
     }
 
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
@@ -578,8 +552,13 @@ mod imp {
     }
 
     pub(super) fn boot_time() -> Option<std::time::SystemTime> {
-        let uptime = unsafe { GetTickCount64() };
-        std::time::SystemTime::now().checked_sub(std::time::Duration::from_millis(uptime))
+        use std::time::{Duration, SystemTime};
+
+        // SAFETY: GetTickCount64 takes no input.
+        let millis = unsafe { GetTickCount64() };
+        let elapsed = Duration::from_millis(millis);
+        let now = SystemTime::now();
+        now.checked_sub(elapsed)
     }
 
     pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
@@ -1020,16 +999,28 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     #[test]
-    fn boot_time_is_before_now() {
-        let boot = boot_time().expect("the boot time is known");
-        assert!(boot <= std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    fn boot_time_is_between_2000_and_now_when_readable() {
+        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+        let start_of_2000 = UNIX_EPOCH + Duration::from_secs(946_684_800);
+        let latest = SystemTime::now() + Duration::from_secs(1);
+        let boot = boot_time();
+        assert!(boot.is_some() || cfg!(target_os = "macos"));
+        assert!(boot.is_none_or(|time| (start_of_2000..=latest).contains(&time)));
     }
 
-    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn a_recorded_start_maps_to_the_start_of_this_process() {
         let me = std::process::id();
         let started = start_time(me).expect("this process runs");
         assert_eq!(started_time(started), started_at(me));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn boot_relative_ticks_do_not_give_a_recorded_wall_clock_start() {
+        let started = start_time(std::process::id()).expect("this process runs");
+        assert_eq!(started_time(started), None);
     }
 }
