@@ -287,3 +287,8 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0259](0259-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md) Khononov's balance rule decides coupling conflicts, and the step thresholds stay smells
 - [0202](0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md) DDD steps 08 to 10 fan out per bounded context
 - [0260](0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md) Named bundle exemptions ship the DDD tooling without weakening skill guardrails
+
+## Orchestrator sessions
+
+- [0306](0306-orchestrator-liveness-is-always-checked-live.md) Orchestrator liveness is always checked live
+- [0307](0307-no-force-flag-for-running-orchestrator.md) No force flag for a running orchestrator; focus its existing pane instead

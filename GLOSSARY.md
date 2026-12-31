@@ -16,6 +16,21 @@ The 1 agent session per run that turns vetted ideas into queued tasks and
 spawns workers; it does not do the work itself.
 _Avoid_: lead, manager
 
+**Orchestrator session**:
+1 conversation of an orchestrator, with 0 or more runs.
+
+**Interrupted**:
+An orchestrator session whose task-ledger record has no end and whose live
+check fails: the process is proven gone, or its pane holds another session.
+
+**Unknown**:
+An orchestrator session whose liveness horch cannot tell; horch asks before
+it resumes.
+
+**Takeover**:
+A fresh orchestrator that continues the runs, open tasks, and last handoff of
+an interrupted orchestrator session.
+
 **Worker**:
 1 agent process life in 1 pane, with 1 supervisor PID, 1 agent PID and 1
 session, that claims at most 1 task and exits when it is finished.
