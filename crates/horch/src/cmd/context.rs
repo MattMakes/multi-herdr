@@ -199,7 +199,6 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
     let model_spec = kind.adapter().model_context_spec(src.ctx, &model);
     let window = transcript_window
         .or_else(|| model_spec.map(|s| s.window))
-        .or(decision.tokens)
         .or_else(|| window::model_window(kind.as_str(), &model, caps.trigger));
     let native = model_spec.map(|s| s.native_trigger).or_else(|| {
         window::native_trigger(

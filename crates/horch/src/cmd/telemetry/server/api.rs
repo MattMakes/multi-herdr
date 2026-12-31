@@ -344,7 +344,6 @@ fn context(ctx: &Ctx, record: &Record) -> SessionContext {
         threshold: Some(threshold),
         window: seen
             .or_else(|| model_spec.map(|s| s.window))
-            .or(setting)
             .or_else(|| window::model_window(&record.agent, &model, trigger)),
         provisional: reading.as_ref().is_some_and(|r| r.provisional),
         pending: reading.as_ref().is_some_and(|r| r.pending),

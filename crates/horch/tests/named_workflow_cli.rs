@@ -692,12 +692,17 @@ fn with_models_that_no_teammate_names(w: &World) -> [(String, String); 2] {
     for name in ["opencode", "pi", "prime-agent", "agy"] {
         std::fs::copy(bin.join("claude"), bin.join(name)).unwrap();
     }
+    std::fs::write(
+        bin.join("pi"),
+        "#!/bin/sh\n[ \"$1\" = --list-models ] || exit 1\nprintf 'provider model\\nollama llama-9-new\\n'\n",
+    )
+    .unwrap();
     let listing = r#"{"models":[{"slug":"gpt-7-new","visibility":"list"}]}"#;
     let codex = format!("#!/bin/sh\necho '{listing}'\n");
     std::fs::write(bin.join("codex"), codex).unwrap();
     let quota = serde_json::json!({ "schema": 1, "written_at": "2026-09-28T17:55:00Z", "pools": {
         "google": { "state": "ok", "models": ["gemini-9-new"] },
-        "local": { "state": "ok", "models": ["llama-9-new"] },
+        "local": { "state": "ok" },
     } });
     let file = w.tmp.path().join("quota.json");
     std::fs::write(&file, quota.to_string()).unwrap();
@@ -733,9 +738,16 @@ fn assert_each_harness_offers_its_new_model(steps: &[Node]) {
     let harnesses = steps.iter().filter_map(|s| s.runs_on.harness.as_deref());
     let harnesses: BTreeSet<&str> = harnesses.collect();
     assert_eq!(harnesses, BTreeSet::from(HARNESSES));
-    for model in ["gpt-7-new", "gemini-9-new", "ollama/llama-9-new"] {
-        let is_offered = |s: &Node| s.runs_on.model.as_deref() == Some(model);
-        assert!(steps.iter().any(is_offered), "{model}");
+    for (harness, model) in [
+        ("codex", "gpt-7-new"),
+        ("antigravity", "gemini-9-new"),
+        ("pi", "ollama/llama-9-new"),
+    ] {
+        let is_offered = |s: &Node| {
+            s.runs_on.harness.as_deref() == Some(harness)
+                && s.runs_on.model.as_deref() == Some(model)
+        };
+        assert!(steps.iter().any(is_offered), "{harness}: {model}");
     }
 }
 
@@ -772,7 +784,8 @@ fn each_model_that_the_choices_offer_passes_the_save_and_the_written_plan() {
         let shown: Value = serde_json::from_str(&shown).unwrap();
         assert_eq!(shown["problems"], serde_json::json!([]));
         let revision = shown["revision"].as_str().unwrap();
-        ok(&["workflow", "save", &file, "--revision", revision]);
+        let saved = ok(&["workflow", "save", &file, "--revision", revision]);
+        has(&saved, &format!("To run it: horch workflow plan {name}"));
         let plan = ["workflow", "plan", &name, "--check", "true"];
         ok(&[&plan[..], &["--dry-run"]].concat());
         let written = ["--request", "@request.txt", "--out", &out];
