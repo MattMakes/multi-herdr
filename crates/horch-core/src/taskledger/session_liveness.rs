@@ -167,16 +167,17 @@ fn process_with_start(
     started: u64,
     evidence: &dyn Evidence,
 ) -> Result<LiveProcess, Reason> {
-    if starts_before_boot(started, evidence) {
-        return Err(Reason::BeforeBoot);
-    }
     let identity = evidence.process(pid, Some(started));
     if identity == Identity::Same {
         return Ok(LiveProcess { pid, started });
     }
     let reused = (identity == Identity::Gone).then_some(Reason::PidReused);
-    let reason = reused.unwrap_or(Reason::ProcessUnreadable);
-    Err(process_failure(pid, evidence, reason))
+    let if_alive = reused.unwrap_or(Reason::ProcessUnreadable);
+    let reason = process_failure(pid, evidence, if_alive);
+    if reason != Reason::ProcessUnreadable && starts_before_boot(started, evidence) {
+        return Err(Reason::BeforeBoot);
+    }
+    Err(reason)
 }
 
 fn starts_before_boot(started: u64, evidence: &dyn Evidence) -> bool {
@@ -502,14 +503,44 @@ mod tests {
     }
 
     #[test]
-    fn rule_4_a_process_started_before_the_boot_is_interrupted() {
+    fn a_gone_process_started_before_the_boot_is_interrupted() {
         let session = worker(Backend::Herdr);
-        let mut facts = Facts::new();
-        facts.started = Some(at(500));
+        let facts = Facts {
+            started: Some(at(500)),
+            process: Identity::Gone,
+            alive: false,
+            ..Facts::new()
+        };
         assert_eq!(
             of(&session, &facts),
             State::Interrupted {
                 reason: Reason::BeforeBoot
+            }
+        );
+    }
+
+    #[test]
+    fn a_verified_process_started_before_the_reported_boot_is_running() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            started: Some(at(500)),
+            ..Facts::new()
+        };
+        assert_eq!(of(&session, &facts), running("w1", "p1", Backend::Herdr));
+    }
+
+    #[test]
+    fn an_unverified_live_pid_started_before_the_reported_boot_is_unknown() {
+        let session = worker(Backend::Herdr);
+        let facts = Facts {
+            started: Some(at(500)),
+            process: Identity::Unknown,
+            ..Facts::new()
+        };
+        assert_eq!(
+            of(&session, &facts),
+            State::Unknown {
+                reason: Reason::ProcessUnreadable
             }
         );
     }
