@@ -20,8 +20,8 @@ _Avoid_: lead, manager
 1 conversation of an orchestrator, with 0 or more runs.
 
 **Interrupted**:
-An orchestrator session whose task-ledger record has no end and whose live
-check fails: the process is proven gone, or its pane holds another session.
+An orchestrator session for which horch found no live process, or whose pane
+holds another session.
 
 **Unknown**:
 An orchestrator session whose liveness horch cannot tell; horch asks before
