@@ -49,6 +49,7 @@ impl World {
         let old = start_fleet(&h, host, &[]);
         let w = World { h, host, old };
         w.launch(&w.old);
+        write_orchestrator_transcript(&w.h, &session_of(&w.h, &w.old));
         passes(w.in_pane(&w.old, &["ledger", "run", "new", "alpha", "--no-push"]));
         passes(w.in_pane(&w.old, &["ledger", "auto-spawn", "pause", "--run", "alpha"]));
         for slug in ["beta", "gamma"] {
@@ -379,6 +380,17 @@ fn session_of(h: &Harness, seat: &Seat) -> String {
     .find(|r| r.is_orchestrator() && r.workspace_id.as_deref() == Some(&seat.workspace))
     .and_then(|r| r.session_id)
     .unwrap()
+}
+
+fn write_orchestrator_transcript(h: &Harness, session: &str) {
+    let dir = h.home.join(".claude/projects/alpha");
+    std::fs::create_dir_all(&dir).unwrap();
+    let message = serde_json::json!({
+        "type": "user",
+        "sessionId": session,
+        "message": { "role": "user", "content": "Continue the run." },
+    });
+    std::fs::write(dir.join(format!("{session}.jsonl")), format!("{message}\n")).unwrap();
 }
 
 #[test]
