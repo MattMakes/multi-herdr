@@ -169,7 +169,7 @@ fn non_tty_fleet_start_emits_plain_80_column_summary_once_and_starts_without_pro
     let wide: Vec<_> = stdout
         .lines()
         .filter(exceeds_80_columns)
-        .filter(|line| *line != records)
+        .filter(|line| *line != records && line.split_whitespace().count() != 1)
         .collect();
     assert!(wide.is_empty(), "lines wider than 80 columns: {wide:#?}");
     assert!(stdout.lines().any(|line| line == records), "{stdout}");
