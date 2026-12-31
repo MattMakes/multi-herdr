@@ -273,5 +273,5 @@ in a run), unless `horch fleet stop` or `run close` recorded a stop.
 | `horch ledger` board, queue, gate and close commands | no | no | no (`run gate` runs the run check) |
 | `horch sessions`, `cost`, `usage`, `quota`, `route` | no | no | no (`quota --refresh` probes) |
 | `horch rules` | no | no | no |
-| `horch hook` | no | no | no |
+| `horch hook record` | no | no | no |
 | `horch agent-list` | no | no | no (it runs each agent CLI's `--version` unless `--no-probe`) |

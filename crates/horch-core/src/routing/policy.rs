@@ -53,6 +53,8 @@ pub struct Policy {
     pub auto_spawn_max_workers: Option<usize>,
     pub auto_spawn_max_load_factor: f64,
     pub auto_spawn_max_pace: f64,
+    pub journal_idle_after_turn_min: i64,
+    pub journal_idle_without_turn_min: i64,
 }
 
 impl Default for Policy {
@@ -73,6 +75,8 @@ impl Default for Policy {
             auto_spawn_max_workers: None,
             auto_spawn_max_load_factor: 1.0,
             auto_spawn_max_pace: 1.5,
+            journal_idle_after_turn_min: 30,
+            journal_idle_without_turn_min: 60,
         }
     }
 }
@@ -121,6 +125,20 @@ impl Policy {
         ] {
             if !v.is_finite() || v <= 0.0 {
                 bail!("policy.json: {name} must be a finite number above 0, got {v}");
+            }
+        }
+        for (name, v) in [
+            (
+                "journal_idle_after_turn_min",
+                self.journal_idle_after_turn_min,
+            ),
+            (
+                "journal_idle_without_turn_min",
+                self.journal_idle_without_turn_min,
+            ),
+        ] {
+            if v < 1 {
+                bail!("policy.json: {name} must be at least 1, got {v}");
             }
         }
         Ok(())
@@ -199,6 +217,29 @@ mod tests {
     }
 
     #[test]
+    fn the_journal_idle_thresholds_default_to_30_and_60_min_and_policy_json_overrides_them() {
+        let p = Policy::default();
+        assert_eq!(
+            (
+                p.journal_idle_after_turn_min,
+                p.journal_idle_without_turn_min
+            ),
+            (30, 60)
+        );
+        let p = Policy::parse(
+            r#"{"journal_idle_after_turn_min": 10, "journal_idle_without_turn_min": 20}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                p.journal_idle_after_turn_min,
+                p.journal_idle_without_turn_min
+            ),
+            (10, 20)
+        );
+    }
+
+    #[test]
     fn quo_05_an_unknown_key_is_named() {
         let err = Policy::parse(r#"{"tight_usd": 0.7}"#)
             .unwrap_err()
@@ -245,6 +286,14 @@ mod tests {
             (
                 r#"{"auto_spawn_max_pace": -0.1}"#,
                 "auto_spawn_max_pace must be a finite number above 0, got -0.1",
+            ),
+            (
+                r#"{"journal_idle_after_turn_min": 0}"#,
+                "journal_idle_after_turn_min must be at least 1, got 0",
+            ),
+            (
+                r#"{"journal_idle_without_turn_min": -5}"#,
+                "journal_idle_without_turn_min must be at least 1, got -5",
             ),
         ] {
             let err = Policy::parse(text).unwrap_err().to_string();

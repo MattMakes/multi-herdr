@@ -12,6 +12,13 @@ pub struct Status {
     pub ticks: u64,
     pub last_tick_ms: Option<f64>,
     pub last_error: Option<String>,
+    pub in_flight: Option<InFlight>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InFlight {
+    pub tasks: usize,
+    pub operator: usize,
 }
 
 impl Status {
@@ -20,6 +27,10 @@ impl Status {
         let last_tick = self
             .last_tick_ms
             .map_or_else(|| "-".to_string(), |ms| format!("{ms:.0} ms"));
+        let in_flight = self.in_flight.map_or_else(
+            || "-".to_string(),
+            |n| format!("{} tasks, {} operator", n.tasks, n.operator),
+        );
         vec![
             "horch telemetry collector".to_string(),
             format!("url         {url}"),
@@ -27,6 +38,7 @@ impl Status {
             format!("ticks       {}", self.ticks),
             format!("last tick   {last_tick}"),
             format!("last error  {}", self.last_error.as_deref().unwrap_or("-")),
+            format!("in flight   {in_flight}"),
             "Ctrl-C to stop".to_string(),
         ]
     }
@@ -100,6 +112,7 @@ mod tests {
             ticks: 0,
             last_tick_ms: None,
             last_error: None,
+            in_flight: None,
         }
     }
 
@@ -116,9 +129,22 @@ mod tests {
                 "ticks       1",
                 "last tick   118 ms",
                 "last error  -",
+                "in flight   -",
                 "Ctrl-C to stop",
             ]
         );
+    }
+
+    #[test]
+    fn the_status_counts_the_journal_entries_in_flight_today() {
+        let status = Status {
+            in_flight: Some(InFlight {
+                tasks: 3,
+                operator: 1,
+            }),
+            ..live_status()
+        };
+        assert_eq!(status.lines()[6], "in flight   3 tasks, 1 operator");
     }
 
     #[test]
@@ -148,9 +174,9 @@ mod tests {
         status.record(Duration::from_millis(7), Ok(()));
         pane.draw(&status).unwrap();
         let text = String::from_utf8(pane.out).unwrap();
-        let (first, second) = text.split_once("\r\x1b[7A").expect("moves up 7 lines");
+        let (first, second) = text.split_once("\r\x1b[8A").expect("moves up 8 lines");
         assert!(!first.contains("\x1b[2J") && !second.contains("\x1b[2J"));
-        assert_eq!(first.matches("\x1b[2K").count(), 7, "{first:?}");
+        assert_eq!(first.matches("\x1b[2K").count(), 8, "{first:?}");
         assert!(second.contains("ticks       1"), "{second:?}");
     }
 

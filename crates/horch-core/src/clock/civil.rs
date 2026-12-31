@@ -26,7 +26,7 @@ pub trait TimeZone: Copy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Utc;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FixedOffset {
     seconds: i32,
 }
@@ -59,6 +59,7 @@ pub struct Weekday {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecondsFormat {
     Secs,
+    Millis,
     Nanos,
     AutoSi,
 }
@@ -86,6 +87,12 @@ impl TimeZone for Utc {
 impl FixedOffset {
     pub fn east_opt(seconds: i32) -> Option<FixedOffset> {
         (i64::from(seconds.abs()) < SECONDS_PER_DAY).then_some(FixedOffset { seconds })
+    }
+}
+
+impl fmt::Display for FixedOffset {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&offset_suffix(self.seconds, false))
     }
 }
 
@@ -224,6 +231,7 @@ impl<Tz: TimeZone> DateTime<Tz> {
         let nanos = self.nanos.rem_euclid(NANOS_PER_SECOND);
         match precision {
             SecondsFormat::Secs => String::new(),
+            SecondsFormat::Millis => format!(".{:03}", nanos / 1_000_000),
             SecondsFormat::Nanos => format!(".{nanos:09}"),
             SecondsFormat::AutoSi if nanos == 0 => String::new(),
             SecondsFormat::AutoSi if nanos % 1_000_000 == 0 => {

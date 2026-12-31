@@ -6,6 +6,7 @@ mod claude_project;
 pub mod codex;
 pub(crate) mod codex_hooks;
 pub mod cooldown;
+pub mod hooks;
 pub mod inventory;
 pub mod launch;
 pub(crate) mod none;

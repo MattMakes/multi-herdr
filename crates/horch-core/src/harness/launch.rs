@@ -55,6 +55,7 @@ pub struct LaunchEnv {
     pub workdir: Option<PathBuf>,
     pub compact_window: Option<WindowDecision>,
     pub hook_spec: Option<PathBuf>,
+    pub hook_args: Vec<String>,
 }
 
 impl LaunchEnv {
@@ -87,6 +88,7 @@ impl LaunchEnv {
             workdir: ctx.paths.cwd.clone(),
             compact_window: None,
             hook_spec: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -117,6 +119,7 @@ impl LaunchEnv {
             workdir: Some(PathBuf::from("/workdir")),
             compact_window: None,
             hook_spec: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -612,6 +615,7 @@ fn launch_command(
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
     env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
+    env.hook_args = super::claude::hook_identity(req.role, &req.child_env);
     if let Some((_, dir)) = req
         .child_env
         .iter()

@@ -343,7 +343,7 @@ pub fn refuse_queued(conn: &Connection, run_id: &str, items: &[(String, NewTask)
     )
 }
 
-fn task_rows() -> String {
+pub(crate) fn task_rows() -> String {
     format!(
         "(SELECT tasks.*, EXISTS (SELECT 1 FROM runs WHERE runs.run_id = tasks.run_id
             AND runs.slug GLOB '{SOLO_PREFIX}*') AS in_solo_run FROM tasks)"

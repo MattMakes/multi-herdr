@@ -3,7 +3,9 @@ pub mod collect;
 pub mod context;
 pub(crate) mod cursor;
 pub mod hook_runs;
+pub mod hooks;
 pub mod invocations;
+pub mod journal;
 pub mod lock;
 pub mod query;
 pub mod readers;
@@ -11,6 +13,7 @@ pub(crate) mod refresh;
 pub mod skill_loads;
 pub mod start;
 pub mod store;
+pub mod summarize;
 pub mod timing;
 pub(crate) mod transcripts;
 
@@ -58,7 +61,7 @@ impl TokenClasses {
 
     pub fn cache_hit(&self) -> Option<f64> {
         let denom = self.cache_read + self.fresh();
-        (denom > 0).then(|| self.cache_read as f64 / denom as f64)
+        (denom > 0).then_some(self.cache_read as f64 / denom as f64)
     }
 
     pub fn priced(&self) -> Tokens {

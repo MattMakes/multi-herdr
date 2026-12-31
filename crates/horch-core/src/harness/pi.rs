@@ -13,22 +13,22 @@ use crate::roster::Teammate;
 use crate::runtime::RuntimeContext;
 use crate::skills::Bundle;
 
-const COMPACT_EXTENSION: Extension = Extension {
+const COMPACT_EXTENSION: Extension<'static> = Extension {
     name: "horch-compact",
     text: include_str!("../../assets/pi/horch-compact.ts"),
 };
-const HOOKS_EXTENSION: Extension = Extension {
+const HOOKS_EXTENSION: Extension<'static> = Extension {
     name: "horch-hooks",
     text: include_str!("../../assets/pi/horch-hooks.ts"),
 };
 const HOOKS_ENV: &str = "HORCH_PI_HOOKS";
 
-struct Extension {
+struct Extension<'a> {
     name: &'static str,
-    text: &'static str,
+    text: &'a str,
 }
 
-impl Extension {
+impl Extension<'_> {
     fn install(&self, state_root: &Path) -> Result<PathBuf> {
         let path = self.path(state_root);
         let dir = path.parent().expect("the path has a parent");
@@ -91,6 +91,13 @@ impl Harness for Pi {
                 )
             });
         }
+        match install_journal_extension(ctx, req) {
+            Ok(path) => load_extension(&mut prepared, &path),
+            Err(e) => eprintln!(
+                "horch[{}]: pi journal extension not installed, the journal reads the task ledger only: {e:#}",
+                req.role
+            ),
+        }
         Ok(prepared)
     }
 
@@ -126,6 +133,21 @@ fn install_hooks(prepared: &mut Prepared, ctx: &RuntimeContext, spec: &Path) -> 
     load_extension(prepared, &HOOKS_EXTENSION.install(&ctx.paths.state_root)?);
     prepared.env.push((HOOKS_ENV.to_owned(), commands.into()));
     Ok(())
+}
+
+fn install_journal_extension(ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<PathBuf> {
+    let state_root = &ctx.paths.state_root;
+    let identity = super::claude::hook_identity(req.role, req.shell_env);
+    let extra = super::claude::hook_args(&identity, Some(state_root));
+    let text = super::hooks::pi_extension(&super::hooks::HookCall {
+        horch: &ctx.bins.horch_exe,
+        extra: &extra,
+    });
+    let extension = Extension {
+        name: "horch-journal",
+        text: &text,
+    };
+    extension.install(state_root)
 }
 
 fn load_extension(prepared: &mut Prepared, path: &Path) {
@@ -257,9 +279,10 @@ mod tests {
         let (ctx, prepared) = prepare_in(tmp.path());
         let path = COMPACT_EXTENSION.path(&ctx.paths.state_root);
         assert!(path.starts_with(tmp.path().join("state/pi/extensions")));
+        assert_eq!(prepared.extra_args.len(), 4, "{:?}", prepared.extra_args);
         assert_eq!(
-            prepared.extra_args,
-            vec![
+            prepared.extra_args[..2],
+            [
                 "--extension".to_string(),
                 path.to_string_lossy().into_owned()
             ]
@@ -289,6 +312,48 @@ mod tests {
         assert!(at("--no-extensions") < at("--extension"));
         assert!(at("--extension") < at("--"));
         assert_eq!(args[at("--extension") + 1], path.to_string_lossy());
+    }
+
+    #[test]
+    fn each_launch_loads_the_journal_extension_after_the_compaction_extension() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (ctx, prepared) = prepare_in(tmp.path());
+        let state = tmp.path().join("state");
+        let extensions: Vec<&str> = prepared
+            .extra_args
+            .chunks(2)
+            .map(|pair| {
+                assert_eq!(pair[0], "--extension");
+                pair[1].as_str()
+            })
+            .collect();
+        assert_eq!(extensions.len(), 2, "{:?}", prepared.extra_args);
+        assert_eq!(
+            Path::new(extensions[0]),
+            COMPACT_EXTENSION.path(&ctx.paths.state_root)
+        );
+        let journal = Path::new(extensions[1]);
+        assert_eq!(journal.parent().unwrap(), state.join("pi/extensions"));
+        let name = journal.file_name().unwrap().to_string_lossy();
+        assert!(
+            name.starts_with("horch-journal-") && name.ends_with(".ts"),
+            "{name}"
+        );
+        assert_eq!(mode(journal), 0o600);
+        let extra = vec![
+            "--role".to_string(),
+            "pi-1".to_string(),
+            "--state-dir".to_string(),
+            state.to_string_lossy().into_owned(),
+        ];
+        let expected = super::super::hooks::pi_extension(&super::super::hooks::HookCall {
+            horch: &ctx.bins.horch_exe,
+            extra: &extra,
+        });
+        assert_eq!(std::fs::read_to_string(journal).unwrap(), expected);
+
+        let (_, again) = prepare_in(tmp.path());
+        assert_eq!(again.extra_args, prepared.extra_args);
     }
 
     fn command_args(teammate: &Teammate) -> Vec<String> {
@@ -642,7 +707,7 @@ mod tests {
         let (ctx, prepared) = prepare_with_hooks(tmp.path(), Some(&spec));
         let path = HOOKS_EXTENSION.path(&ctx.paths.state_root);
         assert_eq!(
-            prepared.extra_args[2..],
+            prepared.extra_args[2..4],
             ["--extension".to_string(), path.to_string_lossy().into()]
         );
         let installed = std::fs::read_to_string(&path).unwrap();
@@ -665,7 +730,12 @@ mod tests {
         let ledger_only = hook_spec(tmp.path(), ledger_only);
         for spec in [ledger_only.as_path(), Path::new("/no/such/spec.json")] {
             let (_, prepared) = prepare_with_hooks(tmp.path(), Some(spec));
-            assert_eq!(prepared.extra_args.len(), 2, "{:?}", prepared.extra_args);
+            let hooks = |arg: &String| arg.contains("/horch-hooks-");
+            assert!(
+                !prepared.extra_args.iter().any(hooks),
+                "{:?}",
+                prepared.extra_args
+            );
             assert!(prepared.env.is_empty(), "{:?}", prepared.env);
         }
     }

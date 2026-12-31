@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::codex::{codex_config_value, read_config, toml_string};
+use super::hooks::{codex_entries, HookCall};
 use super::{HarnessKind, PrepareRequest};
 use crate::hooks::adapter::native_commands;
 use crate::roster::hooks::HookEvent;
@@ -40,27 +41,37 @@ pub(super) struct HorchHooks {
     pub commands: Vec<String>,
 }
 
-pub(super) fn horch_hooks(horch: &Path, spec: Option<&Path>) -> HorchHooks {
-    let Some(spec) = spec.filter(|_| cfg!(unix)) else {
+pub(super) fn horch_hooks(spec: Option<&Path>, journal: &HookCall<'_>) -> HorchHooks {
+    if !cfg!(unix) {
         return HorchHooks::default();
-    };
-    let native = native_commands(horch, spec).unwrap_or_else(|e| {
-        eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
-        Vec::new()
+    }
+    let native = spec.map_or_else(Vec::new, |spec| {
+        native_commands(journal.horch, spec).unwrap_or_else(|e| {
+            eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
+            Vec::new()
+        })
     });
-    let mut hooks = HorchHooks::default();
+    let mut groups: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut commands = Vec::new();
     for (event, command) in native {
         let Some(name) = native_name(event) else {
             continue;
         };
         let quoted = toml_string(&command);
-        hooks.args.extend([
-            "-c".into(),
-            format!("hooks.{name}=[{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}]"),
-        ]);
-        hooks.commands.push(command);
+        groups.entry(name).or_default().push(format!(
+            "{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}"
+        ));
+        commands.push(command);
     }
-    hooks
+    for entry in codex_entries(journal) {
+        groups.entry(entry.event).or_default().push(entry.to_toml());
+        commands.push(entry.command);
+    }
+    let args = groups
+        .into_iter()
+        .flat_map(|(name, groups)| ["-c".into(), format!("hooks.{name}=[{}]", groups.join(","))])
+        .collect();
+    HorchHooks { args, commands }
 }
 
 fn native_name(event: HookEvent) -> Option<&'static str> {

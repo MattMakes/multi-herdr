@@ -279,3 +279,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0202](0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md) DDD steps 08 to 10 fan out per bounded context
 - [0260](0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md) Named bundle exemptions ship the DDD tooling without weakening skill guardrails
 - [0297](0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md) An older horch keeps its ledger, and a fleet runs from the folder of its build
+- [0298](0298-hook-logs-and-journal-summaries-are-bounded-local-stores-separate-from-the-tel-11-token-and-quota-files.md) Hook logs and journal summaries are bounded local stores separate from the TEL-11 token and quota files
+- [0299](0299-live-work-detail-comes-from-harness-hooks-never-from-native-otel-export.md) Live work detail comes from harness hooks, never from native OTel export
+- [0300](0300-pi-workers-load-the-horch-compaction-and-journal-extensions.md) pi workers load the horch compaction and journal extensions
+- [0301](0301-ended-operator-sessions-get-a-background-model-written-summary.md) Ended operator sessions get a background model-written summary

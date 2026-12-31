@@ -69,6 +69,13 @@ pub(crate) enum ToolCommand {
         command: cmd::hookcmd::HookCommand,
     },
 
+    /// Opt in or out of the journal hooks in the operator's own harness
+    /// sessions, which the journal shows as operator sessions.
+    Hooks {
+        #[command(subcommand)]
+        command: cmd::hooks::HooksCommand,
+    },
+
     /// Self-verifying checks of the machinery. Run these after installing.
     Smoke {
         #[command(subcommand)]
@@ -130,6 +137,7 @@ impl ToolCommand {
             ToolCommand::Browser { command } => cmd::browser::run(ctx, command),
             ToolCommand::Workflow { command } => cmd::workflow::run(ctx, command),
             ToolCommand::Hook { command } => cmd::hookcmd::run(ctx, command),
+            ToolCommand::Hooks { command } => cmd::hooks::run(ctx, command),
             ToolCommand::Smoke { command } => cmd::smoke::run(ctx, command),
             ToolCommand::Worker { role, brief } => cmd::worker::worker(ctx, &role, brief),
             ToolCommand::PaneLaunch {

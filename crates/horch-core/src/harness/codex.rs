@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-#[cfg(test)]
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
@@ -60,28 +59,17 @@ pub(crate) fn write_v1_catalog(codex_bin: &Path, state_root: &Path) -> Result<Pa
 }
 
 pub(crate) fn model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
-    #[cfg(not(test))]
-    {
-        static CATALOG: OnceLock<Result<serde_json::Value, String>> = OnceLock::new();
-        CATALOG
-            .get_or_init(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")))
-            .clone()
-            .map_err(anyhow::Error::msg)
-    }
-    #[cfg(test)]
-    {
-        static CATALOGS: OnceLock<
-            Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
-        > = OnceLock::new();
-        let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
-        let mut catalogs = catalogs
-            .lock()
-            .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
-        let result = catalogs
-            .entry(codex_bin.to_path_buf())
-            .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
-        result.clone().map_err(anyhow::Error::msg)
-    }
+    static CATALOGS: OnceLock<
+        Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
+    > = OnceLock::new();
+    let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    let mut catalogs = catalogs
+        .lock()
+        .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
+    let result = catalogs
+        .entry(codex_bin.to_path_buf())
+        .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
+    result.clone().map_err(anyhow::Error::msg)
 }
 
 fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
@@ -677,7 +665,12 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
-        let own = horch_hooks(&ctx.bins.horch_exe, req.hook_spec);
+        let identity = super::claude::hook_identity(req.role, req.shell_env);
+        let journal = super::hooks::HookCall {
+            horch: &ctx.bins.horch_exe,
+            extra: &super::claude::hook_args(&identity, Some(&ctx.paths.state_root)),
+        };
+        let own = horch_hooks(req.hook_spec, &journal);
         prepared.extra_args.extend(own.args);
         let launch = HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
@@ -2737,19 +2730,25 @@ mod tests {
             session_hook("changed", &format!("{command}; touch /tmp/x")),
         ])));
         let trust = |runs| format!("{{trusted_hash=\"sha256:now\",enabled={runs}}}");
+        let pairs = hook_pairs(&args);
+        let stop = format!(
+            "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}},",
+            toml_string(command)
+        );
+        assert!(
+            pairs.iter().any(|pair| pair.starts_with(&stop)),
+            "{pairs:?}"
+        );
         assert_eq!(
-            hook_pairs(&args),
-            [
-                format!(
-                    "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
-                    toml_string(command)
-                ),
+            pairs.last().copied(),
+            Some(
                 format!(
                     "hooks.state={{\"ours\"={},\"changed\"={}}}",
                     trust(true),
                     trust(false)
-                ),
-            ]
+                )
+                .as_str()
+            )
         );
         let place = |found: &dyn Fn(&str) -> bool| args.iter().position(|arg| found(arg)).unwrap();
         let own = place(&|arg| arg == "mine=1");
@@ -2770,7 +2769,7 @@ mod tests {
             (
                 gate,
                 both,
-                vec!["hooks.PreToolUse", "hooks.PostToolUse", "hooks.Stop"],
+                vec!["hooks.PostToolUse", "hooks.PreToolUse", "hooks.Stop"],
             ),
             (ledger_only, serde_json::json!({}), vec![]),
         ] {
@@ -2778,6 +2777,7 @@ mod tests {
             let args = pane.launch(&codex_that_lists(serde_json::json!([])));
             let events: Vec<&str> = hook_pairs(&args)
                 .iter()
+                .filter(|pair| pair.contains(" hook run --spec "))
                 .map(|pair| pair.split_once('=').unwrap().0)
                 .collect();
             assert_eq!(events, expected);
@@ -2856,7 +2856,36 @@ cat"#
         let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
         std::fs::write(&pane.spec, "{").unwrap();
         let args = pane.launch(&codex_that_lists(serde_json::json!([])));
-        assert!(hook_pairs(&args).is_empty(), "{args:?}");
+        let runs = |pair: &&str| pair.contains(" hook run --spec ");
+        assert!(!hook_pairs(&args).iter().any(runs), "{args:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_trusts_its_own_journal_hooks_and_no_changed_one() {
+        let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+        let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+        let start = hook_pairs(&args)
+            .into_iter()
+            .find_map(|pair| pair.strip_prefix("hooks.SessionStart="))
+            .unwrap();
+        let quoted = start.split_once("command=").unwrap().1;
+        let command = quoted.rsplit_once(",async=true").unwrap().0;
+        let command: String = serde_json::from_str(command).unwrap();
+        assert!(command.contains(" hook record --harness codex --event session_start "));
+        let args = pane.launch(&codex_that_lists(serde_json::json!([
+            session_hook("ours", &command),
+            session_hook("changed", &format!("{command}; touch /tmp/x")),
+        ])));
+        let state = hook_pairs(&args).pop().unwrap().to_string();
+        assert!(
+            state.contains("\"ours\"={trusted_hash=\"sha256:now\",enabled=true}"),
+            "{state}"
+        );
+        assert!(
+            state.contains("\"changed\"={trusted_hash=\"sha256:now\",enabled=false}"),
+            "{state}"
+        );
     }
 
     #[cfg(unix)]
@@ -2919,8 +2948,12 @@ cat"#
         let teammate = Teammate::default();
         let (ctx, prepared) = prepare_in(tmp.path(), &teammate);
         assert_eq!(ctx.paths.state_root, tmp.path().join("state"));
+        let hooks_at = prepared
+            .extra_args
+            .iter()
+            .position(|arg| arg.starts_with("hooks."));
         assert_eq!(
-            prepared.extra_args,
+            prepared.extra_args[..hooks_at.unwrap() - 1],
             [
                 "--add-dir",
                 tmp.path().join("state").to_str().unwrap(),
@@ -3030,6 +3063,7 @@ cat"#
             .windows(2)
             .filter(|w| w[0] == "-c")
             .map(|w| w[1].clone())
+            .filter(|pair| !pair.starts_with("hooks."))
             .collect();
         (ctx.paths.state_root.to_string_lossy().into_owned(), pairs)
     }

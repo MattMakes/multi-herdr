@@ -319,7 +319,7 @@ impl<'a> Records<'a> {
 }
 
 fn share(part: f64, whole: f64) -> Option<f64> {
-    (whole > 0.0).then(|| part / whole)
+    (whole > 0.0).then_some(part / whole)
 }
 
 fn by_spend(table: &Table, key: EventKey, spend: HashMap<i64, f64>) -> Vec<(i64, String)> {

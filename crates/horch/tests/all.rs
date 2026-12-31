@@ -32,12 +32,18 @@ mod fleet_compete_briefing;
 mod hook_cli;
 #[path = "hook_ledger_cli.rs"]
 mod hook_ledger_cli;
+#[path = "hook_record_cli.rs"]
+mod hook_record_cli;
 #[path = "hook_run_exit.rs"]
 mod hook_run_exit;
 #[path = "hook_workflow_cli.rs"]
 mod hook_workflow_cli;
 #[path = "install_cli.rs"]
 mod install_cli;
+#[path = "hooks_cli.rs"]
+mod hooks_cli;
+#[path = "journal_cli.rs"]
+mod journal_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
