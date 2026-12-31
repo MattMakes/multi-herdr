@@ -577,9 +577,9 @@ fn g50_live_foreign_runs_and_legacy_orchestrators_warn_but_do_not_block() {
         out(&o)
     );
     assert!(
-        err(&o).contains("WARNING: live orchestrator in workspace w2 (run foreign)"),
+        out(&o).contains("! live orchestrator in workspace w2 (run foreign)"),
         "{}",
-        err(&o)
+        out(&o)
     );
     herdr(&h, &["workspace", "close", "w2"]);
     let o = h.run(&[

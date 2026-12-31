@@ -1395,50 +1395,8 @@ pub fn fleet_warnings(ctx: &RuntimeContext, as_note: bool) {
     if let Some(warning) = ctx.paths.ledger_isolation_warning() {
         eprintln!("horch: {prefix} {warning}");
     }
-    let caller = super::sessionscmd::caller_workspace(ctx);
-    let hosts = horch_core::workspace::Hosts::reachable(ctx);
-    if let Some(workspaces) = hosts.workspace_list_union() {
-        let listed = |w: &str| workspaces.iter().any(|ws| ws.workspace_id == w);
-        let mut active = std::collections::BTreeMap::<String, Option<String>>::new();
-        if let Ok(Some(store)) = horch_core::taskledger::open_existing(ctx) {
-            if let Ok(root) = super::taskledger::project_root(ctx) {
-                if let Ok(runs) = horch_core::taskledger::runs::of_project(store.conn(), &root) {
-                    for run in runs.into_iter().filter(|r| r.status == "active") {
-                        if let Some(w) = run
-                            .workspace_id
-                            .filter(|w| caller.as_deref() != Some(w) && listed(w))
-                        {
-                            active.insert(w, Some(run.slug));
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(store) = ExecutionStore::open_in(ctx) {
-            for r in store
-                .read()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|r| r.is_orchestrator() && r.execution_status().is_live())
-            {
-                if let Some(w) = r
-                    .workspace_id
-                    .filter(|w| caller.as_deref() != Some(w) && listed(w))
-                {
-                    active.entry(w).or_insert(None);
-                }
-            }
-        }
-        if !active.is_empty() {
-            let names: Vec<_> = active
-                .into_iter()
-                .map(|(w, slug)| slug.map_or_else(|| w.clone(), |s| format!("{w} (run {s})")))
-                .collect();
-            eprintln!(
-                "horch: {prefix} live orchestrator in workspace {}",
-                names.join(", ")
-            );
-        }
+    if let Some(warning) = live_orchestrator_warning(ctx) {
+        eprintln!("horch: {prefix} {warning}");
     }
     if as_note {
         let project = ctx
@@ -1462,6 +1420,51 @@ pub fn fleet_warnings(ctx: &RuntimeContext, as_note: bool) {
             }
         }
     }
+}
+
+pub(super) fn live_orchestrator_warning(ctx: &RuntimeContext) -> Option<String> {
+    let hosts = horch_core::workspace::Hosts::reachable(ctx);
+    let workspaces = hosts.workspace_list_union()?;
+    let caller = super::sessionscmd::caller_workspace(ctx);
+    let mut active = active_run_workspaces(ctx).unwrap_or_default();
+    for workspace in recorded_orchestrator_workspaces(ctx) {
+        active.entry(workspace).or_insert(None);
+    }
+    let names: Vec<_> = active
+        .into_iter()
+        .filter(|(id, _)| {
+            caller.as_ref() != Some(id) && workspaces.iter().any(|w| &w.workspace_id == id)
+        })
+        .map(|(id, slug)| match slug {
+            Some(slug) => format!("{id} (run {slug})"),
+            None => id,
+        })
+        .collect();
+    (!names.is_empty()).then(|| format!("live orchestrator in workspace {}", names.join(", ")))
+}
+
+fn active_run_workspaces(
+    ctx: &RuntimeContext,
+) -> Option<std::collections::BTreeMap<String, Option<String>>> {
+    let store = horch_core::taskledger::open_existing(ctx).ok()??;
+    let root = super::taskledger::project_root(ctx).ok()?;
+    let runs = horch_core::taskledger::runs::of_project(store.conn(), &root).ok()?;
+    let mut active = std::collections::BTreeMap::new();
+    for run in runs.into_iter().filter(|run| run.status == "active") {
+        if let Some(id) = run.workspace_id {
+            active.insert(id, Some(run.slug));
+        }
+    }
+    Some(active)
+}
+
+fn recorded_orchestrator_workspaces(ctx: &RuntimeContext) -> impl Iterator<Item = String> {
+    ExecutionStore::open_in(ctx)
+        .and_then(|store| store.read())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.is_orchestrator() && r.execution_status().is_live())
+        .filter_map(|r| r.workspace_id)
 }
 
 #[cfg(test)]

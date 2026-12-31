@@ -657,6 +657,9 @@ fn host_start_warnings(ctx: &RuntimeContext, auto_merge: Option<MergeMethod>) ->
     if let Some(message) = ctx.paths.ledger_isolation_warning() {
         warnings.push(WarningItem { message, fix: None });
     }
+    if let Some(message) = super::spawn::live_orchestrator_warning(ctx) {
+        warnings.push(WarningItem { message, fix: None });
+    }
     if ctx.herdr.backend == Backend::Herdr {
         warnings.extend(missing_integrations(&PaneHost::of(ctx)));
         warnings.extend(
