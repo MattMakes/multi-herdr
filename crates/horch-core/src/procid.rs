@@ -8,6 +8,14 @@ pub fn started_at(pid: u32) -> Option<std::time::SystemTime> {
     imp::started_at(pid)
 }
 
+pub fn boot_time() -> Option<std::time::SystemTime> {
+    imp::boot_time()
+}
+
+pub fn started_time(started: u64) -> Option<std::time::SystemTime> {
+    imp::started_time(started)
+}
+
 pub fn alive(pid: u32, started: Option<u64>) -> bool {
     if !crate::fsx::pid_alive(pid) {
         return false;
@@ -334,6 +342,38 @@ mod imp {
         u32::try_from(ppid).ok()
     }
 
+    pub(super) fn boot_time() -> Option<std::time::SystemTime> {
+        let mut mib = [libc::CTL_KERN, libc::KERN_BOOTTIME];
+        let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
+        let mut len = std::mem::size_of::<libc::timeval>();
+        let rc = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                mib.len() as libc::c_uint,
+                (&mut tv as *mut libc::timeval).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 || len != std::mem::size_of::<libc::timeval>() {
+            return None;
+        }
+        let seconds = u64::try_from(tv.tv_sec).ok()?;
+        let micros = u64::try_from(tv.tv_usec).ok()?;
+        if micros >= 1_000_000 {
+            return None;
+        }
+        Some(
+            std::time::UNIX_EPOCH
+                + std::time::Duration::new(seconds, (micros * 1_000) as u32),
+        )
+    }
+
+    pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
+        Some(std::time::UNIX_EPOCH + std::time::Duration::from_micros(started))
+    }
+
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
         let micros = start_time(pid)?;
         Some(std::time::UNIX_EPOCH + std::time::Duration::from_micros(micros))
@@ -418,12 +458,15 @@ mod imp {
         Some(sent)
     }
 
-    fn start_since_boot(pid: i32) -> Option<std::time::Duration> {
-        let ticks = start_time(pid)?;
+    fn since_boot(ticks: u64) -> Option<std::time::Duration> {
         // SAFETY: sysconf reads a constant.
         let hz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) }).ok()?;
         let nanos = ticks.checked_mul(1_000_000_000)?.checked_div(hz)?;
         Some(std::time::Duration::from_nanos(nanos))
+    }
+
+    fn start_since_boot(pid: i32) -> Option<std::time::Duration> {
+        since_boot(start_time(pid)?)
     }
 
     fn boot_now() -> Option<std::time::Duration> {
@@ -452,6 +495,14 @@ mod imp {
             let up = boot_now()?;
             std::time::SystemTime::now().checked_sub(up)
         })
+    }
+
+    pub(super) fn boot_time() -> Option<std::time::SystemTime> {
+        booted_at()
+    }
+
+    pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
+        booted_at()?.checked_add(since_boot(started)?)
     }
 
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
@@ -521,6 +572,20 @@ mod imp {
         None
     }
 
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTickCount64() -> u64;
+    }
+
+    pub(super) fn boot_time() -> Option<std::time::SystemTime> {
+        let uptime = unsafe { GetTickCount64() };
+        std::time::SystemTime::now().checked_sub(std::time::Duration::from_millis(uptime))
+    }
+
+    pub(super) fn started_time(started: u64) -> Option<std::time::SystemTime> {
+        Some(filetime_to_system(started))
+    }
+
     pub(super) fn started_at(pid: i32) -> Option<std::time::SystemTime> {
         Some(filetime_to_system(start_time(pid)?))
     }
@@ -568,6 +633,14 @@ mod imp {
     }
 
     pub(super) fn parent(_pid: i32) -> Option<u32> {
+        None
+    }
+
+    pub(super) fn boot_time() -> Option<std::time::SystemTime> {
+        None
+    }
+
+    pub(super) fn started_time(_started: u64) -> Option<std::time::SystemTime> {
         None
     }
 
@@ -943,5 +1016,20 @@ mod tests {
         let stat = "42 (a b) c) S 1 42 42 0 -1 4194560 0 0 0 0 0 0 0 0 20 0 1 0 98765 0 0";
         assert_eq!(imp::parse_stat(stat), Some(98765));
         assert_eq!(imp::stat_field::<i32>(stat, 5), Some(42), "the group");
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[test]
+    fn boot_time_is_before_now() {
+        let boot = boot_time().expect("the boot time is known");
+        assert!(boot <= std::time::SystemTime::now() + std::time::Duration::from_secs(1));
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    #[test]
+    fn a_recorded_start_maps_to_the_start_of_this_process() {
+        let me = std::process::id();
+        let started = start_time(me).expect("this process runs");
+        assert_eq!(started_time(started), started_at(me));
     }
 }
