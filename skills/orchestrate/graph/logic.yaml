@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:28171605ab4506ac79073731d4b2bad363b33785cb93a8eda1df835d40feac0c"
+source_digest: "sha256:72be145f9e3dd70cc3e4a4279e0f1b5383f5af0afd4813ba224f879bed7feec8"
 kind: workflow
 category: fleet
 intent: >-
@@ -239,8 +239,11 @@ scenes:
           Give a complete mechanical plan to the cheapest paid teammate that can follow it and may see the work.
           Give teammates that train on input only public or open-source work. For confidential work, check the pi
           row of horch teammates --matrix --json. Use only the listed model if locality is local.
-          Ask the operator before dispatch if locality is remote or unknown.
-        check: "teammates that train on input receive only public or open-source work, and confidential Pi assignments use the model whose locality is local"
+          Get the operator's approval before dispatch if locality is remote or unknown.
+        check: >-
+          No proprietary source, credentials, customer data, or unreleased plans go to a teammate with
+          trains_on_input true. A Pi model with remote or unknown locality receives this material only
+          with the operator's approval.
         needs: [read-roster]
         source: {file: SKILL.md, section: 3. Choose the teammate}
       - id: set-effort-and-phase

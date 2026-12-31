@@ -59,9 +59,9 @@ Standing rules:
 2. Choose a shortlisted specialist when its `brief_description` fits the work. Choose the generic otherwise. Before a new or reshaped data model, schema, save format or persistence layer, spawn `database-dojo`.
 3. Choose by confidentiality, capability, then cost. Find generics (`generic: true`) in `horch teammates --json`.
    - Paid (`sonnet`): give a complete, mechanical plan to the cheapest teammate that can follow it and may see the work.
-   - Trains on input (`trains_on_input: true`, e.g. `opencode-ultra`): public and open-source work only.
-   - `pi`: send confidential work only to the model in its `horch teammates --matrix --json` row with `"locality": "local"`. Ask the operator before dispatch if locality is remote or unknown.
-4. Override the teammate's effort once with `horch spawn <teammate> --effort <level>`. Raise it after a failed review and lower it for mechanical work. For different reasoning, choose a stronger teammate.
+   - Trains on input (`trains_on_input: true`, e.g. `opencode-ultra`): public and open-source work only. Never proprietary source, credentials, customer data, or unreleased plans.
+   - `pi`: send confidential work only to the model in its `horch teammates --matrix --json` row with `"locality": "local"`. Get the operator's approval first if locality is remote or unknown.
+4. Use `horch spawn <teammate> --effort <level>` once. Raise effort after failed review and lower it for mechanical work. Choose a stronger teammate for different reasoning.
 5. Give Codex a writing ticket only in fleet_write mode (project/.git, network); plan mode only reads.
 6. The top tier is reserved. `horch spawn` refuses its models (as of horch 0.8.1: Fable, Astra) for any worker but the council seats (§10). Add `--model fable` ONLY when the operator asks; say so in the spawn report.
 7. Select a phase with `--phase research|plan|implementation|validation` when the assignment differs from the teammate's default.
