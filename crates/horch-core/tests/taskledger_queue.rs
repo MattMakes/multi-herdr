@@ -754,6 +754,7 @@ fn a_cancelled_task_and_an_operator_hold_are_requeued_without_a_change() {
 
 const TO_VERSION_2: &str = "DROP INDEX workers_by_project;
          ALTER TABLE workers DROP COLUMN project_root;
+         ALTER TABLE workers DROP COLUMN step_back_record_id;
          DROP TABLE schema_moves;
          DROP INDEX workers_by_run;
          DROP INDEX workers_by_task;
