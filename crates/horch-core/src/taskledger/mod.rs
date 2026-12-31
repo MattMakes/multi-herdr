@@ -37,6 +37,7 @@ pub mod step_back;
 pub mod stop;
 pub mod store;
 pub mod supervisor;
+pub mod takeover;
 pub mod tasks;
 pub mod teams;
 pub mod timer;
