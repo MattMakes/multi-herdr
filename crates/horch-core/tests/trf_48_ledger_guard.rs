@@ -1,7 +1,8 @@
 use std::ffi::OsStr;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 use horch_core::taskledger::schema;
 use horch_core::taskledger::store::{self, Store};
@@ -70,6 +71,7 @@ impl Computer {
         let copy = self.root.join(place);
         std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
         std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+        warm(&copy);
         copy
     }
 
@@ -116,6 +118,25 @@ impl Computer {
         let out = self.open_the_ledger_with(horch, envs);
         assert!(out.status.success(), "{}", said(&out));
         assert_eq!(user_version(&self.ledger()), schema::VERSION);
+    }
+}
+
+fn warm(copy: &Path) {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let started = Command::new(copy)
+            .args(["--exact", "no_such_test"])
+            .env_clear()
+            .output();
+        match started {
+            Ok(out) => return assert!(out.status.success(), "{}", said(&out)),
+            Err(e) => assert!(
+                e.kind() == ErrorKind::ExecutableFileBusy && Instant::now() < until,
+                "warming {}: {e}",
+                copy.display()
+            ),
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
