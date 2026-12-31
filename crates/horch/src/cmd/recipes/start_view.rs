@@ -617,11 +617,13 @@ mod unix_tty {
 
     pub(super) fn size() -> Option<(usize, usize)> {
         let mut size = MaybeUninit::<libc::winsize>::uninit();
+        // SAFETY: TIOCGWINSZ writes to a properly aligned winsize buffer.
         let result =
             unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, size.as_mut_ptr()) };
         if result == -1 {
             return None;
         }
+        // SAFETY: A successful TIOCGWINSZ initializes the winsize.
         let size = unsafe { size.assume_init() };
         let rows = if size.ws_row == 0 {
             usize::MAX
@@ -641,9 +643,12 @@ mod unix_tty {
     impl RawInput {
         fn enter() -> io::Result<Self> {
             let mut original = MaybeUninit::<libc::termios>::uninit();
+            // SAFETY: tcgetattr receives a writable termios buffer.
             checked(unsafe { libc::tcgetattr(libc::STDIN_FILENO, original.as_mut_ptr()) })?;
+            // SAFETY: A successful tcgetattr initializes the termios.
             let restore = Self(unsafe { original.assume_init() });
             let mut raw = restore.0;
+            // SAFETY: raw is an initialized termios and the reference is exclusive.
             unsafe { libc::cfmakeraw(&mut raw) };
             raw.c_cc[libc::VMIN] = 1;
             raw.c_cc[libc::VTIME] = 0;
@@ -660,9 +665,9 @@ mod unix_tty {
 
     fn set_mode(settings: &libc::termios) -> io::Result<()> {
         loop {
-            let result =
-                checked(unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings) });
-            match result {
+            // SAFETY: settings points to an initialized termios for the duration of the call.
+            let result = unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, settings) };
+            match checked(result) {
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 result => return result.map(|_| ()),
             }
@@ -676,12 +681,14 @@ mod unix_tty {
             events: libc::POLLIN,
             revents: 0,
         };
+        // SAFETY: input is a writable array of 1 pollfd.
         let ready = unsafe { libc::poll(&mut input, 1, ESCAPE_TIMEOUT_MS) };
         Ok(checked(ready)? > 0)
     }
 
     fn read_byte() -> io::Result<u8> {
         let mut byte = 0u8;
+        // SAFETY: byte is writable for the requested 1 byte.
         match unsafe { libc::read(libc::STDIN_FILENO, (&mut byte as *mut u8).cast(), 1) } {
             1 => Ok(byte),
             0 => Err(io::ErrorKind::UnexpectedEof.into()),

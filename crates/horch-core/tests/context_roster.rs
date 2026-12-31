@@ -822,15 +822,16 @@ fn ctx_21_every_watched_builtin_teammate_sets_compact_at() {
     let roster = builtin();
     for name in roster.names() {
         let t = roster.get(name).unwrap();
-        let watched = t.agent.capabilities().compaction.has_command();
+        let needs_fixed_threshold = t.agent.capabilities().compaction.has_command() && name != "pi";
         assert_eq!(
             t.compact_at.is_some(),
-            watched,
+            needs_fixed_threshold,
             "{name} on {}: compact_at {:?}",
             t.agent,
             t.compact_at
         );
     }
+    assert!(roster.require("pi").unwrap().model.is_none());
     assert!(problems_with(&roster, &["compact_at is missing"]).is_empty());
     assert!(warnings(&roster)
         .iter()

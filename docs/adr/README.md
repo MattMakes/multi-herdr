@@ -147,7 +147,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 - [0091](0091-ledger-read-then-writes-run-in-immediate-transactions.md) Every ledger read-then-write runs in a BEGIN IMMEDIATE transaction
 - [0092](0092-ledger-schema-migrates-forward-from-a-frozen-version-1-and-takes-its-status-words-from-the-model-enums.md) The ledger schema migrates forward in place from a frozen version 1, and its status words come from the model enums
-- [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go 1 schema back
+- [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go back to the previous released schema
 - [0288](0288-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 - [0090](0090-ledger-paths-are-matched-in-canonical-form.md) Ledger paths are stored and matched in canonical form
 - [0080](0080-a-ledger-change-commits-before-its-signal-or-its-wake-is-sent.md) A ledger change commits before its signal or its wake is sent

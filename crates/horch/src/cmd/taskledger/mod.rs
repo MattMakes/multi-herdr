@@ -414,8 +414,8 @@ pub enum LedgerCommand {
     },
     /// Print the task ledger's file path.
     Path,
-    /// (operator) Set the ledger from schema 16 back to 15, so that horch
-    /// 0.7.16 can use it again. Every record stays. It refuses while a
+    /// (operator) Set the ledger from schema 17 back to 15, so that horch
+    /// 0.8.1 can use it again. Every record stays. It refuses while a
     /// process of this horch runs. The order of the commands is in
     /// docs/ledger-schema-change.md.
     StepBack,

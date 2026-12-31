@@ -7,7 +7,10 @@ use horch_core::taskledger::schema;
 use horch_core::taskledger::store::{self, Store};
 use rusqlite::Connection;
 
-const DOWNGRADE_V7_TO_V6: &str = "
+const DOWNGRADE_TO_V6: &str = "
+DROP INDEX workers_by_project;
+ALTER TABLE workers DROP COLUMN project_root;
+DROP TABLE schema_moves;
 DROP INDEX workers_by_run;
 DROP INDEX workers_by_task;
 DROP INDEX workers_by_target;
@@ -80,12 +83,12 @@ PRAGMA user_version = 6;";
 fn version_6_file(path: &Path) {
     assert_eq!(
         schema::VERSION,
-        16,
-        "update DOWNGRADE_V7_TO_V6 for the new version (version 8 needs no undo: it builds task_steps again from its rows)"
+        17,
+        "update DOWNGRADE_TO_V6 for the new version (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     drop(Store::open(path).unwrap());
     let conn = Connection::open(path).unwrap();
-    conn.execute_batch(DOWNGRADE_V7_TO_V6).unwrap();
+    conn.execute_batch(DOWNGRADE_TO_V6).unwrap();
     conn.execute("INSERT INTO projects VALUES ('p', '/r', 'now')", [])
         .unwrap();
 }
@@ -107,7 +110,9 @@ fn backups(dir: &Path) -> Vec<String> {
     names
 }
 
-const DOWNGRADE_V16_TO_V15: &str = "DROP TABLE task_loops; DROP TABLE task_gates;
+const DOWNGRADE_TO_V15: &str = "
+    DROP INDEX workers_by_project; ALTER TABLE workers DROP COLUMN project_root;
+    DROP TABLE task_loops; DROP TABLE task_gates;
     DROP TABLE schema_moves; PRAGMA user_version = 15;";
 
 const TEST_THAT_OPENS_THE_LEDGER: &str =
@@ -133,7 +138,7 @@ impl Computer {
         let ledger = computer.ledger();
         drop(Store::open(&ledger).unwrap());
         let conn = Connection::open(&ledger).unwrap();
-        conn.execute_batch(DOWNGRADE_V16_TO_V15).unwrap();
+        conn.execute_batch(DOWNGRADE_TO_V15).unwrap();
         computer
     }
 

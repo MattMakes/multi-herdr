@@ -840,10 +840,6 @@ fn v17_workers() -> String {
     format!(
         "{table}
 INSERT INTO workers_v17 ({columns}) SELECT {columns} FROM workers;
-UPDATE workers_v17 SET project_root = (
-    SELECT p.root FROM runs r JOIN projects p ON p.project_id = r.project_id
-    WHERE r.run_id = workers_v17.run_id
-) WHERE run_id IS NOT NULL;
 DROP TABLE workers;
 ALTER TABLE workers_v17 RENAME TO workers;
 {unique_index}
@@ -867,6 +863,14 @@ fn migrate_v17(conn: &Connection) -> Result<()> {
         conn.execute_batch(&v17_workers())
             .context("adding project roots to workers and allowing zero-run orchestrators")?;
     }
+    conn.execute(
+        "UPDATE workers SET project_root = (
+            SELECT p.root FROM runs r JOIN projects p ON p.project_id = r.project_id
+            WHERE r.run_id = workers.run_id
+        ) WHERE project_root IS NULL AND run_id IS NOT NULL",
+        [],
+    )
+    .context("backfilling worker project roots for schema 17")?;
     require_whole_references(conn, 17)
 }
 
@@ -1221,8 +1225,8 @@ mod tests {
         assert_eq!((sql.len(), fnv1a(&sql)), (8616, 949560913304565573));
     }
 
-    fn version_16_with_worker(path: &Path) -> Connection {
-        super::v7_tests::file_at(path, 16);
+    fn old_ledger_with_worker(path: &Path, version: i64) -> Connection {
+        super::v7_tests::file_at(path, version);
         let conn = Connection::open(path).unwrap();
         conn.execute_batch(
             "INSERT INTO runs (run_id, project_id, slug, status, started_at)
@@ -1255,7 +1259,7 @@ mod tests {
     #[test]
     fn v17_allows_zero_run_orchestrator_and_preserves_existing_rows() {
         let dir = tempfile::tempdir().unwrap();
-        let mut conn = version_16_with_worker(&dir.path().join("ledger.sqlite3"));
+        let mut conn = old_ledger_with_worker(&dir.path().join("ledger.sqlite3"), 16);
         let mut expected = existing_worker_values(&conn);
         expected.push(rusqlite::types::Value::Text("/r".into()));
 
@@ -1272,6 +1276,40 @@ mod tests {
                 .get(),
             rusqlite::ffi::SQLITE_CONSTRAINT_CHECK
         );
+    }
+
+    #[test]
+    fn v17_reupgrade_restores_project_roots_after_writes_by_schema_15() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        let mut conn = old_ledger_with_worker(&path, 15);
+        migrate(&mut conn).unwrap();
+        insert_zero_run(&conn, "o1", "orchestrator").unwrap();
+
+        let mut rollback = step_back::StepBack::open(&path).unwrap();
+        assert!(rollback.apply(dir.path(), None).unwrap().is_empty());
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            15
+        );
+        conn.execute_batch(
+            "INSERT INTO workers (worker_id, run_id, persona, host, status)
+                VALUES ('w2', 'r1', 'dev', 'h', 'working');
+             UPDATE schema_moves SET at_us = 1 WHERE from_version = 17 AND to_version = 15;",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            17
+        );
+        for (id, root) in [("w1", "/r"), ("o1", "/repo"), ("w2", "/r")] {
+            let worker = crate::taskledger::workers::get(&conn, id).unwrap();
+            assert_eq!(worker.project_root.as_deref(), Some(root), "{id}");
+        }
     }
 
     #[test]

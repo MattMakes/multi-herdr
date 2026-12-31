@@ -340,7 +340,7 @@ impl FleetOptions {
         }
     }
 
-    fn model<'a>(&'a self, flavor: FleetFlavor) -> &'a str {
+    fn model(&self, flavor: FleetFlavor) -> &str {
         self.recorded_model
             .as_deref()
             .unwrap_or_else(|| flavor.model())

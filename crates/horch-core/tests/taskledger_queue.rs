@@ -752,7 +752,10 @@ fn a_cancelled_task_and_an_operator_hold_are_requeued_without_a_change() {
     assert_waits_for(&s, &t, "opus");
 }
 
-const TO_VERSION_2: &str = "DROP INDEX workers_by_run;
+const TO_VERSION_2: &str = "DROP INDEX workers_by_project;
+         ALTER TABLE workers DROP COLUMN project_root;
+         DROP TABLE schema_moves;
+         DROP INDEX workers_by_run;
          DROP INDEX workers_by_task;
          DROP INDEX workers_by_target;
          DROP INDEX workers_by_role;
@@ -841,7 +844,7 @@ fn a_schema_2_ledger_migrates_forward_and_keeps_its_rows() {
     drop(store);
     assert_eq!(
         horch_core::taskledger::schema::VERSION,
-        16,
+        17,
         "undo the new version in TO_VERSION_2 (version 8 needs no undo: it builds task_steps again from its rows)"
     );
     let path = dir.path().join("ledger.sqlite3");

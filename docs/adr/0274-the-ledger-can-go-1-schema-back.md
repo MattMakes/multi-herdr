@@ -1,10 +1,10 @@
-# The ledger can go 1 schema back
+# The ledger can go back to the previous released schema
 
 All fleets of a computer share 1 ledger, and an older horch refuses a newer
 schema. The backup of an upgrade brings the old schema back, but it loses every
-later record. So `horch ledger step-back` sets the schema version from 16 to 15
-and keeps the tables of version 16. The migration can run again on its own
-tables, so a second upgrade finds the rows again.
+later record. So `horch ledger step-back` sets the schema version to the
+previous released schema and keeps the newer tables. The migration can run
+again on its own tables, so a second upgrade finds the rows again.
 
 A step back holds only when no process of the new horch upgrades the ledger
 again. So it refuses while a recorded process lives that is not from before the
