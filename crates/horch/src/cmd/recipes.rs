@@ -462,31 +462,53 @@ fn collect_start(
     options: &FleetOptions,
     resume: &ResumeArg,
 ) -> Result<FleetSessions> {
-    let store = taskledger::open_existing(ctx)?;
-    let now = clock::now();
+    let mut start = FleetSessions {
+        listed: Vec::new(),
+        direct: None,
+        warnings: host_start_warnings(ctx, options.auto_merge),
+        now: clock::now(),
+        panes: LivePanes::default(),
+    };
+    if let Err(error) = read_start_ledger(ctx, cwd, options, resume, &mut start) {
+        if options.all || resume != &ResumeArg::None {
+            return Err(error);
+        }
+        start.warnings.push(WarningItem {
+            message: format!("Cannot list orchestrator sessions: {error:#}. Starting a new fleet."),
+            fix: None,
+        });
+    }
+    Ok(start)
+}
+
+fn read_start_ledger(
+    ctx: &RuntimeContext,
+    cwd: &str,
+    options: &FleetOptions,
+    resume: &ResumeArg,
+    start: &mut FleetSessions,
+) -> Result<()> {
+    let Some(store) = taskledger::open_existing(ctx)? else {
+        return Ok(());
+    };
     let query = sessions::ListQuery {
         project_root: Some(Path::new(cwd)),
         include_all: options.all,
-        now,
+        now: start.now,
         locations: &Locations::from_context(ctx),
         cache_dir: &ctx.paths.state_root,
     };
-    let panes = LivePanes::default();
     let evidence = session_liveness::Os {
-        panes: &|backend| panes.for_backend(ctx, backend),
+        panes: &|backend| start.panes.for_backend(ctx, backend),
     };
-    let (listed, direct) = match &store {
-        Some(store) => read_fleet_sessions(store, &query, &evidence, resume)?,
-        None => (Vec::new(), None),
-    };
-    let warnings = start_warnings(ctx, store.as_ref(), cwd, options, &listed)?;
-    Ok(FleetSessions {
-        listed,
-        direct,
-        warnings,
-        now,
-        panes,
-    })
+    let (listed, direct) = read_fleet_sessions(&store, &query, &evidence, resume)?;
+    let runs = runs::of_project(store.conn(), Path::new(cwd))?;
+    start
+        .warnings
+        .extend(verification_warning(&runs, options.verify()));
+    start.listed = listed;
+    start.direct = direct;
+    Ok(())
 }
 
 fn read_fleet_sessions(
@@ -558,14 +580,6 @@ fn pick_fleet(
     terminal: &mut Terminal<'_>,
 ) -> Result<()> {
     writeln!(terminal.out, "{}\n", start_view::format_header(header))?;
-    let choice = start_view::run_picker_with(
-        &start.listed,
-        "Start new fleet",
-        options.all,
-        start.now,
-        terminal.read_key,
-        terminal.out,
-    )?;
     writeln!(terminal.out, "{FLEET_COMMANDS}")?;
     if !start.warnings.is_empty() {
         writeln!(
@@ -574,6 +588,15 @@ fn pick_fleet(
             start_view::format_warnings(&start.warnings)
         )?;
     }
+    writeln!(terminal.out)?;
+    let choice = start_view::run_picker_with(
+        &start.listed,
+        "Start new fleet",
+        options.all,
+        start.now,
+        terminal.read_key,
+        terminal.out,
+    )?;
     match choice {
         PickerChoice::Quit => Ok(()),
         PickerChoice::StartNew => start_fleet(ctx, header.project_display, flavor, options),
@@ -626,23 +649,6 @@ fn print_static_start(
     crate::output::println(lines.join("\n").trim_end());
 }
 
-fn start_warnings(
-    ctx: &RuntimeContext,
-    store: Option<&Store>,
-    cwd: &str,
-    options: &FleetOptions,
-    sessions: &[SessionSummary],
-) -> Result<Vec<WarningItem>> {
-    let mut warnings = host_start_warnings(ctx, options.auto_merge);
-    warnings.extend(sessions.iter().filter_map(running_warning));
-    if let Some(store) = store {
-        let profile = options.verify();
-        let runs = runs::of_project(store.conn(), Path::new(cwd))?;
-        warnings.extend(runs.iter().filter_map(|run| verify_mismatch(run, profile)));
-    }
-    Ok(warnings)
-}
-
 fn host_start_warnings(ctx: &RuntimeContext, auto_merge: Option<MergeMethod>) -> Vec<WarningItem> {
     let mut warnings = Vec::new();
     if let Some(message) = ctx.paths.ledger_isolation_warning() {
@@ -666,31 +672,36 @@ fn host_start_warnings(ctx: &RuntimeContext, auto_merge: Option<MergeMethod>) ->
     warnings
 }
 
-fn running_warning(session: &SessionSummary) -> Option<WarningItem> {
-    let SessionState::Running { workspace_id, .. } = &session.state else {
-        return None;
+fn verification_warning(runs: &[runs::Run], profile: VerifyProfile) -> Option<WarningItem> {
+    let desired = profile.steps();
+    let names: Vec<_> = runs
+        .iter()
+        .filter_map(|run| differing_verification(run, &desired))
+        .collect();
+    let affected = match names.as_slice() {
+        [] => return None,
+        [name] => format!("1 active run keeps its verification settings ({name})"),
+        [first, second] => {
+            format!("2 active runs keep their verification settings ({first}, {second})")
+        }
+        [first, second, rest @ ..] => format!(
+            "{} active runs keep their verification settings ({first}, {second}, and {} more)",
+            names.len(),
+            rest.len()
+        ),
     };
     Some(WarningItem {
-        message: format!("Live orchestrator in workspace {workspace_id}."),
-        fix: Some("Select its session to focus it.".into()),
+        message: format!("{affected}. New runs use {profile}."),
+        fix: None,
     })
 }
 
-fn verify_mismatch(run: &runs::Run, profile: VerifyProfile) -> Option<WarningItem> {
+fn differing_verification<'a>(
+    run: &'a runs::Run,
+    desired: &[taskledger::model::StepName],
+) -> Option<&'a str> {
     let steps = run.steps().ok()?;
-    if run.status != RunStatus::Active.as_str() || steps == profile.steps() {
-        return None;
-    }
-    let theirs = VerifyProfile::of_steps(&steps)
-        .map(|p| p.to_string())
-        .unwrap_or_else(|| run.finish_steps.join(","));
-    Some(WarningItem {
-        message: format!(
-            "Run {} keeps verification {theirs}. New runs use {profile}.",
-            run.slug
-        ),
-        fix: None,
-    })
+    (run.status == RunStatus::Active.as_str() && steps != desired).then_some(run.slug.as_str())
 }
 
 fn dispatch_session(
@@ -749,18 +760,20 @@ fn stop_windowless(pid: u32, started: u64, terminal: Option<&mut Terminal<'_>>) 
         return Ok(false);
     }
     procid::stop_same(pid, started, Stop::Term);
-    if wait_for_stop(pid, started) == Identity::Same {
+    let mut identity = wait_for_stop(pid, started, Duration::from_secs(5));
+    if identity == Identity::Same {
         procid::stop_same(pid, started, Stop::Kill);
+        identity = wait_for_stop(pid, started, Duration::from_millis(300));
     }
     anyhow::ensure!(
-        wait_for_stop(pid, started) == Identity::Gone,
+        identity == Identity::Gone,
         "could not confirm that orchestrator PID {pid} stopped"
     );
     Ok(true)
 }
 
-fn wait_for_stop(pid: u32, started: u64) -> Identity {
-    let until = Instant::now() + Duration::from_millis(300);
+fn wait_for_stop(pid: u32, started: u64, timeout: Duration) -> Identity {
+    let until = Instant::now() + timeout;
     loop {
         let identity = procid::identity(pid, Some(started));
         if identity != Identity::Same || Instant::now() >= until {
@@ -1577,6 +1590,183 @@ mod tests {
     use horch_core::execution::store::STATE_DB;
     use horch_core::roster::ProjectFacts;
     use horch_core::taskledger::Store;
+
+    #[test]
+    fn real_run_verification_warning_counts_runs_and_names_the_first_two() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, cwd) = launch_fixture(&dir, OLD_PANE);
+        let store = Store::open(&ctx.paths.ledger_db).unwrap();
+        seed_verify_runs(&store, Path::new(&cwd));
+        let start = collect_start(&ctx, &cwd, &FleetOptions::default(), &ResumeArg::None).unwrap();
+        let verify_warnings: Vec<_> = start
+            .warnings
+            .iter()
+            .filter(|warning| warning.message.contains("New runs use"))
+            .collect();
+        assert_eq!(verify_warnings.len(), 1);
+        assert_eq!(
+            verify_warnings[0].message,
+            "3 active runs keep their verification settings (third, second, and 1 more). New runs use light."
+        );
+    }
+
+    fn seed_verify_runs(store: &Store, root: &Path) {
+        for (slug, profile) in [
+            ("first", VerifyProfile::Minimal),
+            ("second", VerifyProfile::Minimal),
+            ("third", VerifyProfile::Minimal),
+            ("matches", VerifyProfile::Light),
+        ] {
+            runs::create(
+                store.conn(),
+                root,
+                &runs::NewRun {
+                    slug: slug.into(),
+                    finish_steps: profile.steps(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn real_run_picker_shows_warnings_and_commands_before_the_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ledger_ctx(dir.path());
+        let header = StartHeader {
+            version: "1.0.0",
+            flavor_label: "Claude Code on Opus",
+            verify_label: "light",
+            auto_merge_label: "off",
+            project_display: dir.path().to_str().unwrap(),
+        };
+        let start = FleetSessions {
+            listed: vec![running_session(dir.path())],
+            direct: None,
+            warnings: vec![WarningItem {
+                message: "A launch warning.".into(),
+                fix: None,
+            }],
+            now: clock::now(),
+            panes: LivePanes::default(),
+        };
+        let mut output = Vec::new();
+        let mut terminal = Terminal {
+            read_key: &mut || Ok(Key::Quit),
+            out: &mut output,
+        };
+        pick_fleet(
+            &ctx,
+            &header,
+            FleetFlavor::Opus,
+            &FleetOptions::default(),
+            &start,
+            &mut terminal,
+        )
+        .unwrap();
+        let text = String::from_utf8(output).unwrap();
+        let header = text.find("Project: ").unwrap();
+        let commands = text.find(FLEET_COMMANDS).unwrap();
+        let warning = text.find("A launch warning.").unwrap();
+        let picker = text.find("Select an orchestrator session").unwrap();
+        assert!(header < commands && commands < picker, "{text}");
+        assert!(header < warning && warning < picker, "{text}");
+    }
+
+    #[test]
+    fn real_run_plain_start_attempts_launch_when_session_discovery_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, cwd) = damaged_ledger_fixture(&dir);
+        let options = FleetOptions::default();
+        let start = collect_start(&ctx, &cwd, &options, &ResumeArg::None).unwrap();
+        let discovery_warnings: Vec<_> = start
+            .warnings
+            .iter()
+            .filter(|warning| {
+                warning
+                    .message
+                    .starts_with("Cannot list orchestrator sessions:")
+            })
+            .collect();
+        assert_eq!(discovery_warnings.len(), 1);
+        assert!(discovery_warnings[0].message.contains("not a database"));
+        let _ = select_fleet(&ctx, &cwd, FleetFlavor::Opus, &options, None);
+        assert_eq!(only_invocation(&ctx).mode, InvocationMode::Fresh);
+    }
+
+    #[test]
+    fn real_run_an_explicit_picker_requires_a_readable_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, cwd) = damaged_ledger_fixture(&dir);
+        let options = FleetOptions::default().with_resume(Some(String::new()));
+        assert_unreadable_ledger(&ctx, &cwd, &options);
+    }
+
+    #[test]
+    fn real_run_the_machine_wide_list_requires_a_readable_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, cwd) = damaged_ledger_fixture(&dir);
+        let options = FleetOptions {
+            all: true,
+            ..Default::default()
+        };
+        assert_unreadable_ledger(&ctx, &cwd, &options);
+    }
+
+    fn damaged_ledger_fixture(dir: &tempfile::TempDir) -> (RuntimeContext, String) {
+        let (ctx, cwd) = launch_fixture(dir, OLD_PANE);
+        std::fs::write(&ctx.paths.ledger_db, "not a SQLite database").unwrap();
+        (ctx, cwd)
+    }
+
+    fn assert_unreadable_ledger(ctx: &RuntimeContext, cwd: &str, options: &FleetOptions) {
+        let error = select_fleet(ctx, cwd, FleetFlavor::Opus, options, None).unwrap_err();
+        let reason = format!("{error:#}");
+        assert!(reason.contains("not a database"), "{reason}");
+        assert!(!ctx.paths.state_root.join("telemetry").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn real_run_windowless_agent_can_finish_saving_after_term() {
+        let mut child = agent_that_saves_after_term();
+        let pid = child.id();
+        let started = procid::start_time(pid).unwrap();
+        let reap = std::thread::spawn(move || child.wait().unwrap());
+        let mut output = Vec::new();
+        let mut terminal = Terminal {
+            read_key: &mut || Ok(Key::Yes),
+            out: &mut output,
+        };
+
+        let begin = Instant::now();
+        let stopped = stop_windowless(pid, started, Some(&mut terminal));
+        let elapsed = begin.elapsed();
+        let exit = reap.join().unwrap();
+
+        assert!(stopped.unwrap());
+        assert!(exit.success(), "TERM handler did not finish: {exit}");
+        assert!(elapsed < Duration::from_secs(5), "stop took {elapsed:?}");
+    }
+
+    #[cfg(unix)]
+    fn agent_that_saves_after_term() -> std::process::Child {
+        use std::io::BufRead;
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "trap '/bin/sleep 1; exit 0' TERM; printf 'ready\\n'; checks=0; \
+                while [ \"$checks\" -lt 120 ]; do /bin/sleep 0.05; checks=$((checks + 1)); done; exit 1"])
+            .stdout(Stdio::piped())
+            .spawn().unwrap();
+        let mut line = String::new();
+        io::BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(line, "ready\n");
+        child
+    }
 
     #[test]
     fn cli_parses_resume_without_value_with_value_and_all() {
