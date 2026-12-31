@@ -842,6 +842,56 @@ mod tests {
     }
 
     #[test]
+    fn rule_2_pi_plan_prefers_spawn_model_over_step_choice_over_teammate_overlay() {
+        let mut roster = Roster::builtin().unwrap();
+        let mut pi_overlay = roster.require("pi").unwrap().clone();
+        pi_overlay.model = Some("localbox/overlay".into());
+        roster.insert_for_test(pi_overlay.clone());
+
+        let skills = bundled_skills();
+        let ids = MintedIds {
+            execution: ExecutionId::new("e1").unwrap(),
+            session: SessionId::new("s1").unwrap(),
+        };
+        let plan_with = |chosen: Option<Chosen>, model: Option<&str>| {
+            let mut req = SpawnRequest::worker(Some("pi".parse().unwrap()), "build");
+            req.pinned = true;
+            req.chosen = chosen;
+            req.model = model.map(str::to_string);
+            plan_launch(
+                &req,
+                &PlanInputs {
+                    roster: &roster,
+                    skills: &skills,
+                    gate: None,
+                    existing: None,
+                    now: crate::clock::parse("2026-10-04T00:00:00Z").unwrap(),
+                    ids: &ids,
+                    project: Path::new("/work/alpha"),
+                },
+            )
+            .unwrap()
+        };
+
+        let step = carry(
+            &roster,
+            &pi_overlay,
+            &RunChoice {
+                harness: Some(HarnessKind::Pi),
+                model: Some("localbox/step".into()),
+                effort: None,
+                is_approved: false,
+            },
+        );
+        assert_eq!(plan_with(None, None).launch.model, "localbox/overlay");
+        assert_eq!(plan_with(Some(step.clone()), None).launch.model, "localbox/step");
+        assert_eq!(
+            plan_with(Some(step), Some("localbox/spawn")).launch.model,
+            "localbox/spawn"
+        );
+    }
+
+    #[test]
     fn arc_15_plan_is_pure() {
         let source = include_str!("plan.rs");
         let code = &source[..source.find("#[cfg(test)]").unwrap()];

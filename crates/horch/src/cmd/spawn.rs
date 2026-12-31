@@ -466,11 +466,15 @@ fn chosen_for(
         return Ok(None);
     };
     let (choice, short) = (task.run_choice(), task.short());
+    let overrides_step = teammate.agent.adapter().spawn_model_overrides_step();
     let flags = [
-        ("--model", &args.model, &choice.model),
-        ("--effort", &args.effort, &choice.effort),
+        ("--model", &args.model, &choice.model, overrides_step),
+        ("--effort", &args.effort, &choice.effort, false),
     ];
-    for (flag, asked, named) in flags {
+    for (flag, asked, named, may_override) in flags {
+        if may_override {
+            continue;
+        }
         if let (Some(asked), Some(named)) = (asked, named) {
             if asked != named {
                 bail!(SpawnRefused::new(format!(
@@ -1167,22 +1171,60 @@ fn plan_on_a_harness_that_starts(
             view,
             balance: *balance,
         });
-        let plan = plan(req, &PlanInputs { gate, ..inputs })?;
-        let Some((view, _)) = gated else {
-            return Ok(plan);
-        };
+        let mut plan = plan(req, &PlanInputs { gate, ..inputs })?;
         let harness = plan.launch.teammate.agent;
-        let harnesses = &mut view.file.harnesses;
-        let known_broken = harnesses
-            .get(harness.as_str())
-            .is_some_and(|health| health.error.is_some());
-        if known_broken {
-            return Ok(plan);
+        resolve_plan_model(ctx, req, &mut plan);
+        if let Some((view, _)) = gated {
+            let harnesses = &mut view.file.harnesses;
+            let known_broken = harnesses
+                .get(harness.as_str())
+                .is_some_and(|health| health.error.is_some());
+            if !known_broken {
+                if let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) {
+                    harnesses.entry(harness.to_string()).or_default().error = Some(why);
+                    continue;
+                }
+            }
+        } else if req.resume.is_none() {
+            if let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) {
+                bail!(SpawnRefused::new(why));
+            }
         }
-        let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) else {
-            return Ok(plan);
-        };
-        harnesses.entry(harness.to_string()).or_default().error = Some(why);
+        if req.resume.is_none() {
+            if let Some(why) = harness.adapter().launch_model_refusal(
+                ctx,
+                &plan.launch.teammate,
+                &plan.launch.model,
+            ) {
+                bail!(SpawnRefused::new(why));
+            }
+        }
+        return Ok(plan);
+    }
+}
+
+fn resolve_plan_model(ctx: &RuntimeContext, req: &SpawnRequest, plan: &mut ExecutionPlan) {
+    let harness = plan.launch.teammate.agent;
+    let default_model = plan
+        .launch
+        .model
+        .is_empty()
+        .then(|| harness.adapter().resolve_default_model(ctx))
+        .flatten();
+    let step_model = req
+        .chosen
+        .as_ref()
+        .and_then(|c| c.teammate.model.as_deref());
+    let resolved = horch_core::harness::pi::resolve_model_order(
+        req.model.as_deref(),
+        step_model,
+        plan.launch.teammate.model.as_deref(),
+        default_model.as_deref(),
+    );
+    if let Some(model) = resolved {
+        plan.launch.model = model.clone();
+        plan.launch.teammate.model = Some(model.clone());
+        plan.execution.model = model;
     }
 }
 

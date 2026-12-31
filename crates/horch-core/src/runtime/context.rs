@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -293,6 +293,7 @@ pub struct Inherited {
     pub codex_home: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
     pub claude_code_effort_level: Option<String>,
+    pub pi_agent_dir: Option<PathBuf>,
     pub pi_session_dir: Option<PathBuf>,
     pub opencode_db: Option<PathBuf>,
     pub xdg_data_home: Option<PathBuf>,
@@ -309,12 +310,17 @@ pub struct Inherited {
     pub claude_code_auto_compact_window: Option<String>,
     pub prime_agent_dir: Option<PathBuf>,
     pub shell: Option<String>,
+    pub present_env_keys: BTreeSet<String>,
 }
 
 pub(crate) const DEFAULT_ENV_YIELD: [&str; 2] =
     ["OPENCODE_DISABLE_EXTERNAL_SKILLS", "RLM_MAX_DEPTH"];
 
 impl Inherited {
+    pub fn has_env_key(&self, key: &str) -> bool {
+        self.present_env_keys.contains(key)
+    }
+
     pub fn operator_env(&self, key: &str) -> Option<&str> {
         match key {
             "OPENCODE_DISABLE_EXTERNAL_SKILLS" => self.opencode_disable_external_skills.as_deref(),
@@ -325,6 +331,9 @@ impl Inherited {
 
     pub fn from_env(env: &dyn EnvSource) -> Inherited {
         let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
+        let home = super::paths::home_dir(env);
+        let pi_agent_dir = nonempty_path(env, "PI_CODING_AGENT_DIR");
+        let present_env_keys = present_pi_key_vars(env, &home, pi_agent_dir.as_deref());
         Inherited {
             home_var: env.var_os("HOME"),
             path: env.var_os("PATH"),
@@ -338,6 +347,7 @@ impl Inherited {
             codex_home: nonempty_path(env, "CODEX_HOME"),
             claude_config_dir: nonempty_path(env, "CLAUDE_CONFIG_DIR"),
             claude_code_effort_level: env.var("CLAUDE_CODE_EFFORT_LEVEL"),
+            pi_agent_dir,
             pi_session_dir: nonempty_path(env, "PI_CODING_AGENT_SESSION_DIR"),
             opencode_db: nonempty_path(env, "HORCH_OPENCODE_DB"),
             xdg_data_home: nonempty_path(env, "XDG_DATA_HOME"),
@@ -353,8 +363,24 @@ impl Inherited {
             rlm_max_depth: env.var("RLM_MAX_DEPTH"),
             claude_code_auto_compact_window: env.var("CLAUDE_CODE_AUTO_COMPACT_WINDOW"),
             prime_agent_dir: nonempty_path(env, "PRIME_AGENT_CODING_AGENT_DIR"),
+            present_env_keys,
         }
     }
+}
+
+fn present_pi_key_vars(
+    env: &dyn EnvSource,
+    home: &std::path::Path,
+    pi_agent_dir: Option<&std::path::Path>,
+) -> BTreeSet<String> {
+    let dir = crate::harness::pi::agent_dir(home, pi_agent_dir);
+    crate::harness::pi::configured_key_env_vars(&dir)
+        .into_iter()
+        .filter(|key| {
+            !crate::harness::launch::FORBIDDEN_ENV.contains(&key.as_str())
+                && env.var(key).is_some_and(|v| !v.is_empty())
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

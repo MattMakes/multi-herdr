@@ -324,24 +324,28 @@ fn context(ctx: &Ctx, record: &Record) -> SessionContext {
     let reading = read_current(&loc, &cache, &record.agent, sid).ok();
     let model = reading.as_ref().and_then(|r| r.model.clone());
     let model = model.unwrap_or_else(|| record.model.clone());
-    let trigger = record
-        .agent
-        .parse()
-        .unwrap_or(HarnessKind::None)
-        .capabilities()
-        .compaction
-        .trigger;
+    let kind = record.agent.parse().unwrap_or(HarnessKind::None);
+    let trigger = kind.capabilities().compaction.trigger;
     let seen = reading.as_ref().and_then(|r| r.window);
     let setting = record
         .compact_window
         .as_ref()
         .and_then(WindowDecision::from_ledger)
         .and_then(|d| d.tokens);
-    let native = window::native_trigger(trigger, &record.agent, &model, setting, seen);
+    let model_spec = kind.adapter().model_context_spec(&ctx.runtime, &model);
+    let native = model_spec
+        .map(|s| s.native_trigger)
+        .or_else(|| window::native_trigger(trigger, &record.agent, &model, setting, seen));
+    let threshold = model_spec
+        .map(|s| s.threshold)
+        .unwrap_or_else(|| window::threshold(BASE_THRESHOLD, native));
     SessionContext {
         current_tokens: reading.as_ref().and_then(|r| r.tokens),
-        threshold: Some(window::threshold(BASE_THRESHOLD, native)),
-        window: seen.or_else(|| window::model_window(&record.agent, &model, trigger)),
+        threshold: Some(threshold),
+        window: seen
+            .or_else(|| model_spec.map(|s| s.window))
+            .or(setting)
+            .or_else(|| window::model_window(&record.agent, &model, trigger)),
         provisional: reading.as_ref().is_some_and(|r| r.provisional),
         pending: reading.as_ref().is_some_and(|r| r.pending),
         compactions: reading
