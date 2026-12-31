@@ -530,18 +530,18 @@ fn hcb_12_e2e_spawn_refuses_opencode_on_hc_before_any_pane_and_channel_refuses_w
 }
 
 #[cfg(unix)]
-fn setup_fake_pi(h: &Harness) -> std::path::PathBuf {
+fn setup_fake_pi(h: &Harness, provider: &str, base_url: &str, model_id: &str) -> std::path::PathBuf {
     let agent_dir = h.home.join(".pi/agent");
     std::fs::create_dir_all(&agent_dir).unwrap();
     std::fs::write(
         agent_dir.join("models.json"),
         serde_json::json!({
             "providers": {
-                "localbox": {
-                    "baseUrl": "http://127.0.0.1:19999/v1",
+                provider: {
+                    "baseUrl": base_url,
                     "api": "openai-completions",
                     "models": [
-                        { "id": "test-local-1", "contextWindow": 65536 }
+                        { "id": model_id, "contextWindow": 65536 }
                     ]
                 }
             }
@@ -555,7 +555,7 @@ fn setup_fake_pi(h: &Harness) -> std::path::PathBuf {
          case \"$1\" in\n\
            warm) exit 0 ;;\n\
            --version) printf '1.10.0\\n'; exit 0 ;;\n\
-           --list-models) printf 'provider   model\\nlocalbox   test-local-1\\n'; exit 0 ;;\n\
+           --list-models) printf 'provider   model\\n{provider}   {model_id}\\n'; exit 0 ;;\n\
          esac\n\
          printf '%s\\n' \"$@\" > \"{}\"\n\
          exit 0\n",
@@ -596,7 +596,7 @@ fn register_hc_orchestrator(h: &mut Harness) -> (String, String) {
 #[test]
 fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
     let mut h = harness("hc-spawn-pi");
-    let argv_log = setup_fake_pi(&h);
+    let argv_log = setup_fake_pi(&h, "localbox", "http://127.0.0.1:19999/v1", "test-local-1");
     let (_sp_id, root_term) = register_hc_orchestrator(&mut h);
     let terms_before = h.hc_state()["terminals"].as_array().unwrap().len();
 
@@ -611,8 +611,11 @@ fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
     );
 
     let spawned = h.run(&["spawn", "pi"]);
-    assert!(spawned.status.success(), "{}{}", out(&spawned), err(&spawned));
-    let worker_term = out(&spawned).lines().last().unwrap().trim().to_string();
+    let (stdout, stderr) = (out(&spawned), err(&spawned));
+    assert!(spawned.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.to_ascii_lowercase().contains("unknown"), "{stdout}");
+    assert!(!stderr.to_ascii_lowercase().contains("unknown"), "{stderr}");
+    let worker_term = stdout.lines().last().unwrap().trim().to_string();
     assert_ne!(worker_term, root_term);
     assert_eq!(
         h.hc_state()["terminals"].as_array().unwrap().len(),
@@ -645,5 +648,29 @@ fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
             .windows(2)
             .any(|w| w == ["--model", "localbox/test-local-1"]),
         "pi did not launch with the configured local model: {launched:?}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn hc_spawn_pi_with_remote_default_says_remote_and_not_unknown() {
+    let mut h = harness("hc-spawn-pi-rem");
+    let _argv_log = setup_fake_pi(
+        &h,
+        "cloudbox",
+        "https://api.example.invalid/v1",
+        "test-remote-1",
+    );
+    let (_sp_id, _root_term) = register_hc_orchestrator(&mut h);
+
+    let spawned = h.run(&["spawn", "pi"]);
+    let (stdout, stderr) = (out(&spawned), err(&spawned));
+    assert!(spawned.status.success(), "{stdout}{stderr}");
+    assert!(!stdout.to_ascii_lowercase().contains("unknown"), "{stdout}");
+    assert!(!stderr.to_ascii_lowercase().contains("unknown"), "{stderr}");
+    assert!(stderr.contains("remote"), "{stderr}");
+    assert!(
+        stderr.contains("can cost money outside your subscription"),
+        "{stderr}"
     );
 }

@@ -624,9 +624,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -662,9 +662,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -700,9 +700,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -738,9 +738,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -776,9 +776,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -814,9 +814,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -852,9 +852,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -890,9 +890,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -928,9 +928,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -5972,7 +5972,7 @@
     "pi|exact|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": "local pool broken (pi --version exited 1).",
         "teammate": "pi"
       },
       "resolved": {
@@ -5983,44 +5983,46 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": "NOTE: local pool broken (pi --version exited 1).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local pool broken (pi --version exited 1).",
         "teammate": "pi",
         "via": null
       }
     },
     "pi|exact|auto": {
       "decision": {
-        "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "decision": "refuse",
+        "pools": [
+          {
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
+          }
+        ],
+        "reason": "local broken: pi --version exited 1",
         "teammate": "pi"
       },
-      "resolved": {
-        "agent": "pi",
-        "effort": "low",
-        "model": null,
-        "name": "pi"
-      },
+      "resolved": null,
       "route_json": {
-        "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "decision": "refuse",
+        "line": "REFUSED: pi cannot start. local broken (pi --version exited 1). Options: wait, --force, or choose a teammate yourself.",
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local broken: pi --version exited 1",
         "teammate": "pi",
         "via": null
       }
@@ -6043,9 +6045,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -6056,7 +6058,7 @@
     "pi|force|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": "local pool broken (pi --version exited 1).",
         "teammate": "pi"
       },
       "resolved": {
@@ -6067,16 +6069,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": "NOTE: local pool broken (pi --version exited 1).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local pool broken (pi --version exited 1).",
         "teammate": "pi",
         "via": null
       }
@@ -6084,7 +6086,7 @@
     "pi|force|auto": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": "local pool broken (pi --version exited 1). Spawned anyway (--force).",
         "teammate": "pi"
       },
       "resolved": {
@@ -6095,16 +6097,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": "NOTE: local pool broken (pi --version exited 1). Spawned anyway (--force).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local pool broken (pi --version exited 1). Spawned anyway (--force).",
         "teammate": "pi",
         "via": null
       }
@@ -6127,9 +6129,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,
@@ -6140,7 +6142,7 @@
     "pi|none|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": "local pool broken (pi --version exited 1).",
         "teammate": "pi"
       },
       "resolved": {
@@ -6151,44 +6153,46 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": "NOTE: local pool broken (pi --version exited 1).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local pool broken (pi --version exited 1).",
         "teammate": "pi",
         "via": null
       }
     },
     "pi|none|auto": {
       "decision": {
-        "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "decision": "refuse",
+        "pools": [
+          {
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
+          }
+        ],
+        "reason": "local broken: pi --version exited 1",
         "teammate": "pi"
       },
-      "resolved": {
-        "agent": "pi",
-        "effort": "low",
-        "model": null,
-        "name": "pi"
-      },
+      "resolved": null,
       "route_json": {
-        "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "decision": "refuse",
+        "line": "REFUSED: pi cannot start. local broken (pi --version exited 1). Options: wait, --force, or choose a teammate yourself.",
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": "local broken: pi --version exited 1",
         "teammate": "pi",
         "via": null
       }
@@ -6211,9 +6215,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi --version exited 1",
+            "pool": "local",
+            "state": "broken"
           }
         ],
         "reason": null,

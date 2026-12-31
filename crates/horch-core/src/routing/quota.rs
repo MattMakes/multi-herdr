@@ -438,13 +438,8 @@ impl QuotaView {
         if locality == crate::harness::pi::PiLocality::Remote {
             return Assessment::new(pool, State::Ok, "remote pi model".into(), None, None);
         }
-        if let Some(err) = self
-            .file
-            .pools
-            .get(POOL_LOCAL)
-            .and_then(|r| r.error.as_ref())
-        {
-            return Assessment::new(pool, State::Broken, err.clone(), None, None);
+        if self.file.pools.contains_key(POOL_LOCAL) {
+            return self.assess_pool(pool, None, None);
         }
         Assessment::new(pool, State::Ok, "pi answers (local)".into(), None, None)
     }

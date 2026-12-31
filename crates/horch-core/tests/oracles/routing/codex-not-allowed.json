@@ -624,9 +624,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex pool exhausted (ordinary usage not allowed). Fallback sonnet is ok.",
@@ -649,9 +649,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex exhausted: ordinary usage not allowed",
@@ -660,7 +660,7 @@
       "resolved": null,
       "route_json": {
         "decision": "refuse",
-        "line": "REFUSED: codex-luna cannot start. codex exhausted (ordinary usage not allowed). claude ok (7d 40%, resets Fri 14:00Z). unknown unknown (no known pool for this model). Options: wait, --force, or choose a teammate yourself.",
+        "line": "REFUSED: codex-luna cannot start. codex exhausted (ordinary usage not allowed). claude ok (7d 40%, resets Fri 14:00Z). local ok (pi and ollama answer). Options: wait, --force, or choose a teammate yourself.",
         "mode": "auto",
         "pools": [
           {
@@ -674,9 +674,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex exhausted: ordinary usage not allowed",
@@ -712,9 +712,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,
@@ -750,9 +750,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex pool exhausted (ordinary usage not allowed). Fallback sonnet is ok.",
@@ -789,9 +789,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex exhausted: ordinary usage not allowed",
@@ -827,9 +827,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,
@@ -865,9 +865,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex pool exhausted (ordinary usage not allowed). Fallback sonnet is ok.",
@@ -904,9 +904,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": "codex exhausted: ordinary usage not allowed",
@@ -942,9 +942,9 @@
             "state": "ok"
           },
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,
@@ -6026,7 +6026,7 @@
     "pi|exact|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6037,16 +6037,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6054,7 +6054,7 @@
     "pi|exact|auto": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6065,16 +6065,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6097,9 +6097,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,
@@ -6110,7 +6110,7 @@
     "pi|force|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6121,16 +6121,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6138,7 +6138,7 @@
     "pi|force|auto": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6149,16 +6149,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6181,9 +6181,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,
@@ -6194,7 +6194,7 @@
     "pi|none|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6205,16 +6205,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "advise",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6222,7 +6222,7 @@
     "pi|none|auto": {
       "decision": {
         "decision": "spawn",
-        "note": "unknown pool unknown (no known pool for this model).",
+        "note": null,
         "teammate": "pi"
       },
       "resolved": {
@@ -6233,16 +6233,16 @@
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: unknown pool unknown (no known pool for this model).",
+        "line": null,
         "mode": "auto",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
-        "reason": "unknown pool unknown (no known pool for this model).",
+        "reason": null,
         "teammate": "pi",
         "via": null
       }
@@ -6265,9 +6265,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "no known pool for this model",
-            "pool": "unknown",
-            "state": "unknown"
+            "detail": "pi and ollama answer",
+            "pool": "local",
+            "state": "ok"
           }
         ],
         "reason": null,

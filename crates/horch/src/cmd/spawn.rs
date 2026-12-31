@@ -1022,7 +1022,23 @@ fn plan_request(
     if let Some(line) = &plan.gate_line {
         crate::output::println(line);
     }
+    remote_pi_note(ctx, &plan);
     Ok(plan)
+}
+
+fn remote_pi_note(ctx: &RuntimeContext, plan: &ExecutionPlan) {
+    let adapter = plan.launch.teammate.agent.adapter();
+    let model = &plan.launch.model;
+    if adapter.model_locality(ctx, model) != Some("remote") {
+        return;
+    }
+    if horch_core::harness::pi::model_info(ctx, model).costs_money() {
+        eprintln!(
+            "horch spawn: NOTE: {model} is remote and can cost money outside your subscription."
+        );
+    } else {
+        eprintln!("horch spawn: NOTE: {model} is remote.");
+    }
 }
 
 fn launch(
@@ -1166,10 +1182,25 @@ fn gate_inputs(
                 .filter_map(|f| roster.get(f))
                 .any(|f| f.agent == HarnessKind::Pi)
     });
-    if needs_pi_models && view.file.pi_models.is_empty() {
-        view.file.pi_models = horch_core::harness::pi::list_models_with_locality(ctx);
+    if needs_pi_models {
+        populate_pi_models(ctx, &mut view);
     }
     Ok(Some((view, policy.balance_mode)))
+}
+
+fn populate_pi_models(ctx: &RuntimeContext, view: &mut QuotaView) {
+    let mut live = horch_core::harness::pi::list_models_with_locality(ctx);
+    let pi = HarnessKind::Pi.adapter();
+    if let Some(default_model) = pi.resolve_default_model(ctx) {
+        let loc = live
+            .get(&default_model)
+            .copied()
+            .unwrap_or_else(|| horch_core::harness::pi::model_info(ctx, &default_model).locality);
+        live.insert(String::new(), loc);
+    }
+    if !live.is_empty() {
+        view.file.pi_models = live;
+    }
 }
 
 fn plan_on_a_harness_that_starts(
