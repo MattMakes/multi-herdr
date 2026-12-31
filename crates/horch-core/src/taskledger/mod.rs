@@ -30,6 +30,7 @@ pub mod safeguard;
 pub mod schema;
 pub mod searches;
 pub mod session_liveness;
+pub mod sessions;
 pub mod sql_words;
 pub mod status;
 pub mod step_back;
