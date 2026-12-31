@@ -140,6 +140,18 @@ pub fn format_conversation_size(conversation: &ConversationState) -> String {
                 (u128::from(*tokens) * 100 + u128::from(*window / 2)) / u128::from(*window);
             format!("{}k/{}k ({percent}%)", tokens / 1_000, window / 1_000)
         }
+        ConversationState::Available {
+            tokens: Some(tokens),
+            ..
+        } if *tokens < 1_000 => {
+            format!("{tokens} tokens")
+        }
+        ConversationState::Available {
+            tokens: Some(tokens),
+            ..
+        } => {
+            format!("{}k tokens", tokens / 1_000)
+        }
         ConversationState::Available { bytes, .. } => human_bytes(*bytes).replace(".0 ", " "),
         ConversationState::Missing(_) => "missing transcript".into(),
         ConversationState::Unreadable(_) => "unreadable".into(),
@@ -161,24 +173,27 @@ pub fn run_picker_with(
         .collect::<Vec<_>>();
     rows.push(wrap(&format!("  + {}", plain_text(new_label)), "    "));
     let heading = if show_dir {
-        "All orchestrator sessions on this computer (Up/Down, Enter, q to quit):"
+        "All orchestrator sessions on this computer"
     } else {
-        "Select an orchestrator session (Up/Down, Enter to pick, q to quit):"
+        "Select an orchestrator session"
     };
     let mut start = 0;
-    let row_budget = tty_rows().saturating_sub(5);
+    let (height, width) = tty_size();
+    let row_budget = height.saturating_sub(6);
     let frame = |selected| {
         let visible = visible_rows(&rows, &mut start, selected, row_budget);
         format!(
-            "{heading}\n\n{}\n\nTasks column: done/active/open.",
-            render_choices(visible, selected - start)
+            "{heading}\nn to start new  |  Up/Down, Enter  |  q to quit\n\n{}\n\nTasks column: done/active/open.",
+            render_choices(visible, selected - start, 0)
         )
     };
-    Ok(match pick_index(sessions.len(), frame, read_key, out)? {
-        Some(index) if index == sessions.len() => PickerChoice::StartNew,
-        Some(index) => PickerChoice::Session(index),
-        None => PickerChoice::Quit,
-    })
+    Ok(
+        match pick_index(sessions.len(), true, width, frame, read_key, out)? {
+            Some(index) if index == sessions.len() => PickerChoice::StartNew,
+            Some(index) => PickerChoice::Session(index),
+            None => PickerChoice::Quit,
+        },
+    )
 }
 
 pub fn pick_interrupted_action_with(
@@ -198,12 +213,15 @@ pub fn pick_interrupted_action_with(
     } else {
         vec![takeover]
     };
-    let frame = |selected| render_choices(&choices, selected);
-    Ok(match pick_index(choices.len() - 1, frame, read_key, out)? {
-        Some(0) if session.can_resume => InterruptedAction::Resume,
-        Some(_) => InterruptedAction::TakeOver,
-        None => InterruptedAction::Quit,
-    })
+    let frame = |selected| render_choices(&choices, selected, 2);
+    let (_, width) = tty_size();
+    Ok(
+        match pick_index(choices.len() - 1, false, width, frame, read_key, out)? {
+            Some(0) if session.can_resume => InterruptedAction::Resume,
+            Some(_) => InterruptedAction::TakeOver,
+            None => InterruptedAction::Quit,
+        },
+    )
 }
 
 pub fn confirm_stop_pid_with(
@@ -450,8 +468,9 @@ fn shorten(value: &str, width: usize) -> String {
     if columns(value) <= width {
         return value.to_string();
     }
-    let end = width_boundary(value, width - 3);
-    format!("{}...", &value[..end])
+    let suffix = &"..."[..width.min(3)];
+    let end = width_boundary(value, width - suffix.len());
+    format!("{}{suffix}", &value[..end])
 }
 
 fn wrap(value: &str, indent: &str) -> Vec<String> {
@@ -474,11 +493,12 @@ fn wrap_boundary(line: &str, boundary: usize) -> usize {
         .map_or(boundary, |space| prefix.len() - text.len() + space)
 }
 
-fn render_choices(rows: &[Vec<String>], selected: usize) -> String {
+fn render_choices(rows: &[Vec<String>], selected: usize, marker_column: usize) -> String {
     let mut lines = Vec::new();
     for (index, row) in rows.iter().enumerate() {
         let marker = if index == selected { "> " } else { "  " };
-        lines.push(format!("{marker}{}", &row[0][2..]));
+        let (indent, label) = row[0].split_at(marker_column);
+        lines.push(format!("{indent}{marker}{}", &label[2..]));
         lines.extend_from_slice(&row[1..]);
     }
     lines.join("\n")
@@ -509,49 +529,61 @@ fn visible_rows<'a>(
 
 fn pick_index(
     last: usize,
+    start_new_on_n: bool,
+    width: usize,
     mut frame: impl FnMut(usize) -> String,
     read_key: &mut dyn FnMut() -> io::Result<Key>,
     out: &mut dyn Write,
 ) -> io::Result<Option<usize>> {
     let mut selected = 0;
-    let mut rendered = write_frame(out, &frame(selected), 0)?;
+    let mut rendered = write_frame(out, &frame(selected), 0, width)?;
     loop {
         let next = match read_key()? {
             Key::Up => selected.saturating_sub(1),
             Key::Down => (selected + 1).min(last),
             Key::Enter => return Ok(Some(selected)),
+            Key::No if start_new_on_n => return Ok(Some(last)),
             Key::Quit => return Ok(None),
             _ => continue,
         };
         if next != selected {
             selected = next;
-            rendered = write_frame(out, &frame(selected), rendered)?;
+            rendered = write_frame(out, &frame(selected), rendered, width)?;
         }
     }
 }
 
-fn write_frame(out: &mut dyn Write, frame: &str, previous_lines: usize) -> io::Result<usize> {
+fn write_frame(
+    out: &mut dyn Write,
+    frame: &str,
+    previous_lines: usize,
+    width: usize,
+) -> io::Result<usize> {
     if previous_lines > 0 {
         write!(out, "\x1b[{previous_lines}F\x1b[J")?;
     }
-    writeln!(out, "{frame}")?;
+    let mut drawn = 0;
+    for line in frame.lines() {
+        writeln!(out, "{}", shorten(line, width))?;
+        drawn += 1;
+    }
     out.flush()?;
-    Ok(frame.lines().count())
+    Ok(drawn)
 }
 
 #[cfg(unix)]
-fn tty_rows() -> usize {
-    unix_tty::rows().unwrap_or(usize::MAX)
+fn tty_size() -> (usize, usize) {
+    unix_tty::size().unwrap_or((usize::MAX, MAX_WIDTH))
 }
 
 #[cfg(not(unix))]
-fn tty_rows() -> usize {
-    usize::MAX
+fn tty_size() -> (usize, usize) {
+    (usize::MAX, MAX_WIDTH)
 }
 
 #[cfg(unix)]
 mod unix_tty {
-    use super::{io, parse_key_bytes, Key};
+    use super::{io, parse_key_bytes, Key, MAX_WIDTH};
     use std::mem::MaybeUninit;
 
     pub(super) fn read_key() -> io::Result<Key> {
@@ -570,15 +602,25 @@ mod unix_tty {
         Ok(parse_key_bytes(&[first, second, read_byte()?]))
     }
 
-    pub(super) fn rows() -> Option<usize> {
+    pub(super) fn size() -> Option<(usize, usize)> {
         let mut size = MaybeUninit::<libc::winsize>::uninit();
         let result =
             unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, size.as_mut_ptr()) };
         if result == -1 {
             return None;
         }
-        let rows = unsafe { size.assume_init() }.ws_row;
-        (rows > 0).then_some(usize::from(rows))
+        let size = unsafe { size.assume_init() };
+        let rows = if size.ws_row == 0 {
+            usize::MAX
+        } else {
+            usize::from(size.ws_row)
+        };
+        let columns = if size.ws_col == 0 {
+            MAX_WIDTH
+        } else {
+            usize::from(size.ws_col).min(MAX_WIDTH)
+        };
+        Some((rows, columns))
     }
 
     struct RawInput(libc::termios);
@@ -878,5 +920,47 @@ mod tests {
         assert!(output
             .lines()
             .all(|line| line.chars().count() + line.matches('界').count() <= 80));
+    }
+
+    #[test]
+    fn conversation_size_reports_tokens_without_a_window() {
+        assert_eq!(
+            format_conversation_size(&conversation(Some(325_000), None, 142_082_048)),
+            "325k tokens"
+        );
+        assert_eq!(
+            format_conversation_size(&conversation(Some(325_000), Some(0), 142_082_048)),
+            "325k tokens"
+        );
+    }
+
+    #[test]
+    fn picker_advertises_n_and_starts_new_without_navigation() {
+        let sessions = vec![session("existing"); 16];
+        let mut output = Vec::new();
+        let choice = run_picker_with(
+            &sessions,
+            "Start new",
+            false,
+            now(),
+            &mut scripted_keys(&[Key::No, Key::Quit]),
+            &mut output,
+        )
+        .unwrap();
+        assert_eq!(choice, PickerChoice::StartNew);
+        assert!(String::from_utf8(output)
+            .unwrap()
+            .contains("n to start new"));
+    }
+
+    #[test]
+    fn picker_redraw_clips_visible_lines_to_terminal_width() {
+        let mut output = Vec::new();
+        let drawn = write_frame(&mut output, "界界界界界界\nsecond row", 0, 8).unwrap();
+        write_frame(&mut output, "next", drawn, 8).unwrap();
+        assert_eq!(
+            String::from_utf8(output).unwrap(),
+            "界界...\nsecon...\n\x1b[2F\x1b[Jnext\n"
+        );
     }
 }
