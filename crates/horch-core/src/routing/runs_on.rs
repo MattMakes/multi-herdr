@@ -9,7 +9,7 @@ use crate::roster::models::resolve_codex_model;
 use crate::roster::{effort_problem, reserved_tier, HorchAccess, ModelSource, Roster, Teammate};
 use crate::routing::decision::merge;
 use crate::routing::eligible::trains_on_input;
-use crate::routing::quota::{pool_for, QuotaView, POOL_GOOGLE, POOL_LOCAL, POOL_UNKNOWN};
+use crate::routing::quota::{pool_for, QuotaView, POOL_GOOGLE, POOL_UNKNOWN};
 use crate::runtime::{process, RuntimeContext};
 use crate::usage::{builtin_prices, canonical_model};
 
@@ -48,6 +48,8 @@ pub struct ModelOption {
     pub model: String,
     pub efforts: Vec<String>,
     pub needs_approval: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locality: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -185,11 +187,18 @@ impl Computer {
         if has_antigravity && models_in(view, POOL_GOOGLE).is_none() {
             unlisted.push((HarnessKind::Antigravity, NO_READING.to_string()));
         }
+        let mut pi_models = Vec::new();
+        if installed.contains(&HarnessKind::Pi) {
+            match crate::harness::pi::list_models(ctx) {
+                Ok(models) => pi_models = models,
+                Err(why) => unlisted.push((HarnessKind::Pi, why)),
+            }
+        }
         let listed = codex
             .into_iter()
             .map(|model| (HarnessKind::Codex, model))
             .chain(pool_models(view, POOL_GOOGLE, HarnessKind::Antigravity, ""))
-            .chain(pool_models(view, POOL_LOCAL, HarnessKind::Pi, "ollama/"))
+            .chain(pi_models.into_iter().map(|model| (HarnessKind::Pi, model)))
             .collect();
         Computer {
             installed,
@@ -407,6 +416,10 @@ fn models_of(roster: &Roster, harness: HarnessKind, computer: &Computer) -> Vec<
         .map(|model| ModelOption {
             efforts: efforts(harness, &model),
             needs_approval: needs_approval(roster, harness, &model),
+            locality: harness
+                .adapter()
+                .model_locality_for_home(roster.home.as_deref(), &model)
+                .map(str::to_string),
             model,
         })
         .collect()
@@ -440,6 +453,17 @@ fn needs_approval(roster: &Roster, harness: HarnessKind, model: &str) -> Option<
             .any(|t| t.agent == harness && t.model.as_deref() == Some(model) && trains_on_input(t));
     if let Some((tier, _)) = reserved_tier(model) {
         return Some(format!("{model} is of the reserved tier {tier}"));
+    }
+    if let Some(costs_money) = harness
+        .adapter()
+        .model_costs_money(roster.home.as_deref(), model)
+    {
+        if costs_money {
+            return Some(format!(
+                "{model} on {harness} can cost money outside your subscription"
+            ));
+        }
+        return trains.then(|| format!("{model} on {harness} trains on its input"));
     }
     if pool_for(harness.as_str(), model) == POOL_UNKNOWN {
         return Some(format!(

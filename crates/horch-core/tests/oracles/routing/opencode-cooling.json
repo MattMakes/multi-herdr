@@ -5990,7 +5990,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6018,7 +6018,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6046,7 +6046,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6074,7 +6074,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6102,7 +6102,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6130,7 +6130,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6158,7 +6158,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6186,7 +6186,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6214,7 +6214,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {

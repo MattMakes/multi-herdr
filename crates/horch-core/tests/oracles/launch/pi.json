@@ -29,8 +29,6 @@
   "modes": {
     "fresh": {
       "args": [
-        "--model",
-        "ollama/qwen3.8",
         "--thinking",
         "low",
         "--no-extensions",
@@ -71,8 +69,6 @@
     },
     "resume": {
       "args": [
-        "--model",
-        "ollama/qwen3.8",
         "--thinking",
         "low",
         "--no-extensions",
@@ -113,8 +109,6 @@
     },
     "unmanaged": {
       "args": [
-        "--model",
-        "ollama/qwen3.8",
         "--thinking",
         "low",
         "--no-extensions",

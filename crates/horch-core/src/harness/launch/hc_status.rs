@@ -4,6 +4,7 @@ pub const HC_STATUS_HARNESSES: &[HarnessKind] = &[
     HarnessKind::Claude,
     HarnessKind::Codex,
     HarnessKind::Antigravity,
+    HarnessKind::Pi,
 ];
 
 pub fn refusal_on_hc(kind: HarnessKind) -> Option<String> {

@@ -194,3 +194,54 @@ test('the text list says the choice', async () => {
   const { store } = await storeWith({ runs_on: { harness: 'codex', model: 'gpt-6' } });
   assert.match(outlineMarkup(viewOf(store)), /Runs on Codex · GPT-6/);
 });
+
+const PI_CHOICES = {
+  teammate: 'pi',
+  default: { harness: 'pi', model: null, effort: 'low' },
+  fallback: null,
+  harnesses: [
+    {
+      harness: 'pi',
+      problem: null,
+      unlisted: null,
+      falls_away: [],
+      models: [
+        { model: 'localbox/m-local', efforts: ['low'], needs_approval: null, locality: 'local' },
+        { model: 'cloudbox/m-free', efforts: ['low'], needs_approval: null, locality: 'remote' },
+        { model: 'cloudbox/m-paid', efforts: ['low'], needs_approval: MONEY, locality: 'remote' },
+      ],
+    },
+  ],
+};
+
+const PI_FIXTURE = {
+  load: {
+    api: {
+      workflows: answer({ workflows: [] }),
+      workflowParts: answer({ skills: [{ id: 'tdd', description: '', teammates: ['pi'] }], teammates: [{ id: 'pi' }] }),
+      canWrite: () => true,
+      workflowChoices: answer(PI_CHOICES),
+      saveWorkflow: async () => ({ id: 'flow', revision: 'r1', problems: [], hints: [] }),
+    },
+    storage: noStorage,
+    state: { workflow: '' },
+    showWorkflow() {},
+  },
+  step: { skill: 'tdd', teammate: 'pi', x: 0, y: 0 },
+};
+
+async function piPanel() {
+  const store = createStore();
+  await loadStore(store, PI_FIXTURE.load);
+  change(store, { ...addNode(emptyGraph(), PI_FIXTURE.step), name: 'Flow' });
+  store.selection = { node: 'n1' };
+  await learnChoices(store);
+  return inspectorMarkup(viewOf(store));
+}
+
+test('pi models show local or remote and remote paid models keep the cost remark', async () => {
+  const panel = await piPanel();
+  assert.match(panel, /<option value="pi\/localbox\/m-local">Pi · localbox\/m-local · local<\/option>/);
+  assert.match(panel, /<option value="pi\/cloudbox\/m-free">Pi · cloudbox\/m-free · remote<\/option>/);
+  assert.match(panel, /<option value="pi\/cloudbox\/m-paid">Pi · cloudbox\/m-paid · remote · reserved, can cost money, choosing it is your approval<\/option>/);
+});

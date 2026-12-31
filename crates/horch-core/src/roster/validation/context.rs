@@ -30,9 +30,13 @@ fn builtin_compact_at_problems(builtins: &[(&str, &str)]) -> Vec<String> {
     builtins
         .iter()
         .filter_map(|(name, text)| parse_teammate(name, text).ok())
-        .filter(|t| watched(t) && t.compact_at.is_none())
+        .filter(|t| watched(t) && t.compact_at.is_none() && !uses_pi_config_window(t))
         .map(|t| compact_at_missing(&t.name))
         .collect()
+}
+
+fn uses_pi_config_window(t: &Teammate) -> bool {
+    t.agent == HarnessKind::Pi && t.model.is_none()
 }
 
 impl Roster {
@@ -242,7 +246,7 @@ pub fn context_policy_warnings(roster: &Roster) -> Vec<String> {
     let mut out: Vec<String> = roster
         .teammates
         .values()
-        .filter(|t| watched(t) && t.compact_at.is_none())
+        .filter(|t| watched(t) && t.compact_at.is_none() && !uses_pi_config_window(t))
         .filter(|t| !builtin_lacks_compact_at(t))
         .map(|t| {
             format!(

@@ -1,16 +1,25 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::{bail, Context as _, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use super::capabilities::Capabilities;
-use super::launch::model_for;
-use super::{CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session};
+use super::launch::{model_for, FORBIDDEN_ENV};
+use super::{
+    CommandSpec, Harness, HarnessKind, LaunchEnv, ModelContextSpec, PrepareRequest, Prepared,
+    Session, WindowInputs,
+};
+use crate::compaction::window::{self, OperatorWindow};
 use crate::hooks::adapter::native_commands;
 use crate::roster::Teammate;
-use crate::runtime::RuntimeContext;
+use crate::routing::quota_probe::{probe_version, VersionProbe};
+use crate::runtime::{Backend, RuntimeContext};
 use crate::skills::Bundle;
 
 const COMPACT_EXTENSION: Extension = Extension {
@@ -22,6 +31,13 @@ const HOOKS_EXTENSION: Extension = Extension {
     text: include_str!("../../assets/pi/horch-hooks.ts"),
 };
 const HOOKS_ENV: &str = "HORCH_PI_HOOKS";
+const AGENT_DIR_ENV: &str = "PI_CODING_AGENT_DIR";
+const MODELS_FILE: &str = "models.json";
+const SETTINGS_FILE: &str = "settings.json";
+const MIN_HC_VERSION: (u64, u64, u64) = (1, 1, 0);
+const MIN_HC_VERSION_STR: &str = "1.1.0";
+const DEFAULT_RESERVE_TOKENS: u64 = 16_384;
+const LIST_MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct Extension {
     name: &'static str,
@@ -74,7 +90,60 @@ impl Harness for Pi {
         HarnessKind::Pi
     }
 
+    fn launch_refusal(&self, ctx: &RuntimeContext, _workdir: &Path) -> Option<String> {
+        hc_version_refusal(ctx)
+    }
+
+    fn resolve_default_model(&self, ctx: &RuntimeContext) -> Option<String> {
+        default_model(ctx)
+    }
+
+    fn launch_model_refusal(
+        &self,
+        ctx: &RuntimeContext,
+        _teammate: &Teammate,
+        model: &str,
+    ) -> Option<String> {
+        model_listing_refusal(ctx, model).or_else(|| missing_key_env_refusal(ctx, model))
+    }
+
+    fn operator_window(&self, inputs: &WindowInputs<'_>) -> Option<OperatorWindow> {
+        let dir = agent_dir(
+            inputs.home,
+            inputs.teammate.env.get(AGENT_DIR_ENV).map(Path::new),
+        );
+        operator_window_in(&dir, inputs.model)
+    }
+
+    fn model_context_spec(&self, ctx: &RuntimeContext, model: &str) -> Option<ModelContextSpec> {
+        let dir = agent_dir(&ctx.paths.home, ctx.inherited.pi_agent_dir.as_deref());
+        context_spec_in(&dir, model)
+    }
+
+    fn spawn_model_overrides_step(&self) -> bool {
+        true
+    }
+
+    fn model_locality(&self, ctx: &RuntimeContext, model: &str) -> Option<&'static str> {
+        (!model.is_empty()).then(|| model_info(ctx, model).locality.as_str())
+    }
+
+    fn model_locality_for_home(&self, home: Option<&Path>, model: &str) -> Option<&'static str> {
+        (!model.is_empty()).then(|| model_info_for_home(home, None, model).locality.as_str())
+    }
+
+    fn default_model_for_home(&self, home: Option<&Path>) -> Option<String> {
+        default_model_in_settings(&agent_dir(home?, None))
+    }
+
+    fn model_costs_money(&self, home: Option<&Path>, model: &str) -> Option<bool> {
+        Some(model_info_for_home(home, None, model).costs_money())
+    }
+
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
+        if let Some(why) = missing_key_env_refusal(ctx, req.model) {
+            bail!("{why}");
+        }
         let mut prepared = Prepared::default();
         match COMPACT_EXTENSION.install(&ctx.paths.state_root) {
             Ok(path) => load_extension(&mut prepared, &path),
@@ -112,6 +181,630 @@ impl Harness for Pi {
             spec.model_override,
         )
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PiLocality {
+    Local,
+    Remote,
+}
+
+impl PiLocality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PiLocality::Local => "local",
+            PiLocality::Remote => "remote",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PiPricing {
+    Free,
+    Paid,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PiModelInfo {
+    pub locality: PiLocality,
+    pub pricing: PiPricing,
+}
+
+impl PiModelInfo {
+    pub fn costs_money(self) -> bool {
+        self.locality == PiLocality::Remote && self.pricing != PiPricing::Free
+    }
+}
+
+pub fn model_info(ctx: &RuntimeContext, model: &str) -> PiModelInfo {
+    model_info_for_home(
+        Some(&ctx.paths.home),
+        ctx.inherited.pi_agent_dir.as_deref(),
+        model,
+    )
+}
+
+pub(crate) fn model_info_for_home(
+    home: Option<&Path>,
+    pi_agent_dir: Option<&Path>,
+    model: &str,
+) -> PiModelInfo {
+    let dir = match (home, pi_agent_dir) {
+        (Some(home), override_dir) => Some(agent_dir(home, override_dir)),
+        (None, Some(override_dir)) => Some(override_dir.to_path_buf()),
+        (None, None) => None,
+    };
+    let doc = dir
+        .as_deref()
+        .and_then(|d| read_json(&d.join(MODELS_FILE)).ok().flatten());
+    model_info_in_doc(doc.as_ref(), model)
+}
+
+pub fn list_models_with_locality(ctx: &RuntimeContext) -> BTreeMap<String, PiLocality> {
+    let Ok(models) = list_models(ctx) else {
+        return BTreeMap::new();
+    };
+    models
+        .into_iter()
+        .map(|m| {
+            let locality = model_info(ctx, &m).locality;
+            (m, locality)
+        })
+        .collect()
+}
+
+fn model_info_in_doc(doc: Option<&Value>, model: &str) -> PiModelInfo {
+    let Some((provider_name, id)) = model.split_once('/') else {
+        return PiModelInfo {
+            locality: PiLocality::Remote,
+            pricing: PiPricing::Unknown,
+        };
+    };
+    let provider = doc
+        .and_then(|d| d.get("providers"))
+        .and_then(|p| p.get(provider_name));
+    let base_url = provider.and_then(|p| {
+        find_model_entry(p, id)
+            .and_then(|m| m.get("baseUrl"))
+            .and_then(Value::as_str)
+            .or_else(|| p.get("baseUrl").and_then(Value::as_str))
+    });
+    let locality = match base_url {
+        Some(url) if is_local_url(url) => PiLocality::Local,
+        Some(_) => PiLocality::Remote,
+        None if provider_name.eq_ignore_ascii_case("llama.cpp") => PiLocality::Local,
+        None => PiLocality::Remote,
+    };
+    let pricing = provider
+        .map(|p| model_pricing(p, id))
+        .unwrap_or(PiPricing::Unknown);
+    PiModelInfo { locality, pricing }
+}
+
+fn is_local_url(url: &str) -> bool {
+    let Some(host) = extract_url_host(url) else {
+        return false;
+    };
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Err(_) => false,
+    }
+}
+
+fn extract_url_host(url: &str) -> Option<String> {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = after_scheme.split(['/', '?', '#']).next()?.trim();
+    let host_port = authority.rsplit('@').next()?;
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split(']').next()?
+    } else {
+        host_port.split(':').next()?
+    };
+    let host = host.trim().to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn model_pricing(provider: &Value, id: &str) -> PiPricing {
+    let base_cost = find_model_entry(provider, id).and_then(|m| m.get("cost"));
+    let over_cost = find_model_override(provider, id).and_then(|o| o.get("cost"));
+    let mut merged = serde_json::Map::new();
+    for source in [base_cost, over_cost].into_iter().flatten() {
+        if let Some(obj) = source.as_object() {
+            for (k, v) in obj {
+                merged.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    if merged.is_empty() {
+        return PiPricing::Unknown;
+    }
+    let rates = collect_cost_rates(&merged);
+    if rates.is_empty() {
+        PiPricing::Unknown
+    } else if rates.iter().any(|r| *r > 0.0) {
+        PiPricing::Paid
+    } else {
+        PiPricing::Free
+    }
+}
+
+fn collect_cost_rates(cost: &serde_json::Map<String, Value>) -> Vec<f64> {
+    const KEYS: [&str; 5] = ["input", "output", "cacheRead", "cacheWrite", "imageOutput"];
+    let mut rates: Vec<f64> = KEYS
+        .iter()
+        .filter_map(|k| cost.get(*k).and_then(Value::as_f64))
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    for tier in cost
+        .get("tiers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(obj) = tier.as_object() {
+            rates.extend(
+                KEYS.iter()
+                    .filter_map(|k| obj.get(*k).and_then(Value::as_f64))
+                    .filter(|v| v.is_finite() && *v >= 0.0),
+            );
+        }
+    }
+    rates
+}
+
+pub fn resolve_model_order(
+    spawn_model: Option<&str>,
+    step_model: Option<&str>,
+    teammate_model: Option<&str>,
+    pi_default: Option<&str>,
+) -> Option<String> {
+    [spawn_model, step_model, teammate_model, pi_default]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|m| !m.is_empty())
+        .map(str::to_string)
+}
+
+pub(crate) fn agent_dir(home: &Path, override_dir: Option<&Path>) -> PathBuf {
+    match override_dir.and_then(|p| p.to_str()).filter(|s| !s.is_empty()) {
+        Some(raw) => crate::roster::expand_home(raw, Some(home)),
+        None => home.join(".pi").join("agent"),
+    }
+}
+
+fn hc_version_refusal(ctx: &RuntimeContext) -> Option<String> {
+    if ctx.herdr.backend != Backend::Hc {
+        return None;
+    }
+    let VersionProbe::Version(raw) = probe_version(&ctx.bins.harness.pi) else {
+        return None;
+    };
+    let found = parse_semver(&raw)?;
+    (found < MIN_HC_VERSION).then(|| {
+        format!(
+            "pi {raw} is older than {MIN_HC_VERSION_STR}: under hc it sends no status, \
+             so mail never reaches it; update pi to {MIN_HC_VERSION_STR} or newer"
+        )
+    })
+}
+
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    raw.split_whitespace().find_map(parse_semver_token)
+}
+
+fn parse_semver_token(token: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = token.trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    Some((major, minor, patch))
+}
+
+fn default_model(ctx: &RuntimeContext) -> Option<String> {
+    let dir = agent_dir(&ctx.paths.home, ctx.inherited.pi_agent_dir.as_deref());
+    default_model_in_settings(&dir)
+        .or_else(|| list_models(ctx).ok().and_then(|models| models.into_iter().next()))
+}
+
+fn default_model_in_settings(dir: &Path) -> Option<String> {
+    let doc = read_json(&dir.join(SETTINGS_FILE)).ok()??;
+    let model = doc.get("defaultModel").and_then(Value::as_str)?.trim();
+    if model.is_empty() {
+        return None;
+    }
+    if model.contains('/') {
+        return Some(model.to_string());
+    }
+    let provider = doc.get("defaultProvider").and_then(Value::as_str)?.trim();
+    (!provider.is_empty()).then(|| format!("{provider}/{model}"))
+}
+
+fn model_listing_refusal(ctx: &RuntimeContext, model: &str) -> Option<String> {
+    let models = match list_models(ctx) {
+        Ok(models) => models,
+        Err(why) => {
+            return Some(format!(
+                "pi could not list its models ({why}); configure a provider in \
+                 ~/.pi/agent/models.json or run `pi` and `/login`"
+            ));
+        }
+    };
+    if models.is_empty() {
+        let named = if model.is_empty() {
+            String::new()
+        } else {
+            format!(" for '{model}'")
+        };
+        return Some(format!(
+            "pi has no models available{named}; add a provider in ~/.pi/agent/models.json \
+             or run `pi` and `/login`"
+        ));
+    }
+    let available = models.join(", ");
+    if model.is_empty() {
+        return Some(format!(
+            "pi has no default model configured; available models: {available}; \
+             set defaultProvider and defaultModel in ~/.pi/agent/settings.json, pass --model, \
+             or add a model in ~/.pi/agent/models.json"
+        ));
+    }
+    if models.iter().any(|listed| listed == model) {
+        return None;
+    }
+    Some(format!(
+        "pi does not list model '{model}'; available models: {available}; \
+         add it in ~/.pi/agent/models.json or run `pi` and `/login`"
+    ))
+}
+
+pub(crate) fn list_models(ctx: &RuntimeContext) -> Result<Vec<String>, String> {
+    let mut cmd = Command::new(&ctx.bins.harness.pi);
+    cmd.arg("--list-models")
+        .env("HOME", &ctx.paths.home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    match &ctx.inherited.pi_agent_dir {
+        Some(dir) => {
+            cmd.env(AGENT_DIR_ENV, dir);
+        }
+        None => {
+            cmd.env_remove(AGENT_DIR_ENV);
+        }
+    }
+    crate::runtime::process::scrub_child_env(&mut cmd);
+    let (status, out, err) = run_command_with_deadline(cmd, LIST_MODELS_TIMEOUT)?;
+    if !status.success() {
+        let detail = err.lines().chain(out.lines()).find(|l| !l.trim().is_empty());
+        return Err(match detail {
+            Some(line) => format!("pi --list-models failed: {}", line.trim()),
+            None => format!("pi --list-models exited with {status}"),
+        });
+    }
+    Ok(parse_list_models(&out))
+}
+
+fn run_command_with_deadline(
+    mut cmd: Command,
+    timeout: Duration,
+) -> Result<(std::process::ExitStatus, String, String), String> {
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("could not start pi: {e}"))?;
+    let stdout = drain_pipe(child.stdout.take());
+    let stderr = drain_pipe(child.stderr.take());
+    let deadline = Instant::now() + timeout;
+    let status = match crate::runtime::process::wait_until(
+        &mut child,
+        deadline,
+        Duration::from_millis(20),
+    ) {
+        Ok(Some(status)) => status,
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!(
+                "pi --list-models timed out after {}s",
+                timeout.as_secs()
+            ));
+        }
+    };
+    Ok((
+        status,
+        stdout.join().unwrap_or_default(),
+        stderr.join().unwrap_or_default(),
+    ))
+}
+
+fn drain_pipe(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut buf = String::new();
+        if let Some(mut p) = pipe {
+            let _ = p.read_to_string(&mut buf);
+        }
+        buf
+    })
+}
+
+fn parse_list_models(stdout: &str) -> Vec<String> {
+    let mut models = Vec::new();
+    let mut saw_header = false;
+    for raw in stdout.lines() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut cols = line.split_whitespace();
+        let (Some(first), Some(second)) = (cols.next(), cols.next()) else {
+            continue;
+        };
+        if !saw_header {
+            if first.eq_ignore_ascii_case("provider") && second.eq_ignore_ascii_case("model") {
+                saw_header = true;
+            }
+            continue;
+        }
+        if first.chars().all(|c| c == '-') {
+            continue;
+        }
+        models.push(format!("{first}/{second}"));
+    }
+    models
+}
+
+pub(crate) fn configured_key_env_vars(dir: &Path) -> BTreeSet<String> {
+    let Ok(Some(doc)) = read_json(&dir.join(MODELS_FILE)) else {
+        return BTreeSet::new();
+    };
+    let Some(providers) = doc.get("providers").and_then(Value::as_object) else {
+        return BTreeSet::new();
+    };
+    let mut vars = BTreeSet::new();
+    for provider in providers.values() {
+        if let Some(key) = provider.get("apiKey").and_then(Value::as_str) {
+            collect_env_vars(key, &mut vars);
+        }
+        collect_header_env_vars(provider.get("headers"), &mut vars);
+        for entry in provider
+            .get("models")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            collect_header_env_vars(entry.get("headers"), &mut vars);
+        }
+        for over in provider
+            .get("modelOverrides")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flat_map(|m| m.values())
+        {
+            collect_header_env_vars(over.get("headers"), &mut vars);
+        }
+    }
+    vars
+}
+
+fn missing_key_env_refusal(ctx: &RuntimeContext, model: &str) -> Option<String> {
+    let dir = agent_dir(&ctx.paths.home, ctx.inherited.pi_agent_dir.as_deref());
+    let doc = read_json(&dir.join(MODELS_FILE)).ok()??;
+    let vars = key_env_vars_for_model(&doc, model);
+    for var in vars {
+        if FORBIDDEN_ENV.contains(&var.as_str()) {
+            return Some(format!(
+                "pi model '{model}' references forbidden environment variable {var}; \
+                 horch never passes {var}; use `pi` `/login` or another provider"
+            ));
+        }
+        if !ctx.inherited.has_env_key(&var) {
+            return Some(format!(
+                "pi model '{model}' requires environment variable {var}, which is not set; \
+                 export {var} so it reaches the pane"
+            ));
+        }
+    }
+    None
+}
+
+fn key_env_vars_for_model(doc: &Value, model: &str) -> Vec<String> {
+    let Some((provider_name, id)) = model.split_once('/') else {
+        return Vec::new();
+    };
+    let Some(provider) = doc.get("providers").and_then(|p| p.get(provider_name)) else {
+        return Vec::new();
+    };
+    let mut vars = BTreeSet::new();
+    if let Some(key) = provider.get("apiKey").and_then(Value::as_str) {
+        collect_env_vars(key, &mut vars);
+    }
+    collect_header_env_vars(provider.get("headers"), &mut vars);
+    if let Some(entry) = find_model_entry(provider, id) {
+        collect_header_env_vars(entry.get("headers"), &mut vars);
+    }
+    if let Some(over) = find_model_override(provider, id) {
+        collect_header_env_vars(over.get("headers"), &mut vars);
+    }
+    vars.into_iter().collect()
+}
+
+fn collect_header_env_vars(headers: Option<&Value>, out: &mut BTreeSet<String>) {
+    let Some(map) = headers.and_then(Value::as_object) else {
+        return;
+    };
+    for value in map.values().filter_map(Value::as_str) {
+        collect_env_vars(value, out);
+    }
+}
+
+fn collect_env_vars(raw: &str, out: &mut BTreeSet<String>) {
+    if raw.starts_with('!') {
+        return;
+    }
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] != b'$' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        if i >= bytes.len() {
+            break;
+        }
+        if matches!(bytes[i], b'$' | b'!') {
+            i += 1;
+            continue;
+        }
+        let (name, next) = read_env_var_name(raw, i);
+        if let Some(name) = name {
+            out.insert(name.to_string());
+        }
+        i = next;
+    }
+}
+
+fn read_env_var_name(raw: &str, start: usize) -> (Option<&str>, usize) {
+    let bytes = raw.as_bytes();
+    if bytes[start] == b'{' {
+        let rest = &raw[start + 1..];
+        let Some(close) = rest.find('}') else {
+            return (None, bytes.len());
+        };
+        let candidate = &rest[..close];
+        let valid = is_env_var_name(candidate).then_some(candidate);
+        return (valid, start + 1 + close + 1);
+    }
+    let end = raw[start..]
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .map_or(raw.len(), |offset| start + offset);
+    let candidate = &raw[start..end];
+    let valid = is_env_var_name(candidate).then_some(candidate);
+    (valid, end)
+}
+
+fn is_env_var_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn operator_window_in(dir: &Path, model: &str) -> Option<OperatorWindow> {
+    let models_path = dir.join(MODELS_FILE);
+    match read_json(&models_path) {
+        Err(detail) => {
+            return Some(OperatorWindow {
+                tokens: None,
+                detail,
+            })
+        }
+        Ok(Some(doc)) => {
+            if let Some(window) = model_context_window(&doc, model) {
+                return Some(OperatorWindow {
+                    tokens: Some(window),
+                    detail: format!("{} (model {model})", models_path.display()),
+                });
+            }
+        }
+        Ok(None) => {}
+    }
+    let settings_path = dir.join(SETTINGS_FILE);
+    match read_json(&settings_path) {
+        Err(detail) => Some(OperatorWindow {
+            tokens: None,
+            detail,
+        }),
+        Ok(Some(doc)) if compaction_disabled(&doc) => Some(OperatorWindow {
+            tokens: None,
+            detail: format!("{} (compaction disabled)", settings_path.display()),
+        }),
+        _ => None,
+    }
+}
+
+fn context_spec_in(dir: &Path, model: &str) -> Option<ModelContextSpec> {
+    let models_doc = read_json(&dir.join(MODELS_FILE)).ok()??;
+    let window = model_context_window(&models_doc, model)?;
+    let settings_doc = read_json(&dir.join(SETTINGS_FILE)).ok().flatten();
+    if settings_doc.as_ref().is_some_and(compaction_disabled) {
+        return None;
+    }
+    let reserve = settings_doc
+        .as_ref()
+        .and_then(|doc| compaction_reserve(doc, model))
+        .unwrap_or(DEFAULT_RESERVE_TOKENS);
+    let native_trigger = window.saturating_sub(reserve);
+    let threshold = window::threshold(native_trigger, Some(native_trigger));
+    Some(ModelContextSpec {
+        window,
+        reserve,
+        native_trigger,
+        threshold,
+    })
+}
+
+fn model_context_window(doc: &Value, model: &str) -> Option<u64> {
+    let (provider_name, id) = model.split_once('/')?;
+    let provider = doc.get("providers")?.get(provider_name)?;
+    find_model_override(provider, id)
+        .and_then(|o| o.get("contextWindow"))
+        .and_then(Value::as_u64)
+        .or_else(|| {
+            find_model_entry(provider, id)
+                .and_then(|m| m.get("contextWindow"))
+                .and_then(Value::as_u64)
+        })
+}
+
+fn find_model_entry<'a>(provider: &'a Value, id: &str) -> Option<&'a Value> {
+    provider
+        .get("models")?
+        .as_array()?
+        .iter()
+        .find(|m| m.get("id").and_then(Value::as_str) == Some(id))
+}
+
+fn find_model_override<'a>(provider: &'a Value, id: &str) -> Option<&'a Value> {
+    provider.get("modelOverrides")?.get(id)
+}
+
+fn compaction_disabled(doc: &Value) -> bool {
+    doc.get("compaction")
+        .and_then(|c| c.get("enabled"))
+        .and_then(Value::as_bool)
+        == Some(false)
+}
+
+fn compaction_reserve(doc: &Value, model: &str) -> Option<u64> {
+    let compaction = doc.get("compaction")?;
+    compaction
+        .get("modelOverrides")
+        .and_then(|o| o.get(model))
+        .and_then(|m| m.get("reserveTokens"))
+        .and_then(Value::as_u64)
+        .or_else(|| compaction.get("reserveTokens").and_then(Value::as_u64))
+}
+
+fn read_json(path: &Path) -> std::result::Result<Option<Value>, String> {
+    let Some(text) = crate::fsx::read_regular_bounded(path)
+        .map_err(|why| format!("{} ({})", path.display(), why.reason()))?
+    else {
+        return Ok(None);
+    };
+    serde_json::from_str(&text)
+        .map(Some)
+        .map_err(|_| format!("{} (not valid JSON)", path.display()))
 }
 
 fn install_hooks(prepared: &mut Prepared, ctx: &RuntimeContext, spec: &Path) -> Result<()> {
@@ -152,7 +845,17 @@ pub(super) fn pi_family_command(
     model_override: Option<&str>,
 ) -> Result<Command> {
     let mut cmd = Command::new(bin);
-    cmd.arg("--model").arg(model_for(teammate, model_override)?);
+    if teammate.agent == HarnessKind::Pi {
+        if let Some(model) = model_override
+            .or(teammate.model.as_deref())
+            .filter(|m| !m.is_empty())
+        {
+            crate::ids::ModelId::new(model)?;
+            cmd.arg("--model").arg(model);
+        }
+    } else {
+        cmd.arg("--model").arg(model_for(teammate, model_override)?);
+    }
 
     if let Some(effort) = &teammate.effort {
         cmd.arg("--thinking").arg(effort);
@@ -738,5 +1441,474 @@ console.log(JSON.stringify({ out, told }));
         let ran = drive_extension(commands, events);
         let expected = json!({"out": [null, null], "told": ["a note", "a note"]});
         assert_eq!(ran, expected);
+    }
+
+    fn fake_pi(dir: &Path, body: &str) -> PathBuf {
+        let path = dir.join("fake-pi");
+        crate::test_support::write_warmed(&path, &format!("#!/bin/sh\n{body}\n"), &[]);
+        path
+    }
+
+    fn pi_ctx(tmp: &Path, home: &Path, bin: &Path, extra: &[(&str, &str)]) -> RuntimeContext {
+        let mut env = MapEnv::new(tmp)
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_STATE_DIR", &tmp.join("state").to_string_lossy())
+            .with("HORCH_PI_BIN", &bin.to_string_lossy());
+        for (k, v) in extra {
+            env = env.with(k, v);
+        }
+        RuntimeContext::from_env(&env).unwrap()
+    }
+
+    #[test]
+    fn rule_1_pi_teammate_names_no_fixed_model_or_local_only_promise() {
+        let roster = crate::roster::Roster::builtin().unwrap();
+        let pi = roster.require("pi").unwrap();
+        assert_eq!(pi.model, None);
+        assert_eq!(pi.compact_at, None);
+        let brief = pi.brief_description.to_ascii_lowercase();
+        assert!(!brief.contains("ollama"), "{brief}");
+        assert!(!brief.contains("nothing leaves"), "{brief}");
+        assert!(!pi.persona.to_ascii_lowercase().contains("pi local"));
+        assert!(roster.check().is_empty(), "{:?}", roster.check());
+    }
+
+    #[test]
+    fn rule_2_pi_resolves_default_model_from_settings_or_list_models() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("settings.json"),
+            r#"{"defaultProvider":"localbox","defaultModel":"default-m"}"#,
+        )
+        .unwrap();
+        let bin = fake_pi(
+            tmp.path(),
+            r#"if [ "$1" = "--list-models" ]; then printf 'provider model context max-out thinking images\nlocalbox default-m 64K 8K no no\n'; fi"#,
+        );
+        let ctx = pi_ctx(tmp.path(), &home, &bin, &[]);
+        assert_eq!(
+            Pi.resolve_default_model(&ctx).as_deref(),
+            Some("localbox/default-m")
+        );
+    }
+
+    #[test]
+    fn rule_3_pi_refuses_unlisted_model_and_empty_model_list_before_pane_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let bin = fake_pi(
+            tmp.path(),
+            r#"if [ "$1" = "--list-models" ]; then printf 'provider model context max-out thinking images\nlocalbox m1 64K 8K no no\ncloudbox m2 128K 16K yes no\n'; fi"#,
+        );
+        let ctx = pi_ctx(tmp.path(), &home, &bin, &[]);
+        let t = Teammate {
+            name: "pi".into(),
+            agent: HarnessKind::Pi,
+            ..Teammate::default()
+        };
+        assert_eq!(Pi.launch_model_refusal(&ctx, &t, "localbox/m1"), None);
+        let why = Pi
+            .launch_model_refusal(&ctx, &t, "localbox/missing")
+            .expect("unlisted model must refuse");
+        assert!(why.contains("localbox/missing"), "{why}");
+        assert!(why.contains("localbox/m1"), "{why}");
+        assert!(why.contains("cloudbox/m2"), "{why}");
+        assert!(why.contains("models.json"), "{why}");
+
+        let empty_bin = fake_pi(
+            tmp.path(),
+            r#"if [ "$1" = "--list-models" ]; then printf 'No models available. Use /login to log into a provider.\n'; fi"#,
+        );
+        let empty_ctx = pi_ctx(tmp.path(), &home, &empty_bin, &[]);
+        let empty_why = Pi
+            .launch_model_refusal(&empty_ctx, &t, "")
+            .expect("empty model list must refuse");
+        assert!(empty_why.contains("models.json"), "{empty_why}");
+    }
+
+    #[test]
+    fn rule_4_pi_key_env_var_missing_refuses_with_name_and_never_value() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("models.json"),
+            json!({
+                "providers": {
+                    "cloudbox": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "api": "openai-completions",
+                        "apiKey": "$CLOUD_BOX_TOKEN",
+                        "models": [{"id": "m1", "contextWindow": 131072}]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let bin = fake_pi(
+            tmp.path(),
+            r#"if [ "$1" = "--list-models" ]; then printf 'provider model context max-out thinking images\ncloudbox m1 131K 16K no no\n'; fi"#,
+        );
+        let t = Teammate {
+            name: "pi".into(),
+            agent: HarnessKind::Pi,
+            ..Teammate::default()
+        };
+        let missing = pi_ctx(tmp.path(), &home, &bin, &[]);
+        let why = Pi
+            .launch_model_refusal(&missing, &t, "cloudbox/m1")
+            .expect("missing key env var must refuse");
+        assert!(why.contains("CLOUD_BOX_TOKEN"), "{why}");
+        let prep_err = Pi
+            .prepare(
+                &missing,
+                &PrepareRequest {
+                    role: "pi-1",
+                    exec_rules: &[],
+                    skills: None,
+                    compact_window: None,
+                    teammate: &t,
+                    model: "cloudbox/m1",
+                    workdir: tmp.path(),
+                    shell_env: &[],
+                    hook_spec: None,
+                },
+            )
+            .err()
+            .expect("missing key env var must fail prepare")
+            .to_string();
+        assert!(prep_err.contains("CLOUD_BOX_TOKEN"), "{prep_err}");
+
+        let secret = "secret-value-must-never-appear";
+        let present = pi_ctx(tmp.path(), &home, &bin, &[("CLOUD_BOX_TOKEN", secret)]);
+        assert_eq!(Pi.launch_model_refusal(&present, &t, "cloudbox/m1"), None);
+    }
+
+    #[test]
+    fn rule_6_pi_window_comes_from_models_json_not_a_fixed_table() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("models.json"),
+            json!({
+                "providers": {
+                    "localbox": {
+                        "baseUrl": "http://127.0.0.1:11434/v1",
+                        "api": "openai-completions",
+                        "apiKey": "dummy",
+                        "models": [{"id": "small", "contextWindow": 65536}]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let t = Teammate {
+            name: "pi".into(),
+            agent: HarnessKind::Pi,
+            ..Teammate::default()
+        };
+        let inputs = crate::harness::WindowInputs {
+            home: &home,
+            claude_config_dir: None,
+            claude_managed_settings: Path::new("/nonexistent"),
+            codex_home: Path::new("/nonexistent"),
+            prime_agent_dir: Path::new("/nonexistent"),
+            workdir: tmp.path(),
+            process_window: None,
+            teammate: &t,
+            model: "localbox/small",
+        };
+        let got = Pi
+            .operator_window(&inputs)
+            .expect("models.json window must be read");
+        assert_eq!(got.tokens, Some(65536));
+        assert!(crate::compaction::window::MODEL_WINDOWS.is_empty());
+    }
+
+    #[test]
+    fn rule_8_pi_under_hc_refuses_older_than_1_1_0_and_allows_newer_or_unreadable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let old = fake_pi(tmp.path(), r#"echo 1.0.9"#);
+        let hc_old = pi_ctx(tmp.path(), &home, &old, &[("HORCH_BACKEND", "hc")]);
+        let why = Pi
+            .launch_refusal(&hc_old, tmp.path())
+            .expect("pi 1.0.9 under hc must refuse");
+        assert!(why.contains("1.0.9"), "{why}");
+        assert!(why.contains("1.1.0"), "{why}");
+
+        let herdr_old = pi_ctx(tmp.path(), &home, &old, &[("HORCH_BACKEND", "herdr")]);
+        assert_eq!(Pi.launch_refusal(&herdr_old, tmp.path()), None);
+
+        let exact = fake_pi(tmp.path(), r#"echo 1.1.0"#);
+        let hc_exact = pi_ctx(tmp.path(), &home, &exact, &[("HORCH_BACKEND", "hc")]);
+        assert_eq!(Pi.launch_refusal(&hc_exact, tmp.path()), None);
+
+        let newer = fake_pi(tmp.path(), r#"echo 1.10.0"#);
+        let hc_newer = pi_ctx(tmp.path(), &home, &newer, &[("HORCH_BACKEND", "hc")]);
+        assert_eq!(Pi.launch_refusal(&hc_newer, tmp.path()), None);
+
+        let broken = fake_pi(tmp.path(), r#"exit 1"#);
+        let hc_broken = pi_ctx(tmp.path(), &home, &broken, &[("HORCH_BACKEND", "hc")]);
+        assert_eq!(Pi.launch_refusal(&hc_broken, tmp.path()), None);
+
+        let garbage = fake_pi(tmp.path(), r#"echo unknown-build"#);
+        let hc_garbage = pi_ctx(tmp.path(), &home, &garbage, &[("HORCH_BACKEND", "hc")]);
+        assert_eq!(Pi.launch_refusal(&hc_garbage, tmp.path()), None);
+    }
+
+    #[test]
+    fn rule_2_model_order_prefers_spawn_then_step_then_overlay_then_pi_default() {
+        assert_eq!(
+            resolve_model_order(
+                Some("p/spawn"),
+                Some("p/step"),
+                Some("p/overlay"),
+                Some("p/default")
+            )
+            .as_deref(),
+            Some("p/spawn")
+        );
+        assert_eq!(
+            resolve_model_order(None, Some("p/step"), Some("p/overlay"), Some("p/default"))
+                .as_deref(),
+            Some("p/step")
+        );
+        assert_eq!(
+            resolve_model_order(None, None, Some("p/overlay"), Some("p/default")).as_deref(),
+            Some("p/overlay")
+        );
+        assert_eq!(
+            resolve_model_order(None, None, None, Some("p/default")).as_deref(),
+            Some("p/default")
+        );
+        assert_eq!(resolve_model_order(None, None, None, None), None);
+    }
+
+    #[test]
+    fn rule_4_header_vars_literals_commands_escapes_and_forbidden_key() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("models.json"),
+            json!({
+                "providers": {
+                    "literal": {
+                        "baseUrl": "http://127.0.0.1:11434/v1",
+                        "apiKey": "dummy-literal",
+                        "headers": {"X-Lit": "$$ESCAPED", "X-Bang": "$!KEEP"},
+                        "models": [{"id": "m"}]
+                    },
+                    "cmd": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "apiKey": "!echo ok",
+                        "models": [{"id": "m"}]
+                    },
+                    "hdr": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "apiKey": "dummy",
+                        "headers": {"Authorization": "Bearer ${CUSTOM_HDR_KEY}"},
+                        "models": [{"id": "m"}]
+                    },
+                    "bad": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "apiKey": format!("${}", FORBIDDEN_ENV[0]),
+                        "models": [{"id": "m"}]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let bin = fake_pi(
+            tmp.path(),
+            r#"if [ "$1" = "--list-models" ]; then printf 'provider model\nliteral m\ncmd m\nhdr m\nbad m\n'; fi"#,
+        );
+        let t = Teammate {
+            name: "pi".into(),
+            agent: HarnessKind::Pi,
+            ..Teammate::default()
+        };
+        let empty = pi_ctx(tmp.path(), &home, &bin, &[]);
+        assert_eq!(Pi.launch_model_refusal(&empty, &t, "literal/m"), None);
+        assert_eq!(Pi.launch_model_refusal(&empty, &t, "cmd/m"), None);
+        let hdr_why = Pi
+            .launch_model_refusal(&empty, &t, "hdr/m")
+            .expect("missing header env var must refuse");
+        assert!(hdr_why.contains("CUSTOM_HDR_KEY"), "{hdr_why}");
+        let bad_why = Pi
+            .launch_model_refusal(&empty, &t, "bad/m")
+            .expect("forbidden env var must refuse");
+        assert!(bad_why.contains(FORBIDDEN_ENV[0]), "{bad_why}");
+
+        let with_hdr = pi_ctx(tmp.path(), &home, &bin, &[("CUSTOM_HDR_KEY", "val")]);
+        assert_eq!(Pi.launch_model_refusal(&with_hdr, &t, "hdr/m"), None);
+        let cmd = Pi
+            .build_command(
+                &LaunchEnv::from_context(&with_hdr),
+                &CommandSpec {
+                    teammate: &Teammate {
+                        model: Some("hdr/m".into()),
+                        ..t
+                    },
+                    session: Session::Unmanaged,
+                    prompt: "hi",
+                    model_override: None,
+                },
+            )
+            .unwrap();
+        assert!(
+            !cmd.get_envs().any(|(k, v)| k == "CUSTOM_HDR_KEY" && v.is_none()),
+            "provider key variable must not be removed from the pi child"
+        );
+    }
+
+    #[test]
+    fn rule_6_pi_context_spec_reads_window_and_reserve_from_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("models.json"),
+            json!({
+                "providers": {
+                    "localbox": {
+                        "baseUrl": "http://127.0.0.1:11434/v1",
+                        "apiKey": "dummy",
+                        "models": [{"id": "small", "contextWindow": 65536}]
+                    },
+                    "cloudbox": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "apiKey": "$KEY",
+                        "models": [{"id": "huge", "contextWindow": 500000}]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            agent.join("settings.json"),
+            json!({
+                "compaction": {
+                    "reserveTokens": 8192,
+                    "modelOverrides": {
+                        "cloudbox/huge": {"reserveTokens": 20000}
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let bin = fake_pi(tmp.path(), "exit 0");
+        let ctx = pi_ctx(tmp.path(), &home, &bin, &[]);
+        let small = Pi.model_context_spec(&ctx, "localbox/small").unwrap();
+        assert_eq!(small.window, 65536);
+        assert_eq!(small.reserve, 8192);
+        assert_eq!(small.native_trigger, 57344);
+        assert_eq!(small.threshold, 45875);
+
+        let huge = Pi.model_context_spec(&ctx, "cloudbox/huge").unwrap();
+        assert_eq!(huge.window, 500000);
+        assert_eq!(huge.reserve, 20000);
+        assert_eq!(huge.native_trigger, 480000);
+        assert_eq!(huge.threshold, 384000);
+    }
+
+    #[test]
+    fn mut_09_pi_list_models_scrubs_forbidden_env() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let key = FORBIDDEN_ENV[0];
+        let bin = fake_pi(
+            tmp.path(),
+            &format!(
+                r#"if [ -n "${{{key}:-}}" ]; then echo "leaked" >&2; exit 2; fi
+printf 'provider model\nlocalbox m1\n'"#
+            ),
+        );
+        let ctx = pi_ctx(tmp.path(), &home, &bin, &[]);
+        let models = list_models(&ctx).unwrap();
+        assert_eq!(models, ["localbox/m1"]);
+    }
+
+    #[test]
+    fn rule_5_is_local_url_and_model_info_measure_address_and_price() {
+        for local in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:8080/v1",
+            "http://127.1.2.3:9000/v1",
+            "http://[::1]:11434/v1",
+            "http://0.0.0.0:11434/v1",
+            "http://api.localhost/v1",
+        ] {
+            assert!(is_local_url(local), "expected local: {local}");
+        }
+        for remote in [
+            "https://api.example.invalid/v1",
+            "http://192.168.1.50:11434/v1",
+            "http://10.0.0.5:8000/v1",
+            "http://gpu-box.local:11434/v1",
+        ] {
+            assert!(!is_local_url(remote), "expected remote: {remote}");
+        }
+
+        let doc = json!({
+            "providers": {
+                "localbox": {
+                    "baseUrl": "http://127.0.0.1:11434/v1",
+                    "models": [
+                        {"id": "m-local"},
+                        {"id": "m-override-remote", "baseUrl": "https://api.example.invalid/v1"}
+                    ]
+                },
+                "cloudbox": {
+                    "baseUrl": "https://api.example.invalid/v1",
+                    "models": [
+                        {"id": "free", "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}},
+                        {"id": "paid", "cost": {"input": 1.5, "output": 6.0}},
+                        {"id": "unknown"}
+                    ],
+                    "modelOverrides": {
+                        "free": {"cost": {"output": 0.5}}
+                    }
+                }
+            }
+        });
+        let local = model_info_in_doc(Some(&doc), "localbox/m-local");
+        assert_eq!(local.locality, PiLocality::Local);
+        assert!(!local.costs_money());
+
+        let over_remote = model_info_in_doc(Some(&doc), "localbox/m-override-remote");
+        assert_eq!(over_remote.locality, PiLocality::Remote);
+        assert!(over_remote.costs_money());
+
+        let overridden_paid = model_info_in_doc(Some(&doc), "cloudbox/free");
+        assert_eq!(overridden_paid.locality, PiLocality::Remote);
+        assert_eq!(overridden_paid.pricing, PiPricing::Paid);
+        assert!(overridden_paid.costs_money());
+
+        let unknown = model_info_in_doc(Some(&doc), "cloudbox/unknown");
+        assert_eq!(unknown.locality, PiLocality::Remote);
+        assert_eq!(unknown.pricing, PiPricing::Unknown);
+        assert!(unknown.costs_money());
+
+        let llama = model_info_in_doc(None, "llama.cpp/local-gguf");
+        assert_eq!(llama.locality, PiLocality::Local);
+        assert!(!llama.costs_money());
     }
 }

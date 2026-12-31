@@ -29,12 +29,12 @@ pub fn list(ctx: &RuntimeContext, json: bool) -> Result<()> {
             .collect();
         output::println(&serde_json::to_string_pretty(&all)?);
     } else {
-        output::print(&roster_text(&roster));
+        output::print(&roster_text(ctx, &roster));
     }
     Ok(())
 }
 
-fn roster_text(roster: &Roster) -> String {
+fn roster_text(ctx: &RuntimeContext, roster: &Roster) -> String {
     let mut out = roster_header(roster);
     let width = roster
         .names()
@@ -43,7 +43,7 @@ fn roster_text(roster: &Roster) -> String {
         .max()
         .unwrap_or(0)
         .max(4);
-    offered_section(&mut out, roster, width);
+    offered_section(&mut out, ctx, roster, width);
     not_offered_section(&mut out, roster, width);
     out
 }
@@ -60,7 +60,21 @@ fn roster_header(roster: &Roster) -> String {
     format!("Roster: compiled-in, overlaid by {}\n\n", dirs.join(", "))
 }
 
-fn offered_section(out: &mut String, roster: &Roster, width: usize) {
+fn effective_model_cell(ctx: &RuntimeContext, t: &Teammate) -> String {
+    let model = t
+        .model
+        .clone()
+        .or_else(|| t.agent.adapter().resolve_default_model(ctx));
+    match model {
+        Some(m) => match t.agent.adapter().model_locality(ctx, &m) {
+            Some(loc) => format!("{m} ({loc})"),
+            None => m,
+        },
+        None => "-".to_string(),
+    }
+}
+
+fn offered_section(out: &mut String, ctx: &RuntimeContext, roster: &Roster, width: usize) {
     let offered = roster.offered();
     let agent_width = offered
         .iter()
@@ -68,26 +82,27 @@ fn offered_section(out: &mut String, roster: &Roster, width: usize) {
         .max()
         .unwrap_or(0)
         .max(5);
-    let model_width = offered
+    let cells: Vec<String> = offered
         .iter()
-        .map(|t| t.model.as_deref().unwrap_or("-").len())
-        .max()
-        .unwrap_or(0)
-        .max(5);
+        .map(|t| effective_model_cell(ctx, t))
+        .collect();
+    let model_width = cells.iter().map(String::len).max().unwrap_or(0).max(5);
     out.push_str("OFFERED TO THE ORCHESTRATOR\n");
-    let (specialists, generics): (Vec<_>, Vec<_>) = offered.iter().partition(|t| !t.generic);
-    let groups: [(&str, Vec<&&Teammate>); 2] = [
+    let indexed: Vec<(&&Teammate, &String)> = offered.iter().zip(cells.iter()).collect();
+    let (specialists, generics): (Vec<_>, Vec<_>) =
+        indexed.into_iter().partition(|(t, _)| !t.generic);
+    let groups: [(&str, Vec<(&&Teammate, &String)>); 2] = [
         ("specialists", specialists),
         ("generic fallbacks", generics),
     ];
     for (label, group) in groups.iter().filter(|(_, g)| !g.is_empty()) {
         out.push_str(&format!("  {label}:\n"));
-        for t in group {
+        for (t, model_cell) in group {
             out.push_str(&format!(
                 "    {:<width$}  {:<agent_width$}  {:<model_width$}  {}\n",
                 t.name,
                 t.agent.as_str(),
-                t.model.as_deref().unwrap_or("-"),
+                model_cell,
                 t.brief_description,
             ));
             if !t.offer_when.is_empty() {
@@ -140,10 +155,29 @@ pub struct MatrixRow {
     pub trains_on_input: bool,
     pub price_in: Option<f64>,
     pub price_out: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locality: Option<String>,
 }
 
+#[cfg(test)]
 pub fn matrix_row(t: &Teammate) -> MatrixRow {
-    let model = t.model.clone().unwrap_or_else(|| "-".into());
+    matrix_row_with(t, None)
+}
+
+fn matrix_row_in(ctx: &RuntimeContext, t: &Teammate) -> MatrixRow {
+    matrix_row_with(t, Some(ctx))
+}
+
+fn matrix_row_with(t: &Teammate, ctx: Option<&RuntimeContext>) -> MatrixRow {
+    let resolved = t
+        .model
+        .clone()
+        .or_else(|| ctx.and_then(|c| t.agent.adapter().resolve_default_model(c)));
+    let locality = resolved
+        .as_deref()
+        .and_then(|m| ctx.and_then(|c| t.agent.adapter().model_locality(c, m)))
+        .map(str::to_string);
+    let model = resolved.unwrap_or_else(|| "-".into());
     let effort = match &t.effort {
         Some(e) => e.clone(),
         None if !model_takes_effort(t.agent, &model) => "n/a".into(),
@@ -181,6 +215,7 @@ pub fn matrix_row(t: &Teammate) -> MatrixRow {
         trains_on_input: t.trains_on_input,
         price_in: price.as_ref().map(|p| p.input),
         price_out: price.as_ref().map(|p| p.output),
+        locality,
         model,
     }
 }
@@ -192,7 +227,7 @@ pub fn matrix(ctx: &RuntimeContext, json: bool) -> Result<()> {
         .iter()
         .filter_map(|n| roster.get(n))
         .filter(|t| t.agent != HarnessKind::None)
-        .map(matrix_row)
+        .map(|t| matrix_row_in(ctx, t))
         .collect();
     if json {
         output::println(&serde_json::to_string_pretty(&rows)?);
@@ -243,7 +278,7 @@ fn price_cell(r: &MatrixRow) -> String {
 }
 
 fn row_notes(r: &MatrixRow) -> Vec<String> {
-    let flags = [
+    let mut notes: Vec<String> = [
         (!r.offered, "not offered".to_string()),
         (r.generic, "generic".to_string()),
         (r.trains_on_input, "trains on input".to_string()),
@@ -259,11 +294,14 @@ fn row_notes(r: &MatrixRow) -> Vec<String> {
             !r.requires.is_empty(),
             format!("requires {}", r.requires.join(", ")),
         ),
-    ];
-    flags
-        .into_iter()
-        .filter_map(|(on, label)| on.then_some(label))
-        .collect()
+    ]
+    .into_iter()
+    .filter_map(|(on, label)| on.then_some(label))
+    .collect();
+    if let Some(loc) = &r.locality {
+        notes.push(loc.clone());
+    }
+    notes
 }
 
 pub fn check(ctx: &RuntimeContext) -> Result<ExitCode> {
@@ -507,6 +545,7 @@ mod tests {
             trains_on_input: true,
             price_in: price.map(|p| p.0),
             price_out: price.map(|p| p.1),
+            locality: None,
         };
         let table = super::matrix_table(&[row(Some((1.5, 7.0))), row(None)]);
         let lines: Vec<&str> = table.lines().skip(2).collect();
@@ -540,6 +579,61 @@ mod tests {
             .overlay(dir.path())
             .expect("template must load as a teammate");
         assert_eq!(roster.require("scratch").unwrap().name, "scratch");
+    }
+
+    #[test]
+    fn rule_5_teammate_list_and_matrix_show_measured_local_or_remote_for_pi() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let agent = home.join(".pi/agent");
+        std::fs::create_dir_all(&agent).unwrap();
+        std::fs::write(
+            agent.join("models.json"),
+            serde_json::json!({
+                "providers": {
+                    "localbox": {
+                        "baseUrl": "http://127.0.0.1:11434/v1",
+                        "apiKey": "dummy",
+                        "models": [{"id": "m1"}]
+                    },
+                    "cloudbox": {
+                        "baseUrl": "https://api.example.invalid/v1",
+                        "apiKey": "$KEY",
+                        "models": [{"id": "m2"}]
+                    }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            agent.join("settings.json"),
+            r#"{"defaultProvider":"localbox","defaultModel":"m1"}"#,
+        )
+        .unwrap();
+        let env = horch_core::runtime::MapEnv::new(tmp.path())
+            .with("HOME", &home.to_string_lossy())
+            .with("HORCH_PI_BIN", &tmp.path().join("no-pi").to_string_lossy());
+        let ctx = horch_core::runtime::RuntimeContext::from_env(&env).unwrap();
+        let roster = Roster::load_layered(Some(&home), None, None).unwrap();
+
+        let text = super::roster_text(&ctx, &roster);
+        assert!(text.contains("localbox/m1 (local)"), "{text}");
+        let row = super::matrix_row_in(&ctx, roster.require("pi").unwrap());
+        assert_eq!(row.model, "localbox/m1");
+        assert_eq!(row.locality.as_deref(), Some("local"));
+        assert!(super::row_notes(&row).contains(&"local".to_string()));
+
+        std::fs::write(
+            agent.join("settings.json"),
+            r#"{"defaultProvider":"cloudbox","defaultModel":"m2"}"#,
+        )
+        .unwrap();
+        let text_remote = super::roster_text(&ctx, &roster);
+        assert!(text_remote.contains("cloudbox/m2 (remote)"), "{text_remote}");
+        let row_remote = super::matrix_row_in(&ctx, roster.require("pi").unwrap());
+        assert_eq!(row_remote.locality.as_deref(), Some("remote"));
+        assert!(super::row_notes(&row_remote).contains(&"remote".to_string()));
     }
 }
 

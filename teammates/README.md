@@ -760,7 +760,7 @@ confidentiality as much as on capability:
 | `sonnet` `opus` `codex-*` `prime` | money | anything the project already trusts these providers with |
 | `opencode-*` | **your prompts** | public and open-source work only |
 | `antigravity` `spec-writer` `ticket-writer` | the operator's Google plan; data use follows their agy Enable Telemetry setting, which horch cannot read and trusts | anything the project already trusts Google with |
-| `pi` | your own GPU | anything, including what must not leave the machine |
+| `pi` | your configured pi provider (local hardware or remote API) | local models for work that must stay on this computer; remote models follow your provider's pricing and terms |
 
 ## Effort: set by role, stated in every file
 
@@ -916,26 +916,28 @@ whole file and keep both lines.
 (the harness compacted by itself) and horch (a `compacted` ledger event is at
 most 15 minutes after the marker).
 
-## Running `pi` on local models
+## Configuring `pi`
 
-`pi` needs an Ollama provider before `ollama/qwen3.8` resolves. Add
-`~/.pi/agent/models.json`:
+`teammates/pi.md` sets no fixed model. Your pi configuration under `~/.pi/agent/`
+(or `$PI_CODING_AGENT_DIR`) is the only place for providers, endpoints, models,
+and credentials. horch never writes providers or reads API keys.
+
+### Local server
+
+Add a provider whose `baseUrl` points at this computer (`localhost`, `127.0.0.1`,
+or `[::1]`) in `~/.pi/agent/models.json`:
 
 ```json
 {
   "providers": {
-    "ollama": {
-      "baseUrl": "http://localhost:11434/v1",
+    "<local-provider>": {
+      "baseUrl": "http://127.0.0.1:<port>/v1",
       "api": "openai-completions",
-      "apiKey": "ollama",
+      "apiKey": "local",
       "models": [
         {
-          "id": "qwen3.8",
-          "name": "Qwen3.8 27B (local)",
-          "reasoning": true,
-          "input": ["text", "image"],
-          "contextWindow": 262144,
-          "maxTokens": 32000,
+          "id": "<model-id>",
+          "contextWindow": 131072,
           "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
         }
       ]
@@ -944,19 +946,47 @@ most 15 minutes after the marker).
 }
 ```
 
-`pi --list-models | grep ollama` confirms it. The `id` must match the Ollama tag
-(`ollama list`), and `pi.md`'s `model:` must match `ollama/<id>`.
+### Remote provider
 
-`pi.md` runs at `effort: low`. On Qwen3.8 the long-context benchmark scores
-`xhigh` below `low`, and a local model pays for every thinking token in
-wall-clock time. Known Qwen3.8 issues (2026-09):
-- **`--thinking off` does not turn thinking off** without a
-  `thinkingLevelMap` in the model entry.
-- **The OpenAI-compatible endpoint (`/v1`) can hang on tool calls** with
-  `qwen3.8:27b`. If a pi pane stalls mid-tool-call:
-  1. Point the provider at Ollama's native API instead.
-  2. Or switch the tag to `qwen3.6:27b` (SWE-bench Verified 77.2; fits
-     24 GB). Update both `id` here and `pi.md`'s `model:`.
+Add a remote endpoint in `~/.pi/agent/models.json` (or authenticate a built-in
+provider with `pi` `/login`), referencing any key through an environment
+variable so the variable reaches the pane:
+
+```json
+{
+  "providers": {
+    "<remote-provider>": {
+      "baseUrl": "https://<provider-host>/v1",
+      "api": "openai-completions",
+      "apiKey": "$<PROVIDER_API_KEY>",
+      "models": [
+        {
+          "id": "<model-id>",
+          "contextWindow": 200000,
+          "cost": { "input": 3.0, "output": 15.0, "cacheRead": 0.3, "cacheWrite": 3.75 }
+        }
+      ]
+    }
+  }
+}
+```
+
+`pi --list-models` lists every model pi can run. horch measures `local` vs
+`remote` from the provider's `baseUrl` and reads `contextWindow` and
+`compaction.reserveTokens` from pi's config. No automatic routing, fallback, or
+substitution moves work from the local pool to a remote or unknown pi model.
+Limit: horch does not know which work is private unless it runs in the local
+pool; a remote model named with `--model` or in a workflow step runs as your
+explicit choice.
+
+### Choosing the default model
+
+horch picks the model for `pi` in this order:
+
+1. `--model <provider>/<model>` on `horch spawn`.
+2. The model set on the workflow step (`Runs on`).
+3. The `model:` field in an operator overlay at `~/.config/horch/teammates/pi.md`.
+4. pi's own default (`defaultProvider` and `defaultModel` in `~/.pi/agent/settings.json`, or the first model in `pi --list-models`).
 
 ## The two orchestrators
 

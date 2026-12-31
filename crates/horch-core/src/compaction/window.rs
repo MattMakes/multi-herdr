@@ -14,7 +14,7 @@ pub const OPENCODE_TRIGGERS: &[(&str, u64)] = &[
     ("opencode/nemotron-3-ultra-free", 968_000),
 ];
 
-pub const MODEL_WINDOWS: &[(&str, u64)] = &[("ollama/qwen3.8", 262_144)];
+pub const MODEL_WINDOWS: &[(&str, u64)] = &[];
 
 const CLAUDE_SMALL_WINDOW: u64 = 200_000;
 const CLAUDE_WINDOW: u64 = 1_000_000;
@@ -114,8 +114,13 @@ pub fn native_trigger(
 ) -> Option<u64> {
     match rule {
         TriggerRule::WindowMinusReserve { reserve } => {
-            let w = model_window(harness, model, rule)?;
-            Some(setting.unwrap_or(w).min(w).saturating_sub(reserve))
+            let w = match (model_window(harness, model, rule), setting) {
+                (Some(model_w), Some(set)) => set.min(model_w),
+                (Some(model_w), None) => model_w,
+                (None, Some(set)) => set,
+                (None, None) => return None,
+            };
+            Some(w.saturating_sub(reserve))
         }
         TriggerRule::CodexLimit => match transcript_window {
             Some(w) => Some(setting.unwrap_or(u64::MAX).min(w * 18 / 19)),
@@ -199,7 +204,7 @@ mod tests {
                 ("anthropic/claude-opus-5-6", Some(1_000_000)),
                 ("anthropic/claude-haiku-5-5", Some(1_000_000)),
                 ("anthropic/claude-haiku-4-5-20251001", Some(200_000)),
-                ("ollama/qwen3.8", Some(262_144)),
+                ("ollama/qwen3.8", None),
                 ("anthropic/other", None),
                 ("other/claude-opus-5-6", None),
             ] {

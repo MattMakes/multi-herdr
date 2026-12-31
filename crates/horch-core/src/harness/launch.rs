@@ -1851,10 +1851,7 @@ mod tests {
         )
         .unwrap();
         let a = argv(&cmd);
-        assert!(
-            a.windows(2).any(|w| w == ["--model", "ollama/qwen3.8"]),
-            "{a:?}"
-        );
+        assert!(!a.contains(&"--model".to_string()), "{a:?}");
         assert!(a.windows(2).any(|w| w == ["--thinking", "low"]), "{a:?}");
         assert!(
             a.windows(2).any(|w| w == ["--session-id", "sid-1"]),

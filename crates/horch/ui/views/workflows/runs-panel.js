@@ -12,10 +12,11 @@ const warning = text => `<p class="wf-warn">${esc(text)}</p>`;
 const error = text => `<p class="form-error">${esc(text)}</p>`;
 const when = (isShown, markup) => isShown ? markup : '';
 
+const safeSeat = seat => ({ ...seat, model: seat?.model ?? '' });
 const option = (value, text, isSelected) => `<option value="${esc(value)}"${isSelected ? ' selected' : ''}>${esc(text)}</option>`;
 const deadOption = text => `<option disabled>${esc(text)}</option>`;
 const reservedWord = (model, isSelected) => ['reserved', ...isSelected ? [] : [...costsMoney(model) ? ['can cost money'] : [], APPROVAL]].join(', ');
-const nameIn = (harness, model, isSelected) => [modelText({ harness, model: model.model }), ...model.needs_approval ? [reservedWord(model, isSelected)] : []].join(' · ');
+const nameIn = (harness, model, isSelected) => [modelText({ harness, model: model.model ?? '' }), ...model.locality ? [model.locality] : [], ...model.needs_approval ? [reservedWord(model, isSelected)] : []].join(' · ');
 const modelOption = ({ harness }, value) => model => {
   const isSelected = value === `${harness}/${model.model}`;
   return option(`${harness}/${model.model}`, nameIn(harness, model, isSelected), isSelected);
@@ -32,13 +33,13 @@ const problemGroup = harnesses => harnesses.some(hasProblem) ? `<optgroup label=
 const valueOf = (now, runs) => runs?.harness || runs?.model ? `${now.harness}/${now.model ?? ''}` : '';
 const isListed = (choices, now) => canChoose(harnessOf(choices, now) ?? { models: [], problem: 'none' }) && Boolean(modelOf(choices, now));
 const isGone = (choices, now) => Boolean(now.model) && !harnessOf(choices, now)?.unlisted;
-const unlistedOption = (choices, now, value) => value && !isListed(choices, now) ? option(value, `${modelText(now)}${isGone(choices, now) ? ' (not here)' : ''}`, true) : '';
+const unlistedOption = (choices, now, value) => value && !isListed(choices, now) ? option(value, `${modelText(safeSeat(now))}${isGone(choices, now) ? ' (not here)' : ''}`, true) : '';
 
 const slotData = ({ of, role, slot }) => `data-of="${esc(of)}" data-role="${esc(role)}" data-slot="${slot}"`;
 const field = (place, name, label, markup) =>
   `<label for="wf-${place.slot}-${name}">${label}<select id="wf-${place.slot}-${name}" data-field="${name}" ${slotData(place)} aria-label="${label} of ${esc(place.name)}${place.slot === 'alt' ? ', when the first choice is not available' : ''}">${markup}</select></label>`;
 const modelField = (place, choices, now, value) => field(place, 'model', 'Harness and model',
-  `${option('', `Default (${modelText(choices.default)})`, !value)}${unlistedOption(choices, now, value)}${choices.harnesses.filter(hasRows).map(harnessGroup(value)).join('')}${problemGroup(choices.harnesses)}`);
+  `${option('', `Default (${modelText(safeSeat(choices.default))})`, !value)}${unlistedOption(choices, now, value)}${choices.harnesses.filter(hasRows).map(harnessGroup(value)).join('')}${problemGroup(choices.harnesses)}`);
 
 const effortOption = chosen => effort => option(effort, title(effort), effort === chosen);
 const effortsIn = (choices, now, own) => [...new Set([...modelOf(choices, now)?.efforts ?? [], own].filter(Boolean))];
@@ -57,7 +58,7 @@ function reservedState(place, choices, now, runs) {
 const lossText = ({ harness, falls_away }) => when(falls_away.length > 0, warning(`Without on ${title(harness)}: ${falls_away.join(', ')}.`));
 const harnessState = entry => entry ? when(entry.problem, error(`${title(entry.harness)}: ${sentence(entry.problem ?? '')}`)) + lossText(entry) : '';
 const goneState = (choices, now) => when(!isListed(choices, now) && isGone(choices, now) && !harnessOf(choices, now)?.problem,
-  error(`This computer has no “${modelText(now)}”. Choose another model.`));
+  error(`This computer has no “${modelText(safeSeat(now))}”. Choose another model.`));
 const ownState = (place, choices, now, runs) => runs?.harness || runs?.model
   ? reservedState(place, choices, now, runs) + goneState(choices, now) + harnessState(harnessOf(choices, now)) : '';
 const defaultButton = (place, isShown) => when(isShown, `<button class="text-button" data-wf="default" id="wf-${place.slot}-default" ${slotData(place)}>Go back to the default</button>`);

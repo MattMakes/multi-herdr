@@ -12,7 +12,7 @@ pub(crate) mod none;
 pub mod opencode;
 pub mod pane_check;
 pub mod pane_sandbox;
-pub(crate) mod pi;
+pub mod pi;
 pub mod prime;
 pub mod trust;
 pub mod update;
@@ -79,6 +79,14 @@ impl Prepared {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelContextSpec {
+    pub window: u64,
+    pub reserve: u64,
+    pub native_trigger: u64,
+    pub threshold: u64,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct CommandSpec<'a> {
     pub teammate: &'a Teammate,
@@ -103,6 +111,43 @@ pub trait Harness: Sync {
     }
 
     fn launch_refusal(&self, _ctx: &RuntimeContext, _workdir: &Path) -> Option<String> {
+        None
+    }
+
+    fn resolve_default_model(&self, _ctx: &RuntimeContext) -> Option<String> {
+        None
+    }
+
+    fn launch_model_refusal(
+        &self,
+        _ctx: &RuntimeContext,
+        _teammate: &Teammate,
+        _model: &str,
+    ) -> Option<String> {
+        None
+    }
+
+    fn model_context_spec(&self, _ctx: &RuntimeContext, _model: &str) -> Option<ModelContextSpec> {
+        None
+    }
+
+    fn spawn_model_overrides_step(&self) -> bool {
+        false
+    }
+
+    fn model_locality(&self, _ctx: &RuntimeContext, _model: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn model_locality_for_home(&self, _home: Option<&Path>, _model: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn default_model_for_home(&self, _home: Option<&Path>) -> Option<String> {
+        None
+    }
+
+    fn model_costs_money(&self, _home: Option<&Path>, _model: &str) -> Option<bool> {
         None
     }
 

@@ -565,3 +565,39 @@ done
 ```
 
 Seen: Every supervisor and Claude agent PID launched across steps 1–7 (`t17`, `t19`, `t1b`, `t1c`, `t1j`, `t1k`, `t1m`, `t1n`, `t1p`, and `herdr` orchestrator `wGF:p1` pid `27757`) showed `0` occurrences of `ANTHROPIC_API_KEY` in `ps eww`. After cleanup, `hc ls --all` contained only the operator's `t1` and `t2` terminals and `herdr-core` remained on pid `23875`.
+
+---
+
+## Live check: `pi` OSC 7501 status reporting under `hc` (2026-12-31)
+
+Measured on 2026-12-31 against `pi 1.10.0` (`@earendil-works/pi-coding-agent`) and `hc 0.1.23` on macOS (arm64).
+Each run used a scratch `HOME` (`$SCR/home`), a local fake OpenAI chat completions server on `127.0.0.1` (ephemeral port), and a single `hc run --bg --json --no-parent --cwd "$SCR/work" -- /bin/sh` terminal closed at the end with `hc kill` and `hc rm`.
+
+`pi` added native OSC 7501 Program Status Protocol reporting in `1.1.0` (2026-10-07, `ProgramStatusReporter` and `ProcessTerminal` in `@earendil-works/pi-tui`); `pi` before `1.1.0` sends no OSC 7501 status.
+
+Launch command inside the `/bin/sh` terminal (no custom status extension):
+
+```bash
+env HOME="$SCR/home" PI_OFFLINE=1 \
+  pi --model fake/m --no-extensions --no-skills --no-prompt-templates \
+  --no-themes --no-approve --extension crates/horch-core/assets/pi/horch-compact.ts
+```
+
+Observed `hc get --json` transitions (using a scratch `/ask` command calling `ctx.ui.confirm` to exercise `blocked`, and HTTP 400 to exercise `error`):
+
+| Step | Action | `hc get --json` `status` | `reported` | `turn` |
+|---|---|---|---|---|
+| Startup | Launch `pi 1.10.0` | `{"app":"pi","state":"idle"}` | `true` | `0` |
+| Message 1 (active) | `hc send --json <t> "hello one"` | `{"app":"pi","state":"working"}` | `true` | `0` |
+| Message 1 (finished) | Fake model finishes stream | `{"app":"pi","state":"done"}` | `true` | `1` |
+| Message 2 (active) | `hc send --json <t> "hello two"` | `{"app":"pi","state":"working"}` | `true` | `1` |
+| Message 2 (finished) | Fake model finishes stream | `{"app":"pi","state":"done"}` | `true` | `2` |
+| Dialog open | `hc send --json <t> "/ask"` | `{"app":"pi","kind":"permission","msg":"Continue?","state":"blocked"}` | `true` | `2` |
+| Dialog dismissed | `hc keys --json <t> esc` | `{"app":"pi","state":"done"}` | `true` | `2` |
+| Error turn (active) | `hc send --json <t> "TRIGGER_ERROR"` | `{"app":"pi","state":"working"}` | `true` | `2` |
+| Error turn (failed) | Fake model replies HTTP 400 | `{"app":"pi","msg":"400: {\"message\":\"synthetic bad request\"}","state":"error"}` | `true` | `3` |
+| Process exit | `hc send --json <t> "/quit"` | `null` | `true` | `3` |
+
+Also verified with an initial prompt (`-- 'hello one'` followed by `hc send --json <t> "hello two"` and `"TRIGGER_ERROR"`): transitions matched (`working` -> `done` (`turn: 1`) -> `working` -> `done` (`turn: 2`) -> `working` -> `error` (`turn: 3`) -> `null` on `/quit`).
+
+Rule: `HC_STATUS_HARNESSES` is `&[HarnessKind::Claude, HarnessKind::Codex, HarnessKind::Antigravity, HarnessKind::Pi]`. `OpenCode` and `Prime` remain refused under `hc`. `pi` before `1.1.0` sends no OSC 7501 status.
