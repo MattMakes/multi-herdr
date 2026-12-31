@@ -1570,7 +1570,7 @@ All under `horch ledger`. `--json` on every read command.
 | `checkin` | `horch worker` (internal) | write `last_checkin_at = now` |
 | `watch` | the watchdog (internal) | the check loop of 5.3 |
 | `import [--dry-run]` | operator, once | section 11 |
-| `step-back` | operator | set the ledger from schema 16 to 15 for horch 0.7.16 and keep every record; it refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
+| `step-back` | operator | set the ledger from schema 17 to 15 for horch v0.8.1 and keep every record. The command saves standalone orchestrator claim links for the next upgrade and refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
 | `unfinished [--json]` | orchestrator | open findings: work that never landed |
 | `reopen <finding> --file <ticket> --primary <p>` | orchestrator | queue a task for a finding |
 | `dismiss <finding> "<reason>" [--cleanup]` | orchestrator | close a finding |
