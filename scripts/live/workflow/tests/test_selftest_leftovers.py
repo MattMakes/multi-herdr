@@ -64,6 +64,10 @@ def tree_of(root: int) -> list:
     return found
 
 
+def heeds_sigint() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 def past_the_limit(*_) -> None:
     raise TimeoutError(f"the test runs longer than {TEST_LIMIT_SECS} s")
 
@@ -80,7 +84,8 @@ class SelfTestLeftoversTest(unittest.TestCase):
     def started(self, ending: str) -> tuple:
         command = [sys.executable, "-B", "-c", SELF_TEST, ending]
         piped = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, "text": True}
-        self_test = subprocess.Popen(command, env={**os.environ, "HOME": str(self.folder)}, **piped)
+        env = {**os.environ, "HOME": str(self.folder)}
+        self_test = subprocess.Popen(command, env=env, preexec_fn=heeds_sigint, **piped)
         self.addCleanup(self_test.__exit__, None, None, None)
         self.addCleanup(self_test.kill)
         pids = [int(pid) for pid in self_test.stdout.readline().split()]
