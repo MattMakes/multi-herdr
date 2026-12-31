@@ -55,6 +55,8 @@ pub struct LaunchEnv {
     pub workdir: Option<PathBuf>,
     pub compact_window: Option<WindowDecision>,
     pub hook_spec: Option<PathBuf>,
+    pub child_worker_id: Option<String>,
+    pub child_record_id: Option<String>,
 }
 
 impl LaunchEnv {
@@ -87,6 +89,8 @@ impl LaunchEnv {
             workdir: ctx.paths.cwd.clone(),
             compact_window: None,
             hook_spec: None,
+            child_worker_id: None,
+            child_record_id: None,
         }
     }
 
@@ -117,6 +121,8 @@ impl LaunchEnv {
             workdir: Some(PathBuf::from("/workdir")),
             compact_window: None,
             hook_spec: None,
+            child_worker_id: None,
+            child_record_id: None,
         }
     }
 
@@ -480,7 +486,7 @@ fn write_hook_spec(
     let pane = Pane {
         role: req.role,
         record_id: req.record.as_ref()?.record_id,
-        worker_id: worker_id(req),
+        worker_id: child_env_value(&req.child_env, "HORCH_WORKER_ID"),
         ledger: &ctx.paths.ledger_db,
         workdir,
     };
@@ -495,10 +501,10 @@ fn write_hook_spec(
         .ok()
 }
 
-fn worker_id<'a>(req: &'a LaunchRequest<'_>) -> Option<&'a str> {
-    req.child_env
-        .iter()
-        .rfind(|(key, _)| key == "HORCH_WORKER_ID")
+pub(super) fn child_env_value<'a>(env: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    env.iter()
+        .rfind(|(key, _)| key == name)
+        .filter(|(_, value)| !value.is_empty())
         .map(|(_, value)| value.as_str())
 }
 
@@ -609,6 +615,8 @@ fn launch_command(
     }
     env.compact_window = Some(launch.decision.clone());
     env.hook_spec = launch.hook_spec.clone();
+    env.child_worker_id = child_env_value(&req.child_env, "HORCH_WORKER_ID").map(str::to_owned);
+    env.child_record_id = child_env_value(&req.child_env, "HORCH_RECORD_ID").map(str::to_owned);
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
     env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);

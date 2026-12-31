@@ -3,7 +3,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::{json, Map, Value};
 
-use super::native_commands;
+use super::{native_commands, session_start_command};
 use crate::hooks::{HookInput, Verdict};
 use crate::roster::hooks::{HookEvent, HookTool};
 
@@ -11,11 +11,22 @@ const HOOK_LIMIT_S: u32 = 15;
 
 pub(crate) fn settings_hooks(horch: &Path, spec_path: &Path) -> Result<Map<String, Value>> {
     let commands = native_commands(horch, spec_path)?;
-    let entry = |command| json!({"hooks": [{"type": "command", "command": command, "timeout": HOOK_LIMIT_S}]});
     Ok(commands
         .into_iter()
-        .filter_map(|(event, command)| Some((native_name(event)?.to_string(), entry(command))))
+        .filter_map(|(event, command)| Some((native_name(event)?.to_string(), hook_entry(command))))
         .collect())
+}
+
+pub(crate) fn session_start_hook_entry(
+    horch: &Path,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+) -> Value {
+    hook_entry(session_start_command(horch, worker_id, record_id))
+}
+
+fn hook_entry(command: String) -> Value {
+    json!({"hooks": [{"type": "command", "command": command, "timeout": HOOK_LIMIT_S}]})
 }
 
 pub(super) fn read(event: HookEvent, native: &Value) -> Result<HookInput> {

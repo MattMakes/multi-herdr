@@ -70,6 +70,7 @@ fn main() -> std::process::ExitCode {
     let argv: Vec<OsString> = std::env::args_os().collect();
     match run() {
         Ok(code) => code,
+        Err(_) if starts_session_start_hook(&argv) => std::process::ExitCode::SUCCESS,
         Err(e) if starts_a_hook_run(&argv) => {
             report_failed_hook_run(&argv, &e);
             std::process::ExitCode::SUCCESS
@@ -97,6 +98,10 @@ fn main() -> std::process::ExitCode {
             std::process::ExitCode::FAILURE
         }
     }
+}
+
+fn starts_session_start_hook(argv: &[OsString]) -> bool {
+    matches!(argv, [_, hook, start, ..] if hook == "hook" && start == "session-start")
 }
 
 fn starts_a_hook_run(argv: &[OsString]) -> bool {
@@ -235,7 +240,11 @@ fn parsed_command() -> Result<Cli> {
     let argv: Vec<OsString> = std::env::args_os().collect();
     match Cli::try_parse_from(&argv) {
         Ok(cli) => Ok(cli),
-        Err(e) if e.use_stderr() && starts_a_hook_run(&argv) => Err(e.into()),
+        Err(e)
+            if e.use_stderr() && (starts_a_hook_run(&argv) || starts_session_start_hook(&argv)) =>
+        {
+            Err(e.into())
+        }
         Err(e) => e.exit(),
     }
 }
@@ -292,6 +301,7 @@ impl Command {
             self,
             Command::Tool(ToolCommand::Hook {
                 command: cmd::hookcmd::HookCommand::Run { .. }
+                    | cmd::hookcmd::HookCommand::SessionStart { .. }
             })
         )
     }
@@ -320,14 +330,14 @@ impl Command {
     }
 
     fn reminds(&self) -> bool {
+        if self.runs_hooks() {
+            return false;
+        }
         !matches!(
             self,
             Command::Launch(LaunchCommand::Channel { .. } | LaunchCommand::Mail { .. })
                 | Command::Tool(
                     ToolCommand::Worker { .. }
-                        | ToolCommand::Hook {
-                            command: cmd::hookcmd::HookCommand::Run { .. }
-                        }
                         | ToolCommand::Browser {
                             command: cmd::browser::BrowserCommand::Supervise { .. }
                                 | cmd::browser::BrowserCommand::RunExclusive { .. }

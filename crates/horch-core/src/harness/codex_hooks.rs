@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::codex::{codex_config_value, read_config, toml_string};
 use super::{HarnessKind, PrepareRequest};
-use crate::hooks::adapter::native_commands;
+use crate::hooks::adapter::{native_commands, session_start_command};
 use crate::roster::hooks::HookEvent;
 use crate::runtime::process;
 use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
@@ -40,27 +40,51 @@ pub(super) struct HorchHooks {
     pub commands: Vec<String>,
 }
 
-pub(super) fn horch_hooks(horch: &Path, spec: Option<&Path>) -> HorchHooks {
-    let Some(spec) = spec.filter(|_| cfg!(unix)) else {
-        return HorchHooks::default();
-    };
+pub(super) fn horch_hooks(
+    horch: &Path,
+    spec: Option<&Path>,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+) -> HorchHooks {
+    let mut hooks = HorchHooks::default();
+    if !cfg!(unix) {
+        return hooks;
+    }
+    if let Some(spec) = spec {
+        append_policy_hooks(&mut hooks, horch, spec);
+    }
+    let worker_id = worker_id.filter(|id| !id.is_empty());
+    let record_id = record_id.filter(|id| !id.is_empty());
+    if worker_id.is_some() || record_id.is_some() {
+        hooks.push(
+            "SessionStart",
+            session_start_command(horch, worker_id, record_id),
+        );
+    }
+    hooks
+}
+
+fn append_policy_hooks(hooks: &mut HorchHooks, horch: &Path, spec: &Path) {
     let native = native_commands(horch, spec).unwrap_or_else(|e| {
         eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
         Vec::new()
     });
-    let mut hooks = HorchHooks::default();
     for (event, command) in native {
-        let Some(name) = native_name(event) else {
-            continue;
-        };
+        if let Some(name) = native_name(event) {
+            hooks.push(name, command);
+        }
+    }
+}
+
+impl HorchHooks {
+    fn push(&mut self, name: &str, command: String) {
         let quoted = toml_string(&command);
-        hooks.args.extend([
+        self.args.extend([
             "-c".into(),
             format!("hooks.{name}=[{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}]"),
         ]);
-        hooks.commands.push(command);
+        self.commands.push(command);
     }
-    hooks
 }
 
 fn native_name(event: HookEvent) -> Option<&'static str> {
@@ -696,6 +720,20 @@ mod tests {
 
     const PANE: &str = "/state/codex-home/sol-1";
     const OPERATOR: &str = "/home/me/.codex";
+
+    #[cfg(unix)]
+    #[test]
+    fn session_start_hook_added_to_args_and_trusted_commands() {
+        let hooks = horch_hooks(Path::new("horch"), None, Some("w-2"), None);
+        let command = "'horch' hook session-start --worker-id 'w-2' 2>/dev/null || true";
+        let arg = format!(
+            "hooks.SessionStart=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
+            toml_string(command)
+        );
+
+        assert_eq!(hooks.args, ["-c", arg.as_str()]);
+        assert_eq!(hooks.commands, [command]);
+    }
 
     fn hook(source: &str, key: &str) -> Hook {
         Hook {

@@ -14,7 +14,7 @@ use super::{
     CommandSpec, Harness, HarnessKind, LaunchEnv, PrepareRequest, Prepared, Session, WindowInputs,
 };
 use crate::compaction::window::OperatorWindow;
-use crate::hooks::adapter::claude::settings_hooks;
+use crate::hooks::adapter::claude::{session_start_hook_entry, settings_hooks};
 use crate::messaging::broker;
 use crate::messaging::mailbox::Mailbox;
 use crate::roster::{expand_home, operator_enabled_plugins, operator_status_line};
@@ -343,8 +343,11 @@ fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> 
     let has_defaults = HarnessDefault::for_harness(&teammate.harness_defaults, HarnessKind::Claude)
         .any(|d| d.settings.is_some());
     let window = applied_window(env);
-    let overlays =
-        has_defaults || window.is_some() || teammate.sandbox.is_some() || env.hook_spec.is_some();
+    let overlays = has_defaults
+        || window.is_some()
+        || teammate.sandbox.is_some()
+        || env.hook_spec.is_some()
+        || session_start_ids(env).is_some();
     if inline && overlays {
         return merged_inline_settings(env, teammate, settings, window);
     }
@@ -409,6 +412,23 @@ fn append_hooks(env: &LaunchEnv, settings: &mut serde_json::Map<String, Value>) 
 }
 
 fn pane_hooks(env: &LaunchEnv) -> serde_json::Map<String, Value> {
+    let mut hooks = policy_hooks(env);
+    if let Some((worker_id, record_id)) = session_start_ids(env) {
+        hooks.insert(
+            "SessionStart".into(),
+            session_start_hook_entry(&env.horch_exe, worker_id, record_id),
+        );
+    }
+    hooks
+}
+
+fn session_start_ids(env: &LaunchEnv) -> Option<(Option<&str>, Option<&str>)> {
+    let worker_id = env.child_worker_id.as_deref().filter(|id| !id.is_empty());
+    let record_id = env.child_record_id.as_deref().filter(|id| !id.is_empty());
+    (cfg!(unix) && (worker_id.is_some() || record_id.is_some())).then_some((worker_id, record_id))
+}
+
+fn policy_hooks(env: &LaunchEnv) -> serde_json::Map<String, Value> {
     let Some(spec) = env.hook_spec.as_deref().filter(|_| cfg!(unix)) else {
         return serde_json::Map::new();
     };
@@ -3377,6 +3397,31 @@ mod tests {
             assert!(command.starts_with("'horch' hook run --spec "), "{command}");
             assert_eq!(overlay["hooks"]["SessionStart"], json!([own]));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_start_hook_appended_when_worker_id_present_and_preserves_operator_hook() {
+        let env = LaunchEnv {
+            child_worker_id: Some("w-1".into()),
+            ..LaunchEnv::for_test()
+        };
+        let own = json!({"hooks": [{"type": "command", "command": "mine"}]});
+        let mut teammate = quiet("m");
+        teammate.settings = Some(json!({"hooks": {"SessionStart": [own]}}).to_string());
+        let overlay = settings_overlay_of(&built(&env, &teammate, Session::Unmanaged, ""));
+        let entries = overlay["hooks"]["SessionStart"].as_array().unwrap();
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0], own);
+        assert_eq!(
+            entries[1]["hooks"][0],
+            json!({
+                "type": "command",
+                "command": "'horch' hook session-start --worker-id 'w-1' 2>/dev/null || true",
+                "timeout": 15,
+            })
+        );
     }
 
     #[cfg(unix)]

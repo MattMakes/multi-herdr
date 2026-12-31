@@ -59,6 +59,7 @@ impl World {
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", self.path("home"))
             .env("XDG_DATA_HOME", self.path("data"))
+            .env("HORCH_DATA_DIR", self.path("data/horch"))
             .env("HORCH_STATE_DIR", self.path("state"))
             .env("HORCH_LEDGER_DB", self.path("ledger.sqlite3"))
             .env("HORCH_NO_WATCHDOG", "1");
@@ -67,6 +68,28 @@ impl World {
 
     fn hook(&self, args: &[&str]) -> Ran {
         ran(self.command(args), "")
+    }
+
+    fn orchestrator(&self, store: &Store) -> String {
+        workers::insert_orchestrator(
+            store.conn(),
+            &workers::NewOrchestrator {
+                project_root: self.path("project").to_str().unwrap().into(),
+                persona: "orchestrator".into(),
+                harness: Some("claude".into()),
+                model: None,
+                effort: None,
+                workspace_id: None,
+                pane_id: None,
+                legacy_record_id: Some("rec-7".into()),
+                session_id: Some("old-1".into()),
+                transcript_path: None,
+                resumed_from_session: None,
+                previous_worker_id: None,
+                backend: horch_core::runtime::Backend::Hc,
+            },
+        )
+        .unwrap()
     }
 
     fn turn_end(&self, extra: &[(&str, &Path)]) -> Ran {
@@ -209,6 +232,57 @@ fn live_pane() -> World {
     let script = format!("echo x >> '{}'", world.ran_file().display());
     world.pane_with_a_turn_end_hook(&script);
     world
+}
+
+#[test]
+fn session_start_updates_workers_session_and_transcript() {
+    let world = World::new();
+    let store = Store::open(&world.path("ledger.sqlite3")).unwrap();
+    let id = world.orchestrator(&store);
+    let mut command = world.command(&["session-start", "--worker-id", &id]);
+    command.env("HORCH_REPORT_SOCKET", world.path("unused.sock"));
+    let result = ran(
+        command,
+        r#"{"session_id":"new-2","transcript_path":"/tmp/new-2.jsonl","source":"clear"}"#,
+    );
+    let worker = workers::get(store.conn(), &id).unwrap();
+
+    assert_eq!(result.code, 0, "{}", result.err);
+    assert!(result.out.is_empty());
+    assert_eq!(worker.session_id.as_deref(), Some("new-2"));
+    assert_eq!(worker.transcript_path.as_deref(), Some("/tmp/new-2.jsonl"));
+}
+
+#[test]
+fn session_start_resolves_by_record_id_when_worker_id_omitted() {
+    let world = World::new();
+    let store = Store::open(&world.path("ledger.sqlite3")).unwrap();
+    let id = world.orchestrator(&store);
+    let result = ran(
+        world.command(&["session-start", "--record-id", "rec-7"]),
+        r#"{"session_id":"fork-3"}"#,
+    );
+    let worker = workers::get(store.conn(), &id).unwrap();
+
+    assert_eq!(result.code, 0, "{}", result.err);
+    assert_eq!(worker.session_id.as_deref(), Some("fork-3"));
+}
+
+#[test]
+fn session_start_malformed_stdin_exits_0_silently() {
+    let world = World::new();
+    let store = Store::open(&world.path("ledger.sqlite3")).unwrap();
+    let id = world.orchestrator(&store);
+    let before = workers::get(store.conn(), &id).unwrap();
+    let result = ran(
+        world.command(&["session-start", "--worker-id", &id]),
+        "not json",
+    );
+
+    assert_eq!(result.code, 0, "{}", result.err);
+    assert!(result.out.is_empty());
+    assert!(result.err.is_empty());
+    assert_eq!(workers::get(store.conn(), &id).unwrap(), before);
 }
 
 #[test]

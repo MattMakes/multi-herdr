@@ -681,7 +681,12 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
-        let own = horch_hooks(&ctx.bins.horch_exe, req.hook_spec);
+        let own = horch_hooks(
+            &ctx.bins.horch_exe,
+            req.hook_spec,
+            super::launch::child_env_value(req.shell_env, "HORCH_WORKER_ID"),
+            super::launch::child_env_value(req.shell_env, "HORCH_RECORD_ID"),
+        );
         prepared.extra_args.extend(own.args);
         let launch = HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
@@ -2749,9 +2754,15 @@ mod tests {
             "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
         }));
         let command = &pane.commands()[0];
+        let session_start = crate::hooks::adapter::session_start_command(
+            &pane.context().bins.horch_exe,
+            Some("w-1"),
+            None,
+        );
         let args = pane.launch(&codex_that_lists(serde_json::json!([
             session_hook("ours", command),
             session_hook("changed", &format!("{command}; touch /tmp/x")),
+            session_hook("session", &session_start),
         ])));
         let trust = |runs| format!("{{trusted_hash=\"sha256:now\",enabled={runs}}}");
         assert_eq!(
@@ -2762,9 +2773,14 @@ mod tests {
                     toml_string(command)
                 ),
                 format!(
-                    "hooks.state={{\"ours\"={},\"changed\"={}}}",
+                    "hooks.SessionStart=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
+                    toml_string(&session_start)
+                ),
+                format!(
+                    "hooks.state={{\"ours\"={},\"changed\"={},\"session\"={}}}",
                     trust(true),
-                    trust(false)
+                    trust(false),
+                    trust(true)
                 ),
             ]
         );
@@ -2777,12 +2793,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_launch_adds_only_the_events_that_the_hooks_of_the_pane_declare() {
+    fn a_launch_adds_session_start_and_the_events_declared_by_the_pane() {
         let gate = serde_json::json!({"turn_end": [{"use": "turn-gate"}]});
         let guard = serde_json::json!([{"id": "guard", "run": ["/bin/true"]}]);
         let both = serde_json::json!({"pre_tool": guard, "post_tool": guard});
         let ledger_only = serde_json::json!({"pre_finish": [{"use": "rust-format"}]});
-        for (base, teammate, expected) in [
+        for (base, teammate, mut expected) in [
             (gate.clone(), serde_json::json!({}), vec!["hooks.Stop"]),
             (
                 gate,
@@ -2791,6 +2807,7 @@ mod tests {
             ),
             (ledger_only, serde_json::json!({}), vec![]),
         ] {
+            expected.push("hooks.SessionStart");
             let pane = HookedPane::new(serde_json::json!({"base": base, "teammate": teammate}));
             let args = pane.launch(&codex_that_lists(serde_json::json!([])));
             let events: Vec<&str> = hook_pairs(&args)
@@ -2869,11 +2886,13 @@ cat"#
 
     #[cfg(unix)]
     #[test]
-    fn a_spec_that_horch_cannot_read_starts_the_pane_without_horch_hooks() {
+    fn a_spec_that_horch_cannot_read_starts_the_pane_with_only_session_start() {
         let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
         std::fs::write(&pane.spec, "{").unwrap();
         let args = pane.launch(&codex_that_lists(serde_json::json!([])));
-        assert!(hook_pairs(&args).is_empty(), "{args:?}");
+        let hooks = hook_pairs(&args);
+        assert_eq!(hooks.len(), 1, "{args:?}");
+        assert!(hooks[0].starts_with("hooks.SessionStart="), "{args:?}");
     }
 
     #[cfg(unix)]
