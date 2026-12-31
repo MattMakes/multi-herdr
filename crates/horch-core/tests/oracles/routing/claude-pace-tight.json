@@ -624,9 +624,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -662,9 +662,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -700,9 +700,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -738,9 +738,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -776,9 +776,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -814,9 +814,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -852,9 +852,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -890,9 +890,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -928,9 +928,9 @@
             "state": "tight"
           },
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -5972,27 +5972,27 @@
     "pi|exact|advise": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6000,27 +6000,27 @@
     "pi|exact|auto": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6034,7 +6034,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6043,9 +6043,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -6056,27 +6056,27 @@
     "pi|force|advise": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6084,27 +6084,27 @@
     "pi|force|auto": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6118,7 +6118,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6127,9 +6127,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -6140,27 +6140,27 @@
     "pi|none|advise": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6168,27 +6168,27 @@
     "pi|none|auto": {
       "decision": {
         "decision": "spawn",
-        "note": null,
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": null,
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": null,
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6202,7 +6202,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6211,9 +6211,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi and ollama answer",
-            "pool": "local",
-            "state": "ok"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,

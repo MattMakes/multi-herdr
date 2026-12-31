@@ -528,3 +528,122 @@ fn hcb_12_e2e_spawn_refuses_opencode_on_hc_before_any_pane_and_channel_refuses_w
         "no terminal may be created on a refused harness"
     );
 }
+
+#[cfg(unix)]
+fn setup_fake_pi(h: &Harness) -> std::path::PathBuf {
+    let agent_dir = h.home.join(".pi/agent");
+    std::fs::create_dir_all(&agent_dir).unwrap();
+    std::fs::write(
+        agent_dir.join("models.json"),
+        serde_json::json!({
+            "providers": {
+                "localbox": {
+                    "baseUrl": "http://127.0.0.1:19999/v1",
+                    "api": "openai-completions",
+                    "models": [
+                        { "id": "test-local-1", "contextWindow": 65536 }
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let argv_log = h.root.join("pi-launch.argv");
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$1\" in\n\
+           warm) exit 0 ;;\n\
+           --version) printf '1.10.0\\n'; exit 0 ;;\n\
+           --list-models) printf 'provider   model\\nlocalbox   test-local-1\\n'; exit 0 ;;\n\
+         esac\n\
+         printf '%s\\n' \"$@\" > \"{}\"\n\
+         exit 0\n",
+        argv_log.display()
+    );
+    h.write_warmed("pi", script.as_bytes());
+    argv_log
+}
+
+#[cfg(unix)]
+fn register_hc_orchestrator(h: &mut Harness) -> (String, String) {
+    let o = h.run(&[
+        "--backend",
+        "hc",
+        "fleet",
+        "opus",
+        "--no-update",
+        "--cwd",
+        &cwd(h),
+    ]);
+    assert!(o.status.success(), "{}{}", out(&o), err(&o));
+    let space = fleet_space(h);
+    let sp_id = space["id"].as_str().unwrap().to_string();
+    let root_term = space["tabs"][0]["terminals"][0]["terminal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mailbox = Mailbox::under(&h.state, &sp_id);
+    std::fs::create_dir_all(mailbox.dir()).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(mailbox.dir(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    mailbox.register_role("orchestrator", &root_term).unwrap();
+    h.set("HC_TERMINAL_ID", &root_term);
+    (sp_id, root_term)
+}
+
+#[cfg(unix)]
+#[test]
+fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
+    let mut h = harness("hc-spawn-pi");
+    let argv_log = setup_fake_pi(&h);
+    let (_sp_id, root_term) = register_hc_orchestrator(&mut h);
+    let terms_before = h.hc_state()["terminals"].as_array().unwrap().len();
+
+    let refused = h.run(&["spawn", "pi", "--model", "nosuch/missing-model"]);
+    assert!(!refused.status.success(), "{}{}", out(&refused), err(&refused));
+    assert!(err(&refused).contains("nosuch/missing-model"), "{}", err(&refused));
+    assert!(err(&refused).contains("localbox/test-local-1"), "{}", err(&refused));
+    assert_eq!(
+        h.hc_state()["terminals"].as_array().unwrap().len(),
+        terms_before,
+        "unknown pi model must not open a pane"
+    );
+
+    let spawned = h.run(&["spawn", "pi"]);
+    assert!(spawned.status.success(), "{}{}", out(&spawned), err(&spawned));
+    let worker_term = out(&spawned).lines().last().unwrap().trim().to_string();
+    assert_ne!(worker_term, root_term);
+    assert_eq!(
+        h.hc_state()["terminals"].as_array().unwrap().len(),
+        terms_before + 1
+    );
+
+    let records = ExecutionStore::in_db(&h.state, &h.state.join(STATE_DB), &cwd(&h))
+        .read()
+        .unwrap();
+    let worker = records.iter().find(|r| r.role == "pi-1").expect("pi-1 record");
+    assert_eq!(worker.backend, Backend::Hc);
+    assert_eq!(worker.model, "localbox/test-local-1");
+    assert_eq!(worker.pane_id.as_deref(), Some(worker_term.as_str()));
+
+    let mut wcmd = h.spawned_worker("pi-1");
+    wcmd.env("HC_TERMINAL_ID", &worker_term)
+        .env("HORCH_BACKEND", "hc")
+        .env_remove("HERDR_PANE_ID")
+        .env_remove("HORCH_WORKSPACE_ID");
+    let wo = wcmd.output().unwrap();
+    assert!(wo.status.success(), "{}{}", out(&wo), err(&wo));
+
+    let launched: Vec<String> = std::fs::read_to_string(&argv_log)
+        .expect("fake pi recorded argv")
+        .lines()
+        .map(String::from)
+        .collect();
+    assert!(
+        launched
+            .windows(2)
+            .any(|w| w == ["--model", "localbox/test-local-1"]),
+        "pi did not launch with the configured local model: {launched:?}"
+    );
+}

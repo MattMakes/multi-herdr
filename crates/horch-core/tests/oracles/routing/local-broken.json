@@ -624,9 +624,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -662,9 +662,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -700,9 +700,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -738,9 +738,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -776,9 +776,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -814,9 +814,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -852,9 +852,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -890,9 +890,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -928,9 +928,9 @@
             "state": "ok"
           },
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -5972,57 +5972,55 @@
     "pi|exact|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "local pool broken (pi --version exited 1).",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: local pool broken (pi --version exited 1).",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local pool broken (pi --version exited 1).",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
     },
     "pi|exact|auto": {
       "decision": {
-        "decision": "refuse",
-        "pools": [
-          {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
-          }
-        ],
-        "reason": "local broken: pi --version exited 1",
+        "decision": "spawn",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
-      "resolved": null,
+      "resolved": {
+        "agent": "pi",
+        "effort": "low",
+        "model": null,
+        "name": "pi"
+      },
       "route_json": {
-        "decision": "refuse",
-        "line": "REFUSED: pi cannot start. local broken (pi --version exited 1). Options: wait, --force, or choose a teammate yourself.",
+        "decision": "spawn",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local broken: pi --version exited 1",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6036,7 +6034,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6045,9 +6043,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -6058,27 +6056,27 @@
     "pi|force|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "local pool broken (pi --version exited 1).",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: local pool broken (pi --version exited 1).",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local pool broken (pi --version exited 1).",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6086,27 +6084,27 @@
     "pi|force|auto": {
       "decision": {
         "decision": "spawn",
-        "note": "local pool broken (pi --version exited 1). Spawned anyway (--force).",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: local pool broken (pi --version exited 1). Spawned anyway (--force).",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local pool broken (pi --version exited 1). Spawned anyway (--force).",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6120,7 +6118,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6129,9 +6127,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
@@ -6142,57 +6140,55 @@
     "pi|none|advise": {
       "decision": {
         "decision": "spawn",
-        "note": "local pool broken (pi --version exited 1).",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
         "decision": "spawn",
-        "line": "NOTE: local pool broken (pi --version exited 1).",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "advise",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local pool broken (pi --version exited 1).",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
     },
     "pi|none|auto": {
       "decision": {
-        "decision": "refuse",
-        "pools": [
-          {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
-          }
-        ],
-        "reason": "local broken: pi --version exited 1",
+        "decision": "spawn",
+        "note": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi"
       },
-      "resolved": null,
+      "resolved": {
+        "agent": "pi",
+        "effort": "low",
+        "model": null,
+        "name": "pi"
+      },
       "route_json": {
-        "decision": "refuse",
-        "line": "REFUSED: pi cannot start. local broken (pi --version exited 1). Options: wait, --force, or choose a teammate yourself.",
+        "decision": "spawn",
+        "line": "NOTE: unknown pool unknown (no known pool for this model).",
         "mode": "auto",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
-        "reason": "local broken: pi --version exited 1",
+        "reason": "unknown pool unknown (no known pool for this model).",
         "teammate": "pi",
         "via": null
       }
@@ -6206,7 +6202,7 @@
       "resolved": {
         "agent": "pi",
         "effort": "low",
-        "model": "ollama/qwen3.8",
+        "model": null,
         "name": "pi"
       },
       "route_json": {
@@ -6215,9 +6211,9 @@
         "mode": "off",
         "pools": [
           {
-            "detail": "pi --version exited 1",
-            "pool": "local",
-            "state": "broken"
+            "detail": "no known pool for this model",
+            "pool": "unknown",
+            "state": "unknown"
           }
         ],
         "reason": null,
