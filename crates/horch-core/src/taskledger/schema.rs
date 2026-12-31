@@ -9,7 +9,7 @@ use super::step_back;
 use super::store::begin_write;
 use crate::workspace::paneshell::PaneShell;
 
-pub const VERSION: i64 = 16;
+pub const VERSION: i64 = 17;
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -811,6 +811,65 @@ CREATE INDEX IF NOT EXISTS tasks_by_parent ON tasks(parent_task_id)
 CREATE INDEX IF NOT EXISTS worktrees_by_task ON worktrees(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox(run_id);";
 
+fn v17_workers() -> String {
+    let legacy = workers_table();
+    let (table, unique_index) = legacy
+        .split_once("\n\n")
+        .expect("the version 1 workers table precedes its index");
+    let fields = "handoff_path TEXT,
+    target_task_id TEXT REFERENCES tasks(task_id),
+    backend TEXT NOT NULL DEFAULT 'herdr' CHECK (backend IN ('herdr', 'hc')),
+    controller_worker_id TEXT REFERENCES workers(worker_id),
+    brief_path TEXT,
+    requested_persona TEXT,
+    substituted_from TEXT,
+    substitution_reason TEXT,
+    project_root TEXT";
+    let old_rule = native("run_id IS NOT NULL AND persona IS NOT NULL AND host IS NOT NULL");
+    let rule = native("(run_id IS NOT NULL OR kind = 'orchestrator') AND persona IS NOT NULL AND host IS NOT NULL");
+    let table = table
+        .replace("CREATE TABLE workers (", "CREATE TABLE workers_v17 (")
+        .replace(&old_rule, &format!("{fields},\n    {rule}"));
+    let columns = "rowid, worker_id, run_id, kind, persona, role, harness, model, effort, host,
+        workspace_id, pane_id, supervisor_pid, supervisor_started, agent_pid, agent_started,
+        previous_worker_id, resumed_from_session, session_id, transcript_path, legacy_record_id,
+        last_checkin_at, last_progress_at, last_progress_source, stall_rounds, task_id, attempt,
+        status, exit_code, end_reason, summary, origin, import_raw_id, spawned_at, started_at,
+        claimed_at, ended_at, handoff_path, target_task_id, backend, controller_worker_id,
+        brief_path, requested_persona, substituted_from, substitution_reason";
+    format!(
+        "{table}
+INSERT INTO workers_v17 ({columns}) SELECT {columns} FROM workers;
+UPDATE workers_v17 SET project_root = (
+    SELECT p.root FROM runs r JOIN projects p ON p.project_id = r.project_id
+    WHERE r.run_id = workers_v17.run_id
+) WHERE run_id IS NOT NULL;
+DROP TABLE workers;
+ALTER TABLE workers_v17 RENAME TO workers;
+{unique_index}
+CREATE INDEX workers_by_run ON workers(run_id);
+CREATE INDEX workers_by_task ON workers(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX workers_by_target ON workers(target_task_id) WHERE target_task_id IS NOT NULL;
+CREATE INDEX workers_by_role ON workers(workspace_id, role);
+CREATE INDEX workers_by_status ON workers(status, spawned_at);
+CREATE INDEX IF NOT EXISTS workers_by_record ON workers(legacy_record_id) WHERE legacy_record_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS workers_by_project ON workers(project_root) WHERE kind = 'orchestrator';"
+    )
+}
+
+fn migrate_v17(conn: &Connection) -> Result<()> {
+    let already_rebuilt: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('workers') WHERE name = 'project_root')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !already_rebuilt {
+        conn.execute_batch(&v17_workers())
+            .context("adding project roots to workers and allowing zero-run orchestrators")?;
+    }
+    require_whole_references(conn, 17)
+}
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     migrate_guarded(conn, &|_| Ok(()))
 }
@@ -1127,6 +1186,9 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
         tx.execute_batch(V16)
             .context("adding the gate defaults, the review loops and the polling indexes")?;
     }
+    if current < 17 {
+        migrate_v17(&tx)?;
+    }
     step_back::record_upgrade(&tx, current)?;
     tx.pragma_update(None, "user_version", VERSION)?;
     tx.commit()?;
@@ -1157,6 +1219,59 @@ mod tests {
     fn v1_text_is_pinned() {
         let sql = v1();
         assert_eq!((sql.len(), fnv1a(&sql)), (8616, 949560913304565573));
+    }
+
+    fn version_16_with_worker(path: &Path) -> Connection {
+        super::v7_tests::file_at(path, 16);
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO runs (run_id, project_id, slug, status, started_at)
+                VALUES ('r1', 'p', 's', 'active', 'now');
+             INSERT INTO workers (worker_id, run_id, persona, host, status, backend, session_id)
+                VALUES ('w1', 'r1', 'dev', 'h', 'working', 'hc', 'sid-1');
+             UPDATE runs SET orchestrator_worker_id = 'w1' WHERE run_id = 'r1';",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn existing_worker_values(conn: &Connection) -> Vec<rusqlite::types::Value> {
+        conn.query_row("SELECT * FROM workers WHERE worker_id = 'w1'", [], |row| {
+            (0..row.as_ref().column_count())
+                .map(|i| row.get(i))
+                .collect()
+        })
+        .unwrap()
+    }
+
+    fn insert_zero_run(conn: &Connection, id: &str, kind: &str) -> rusqlite::Result<usize> {
+        conn.execute(
+            "INSERT INTO workers (worker_id, kind, persona, host, status, project_root)
+                VALUES (?1, ?2, 'dev', 'h', 'working', '/repo')",
+            [id, kind],
+        )
+    }
+
+    #[test]
+    fn v17_allows_zero_run_orchestrator_and_preserves_existing_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = version_16_with_worker(&dir.path().join("ledger.sqlite3"));
+        let mut expected = existing_worker_values(&conn);
+        expected.push(rusqlite::types::Value::Text("/r".into()));
+
+        migrate(&mut conn).unwrap();
+
+        assert_eq!(existing_worker_values(&conn), expected);
+        insert_zero_run(&conn, "o1", "orchestrator").unwrap();
+        assert_eq!(
+            insert_zero_run(&conn, "w2", "worker")
+                .unwrap_err()
+                .sqlite_error()
+                .unwrap()
+                .extended_code
+                .get(),
+            rusqlite::ffi::SQLITE_CONSTRAINT_CHECK
+        );
     }
 
     #[test]
@@ -1617,6 +1732,7 @@ mod v7_tests {
             v14(),
             v15(),
             V16.into(),
+            v17_workers(),
         ];
         assert_eq!(steps.len() as i64, VERSION, "add the new step here");
         for sql in &steps[..version as usize] {
