@@ -33,7 +33,9 @@ const MIGRATIONS: &[Migration] = &[
         adds: "project roots and orchestrators without a run",
         apply: migrate_v17,
         breaks_schema: false,
-        breaks_meaning: None,
+        breaks_meaning: Some(
+            "an older importer cannot map a worktree claim of a taskless orchestrator",
+        ),
         #[cfg(test)]
         loosens_worker_check: true,
     },
@@ -876,7 +878,8 @@ fn v17_workers() -> String {
     requested_persona TEXT,
     substituted_from TEXT,
     substitution_reason TEXT,
-    project_root TEXT";
+    project_root TEXT,
+    step_back_record_id TEXT";
     let old_rule = native(V16_WORKER_RULE);
     let rule = native(V17_WORKER_RULE);
     let table = table
@@ -923,6 +926,12 @@ fn migrate_v17(conn: &Connection) -> Result<()> {
         [],
     )
     .context("backfilling worker project roots for schema 17")?;
+    conn.execute(
+        "UPDATE workers SET legacy_record_id = coalesce(legacy_record_id, step_back_record_id),
+            step_back_record_id = NULL WHERE step_back_record_id IS NOT NULL",
+        [],
+    )
+    .context("restoring worktree record links after a step back")?;
     require_whole_references(conn, 17)
 }
 
@@ -1332,6 +1341,7 @@ mod tests {
         let mut conn = old_ledger_with_worker(&dir.path().join("ledger.sqlite3"), 16);
         let mut expected = existing_worker_values(&conn);
         expected.push(rusqlite::types::Value::Text("/r".into()));
+        expected.push(rusqlite::types::Value::Null);
 
         migrate(&mut conn).unwrap();
 
@@ -1379,27 +1389,48 @@ mod tests {
         let mut conn = old_ledger_with_worker(&dir.path().join("ledger.sqlite3"), 16);
         check_worker_shapes(&conn, false);
         migrate(&mut conn).unwrap();
-        assert_eq!(stored_floor(&conn).unwrap(), 16);
+        assert_eq!(stored_floor(&conn).unwrap(), 17);
         conn.execute("DELETE FROM workers WHERE worker_id <> 'w1'", [])
             .unwrap();
         check_worker_shapes(&conn, true);
     }
 
     #[test]
-    fn v17_reupgrade_restores_project_roots_after_writes_by_schema_15() {
+    fn v17_reupgrade_restores_record_links_and_project_roots_after_schema_15_writes() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("ledger.sqlite3");
         let mut conn = old_ledger_with_worker(&path, 15);
         migrate(&mut conn).unwrap();
         insert_zero_run(&conn, "o1", "orchestrator").unwrap();
+        conn.execute(
+            "UPDATE workers SET legacy_record_id = 'orchestrator-record' WHERE worker_id = 'o1'",
+            [],
+        )
+        .unwrap();
 
         let mut rollback = step_back::StepBack::open(&path).unwrap();
-        assert!(rollback.apply(dir.path(), None).unwrap().is_empty());
+        assert!(matches!(
+            rollback.apply(dir.path(), None).unwrap(),
+            step_back::Outcome::Applied { parked_records: 1 }
+        ));
         assert_eq!(
             conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
                 .unwrap(),
             15
         );
+        assert_eq!(
+            record_links(&conn),
+            (None, Some("orchestrator-record".into()))
+        );
+        let legacy_claim_lookup = conn.query_row(
+            "SELECT task_id FROM workers WHERE legacy_record_id = 'orchestrator-record'",
+            [],
+            |row| row.get::<_, String>(0),
+        );
+        assert!(matches!(
+            legacy_claim_lookup,
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        ));
         conn.execute_batch(
             "INSERT INTO workers (worker_id, run_id, persona, host, status)
                 VALUES ('w2', 'r1', 'dev', 'h', 'working');
@@ -1417,6 +1448,19 @@ mod tests {
             let worker = crate::taskledger::workers::get(&conn, id).unwrap();
             assert_eq!(worker.project_root.as_deref(), Some(root), "{id}");
         }
+        assert_eq!(
+            record_links(&conn),
+            (Some("orchestrator-record".into()), None)
+        );
+    }
+
+    fn record_links(conn: &Connection) -> (Option<String>, Option<String>) {
+        conn.query_row(
+            "SELECT legacy_record_id, step_back_record_id FROM workers WHERE worker_id = 'o1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
     }
 
     #[test]

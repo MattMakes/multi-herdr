@@ -43,6 +43,11 @@ pub struct StepBack {
     conn: Connection,
 }
 
+pub enum Outcome {
+    Applied { parked_records: usize },
+    Blocked(Vec<LiveProcess>),
+}
+
 impl StepBack {
     pub fn open(ledger: &Path) -> Result<StepBack> {
         let conn = Connection::open_with_flags(ledger, OpenFlags::SQLITE_OPEN_READ_WRITE)
@@ -73,23 +78,25 @@ impl StepBack {
         Ok(lines)
     }
 
-    pub fn apply(
-        &mut self,
-        state_root: &Path,
-        installed: Option<&ExeIdentity>,
-    ) -> Result<Vec<LiveProcess>> {
+    pub fn apply(&mut self, state_root: &Path, installed: Option<&ExeIdentity>) -> Result<Outcome> {
         let tx = begin_write(&self.conn)?;
         require_current_version(&tx)?;
         let mut live = started_after_the_upgrade(&tx)?;
         live.extend(collector_of_another_horch(state_root, installed));
-        if live.is_empty() {
-            record_move(&tx, schema::VERSION, TO_VERSION, &[])?;
-            tx.pragma_update(None, "user_version", TO_VERSION)?;
-            tx.pragma_update(None, "application_id", schema::NO_FLOOR)?;
-            tx.commit()?;
-            std::thread::sleep(procid::START_CLOCK_PAUSE);
+        if !live.is_empty() {
+            return Ok(Outcome::Blocked(live));
         }
-        Ok(live)
+        let parked_records = tx.execute(
+            "UPDATE workers SET step_back_record_id = legacy_record_id, legacy_record_id = NULL
+             WHERE kind = ?1 AND run_id IS NULL AND legacy_record_id IS NOT NULL",
+            [super::model::WorkerKind::Orchestrator.as_str()],
+        )?;
+        record_move(&tx, schema::VERSION, TO_VERSION, &[])?;
+        tx.pragma_update(None, "user_version", TO_VERSION)?;
+        tx.pragma_update(None, "application_id", schema::NO_FLOOR)?;
+        tx.commit()?;
+        std::thread::sleep(procid::START_CLOCK_PAUSE);
+        Ok(Outcome::Applied { parked_records })
     }
 }
 
@@ -498,11 +505,14 @@ mod tests {
         }
 
         fn apply(&self) -> Vec<String> {
-            let live = StepBack::open(&self.ledger())
+            let outcome = StepBack::open(&self.ledger())
                 .unwrap()
                 .apply(self.dir.path(), None)
                 .unwrap();
-            live.into_iter().map(|process| process.what).collect()
+            match outcome {
+                Outcome::Applied { .. } => Vec::new(),
+                Outcome::Blocked(live) => live.into_iter().map(|process| process.what).collect(),
+            }
         }
 
         fn version(&self) -> i64 {

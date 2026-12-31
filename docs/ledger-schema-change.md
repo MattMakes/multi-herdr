@@ -3,9 +3,10 @@
 All fleets of a computer share 1 task ledger, `~/.horch/ledger.sqlite3`. A
 newer installed horch upgrades that file with its first command that needs it.
 An older horch refuses the file when the floor of the file is above its own
-schema version. Schema 17 keeps the floor at 16. Horch of schema 16 can still
-use the file. Horch of schema 15 would ignore the review loops and the gate
-defaults. A build or copy of horch does not upgrade the file. The installed
+schema version. Schema 17 has floor 17 because older importers cannot read a
+worktree claim linked to an orchestrator without a run. Horch of schema 15
+would also ignore review loops and gate defaults. A build or copy of horch
+does not upgrade the file. The installed
 horch waits to upgrade while a process of a fleet would lose access. This
 page gives the order of an update and the way back to horch 0.8.1.
 
@@ -70,9 +71,11 @@ Its agent runs on, and each `horch` command that it types uses the new binary.
 
 `horch ledger step-back` sets the ledger from schema 17 to 15, the schema
 that horch 0.8.1 uses. No release used schema 16. Every record stays, including
-orchestrators without a run. The file has no compatibility floor after the
-step back, so the next upgrade checks for live processes again. That upgrade
-reuses the tables and fills in project roots for workers added by horch 0.8.1.
+orchestrators without a run. Step-back reports how many of their record links
+it saves. Horch 0.8.1 imports their worktree claims without those links. The
+file has no compatibility floor after the step back, so the next upgrade
+checks for live processes again. That upgrade restores the saved record links
+and fills in project roots for workers added by horch 0.8.1.
 
 The command looks for the installed horch in `PATH` and in `~/.local/bin`. It
 refuses when it finds none, when 1 of them is the new horch, or when the 2 are

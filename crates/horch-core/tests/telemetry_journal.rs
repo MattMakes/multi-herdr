@@ -177,6 +177,7 @@ fn worker(w: W<'_>) -> Worker {
         requested_persona: None,
         substituted_from: None,
         substitution_reason: None,
+        project_root: None,
     }
 }
 
