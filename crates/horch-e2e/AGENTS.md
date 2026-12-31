@@ -19,6 +19,7 @@ Fake harness binaries and the hermetic end-to-end tests. The tests run the built
 - Never write into a harness `bin/` entry. A write changes the built fake. Use `Harness::write_bin`. `check_built_fakes` fails the test when a built fake changed
 - On Linux, `Harness::new` puts stand-in `bwrap` and `socat` scripts in `bin/`, so that a sandboxed Claude teammate starts. Neither one runs a sandbox. A test of the refusal calls `remove_linux_sandbox` first. The harness root keeps 8 characters of the name, so that the broker socket of a sandboxed pane stays within 103 bytes
 - `with_git` also writes the fixture identity into `home/.gitconfig`. The `git` of a parent that works for its pane gets `HOME` and no `GIT_*` variable
+- `Harness::new` configures 1 local Pi model in the scratch home. `fake-pi --list-models` uses the same model fixture
 - Teardown ends every process the harness started ([ADR 0130](../../docs/adr/0130-e2e-teardown-ends-every-process-the-harness-started.md))
 - `fake-herdr` runs each call detached under a state lock ([ADR 0131](../../docs/adr/0131-fake-herdr-runs-each-call-detached-under-a-state-lock.md))
 - One `PaneHost` contract suite runs against `fake-herdr` and against `fake-hc` with `fake-herdr-app` (`tests/pane_host_contract.rs`). Change both fakes when the contract changes

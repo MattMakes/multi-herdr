@@ -346,7 +346,11 @@ fn spc_05_quota_json_schema() {
     let mut h = corpus("spc05q");
     h.set("HORCH_QUOTA_FILE", quota_fixture("all-exhausted"));
     let q = json(&h.run(&["quota", "--json"]));
-    assert_eq!(sorted_keys(&q), ["pools", "schema", "written_at"]);
+    assert_eq!(
+        sorted_keys(&q),
+        ["pi_models", "pools", "schema", "written_at"]
+    );
+    assert_eq!(q["pi_models"], serde_json::json!({ "": "local" }));
     assert_eq!(q["schema"], 1);
     assert_eq!(q["written_at"], "2026-09-28T17:55:00Z");
     assert_eq!(

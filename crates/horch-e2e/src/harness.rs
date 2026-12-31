@@ -51,8 +51,30 @@ pub const GIT_DATE: &str = "2026-09-28T12:00:00+00:00";
 
 pub const DELIVERY_PROBE_FAULT: &str = "delivery-probe-ms:100";
 
+pub const PI_MODEL: (&str, &str) = ("ollama", "qwen3.8");
+
 fn exe(name: &str) -> String {
     format!("{name}{}", std::env::consts::EXE_SUFFIX)
+}
+
+fn write_pi_model(home: &Path) {
+    let agent = home.join(".pi/agent");
+    std::fs::create_dir_all(&agent).expect("creating the pi home");
+    let (provider, model) = PI_MODEL;
+    let settings = serde_json::json!({ "defaultProvider": provider, "defaultModel": model });
+    let models = serde_json::json!({
+        "providers": {
+            provider: {
+                "baseUrl": "http://127.0.0.1:11434/v1",
+                "api": "openai-completions",
+                "models": [{ "id": model, "contextWindow": 65536 }]
+            }
+        }
+    });
+    std::fs::write(agent.join("settings.json"), settings.to_string())
+        .expect("writing the pi settings fixture");
+    std::fs::write(agent.join("models.json"), models.to_string())
+        .expect("writing the pi models fixture");
 }
 
 impl Harness {
@@ -125,6 +147,7 @@ impl Harness {
             h.add_linux_sandbox();
         }
         h.trust_project();
+        write_pi_model(&h.home);
         h
     }
 

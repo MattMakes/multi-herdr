@@ -417,6 +417,7 @@ Probe rules:
 ```json
 {
   "schema": 1, "written_at": "2026-09-28T17:25:03Z",
+  "pi_models": {},
   "pools": {
     "claude": {
       "state": "exhausted", "reason": "7d at 100% (>= 0.98)",
@@ -437,6 +438,7 @@ Probe rules:
 
 Normalization rules:
 
+- `pi_models` maps Pi model IDs in `provider/model` form to `local` or `remote`. An empty key represents the default model. Older files can omit the map.
 - Claude `get_usage` reports `utilization` in 0-100 with ISO resets. Claude stream-json reports 0-1 with epoch resets. Codex reports 0-100 with epoch resets. All become `used` in 0-1 and RFC 3339 UTC [Q].
 - A window's name comes from its duration: 300 min -> `5h`, 10080 min -> `7d`, anything else -> `<n>m`. Position (`primary`, `secondary`) is ignored [Q].
 

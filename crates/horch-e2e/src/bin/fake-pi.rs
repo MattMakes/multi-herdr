@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use horch_e2e::harness::PI_MODEL;
 use horch_e2e::{say, scenario, scenario_has, write_skills_report, Call};
 use serde_json::json;
 
@@ -15,6 +16,10 @@ fn main() {
         update(&call)
     } else if call.argv.iter().any(|a| a == "--version") {
         say("0.85.1");
+        0
+    } else if call.argv == ["--list-models"] {
+        let (provider, model) = PI_MODEL;
+        say(&format!("provider model\n{provider} {model}"));
         0
     } else {
         if scenario_has("inspect_skills") {
