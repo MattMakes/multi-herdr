@@ -113,6 +113,7 @@ in `harness/capabilities.rs`.
 | `mode.rs` | `horch mode` (switches a Codex pane between write and plan) |
 | `quotacmd.rs` | `horch quota`, `quota set`, `quota clear` |
 | `recipes.rs` | `horch fleet`, `horch orchestration`, `horch pane-launch` (hidden) |
+| `recipes/start_view.rs` | Fleet start summary, session picker and confirmation prompts |
 | `restore.rs` | herdr's agent session restore: the restored pane's identity, and the warning in `fleet` and `doctor` |
 | `review/` | `horch review`, `review check`, `review answer`; `server.rs` serves the local review page on `127.0.0.1` (routes, the Host, Origin and token checks, drafts, questions, submit), `assets.rs` embeds `crates/horch/review-ui/` |
 | `route.rs` | `horch route` |

@@ -1,5 +1,6 @@
 mod pane;
 mod respawn;
+mod start_view;
 mod steward;
 
 use std::io::IsTerminal as _;
