@@ -93,6 +93,19 @@ pub fn format_header(header: &StartHeader<'_>) -> String {
     )
 }
 
+pub(super) fn format_message(message: &str) -> String {
+    wrap(&plain_text(message), "  ").join("\n")
+}
+
+pub(super) fn format_copyable(label: &str, value: &str) -> String {
+    let value = plain_text(value);
+    let inline = format!("{label} {value}");
+    if columns(&inline) <= MAX_WIDTH {
+        return inline;
+    }
+    format!("{}\n{value}", format_message(label))
+}
+
 pub fn format_session_row(
     session: &SessionSummary,
     now: DateTime<Utc>,

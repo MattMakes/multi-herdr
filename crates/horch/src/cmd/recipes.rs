@@ -748,7 +748,13 @@ fn focus_orchestrator(
     pane_id: &str,
 ) -> Result<()> {
     PaneHost::for_backend(ctx, backend).focus_pane(workspace_id, pane_id)?;
-    println!("Focused running orchestrator pane {pane_id} in workspace {workspace_id}. To end it, run 'horch fleet stop' and close that pane.");
+    print_fleet_message(&format!(
+        "Focused running orchestrator pane {pane_id} in workspace {workspace_id}."
+    ));
+    crate::output::println(&start_view::format_copyable(
+        "To end it, close the pane after running:",
+        "horch fleet stop",
+    ));
     Ok(())
 }
 
@@ -912,7 +918,7 @@ fn requeue_session_tasks(
     )?;
     if !requeued.is_empty() {
         let ids = requeued.iter().map(interrupted_label).collect::<Vec<_>>();
-        println!("Requeued interrupted tasks: {}", ids.join(", "));
+        print_fleet_message(&format!("Requeued interrupted tasks: {}", ids.join(", ")));
     }
     print_tasks_still_active(store, &session.active_run_ids)?;
     Ok(requeued)
@@ -927,11 +933,11 @@ fn print_tasks_still_active(store: &Store, run_ids: &[String]) -> Result<()> {
             .map(|task| task.short())
             .collect::<Vec<_>>();
         if !active.is_empty() {
-            println!(
+            print_fleet_message(&format!(
                 "Run {} keeps these tasks active: {}",
                 run.slug,
                 active.join(", ")
-            );
+            ));
         }
     }
     Ok(())
@@ -1097,18 +1103,21 @@ fn launch_fleet(
             abandon_record(ctx, &ledger, &record_id, &e);
             return Err(e);
         }
-        println!(
+        print_fleet_message(&format!(
             "Respawned the orchestrator of run {} in workspace {}, pane {} (respawn {} of {}).",
             respawn.slug,
             ws.workspace_id,
             ws.root_pane_id,
             respawn.number,
             orchestrator::RESPAWNS_PER_RUN
-        );
+        ));
         return Ok(());
     }
 
-    println!("Creating fleet workspace rooted at {cwd}...");
+    crate::output::println(&start_view::format_copyable(
+        "Creating fleet workspace in:",
+        cwd,
+    ));
     let label = workspace_label(Path::new(cwd), ctx.paths.cwd.as_deref());
     let ws = herdr.workspace_create(&label, Some(cwd), true)?;
     let launched = start_orchestrator(ctx, herdr, &ws, &ledger, start);
@@ -1130,8 +1139,11 @@ fn launch_fleet(
     start_worktree_steward(ctx);
 
     match super::telemetry::ensure(ctx, herdr, true) {
-        Ok(address) => println!("{}", address.line()),
-        Err(e) => println!("warning: telemetry space not started: {e:#}"),
+        Ok(super::telemetry::Address::Served(url)) => {
+            crate::output::println(&start_view::format_copyable("telemetry:", &url));
+        }
+        Ok(address) => print_fleet_message(&address.line()),
+        Err(e) => print_fleet_message(&format!("warning: telemetry space not started: {e:#}")),
     }
 
     if !herdr.pane_exists(&ws.root_pane_id) {
@@ -1166,7 +1178,7 @@ fn choose_flavor(ctx: &RuntimeContext, flavor: FleetFlavor) -> Result<FleetFlavo
         &super::quotacmd::quota_env(ctx),
     )?;
     let (chosen, why) = auto_flavor(&view);
-    println!("fleet: auto chose {chosen} - {why}.");
+    print_fleet_message(&format!("fleet: auto chose {chosen} - {why}."));
     Ok(chosen)
 }
 
@@ -1201,16 +1213,31 @@ fn open_ledger(ctx: &RuntimeContext, herdr: &PaneHost) -> Result<ExecutionStore>
 }
 
 fn session_records_line(ledger: &ExecutionStore) -> String {
-    format!("Session records (task ledger): {}", ledger.db().display())
+    start_view::format_copyable(
+        "Session records (task ledger):",
+        &ledger.db().to_string_lossy(),
+    )
 }
 
 fn print_fleet_ready(workspace_id: &str, ledger: &ExecutionStore) {
-    println!("\nDone. Fleet workspace {workspace_id} is live with one orchestrator pane.");
-    println!("{}", session_records_line(ledger));
-    println!("Orchestrator commands: horch sessions | horch ledger task | horch spawn [--resume]");
-    println!(
-        "Workers are spawned on demand: horch ledger task '<task>' --persona <teammate>, then horch spawn <teammate>"
-    );
+    crate::output::println("");
+    print_fleet_message(&format!(
+        "Done. Fleet workspace {workspace_id} is live with one orchestrator pane."
+    ));
+    crate::output::println(&session_records_line(ledger));
+    crate::output::println(concat!(
+        "Orchestrator commands:\n",
+        "  horch sessions\n",
+        "  horch ledger task\n",
+        "  horch spawn [--resume]\n",
+        "Workers are spawned on demand. Queue a task, then spawn its worker:\n",
+        "  horch ledger task '<task>' --persona <teammate>\n",
+        "  horch spawn <teammate>",
+    ));
+}
+
+fn print_fleet_message(message: &str) {
+    crate::output::println(&start_view::format_message(message));
 }
 
 struct OrchestratorStart<'a> {
@@ -1296,12 +1323,14 @@ fn start_orchestrator(
     let takeover = pane::write_takeover(ctx, &record_id, options)?;
 
     match &options.resume {
-        Some(id) => println!(
-            "Resuming orchestrator session {id} ({}). No briefing is sent; \
-             type /orchestrator ($orchestrator in Codex) to re-brief it.",
-            flavor.label()
-        ),
-        None => println!("Launching orchestrator ({})...", flavor.label()),
+        Some(id) => {
+            print_fleet_message(&format!(
+                "Resuming orchestrator session {id} ({}). No briefing is sent.",
+                flavor.label()
+            ));
+            crate::output::println("To re-brief, type /orchestrator ($orchestrator in Codex).");
+        }
+        None => print_fleet_message(&format!("Launching orchestrator ({})...", flavor.label())),
     }
     typed_line::run_in_new_pane(
         herdr,
@@ -2930,7 +2959,10 @@ mod tests {
         let ledger = ExecutionStore::in_db(tmp.path(), &tmp.path().join(STATE_DB), "/p");
         let line = session_records_line(&ledger);
         let db = ledger.db().display().to_string();
-        assert_eq!(line, format!("Session records (task ledger): {db}"));
+        assert_eq!(
+            line.replace('\n', " "),
+            format!("Session records (task ledger): {db}")
+        );
         assert!(!line.contains(".json"), "{line}");
     }
 }

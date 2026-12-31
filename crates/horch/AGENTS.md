@@ -39,6 +39,7 @@ The `horch` binary. It parses flags, builds a `RuntimeContext`, calls `horch-cor
 - No `set_var(` or `remove_var(` in this crate (`arc_06_env_mutation_sites_reduced` in `crates/horch-core/tests/arch_scan.rs`)
 - Pick an exit code from `src/exit.rs` by the type of the error, never by its message text
 - Bulk output exits quietly on a closed pipe. Print through `src/output.rs` ([ADR 0140](../../docs/adr/0140-bulk-output-exits-quietly-on-a-closed-pipe.md))
+- After the `horch fleet` summary, wrap launch messages at 80 columns. Put a path or command on its own line when it does not fit with its label. Keep the whole path or command on that line
 - Every entry in `src/cmd/` needs a row in `docs/architecture.md`. `every_cli_file_has_a_row_in_the_architecture_doc` fails without one, and it fails on any other file in that folder
 - Every file in `ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/telemetry/server/assets.rs`. `ui_assets_serve_every_file` fails on any other file
 - Every file in `review-ui/` except `index.html` must be a `.js` or `.css` file in the asset table of `src/cmd/review/assets.rs`. `rev_ui_assets_serve_every_file` fails on any other file

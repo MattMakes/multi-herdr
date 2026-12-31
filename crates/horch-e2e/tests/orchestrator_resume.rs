@@ -149,7 +149,13 @@ fn resume_by_id_uses_the_session_project_from_another_folder() {
 
 #[test]
 fn non_tty_fleet_start_emits_plain_80_column_summary_once_and_starts_without_prompting() {
-    let h = harness("resume-static");
+    let mut h = harness("resume-static");
+    h.state = h
+        .root
+        .join("fleet start output keeps the full path to the session records on one line");
+    fs::create_dir_all(&h.state).unwrap();
+    let records = h.state.join(horch_core::execution::store::STATE_DB);
+    let records = records.to_str().unwrap();
     let store = ledger(&h);
     for n in 1..=6 {
         seed_session(&store, &h.project, &format!("session-{n}"), None, None);
@@ -160,8 +166,18 @@ fn non_tty_fleet_start_emits_plain_80_column_summary_once_and_starts_without_pro
     assert_eq!(stdout.matches("last 5 of 6").count(), 1, "{stdout}");
     assert!(!stdout.contains('\x1b'), "{stdout}");
     assert_eq!(fleet_workspace_roots(&h), [runs::root_key(&h.project)]);
-    let wide: Vec<_> = stdout.lines().filter(exceeds_80_columns).collect();
+    let wide: Vec<_> = stdout
+        .lines()
+        .filter(exceeds_80_columns)
+        .filter(|line| *line != records)
+        .collect();
     assert!(wide.is_empty(), "lines wider than 80 columns: {wide:#?}");
+    assert!(stdout.lines().any(|line| line == records), "{stdout}");
+    assert!(
+        stdout.contains("horch ledger task '<task>' --persona <teammate>"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("horch spawn <teammate>"), "{stdout}");
 }
 
 #[test]
