@@ -14,7 +14,7 @@ use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator;
-use horch_core::taskledger::{runs, workers, Store};
+use horch_core::taskledger::{runs, workers};
 use horch_core::telemetry::readers::{locate, Located};
 use horch_core::usage::Locations;
 use horch_core::workspace::PaneHost;
@@ -72,7 +72,7 @@ fn launch_pane(
     let roster = launch_roster(ctx, kind, teammates_dir)?;
     let teammate = launch_teammate(&roster, kind, model)?;
     if let Some(root) = root.as_deref() {
-        let worker_id = ensure_orchestrator_worker(
+        match ensure_orchestrator_worker(
             ctx,
             root,
             mailbox.workspace_id(),
@@ -80,8 +80,11 @@ fn launch_pane(
             identity,
             &teammate,
             model.or(teammate.model.as_deref()),
-        )?;
-        child_env.extend(worker_id.map(|id| ("HORCH_WORKER_ID".into(), id)));
+        ) {
+            Ok(Some(id)) => child_env.push(("HORCH_WORKER_ID".into(), id)),
+            Ok(None) => (),
+            Err(e) => eprintln!("horch: the task ledger did not record the orchestrator: {e:#}"),
+        }
     }
     let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
     let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
@@ -198,7 +201,7 @@ pub(super) fn ensure_orchestrator_worker(
     if ctx.paths.ledger_db.as_os_str().is_empty() {
         return Ok(None);
     }
-    let mut store = Store::open(&ctx.paths.ledger_db)?;
+    let mut store = horch_core::taskledger::open(ctx)?;
     let agent = teammate.agent.as_str();
     let launch = workers::NewOrchestrator {
         project_root: runs::root_key(root),
@@ -436,9 +439,120 @@ mod tests {
     use std::path::PathBuf;
 
     use horch_core::taskledger::presence::Lock;
+    use horch_core::taskledger::Store;
 
     use super::super::tests::{ledger_ctx, test_ctx};
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fleet_pane_starts_when_its_task_ledger_write_is_locked() {
+        const FIXTURE: &str = "HORCH_TEST_LOCKED_LEDGER_FIXTURE";
+        if let Some(root) = std::env::var_os(FIXTURE) {
+            launch_with_locked_ledger(Path::new(&root));
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        prepare_pane_launch_binaries(dir.path());
+        let store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        store.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+        let output = run_locked_ledger_launch(dir.path(), FIXTURE);
+        assert_locked_ledger_launch(&output);
+    }
+
+    #[cfg(unix)]
+    fn run_locked_ledger_launch(root: &Path, fixture: &str) -> std::process::Output {
+        let test =
+            "cmd::recipes::pane::tests::a_fleet_pane_starts_when_its_task_ledger_write_is_locked";
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env(fixture, root)
+            .output()
+            .unwrap()
+    }
+
+    #[cfg(unix)]
+    fn assert_locked_ledger_launch(output: &std::process::Output) {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(
+            stderr.contains("the task ledger did not record the orchestrator"),
+            "{stderr}"
+        );
+        assert!(stderr.contains("database is locked"), "{stderr}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("fake agent started with record test-record"),
+            "{stdout}"
+        );
+    }
+
+    #[cfg(unix)]
+    fn prepare_pane_launch_binaries(root: &Path) {
+        let host = "#!/bin/sh\n\
+            case \"$*\" in\n\
+            'pane get p2') echo '{\"result\":{\"pane\":{\"pane_id\":\"p2\",\"workspace_id\":\"w2\"}}}' ;;\n\
+            warm) ;;\n\
+            *) exit 1 ;;\n\
+            esac\n";
+        let agent = "#!/bin/sh\n\
+            [ \"$1\" != warm ] || exit 0\n\
+            [ -z \"${HORCH_WORKER_ID+x}\" ] || exit 1\n\
+            echo \"fake agent started with record $HORCH_RECORD_ID\"\n";
+        for (name, script) in [("herdr", host), ("claude", agent)] {
+            let warm = crate::test_support::write_warmed(&root.join(name), script, &["warm"]);
+            assert!(warm.status.success());
+        }
+    }
+
+    #[cfg(unix)]
+    fn launch_with_locked_ledger(root: &Path) {
+        let env = horch_core::runtime::MapEnv::new(root)
+            .with("HOME", root.to_str().unwrap())
+            .with("PATH", "/usr/bin:/bin")
+            .with("HORCH_STATE_DIR", root.join("state").to_str().unwrap())
+            .with("HORCH_DATA_DIR", root.join("data").to_str().unwrap())
+            .with(
+                "HORCH_LEDGER_DB",
+                root.join("ledger.sqlite3").to_str().unwrap(),
+            )
+            .with("HORCH_HERDR_BIN", root.join("herdr").to_str().unwrap())
+            .with("HORCH_CLAUDE_BIN", root.join("claude").to_str().unwrap())
+            .with("HERDR_PANE_ID", "p2");
+        let mut ctx = RuntimeContext::from_env(&env).unwrap();
+        ctx.settings.ledger_wait = Some(std::time::Duration::from_millis(25));
+        let identity = PaneIdentity {
+            record_id: Some("test-record".into()),
+            ..PaneIdentity::default()
+        };
+        start_pane_launch_record(&ctx, root);
+        let code = pane_launch(
+            &mut ctx,
+            "orchestrator",
+            PaneKind::FleetOrchestrator,
+            None,
+            None,
+            identity,
+        )
+        .unwrap();
+        assert_eq!(code, ExitCode::SUCCESS);
+    }
+
+    #[cfg(unix)]
+    fn start_pane_launch_record(ctx: &RuntimeContext, root: &Path) {
+        use super::super::{orchestrator_start, FleetFlavor, FleetOptions};
+        let options = FleetOptions::default();
+        let mut record =
+            orchestrator_start(ctx, root.to_str().unwrap(), FleetFlavor::Opus, &options)
+                .unwrap()
+                .record;
+        record.record_id = "test-record".into();
+        record.workspace_id = Some("w2".into());
+        ExecutionStore::open_in(ctx).unwrap().start(record).unwrap();
+    }
 
     #[test]
     fn the_orchestrator_agent_gets_the_auto_merge_variables_of_its_pane() {
