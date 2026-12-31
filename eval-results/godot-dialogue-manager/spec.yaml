@@ -1,0 +1,69 @@
+{
+  "id": "godot-dialogue-manager",
+  "name": "Godot Dialogue Manager compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ab6cdecb13d3355f9c9983f1a7ce91902010acc1d91ccc0b52d47235bd67924d",
+  "steps": [
+    {
+      "id": "dialogue_syntax",
+      "description": "Dialogue files follow the Dialogue Manager script syntax.",
+      "required": true,
+      "detector": {
+        "description": "A .dialogue file with titles marked by '~', lines as 'Character: text' or bare narrator text, responses starting with '- ', jumps written with '=>' or '=><' to existing titles or END, any response condition in brackets placed before the jump, and state changes or calls written with 'set' or 'do'."
+      }
+    },
+    {
+      "id": "game_state_access",
+      "description": "State named in conditions or mutations is reachable by the dialogue.",
+      "required": false,
+      "detector": {
+        "description": "Each state name used in the dialogue resolves to an autoload (prefixed, or listed in State Autoload Shortcuts) or to a member of an object instance, not a bare class, passed in extra_game_states. A C# property that the dialogue reads or writes carries [Export]."
+      }
+    },
+    {
+      "id": "runtime_end_and_advance",
+      "description": "Code that walks dialogue manually advances by next_id and detects the end with a falsy check.",
+      "required": false,
+      "detector": {
+        "description": "Runtime code that awaits the next dialogue line, advances with the next_id of the line or of the chosen response, and ends on a falsy return ('while line' or 'if not line' in GDScript, 'line != null' in C#), not on a comparison with an empty dictionary or another specific empty value."
+      }
+    },
+    {
+      "id": "custom_balloon_contract",
+      "description": "A custom balloon meets the balloon requirements.",
+      "required": false,
+      "detector": {
+        "description": "A custom balloon that shows the character and text of each line, does not let the player pick a response whose is_allowed is false, advances by next_id, closes on a falsy line, and replaces whatever the dialogue uses from the example balloon, such as locals. A look that the requester stated is followed."
+      }
+    },
+    {
+      "id": "csharp_event_wiring",
+      "description": "C# event handlers and the responses menu signal are wired so that they fire.",
+      "required": false,
+      "detector": {
+        "description": "C# code that subscribes to DialogueManager events also touches the API from C#, for example by accessing DialogueManager.Instance or starting the dialogue from C#. Where the built-in responses menu is used, response_selected is connected with Connect and Callable."
+      }
+    },
+    {
+      "id": "translation_static_ids",
+      "description": "Lines meant for CSV editing carry static IDs.",
+      "required": false,
+      "detector": {
+        "description": "When the task involves a CSV translation round trip, every line and response that a writer may edit in the CSV carries an [ID:KEY] tag in the .dialogue file."
+      }
+    },
+    {
+      "id": "verify_reported",
+      "description": "The conversation is verified by running it.",
+      "required": true,
+      "detector": {
+        "description": "A final report of a run of the conversation that states what was seen: the first line with its character name, each response leading to its branch, every path ending with dialogue_ended fired and the balloon closed, and the value changed by any 'set' printed afterwards."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

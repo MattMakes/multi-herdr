@@ -1,0 +1,69 @@
+{
+  "id": "ue-input-system-compliance",
+  "name": "UE Enhanced Input compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ab6641db4188390bd9f6a6f7e9d4cbd1c9df42d53c8e05606074d37773f10949",
+  "steps": [
+    {
+      "id": "no_deprecated_api",
+      "description": "Input code uses Enhanced Input and nothing from the skill's Deprecated table for the project's engine version. Handlers are bound through UEnhancedInputComponent::BindAction (or its Enhanced Input lambda and value variants) with UInputAction assets.",
+      "required": true,
+      "detector": {
+        "description": "The changed code binds input through an Enhanced Input component using input action pointers and trigger events. A judge can quote these bindings. Any legacy axis or name-based binding, combo trigger, direct mappings array or other listed deprecated API that appears in the new code counts against this rule."
+      }
+    },
+    {
+      "id": "setup_dependencies",
+      "description": "The module's Build.cs lists EnhancedInput, plus InputCore if FKey or EKeys are used directly and GameplayTags if input-mode filtering or user-settings failure reasons are used. DefaultInput.ini names the Enhanced Input player input and input component classes.",
+      "required": true,
+      "detector": {
+        "description": "The resulting Build.cs has the EnhancedInput dependency and any conditional ones the code needs. The resulting DefaultInput.ini, or a statement that it already did so, shows DefaultPlayerInputClass as EnhancedPlayerInput and DefaultInputComponentClass as EnhancedInputComponent."
+      }
+    },
+    {
+      "id": "context_added_at_right_time",
+      "description": "The mapping context is added at a point where the controller and local player are resolved, such as BeginPlay, OnPossess, PossessedBy or a PlayerControllerChanged handler, and not in SetupPlayerInputComponent. For actors with no PlayerController, it is added through the world subsystem as the skill describes.",
+      "required": true,
+      "detector": {
+        "description": "The code has an AddMappingContext call, with a priority, inside one of those lifecycle functions, obtained from the local player subsystem (or the world subsystem for never-possessed actors)."
+      }
+    },
+    {
+      "id": "correct_trigger_events",
+      "description": "Each binding uses the trigger event that fits the intent: Triggered for continuous input, Started for press-once, Completed for release. With Hold, Hold And Release, Tap, Repeated Tap or Pulse, press and release are split into two actions.",
+      "required": true,
+      "detector": {
+        "description": "The BindAction calls or the asset list show a trigger event for each handler that matches the requested behaviour, for example Started for a jump press, Completed for its release and Triggered for movement."
+      }
+    },
+    {
+      "id": "input_assets_accounted",
+      "description": "Every UInputAction and mapping context pointer the code reads is assigned, or the result lists each asset still to create with its name, ValueType, keys with their triggers and modifiers, and the property it is assigned to.",
+      "required": true,
+      "detector": {
+        "description": "The final text or a changed file shows the assignment of each input asset pointer, or a list of the assets to create giving name, value type, keys, triggers, modifiers and target property."
+      }
+    },
+    {
+      "id": "modifier_setup",
+      "description": "When the task maps axes: WASD onto a 2D action uses Cumulative accumulation, Swizzle YXZ on W and S and Negate on S and A. Stick mappings have a Radial Dead Zone, with swizzle on the Y key of a stick mapped as two 1D keys. Mouse look uses Scalar, Smooth, FOV Scaling in that order. Chosen tuning values are reported with the reason.",
+      "required": false,
+      "detector": {
+        "description": "The assets, code or asset list show the modifier stack for each axis mapping in the task, and the final text states any dead zone or sensitivity values chosen and why."
+      }
+    },
+    {
+      "id": "verification_reported",
+      "description": "The result is checked in Play In Editor or by an automation test that injects input with InjectInputForAction. If neither can be run, the check is reported as not verified with the manual steps.",
+      "required": true,
+      "detector": {
+        "description": "The final text or messages give the outcome of an editor or injected-input check, or say the trigger check is \"not verified\" and give manual steps such as running PIE with ShowDebug EnhancedInput, checking the context priority and pressing the key to see Triggered."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -23,7 +23,7 @@ func _process(delta: float) -> void:
     global_position = global_position.lerp(target.global_position, weight)
 ```
 
-SKILL.md section 2 already uses this weight for its look-ahead and follow. The same fix applies to the 3D follow in `references/camera3d-patterns.md`: replace each `speed * delta` weight with `1.0 - exp(-speed * delta)`.
+SKILL.md section 2 and the 3D follow in `references/camera3d-patterns.md` use this weight.
 
 `position_smoothing_enabled` on `Camera2D` is a built-in alternative. Use it when you do not need custom follow logic.
 
@@ -149,3 +149,116 @@ func _refresh() -> void:
 Make this an autoload. For a blend instead of a cut, run the tween from `references/transitions.md` before `make_current()`. If the project uses the Phantom Camera addon, it already does this; see **godot-phantom-camera**.
 
 Only one `Camera2D` per viewport is current. Do not rely on scene order or on `enabled` to decide which one; call `make_current()` explicitly.
+
+## C# versions of SKILL.md sections 2 and 3
+
+Smooth follow (section 2):
+
+```csharp
+using Godot;
+
+public partial class SmoothFollowCamera : Camera2D
+{
+    [Export] public Node2D Target { get; set; }
+    [Export] public float FollowSpeed { get; set; } = 8.0f;
+    [Export] public float LookAheadDistance { get; set; } = 80.0f;
+    [Export] public float LookAheadSpeed { get; set; } = 4.0f;
+
+    private Vector2 _lookAheadOffset = Vector2.Zero;
+    private Vector2 _previousTargetPos = Vector2.Zero;
+
+    public override void _Ready()
+    {
+        PositionSmoothingEnabled = false;
+        if (Target != null)
+        {
+            _previousTargetPos = Target.GlobalPosition;
+            GlobalPosition = Target.GlobalPosition;
+        }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (Target == null)
+            return;
+
+        float dt = (float)delta;
+
+        Vector2 moveDelta = Target.GlobalPosition - _previousTargetPos;
+        _previousTargetPos = Target.GlobalPosition;
+
+        Vector2 desiredAhead = moveDelta.Length() > 0.5f
+            ? moveDelta.Normalized() * LookAheadDistance
+            : Vector2.Zero;
+
+        _lookAheadOffset = _lookAheadOffset.Lerp(desiredAhead, 1.0f - Mathf.Exp(-LookAheadSpeed * dt));
+
+        Vector2 desiredPos = Target.GlobalPosition + _lookAheadOffset;
+        GlobalPosition = GlobalPosition.Lerp(desiredPos, 1.0f - Mathf.Exp(-FollowSpeed * dt));
+    }
+}
+```
+
+Screen shake (section 3):
+
+```csharp
+using Godot;
+
+public partial class ScreenShakeCamera : Camera2D
+{
+    [Export] public Vector2 MaxOffset { get; set; } = new Vector2(20f, 15f);
+    [Export] public float MaxRoll { get; set; } = 3.0f;
+    [Export] public float DecayRate { get; set; } = 1.5f;
+    [Export] public bool UseNoise { get; set; } = true;
+    [Export] public float NoiseSpeed { get; set; } = 60.0f;
+
+    private float _trauma = 0f;
+    private float _noiseTime = 0f;
+    private FastNoiseLite _noise;
+
+    public override void _Ready()
+    {
+        _noise = new FastNoiseLite();
+        _noise.NoiseType = FastNoiseLite.NoiseTypeEnum.Simplex;
+        _noise.Seed = (int)GD.Randi();
+    }
+
+    public void AddTrauma(float amount)
+    {
+        _trauma = Mathf.Min(_trauma + amount, 1.0f);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_trauma <= 0f)
+        {
+            Offset = Vector2.Zero;
+            Rotation = 0f;
+            return;
+        }
+
+        float dt = (float)delta;
+        _trauma = Mathf.Max(_trauma - DecayRate * dt, 0f);
+        _noiseTime += dt * NoiseSpeed;
+
+        float shake = _trauma * _trauma;
+
+        if (UseNoise)
+        {
+            Offset = new Vector2(
+                MaxOffset.X * shake * _noise.GetNoise2D(_noiseTime, 0f),
+                MaxOffset.Y * shake * _noise.GetNoise2D(0f, _noiseTime)
+            );
+            Rotation = Mathf.DegToRad(MaxRoll) * shake * _noise.GetNoise2D(_noiseTime, _noiseTime);
+        }
+        else
+        {
+            Offset = new Vector2(
+                MaxOffset.X * shake * (float)GD.RandRange(-1.0, 1.0),
+                MaxOffset.Y * shake * (float)GD.RandRange(-1.0, 1.0)
+            );
+            Rotation = Mathf.DegToRad(MaxRoll) * shake * (float)GD.RandRange(-1.0, 1.0);
+        }
+    }
+}
+```

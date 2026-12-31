@@ -110,7 +110,7 @@ func test_dungeon_seed_42_is_stable() -> void:
 
 ## Updating goldens is a reviewed change
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is defined in [SKILL.md](../SKILL.md), "Running Tests".
 
 ```bash
 # Regenerate after an intended change, then review the diff like code.
@@ -118,9 +118,9 @@ UPDATE_GOLDENS=1 gd -s addons/gut/gut_cmdln.gd -gdir=res://tests -gexit
 git diff -- tests/goldens/
 ```
 
-Rules for a fleet worker:
-- Regenerate only when the plan says the output should change. State in
-  `DONE:` which goldens changed and why.
+Rules:
+- Regenerate only when your task says the output should change. In your
+  final report, name the goldens that changed and why.
 - Never regenerate to make a red test green without reading the diff. A
   golden that changed for an unknown reason is a bug report.
 - Commit golden files with the code change that caused them, in the same

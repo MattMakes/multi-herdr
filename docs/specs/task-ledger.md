@@ -58,8 +58,10 @@ One SQLite file for every project on the machine:
   a started worker or the result of a long check when they give up.
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
-- `PRAGMA user_version` holds the schema version. horch migrates forward
-  on open. `horch ledger step-back` sets it 1 version back and keeps every
+- `PRAGMA user_version` holds the schema version, and `PRAGMA application_id`
+  the lowest schema version of a horch that can use the file
+  ([ADR 0297](../adr/0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md)).
+  horch migrates forward on open. `horch ledger step-back` sets it 1 version back and keeps every
   row ([ADR 0274](../adr/0274-the-ledger-can-go-1-schema-back.md)).
 
 All timestamps are RFC 3339 UTC text, taken from the writer's clock at the
@@ -665,7 +667,7 @@ Older migrations hold 2 more tables:
    When the last attempt ended `handed_off`, the claim prints
    `PRIOR WORK: read <path> first` before the snapshot. For a task with a
    phase, the claim also prints what to do with an open choice between 2
-   gates ([ADR 0298](../adr/0298-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
+   gates ([ADR 0309](../adr/0309-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
 5. **Handoff:** `horch ledger handoff <path>` (worker, path must exist).
    In 1 transaction the worker ends `incomplete` with `end_reason =
    handed_off` and `handoff_path`; the task returns to `queued` first in
@@ -984,7 +986,7 @@ folder is gone. It never judges the main checkout for a worktree task.
    When nothing changed since the last check that passed, the check does not
    run again in `recheck`, also when a review ended the earlier `finish`, or in
    the `land` of the same `finish`
-   ([ADR 0299](../adr/0299-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md)):
+   ([ADR 0310](../adr/0310-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md)):
    the folder, the commit, the command, its sandbox, variables and `PATH`, and
    each file, also an ignored one, are the same. The verdict of the step then says
    `passed on the same code at <time>`, and the evidence of `recheck` is the

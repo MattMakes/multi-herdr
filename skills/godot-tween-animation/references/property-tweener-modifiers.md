@@ -5,7 +5,6 @@ Reference for `skills/godot-tween-animation/SKILL.md` — `from()`, `from_curren
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. PropertyTweener Modifiers
 
 ### from() — Set custom start value
 

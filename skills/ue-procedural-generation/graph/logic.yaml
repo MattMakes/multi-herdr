@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-procedural-generation
-source_digest: "sha256:a7f4039ed84eaab65b43976ac659dc0c2e1f64e164e657e789092705e7096f2b"
+source_digest: "sha256:c822a80f182468156c7462edc493deebd34e868fe39dcc59dde041c40ff74123"
 kind: reference
 category: unreal
 intent: >-
@@ -126,6 +126,9 @@ skill_links:
     target: ue-niagara-effects
     when: ["the generated elements are short-lived particles with no collision and no saved placement"]
     reason: "Related Skills sends short-lived particles such as sparks or falling leaves to ue-niagara-effects instead of this skill."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Done when builds the module with ue-build-verify, if available."
 topics:
   - id: pcg-setup
     title: "PCG setup"
@@ -170,7 +173,7 @@ topics:
   - id: noise-deterministic-random
     title: "Noise and deterministic random"
     triggers: ["FMath::PerlinNoise2D", "FRandomStream", "SeedRange", "replicate the seed"]
-    summary: "Derive every stream from 1 project seed, use the per-point seed inside PCG, replicate the seed for networked generation and sort inputs before consuming them."
+    summary: "Derive every stream from 1 project seed; inside PCG and for networked generation the section points to the determinism checklist in references/pcg-node-reference.md."
     source: {file: SKILL.md, section: Noise and deterministic random}
   - id: deprecated-apis
     title: "Deprecated APIs in 5.8"

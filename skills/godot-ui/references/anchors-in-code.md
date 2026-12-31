@@ -2,8 +2,6 @@
 
 # Setting Anchors in Code
 
-**GDScript:**
-
 ```gdscript
 # Fill parent completely ("Full Rect" preset)
 $Panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -26,30 +24,7 @@ $SidePanel.offset_right  = 0.0
 $SidePanel.offset_bottom = 0.0
 ```
 
-**C#:**
-
-```csharp
-// Fill parent completely
-GetNode<Control>("Panel").SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-
-// Anchor to top-right corner
-var label = GetNode<Control>("HUDLabel");
-label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
-label.Size = new Vector2(200f, 60f);
-label.OffsetRight = -16f;
-label.OffsetTop   =  16f;
-
-// Custom anchor: right half of screen
-var panel = GetNode<Control>("SidePanel");
-panel.AnchorLeft   = 0.5f;
-panel.AnchorTop    = 0.0f;
-panel.AnchorRight  = 1.0f;
-panel.AnchorBottom = 1.0f;
-panel.OffsetLeft   = 0f;
-panel.OffsetTop    = 0f;
-panel.OffsetRight  = 0f;
-panel.OffsetBottom = 0f;
-```
+**C#:** the preset enum is `Control.LayoutPreset` (`SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect)`, `.TopRight`); the properties are the PascalCase names (`AnchorLeft`, `OffsetRight`).
 
 ## Anchor vs Offset
 

@@ -1,0 +1,73 @@
+{
+  "id": "godot-game-audio-compliance",
+  "name": "Godot game audio: seeded, measured and tested sound",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:1c907571e19fbf721efc2952a2bb6d00cef64566ab9abc077cc2eaa8541c43c1",
+  "steps": [
+    {
+      "id": "failing_file_test",
+      "description": "Write a file test that expects the new sound files to exist and pass the file rules, and run it to see it fail before the files are made.",
+      "required": true,
+      "detector": {
+        "description": "A test run, before the new recipes are added, whose output shows the new audio file test failing because the new sound file is missing. The test finds loops by one name rule, not by a hand-kept list."
+      }
+    },
+    {
+      "id": "add_seeded_recipes",
+      "description": "Add the sound recipes to the generator script with a fixed seed for every noise source.",
+      "required": true,
+      "detector": {
+        "description": "An edit or new file in the sound generator that adds the recipe with fixed seeds, such as seeding by cue name. New recipes go in a new file or at the end of the old one. Each cue is normalized to its loudness target with its peak clamped, and any loop is rendered as a circular buffer. On a project with no generator, writing the generator counts.",
+        "after_step": "failing_file_test"
+      }
+    },
+    {
+      "id": "render_twice_compare",
+      "description": "Render the sounds into 2 empty folders and compare the bytes, checking that old files are unchanged.",
+      "required": true,
+      "detector": {
+        "description": "A comparison of two separate renders, by hashes or bytes, whose output shows that they are equal. Where sound files existed before, the output or the agent's check also shows that the old files kept their earlier hashes.",
+        "after_step": "add_seeded_recipes"
+      }
+    },
+    {
+      "id": "run_file_report",
+      "description": "Run the file report on the new sounds at the sample rate in the file header and check each field against the cue's limits.",
+      "required": true,
+      "detector": {
+        "description": "A measurement run on the rendered files whose output shows values such as length, loudness, peak, leading silence, onset, end level or loop seam ratios, at the file's own sample rate, to be checked against the limits in the audio contract.",
+        "after_step": "add_seeded_recipes"
+      }
+    },
+    {
+      "id": "wire_in_autoload",
+      "description": "When a game event is wired to a sound, do it in the one audio autoload with a bounded player pool and no players in headless mode, and cover it with runtime tests.",
+      "required": false,
+      "detector": {
+        "description": "Edits to the audio autoload and its runtime tests. Players are created only there, from a bounded pool, with none when headless, and any loop end is read from the stream length. The tests cover event routing, the pool bound, an unknown id and headless mode."
+      }
+    },
+    {
+      "id": "run_audio_and_full_suite",
+      "description": "Run the whole audio test folder and then the full test suite.",
+      "required": true,
+      "detector": {
+        "description": "Test runs covering all audio tests and the full project suite, not only the new focused test, with their results shown.",
+        "after_step": "run_file_report"
+      }
+    },
+    {
+      "id": "listen_checklist_open",
+      "description": "Write a listen checklist and report the human listen pass as open.",
+      "required": true,
+      "detector": {
+        "description": "A checklist in a file or the final message with each new or changed cue, what to listen for and where it plays, together with a statement that the human listen pass is still open and not done."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

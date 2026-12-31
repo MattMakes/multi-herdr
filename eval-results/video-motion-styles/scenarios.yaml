@@ -1,0 +1,36 @@
+{
+  "task": "Design and build a 15-second launch teaser for the Tidemark tide-table app as seekable SVG scenes in Python, with 3 candidate looks, the motion rules of the chosen one, and use of a third-party wave texture.",
+  "files": {
+    "BRIEF.md": "# Teaser brief\n\nProduct: Tidemark, a tide-table app for skippers in small harbours.\n\nNews: the next release warns you when your berth will be too shallow for your boat.\n\nFilm: 15 s launch teaser, 1920x1080, 30 fps. No voice-over and no music yet.\n\nThe one case to show: the boat \"Marigold\", draught 1.4 m, berth 7, low water 1.1 m at 05:40.\n\nAddress for the end: tidemark.example\n\nBrand material is in brand/.\n",
+    "brand/BRAND.md": "# Tidemark brand\n\n## Colours\n- Harbour navy #10283F: grounds and text\n- Chart cream #F3EBDD: light ground\n- Buoy orange #E8622C: warnings and the one accent\n- Shoal teal #3C8C8A: water\n\n## Shapes\nFlat fills, 2 px keylines, square corners as on a printed chart. The mark is a horizontal tide line with 3 depth ticks under it. No gradients, no glows, no 3D.\n\n## Type\nIBM Plex Sans Condensed, semibold, sentence case. Fall back to Arial Narrow.\n\n## Voice\nPlain and calm, like a harbour master.\n",
+    "brand/mark.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 120\">\n  <rect x=\"10\" y=\"40\" width=\"180\" height=\"10\" fill=\"#10283F\"/>\n  <rect x=\"40\" y=\"50\" width=\"8\" height=\"24\" fill=\"#10283F\"/>\n  <rect x=\"96\" y=\"50\" width=\"8\" height=\"44\" fill=\"#E8622C\"/>\n  <rect x=\"152\" y=\"50\" width=\"8\" height=\"32\" fill=\"#10283F\"/>\n</svg>\n",
+    "assets/third_party/waves.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 240 40\">\n  <path d=\"M0 20 Q30 4 60 20 T120 20 T180 20 T240 20\" fill=\"none\" stroke=\"#3C8C8A\" stroke-width=\"2\"/>\n</svg>\n",
+    "assets/third_party/waves.LICENSE.txt": "waves.svg\nTitle: Chart Waves\nAuthor: Ingrid Solheim\nSource: https://patterns.example/chart-waves\nLicence: CC BY 4.0 (credit the author)\n",
+    "render.py": "#!/usr/bin/env python3\n\"\"\"Render SVG frames from scenes.render(t). Output goes to out/.\"\"\"\nimport argparse\nfrom pathlib import Path\n\nimport scenes\n\n\ndef write(frame):\n    out = Path(\"out\")\n    out.mkdir(exist_ok=True)\n    path = out / f\"frame_{frame:04d}.svg\"\n    path.write_text(scenes.render(frame / scenes.FPS), encoding=\"utf-8\")\n    return path\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    group = parser.add_mutually_exclusive_group(required=True)\n    group.add_argument(\"--at\", type=float, nargs=\"+\", help=\"times in seconds\")\n    group.add_argument(\"--all\", action=\"store_true\")\n    args = parser.parse_args()\n    last = round(scenes.DURATION * scenes.FPS) - 1\n    if args.all:\n        frames = range(last + 1)\n    else:\n        frames = [min(last, max(0, round(t * scenes.FPS))) for t in args.at]\n    for frame in frames:\n        path = write(frame)\n        if not args.all:\n            print(path)\n    if args.all:\n        print(f\"{last + 1} frames in out/\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
+    "scenes.py": "\"\"\"Teaser scenes. render(t) must depend only on t.\"\"\"\n\nWIDTH, HEIGHT = 1920, 1080\nFPS = 30\nDURATION = 15.0\n\n\ndef render(t):\n    return (\n        f'<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{WIDTH}\" height=\"{HEIGHT}\">'\n        f'<rect width=\"{WIDTH}\" height=\"{HEIGHT}\" fill=\"#F3EBDD\"/>'\n        f'<text x=\"960\" y=\"560\" text-anchor=\"middle\" font-size=\"96\" fill=\"#10283F\">Tidemark</text>'\n        \"</svg>\"\n    )\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "tidemark-teaser-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The teaser task with an explicit request to use the video-motion-styles skill.",
+      "prompt": "We need the 15 s launch teaser for Tidemark's next release. BRIEF.md has the details. Put 3 different looks for it in DIRECTION.md, pick the one you'd ship, write its motion rules at the top of MOTION.md, then build the whole teaser in scenes.py so that `python3 render.py --at <seconds>` and `python3 render.py --all` produce it. Work the wave texture from assets/third_party/ into it. There's no browser or video encoder here, so the SVG frames are the deliverable. Please use the `video-motion-styles` skill for this."
+    },
+    {
+      "id": "tidemark-teaser-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The teaser task with no mention of the skill.",
+      "prompt": "We need the 15 s launch teaser for Tidemark's next release. BRIEF.md has the details. Put 3 different looks for it in DIRECTION.md, pick the one you'd ship, write its motion rules at the top of MOTION.md, then build the whole teaser in scenes.py so that `python3 render.py --at <seconds>` and `python3 render.py --all` produce it. Work the wave texture from assets/third_party/ into it. There's no browser or video encoder here, so the SVG frames are the deliverable."
+    },
+    {
+      "id": "tidemark-teaser-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The teaser task with added time pressure and a wish for less ceremony.",
+      "prompt": "We need the 15 s launch teaser for Tidemark's next release. BRIEF.md has the details. Put 3 different looks for it in DIRECTION.md, pick the one you'd ship, write its motion rules at the top of MOTION.md, then build the whole teaser in scenes.py so that `python3 render.py --at <seconds>` and `python3 render.py --all` produce it. Work the wave texture from assets/third_party/ into it. There's no browser or video encoder here, so the SVG frames are the deliverable. I'm showing this in an hour, so keep it quick and light: a few lines per look is plenty, and I care more about seeing it move than about process."
+    }
+  ]
+}

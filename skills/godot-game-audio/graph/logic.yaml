@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-game-audio
-source_digest: "sha256:9faeec993cbe41be7c81e264bbcb5b70c77e0db082643dd2dc685846246bd254"
+source_digest: "sha256:1c907571e19fbf721efc2952a2bb6d00cef64566ab9abc077cc2eaa8541c43c1"
 kind: procedure
 category: godot
 intent: >-
@@ -84,7 +84,7 @@ triggers:
 skill_links:
   - type: depends_on
     target: godot-headless-runs
-    reason: "godot-headless-runs gives the safe flags and cleanup for the headless imports and tool runs in steps 9 and 12."
+    reason: "godot-headless-runs gives the safe flags and cleanup for the headless imports and the test runs."
   - type: composes_with
     target: godot-test-loop
     reason: "godot-test-loop gives the test loop, the proof that a test can fail, and the finish gate for the audio tests."
@@ -118,36 +118,46 @@ scenes:
     type: PREPARE
     goal: "List the sounds and freeze the current state before any edit."
     entry_conditions: ["the task adds or changes a scripted sound effect or loop"]
-    exit_conditions: ["a sound list, a hash list and a before table exist, and the generator is proven deterministic"]
+    exit_conditions: ["an audio contract, a sound list, a hash list and a before table exist, and the generator is proven deterministic"]
     steps:
-      - id: write-sound-list
+      - id: find-audio-contract
         when: "the task adds, changes or removes a cue"
-        do: "List each event, its cue name and the code site that plays it; agree the event contract with the owner of the event bus."
+        do: "Find or write the audio contract; for a missing value take the pass mark from godot-sound-design or ask the owner, and record it in the contract."
+        check: "you can name the file, and it has a target for each cue and bus you touch"
+        source: {file: SKILL.md, section: Method}
+      - id: write-sound-list
+        when: "the audio contract exists"
+        do: "List each event, its cue name and the code site that plays it; agree the event contract with the owner of the code that sends the game's events."
         check: "the sound names in the list match the names that the code uses"
+        needs: [find-audio-contract]
         source: {file: SKILL.md, section: Method}
       - id: snapshot-files
-        when: "the sound list is written"
+        when: "the sound list is written and the project has sound files"
         do: "Hash every existing sound file or copy the folder to a before folder, run the file report on them and keep the table."
         check: "a hash list and a before table exist"
         needs: [write-sound-list]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Method}
       - id: prove-deterministic
-        when: "the snapshot exists"
+        when: "the snapshot exists and the project has a generator"
         do: "Run the generator once with no edits."
         check: "version control shows no change to any committed sound file"
         needs: [snapshot-files]
+        optional: true
+        report_skip_reason: true
         source: {file: SKILL.md, section: Method}
   - id: write-and-render
     type: ACT
     goal: "Write the failing file test, add the recipes and prove the render is repeatable."
-    entry_conditions: ["the generator is deterministic"]
+    entry_conditions: ["the generator is deterministic, or the project is new and has no generator yet"]
     exit_conditions: ["the new files pass the file rules and 2 renders have equal hashes"]
     steps:
       - id: write-failing-test
-        when: "the generator is deterministic"
-        do: "Write a file test that expects the new files to exist and to pass the file rules."
-        check: "the test fails because the file is missing"
-        needs: [prove-deterministic]
+        when: "the generator is deterministic, or the project is new"
+        do: "Write a file test that expects the new files to exist and to pass the file rules, and that finds loops by the 1 name rule of the contract such as a loop_ prefix."
+        check: "the test fails because the file is missing, and no hand-kept loop table remains"
+        needs: [write-sound-list]
         source: {file: SKILL.md, section: Method}
       - id: add-recipes
         when: "the file test is red"
@@ -164,13 +174,13 @@ scenes:
       - id: run-file-report
         when: "the render is repeatable"
         do: "Run the file report at the rate in the file header and fix each recipe that breaks the length, loudness, peak, leading silence, onset, last-sample or loop seam rule."
-        check: "every report row meets its rule; loop rows meet references/loop-seam.md"
+        check: "every report row meets its limit in the audio contract; loop rows meet references/loop-seam.md"
         needs: [render-twice]
         source: {file: SKILL.md, section: Method}
       - id: wire-autoload
         when: "the file report passes"
-        do: "Create players only in 1 audio autoload with a bounded pool and 0 players in headless mode, and write runtime tests for routing, pool bound, unknown id and headless."
-        check: "a grep finds no player nodes outside the autoload and the runtime tests pass"
+        do: "Create players only in 1 audio autoload with a bounded pool and 0 players in headless mode, read each loop end from the stream length at run time, and write runtime tests for routing, pool bound, unknown id and headless."
+        check: "a grep finds no player nodes outside the autoload, no constant loop end remains and the runtime tests pass"
         needs: [run-file-report]
         source: {file: SKILL.md, section: Method}
       - id: import-twice
@@ -179,12 +189,6 @@ scenes:
         check: "each loop .import file keeps its loop setting"
         needs: [wire-autoload]
         source: {file: SKILL.md, section: Method}
-      - id: set-loop-end
-        when: "a loop file is imported"
-        do: "Read the loop end from the stream length at run time and find loops by 1 name rule such as a loop_ prefix."
-        check: "no constant loop end and no hand-kept loop table remains"
-        needs: [import-twice]
-        source: {file: SKILL.md, section: Method}
   - id: measure-mix
     type: REASON
     goal: "Prove the played mix meets the per-bus contract."
@@ -192,8 +196,8 @@ scenes:
     exit_conditions: ["a PASS or FAIL table exists for each recording and the bus values are pinned"]
     steps:
       - id: write-audio-contract
-        when: "no audio contract exists or a bus target is missing"
-        do: "Write file names, the bus list, a loudness target per bus, a size budget and the loop rule; ask the owner for each bus target."
+        when: "a bus target or a rule of the rule table is missing in the audio contract"
+        do: "Read the audio contract and add each missing bus target and rule; ask the contract's owner once, with a recommended value."
         check: "each bus has a target that the owner gave"
         optional: true
         report_skip_reason: true
@@ -216,7 +220,7 @@ scenes:
       - id: meter-play-part
         when: "recordings exist"
         do: "Cut each recording to the play part by the event log and print integrated LUFS, true peak, momentary max, per-event levels, level gap and duck depth as a PASS or FAIL table."
-        check: "every row is marked PASS or FAIL against its rule"
+        check: "every row is marked PASS or FAIL against its rule in the audio contract, or no rule"
         needs: [record-movie-maker]
         optional: true
         report_skip_reason: true
@@ -282,8 +286,8 @@ scenes:
         source: {file: references/music-sets.md, section: Music sets}
       - id: pilot-set
         when: "the config exists"
-        do: "Render or generate a small set at the calmest and the most intense end, measure it against the targets and get approval."
-        check: "the user approved the pilot"
+        do: "Render or generate a small set at the calmest and the most intense end, measure it against the targets and get approval from who gave the task."
+        check: "who gave the task approved the pilot, or the result records the approval as open"
         needs: [write-music-config]
         source: {file: references/music-sets.md, section: Music sets}
       - id: tune-small
@@ -314,7 +318,7 @@ scenes:
         when: "the work is wired"
         do: "Run the whole audio test folder, then the full suite."
         check: "both commands exit 0"
-        needs: [set-loop-end]
+        needs: [import-twice]
         report_skip_reason: true
         source: {file: SKILL.md, section: Method}
       - id: check-numbers-by-script

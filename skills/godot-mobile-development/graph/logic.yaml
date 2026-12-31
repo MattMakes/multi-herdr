@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-mobile-development
-source_digest: "sha256:44651655f2ffe36fa4fc5227f35a36925fdeaf819996077736dbeb09d55119d6"
+source_digest: "sha256:053d73939d105b9b9761b2d4cdd89f6875bff10429deddb73a20f59fc45cfbd6"
 kind: reference
 category: godot
 intent: >-
@@ -39,12 +39,12 @@ triggers:
     source: {file: SKILL.md, section: 2. App lifecycle}
   - phrase: "picture-in-picture mode on Android"
     when: "the task uses DisplayServer.pip_mode_enter or PiP notifications"
-    depth: 1
-    source: {file: SKILL.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
+    depth: 2
+    source: {file: references/battery-and-background.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
   - phrase: "call an Android API without a plugin"
     when: "the task needs JavaClassWrapper, AndroidRuntime or a Java interface proxy"
     depth: 1
-    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) — Godot 4.4+"}
+    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) - Godot 4.4+"}
   - phrase: "notch, cutout or orientation change"
     when: "UI must stay inside the safe area or react to rotation"
     depth: 1
@@ -129,6 +129,9 @@ skill_links:
     target: godot-scene-organization
     reason: "threaded scene loading behind a loading screen is in godot-scene-organization."
   - type: composes_with
+    target: godot-save-load
+    reason: "godot-save-load owns the save code that the pause notification calls."
+  - type: composes_with
     target: godot-release-and-store
     when: ["the mobile build goes to a store"]
     reason: "godot-release-and-store covers the store listing and release steps after the signed build."
@@ -139,32 +142,32 @@ topics:
   - id: export-signing
     title: "Export and signing"
     triggers: ["release keystore", "AAB", "App Store Team ID", "custom Gradle build"]
-    summary: "Android needs OpenJDK 17, the SDK paths in Editor Settings and a release keystore; AAB is mandatory for Play. iOS needs a Team ID and bundle identifier. Plugins and IAP need the custom Gradle build; Godot 4.7 removed OBB expansion files."
+    summary: "Ordered steps with a check each, after the generic export in godot-export-pipeline. Android: OpenJDK 17 and the SDK paths, a release keystore outside the repository, the preset fields, an AAB for Play, install on a phone. iOS: Team ID and bundle identifier, then sign and run from Xcode. Plugins and IAP need the custom Gradle build; Godot 4.7 removed OBB expansion files."
     source: {file: SKILL.md, section: "1. Export & signing"}
   - id: app-lifecycle
     title: "App lifecycle notifications"
     triggers: ["NOTIFICATION_APPLICATION_PAUSED", "WM_GO_BACK_REQUEST", "iOS 5 s budget"]
-    summary: "Autosave on PAUSED because iOS gives about 5 s; Android Back arrives as WM_GO_BACK_REQUEST; there is no WM_CLOSE_REQUEST on mobile."
+    summary: "A backgrounded app can be killed, so save on PAUSED inside the handler, small and synchronous; iOS gives about 5 s; Android Back arrives as WM_GO_BACK_REQUEST; there is no WM_CLOSE_REQUEST on mobile."
     source: {file: SKILL.md, section: 2. App lifecycle}
   - id: pip-mode
     title: "Picture-in-Picture"
     triggers: ["pip_mode_enter", "PIP_MODE_ENTERED", "pip_mode_set_auto_enter_on_background"]
-    summary: "Android-only, Godot 4.7+: set the aspect ratio, enable auto-enter on background and shrink the HUD on the PIP_MODE notifications."
-    source: {file: SKILL.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
+    summary: "Only if the game uses it. Android-only, Godot 4.7+: set the aspect ratio, enable auto-enter on background and shrink the HUD on the PIP_MODE notifications."
+    source: {file: references/battery-and-background.md, section: "Picture-in-Picture (Android, Godot 4.7+)"}
   - id: permissions
     title: "Permissions"
     triggers: ["OS.request_permission", "on_request_permissions_result", "permissions/<name>"]
-    summary: "Enable each permission in the export preset and also request it at runtime; the result arrives through on_request_permissions_result."
+    summary: "Enable each permission in the export preset and also request it at runtime, when the feature is first used; the result arrives through on_request_permissions_result; on denied the game keeps running without the feature."
     source: {file: SKILL.md, section: 3. Permissions}
   - id: java-class-wrapper
     title: "JavaClassWrapper and AndroidRuntime"
     triggers: ["JavaClassWrapper.wrap", "AndroidRuntime", "create_proxy", "create_sam_callback", "vibrate_handheld"]
-    summary: "Godot 4.4+ calls Java without a plugin; 4.7 adds create_proxy and create_sam_callback; Input.vibrate_handheld is the version-free alternative."
-    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) — Godot 4.4+"}
+    summary: "Use the engine's cross-platform call when one exists (Input.vibrate_handheld for vibration); the Java bridge (Godot 4.4+, create_proxy and create_sam_callback since 4.7) is only for an Android API the engine does not expose. The API and examples are in references/plugins.md."
+    source: {file: SKILL.md, section: "4. Calling Android APIs (JavaClassWrapper) - Godot 4.4+"}
   - id: safe-area-orientation
     title: "Safe area, cutouts and orientation"
     triggers: ["get_display_safe_area", "get_display_cutouts", "orientation_changed", "VirtualJoystick"]
-    summary: "Anchor UI inside get_display_safe_area; motion sensors live on Input; 4.7 adds the orientation_changed signal and a native file picker on all devices."
+    summary: "Anchor UI inside get_display_safe_area; motion sensors live on Input; 4.7 adds a native file picker on every Android version, guarded by has_feature; the orientation_changed signal is in references/desktop-to-mobile-port.md."
     source: {file: SKILL.md, section: "5. Device features & safe area"}
   - id: mobile-renderer
     title: "Mobile renderer and texture compression"
@@ -176,11 +179,16 @@ topics:
     triggers: ["C# Android export", ".NET 9", "C# cannot export to Web"]
     summary: "C# mobile export is experimental; Android needs .NET 9+ with Godot 4.5; iOS export needs macOS. Test the C# export pipeline early."
     source: {file: SKILL.md, section: 7. C# on mobile}
-  - id: implementation-checklist
-    title: "Implementation checklist"
+  - id: done-when
+    title: "Done when"
     triggers: ["mobile build review", "before mobile release"]
-    summary: "10 checks: signing, AAB and Gradle, autosave on pause, permissions, 4.4 labels, safe area, renderer, .NET 9, OBB migration and PiP."
-    source: {file: SKILL.md, section: Implementation Checklist}
+    summary: "7 facts observed with the signed release build on a physical device: installs and launches, state survives background and kill, Android Back, each permission granted and denied, safe area, renderer and compression, and the if-used items."
+    source: {file: SKILL.md, section: Done when}
+  - id: no-device-or-credentials
+    title: "When you have no device or credentials"
+    triggers: ["no phone", "no keystore password", "no Team ID", "export fails"]
+    summary: "Do what needs no device, never invent or commit a keystore or password, ask whoever gave the task once with a recommendation, stop a platform after 2 tries with the same error, and list every device check not observed in the final report."
+    source: {file: SKILL.md, section: When you have no device or credentials}
   - id: android-v2-plugins
     title: "Android v2 plugins and GDExtension plugins"
     triggers: ["GodotPlugin", "@UsedByGodot", "EditorExportPlugin", "android_aar_plugin"]
@@ -189,7 +197,7 @@ topics:
   - id: javaclasswrapper-recipes
     title: "JavaClassWrapper recipes"
     triggers: ["Toast", "Intent", "Build$VERSION", "createRunnableFromGodotCallable"]
-    summary: "Toast, vibrate, inner classes with $, constructors named like the class and Intents through the activity; jar and aar files in addons are auto-included."
+    summary: "Toast, inner classes with $, constructors named like the class and Intents through the activity; a worked call chain in GDScript with an unverified C# sketch; create_proxy and create_sam_callback (4.7+); jar and aar files in addons are auto-included."
     source: {file: references/plugins.md, section: "JavaClassWrapper & AndroidRuntime (Godot 4.4+)"}
   - id: ios-plugins
     title: "iOS plugins"
@@ -239,7 +247,7 @@ topics:
   - id: port-work-order
     title: "Desktop-to-mobile port work order"
     triggers: ["input inventory", "control scheme by genre", "InputEventScreenTouch.index"]
-    summary: "Inventory desktop-only input, pick a control scheme per genre, re-layout for thumbs, handle lifecycle, set performance, put IAP and ads behind a service."
+    summary: "Inventory desktop-only input, choose a control scheme starting from the genre table, re-layout for thumbs, handle lifecycle, set performance, put IAP and ads behind a service."
     source: {file: references/desktop-to-mobile-port.md, section: Work order}
   - id: touch-targets
     title: "Touch targets and occlusion"
@@ -259,6 +267,11 @@ topics:
   - id: device-test-checklist
     title: "Device test checklist"
     triggers: ["test on a real phone", "heat after 10 minutes"]
-    summary: "The editor cannot show finger size, heat or the real keyboard; list untested items for the operator and run the 8-item port checklist."
+    summary: "The editor cannot show finger size, heat or the real keyboard; run the 8-item port checklist and list in the report each item not run on a device."
     source: {file: references/desktop-to-mobile-port.md, section: "Test on devices, not in the editor"}
+  - id: rotation-relayout
+    title: "Re-layout on rotation"
+    triggers: ["orientation_changed", "portrait and landscape"]
+    summary: "Only if the game allows both orientations. Godot 4.7+: DisplayServer.orientation_changed gives 1 portrait, 2 landscape, 0 undefined; re-layout the HUD in the handler."
+    source: {file: references/desktop-to-mobile-port.md, section: "Re-layout on rotation (Godot 4.7+)"}
 findings: []

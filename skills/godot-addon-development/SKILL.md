@@ -1,13 +1,31 @@
 ---
 name: godot-addon-development
-description: Use when creating Godot editor plugins — EditorPlugin, @tool scripts, custom inspectors, and dock panels
+description: Use when creating Godot editor plugins - EditorPlugin, @tool scripts, custom inspectors, and dock panels
 ---
 
 # Addon Development in Godot 4.3+
 
-Editor plugins extend the Godot editor itself: custom node types, inspector panels, dock widgets, 3D gizmos, and toolbar buttons. All examples target Godot 4.3+ with no deprecated APIs.
+**Goal:** an editor plugin in `addons/<name>/` that enables without an error, does in the editor what the task asks, and leaves nothing behind when disabled.
 
-> **Related skills:** **godot-resource-pattern** for custom Resource editors, **godot-ui** for editor panel UI, **godot-csharp-godot** for C# plugin development.
+**Order of work:**
+1. Read the project's Godot version (`config/features` in `project.godot`, or `godot --version`). Use a block marked **4.7+** only when the project is at that version, and confirm the call in that version's class reference. If the editor prints a deprecation warning for a call shown here, use the replacement it names.
+2. Write `plugin.cfg` and the main `EditorPlugin` script (sections 1-3).
+3. Build only the extension points the task needs:
+
+| The user needs | Mechanism | Section |
+|---|---|---|
+| A new node type in the Add Node dialog | `add_custom_type` | 3 |
+| A command in the Project menu | `add_tool_menu_item` | 3 |
+| A custom widget for a property | `EditorInspectorPlugin` | 4 |
+| A panel for project-wide tooling | dock | 5 |
+| To pick or preview a custom Resource | resource picker, preview generator | 6 |
+| Handles on a 3D node in the viewport | `EditorNode3DGizmoPlugin` | 7 |
+
+4. Prove it loads (section 8), then go through the checklist (section 9).
+
+**Taste:** the tool should feel built in: editor theme, usable at the default dock width, every change undoable, no work while idle. You design layout and interaction; the requester decides what the tool does. If the task leaves that open, ask whoever gave you the task once, with your recommendation; with nobody to ask, record the question in your result and continue.
+
+> **Related skills:** **godot-resource-pattern** for custom Resource editors, **godot-ui** for panel layout and theme, **godot-csharp-godot** for C# plugin development.
 
 ---
 
@@ -19,23 +37,39 @@ Every plugin lives inside `addons/` at the project root. Godot discovers plugins
 res://
 └── addons/
     └── my_plugin/
-        ├── plugin.cfg          # required — plugin metadata
+        ├── plugin.cfg          # required - plugin metadata
         ├── plugin.gd           # main EditorPlugin script (named in plugin.cfg)
-        ├── my_inspector.gd     # optional — EditorInspectorPlugin
-        ├── my_dock.tscn        # optional — dock panel scene
+        ├── my_inspector.gd     # optional - EditorInspectorPlugin
+        ├── my_dock.tscn        # optional - dock panel scene
         └── icons/
-            └── my_node.svg     # optional — custom node icons
+            └── my_node.svg     # optional - custom node icons
 ```
 
-`plugin.cfg` is a plain INI file. Godot reads it when scanning `addons/`. The `script` key must point to the main plugin script relative to the plugin folder.
-
 Enable the plugin: **Project → Project Settings → Plugins** → tick the checkbox next to your plugin name.
+
+### plugin.cfg Format
+
+A plain INI file. Write all five keys of the `[plugin]` section. The example is complete.
+
+```ini
+[plugin]
+
+name="My Plugin"
+description="Adds MyNode, a custom inspector, and a dock panel to the editor."
+author="Your Name"
+version="1.0.0"
+script="plugin.gd"
+```
+
+`name` and `description` are shown in Project Settings → Plugins. `version` is a semantic version string. `script` is the path to the main `EditorPlugin` script, **relative to the plugin folder**.
+
+> These five keys are all a plugin needs. Dependency management is handled externally (e.g., by the Asset Library or manual installation instructions).
 
 ---
 
 ## 2. @tool Annotation
 
-`@tool` makes a GDScript (or its C# equivalent) run inside the editor process as well as at runtime. Without it, the script only runs when the game is playing.
+`@tool` (C#: `[Tool]`) makes a script run inside the editor process as well as at runtime. Without it, the script only runs when the game is playing.
 
 ### GDScript
 
@@ -44,10 +78,10 @@ Enable the plugin: **Project → Project Settings → Plugins** → tick the che
 extends Sprite2D
 
 # Engine.is_editor_hint() is true when running inside the editor,
-# false during a running game. Use it to guard editor-only logic.
+# false during a running game. Branch on it (rule below).
 func _process(delta: float) -> void:
     if Engine.is_editor_hint():
-        # This block runs in the editor viewport — safe to call editor APIs.
+        # This block runs in the editor viewport - safe to call editor APIs.
         update_configuration_warnings()
     else:
         # Normal game logic here.
@@ -76,7 +110,7 @@ public partial class MyToolSprite : Sprite2D
     {
         if (Engine.IsEditorHint())
         {
-            // Editor-only logic — safe to call editor APIs here.
+            // Editor-only logic - safe to call editor APIs here.
             UpdateConfigurationWarnings();
         }
         else
@@ -95,11 +129,10 @@ public partial class MyToolSprite : Sprite2D
 #endif
 ```
 
-> Wrap C# tool scripts in `#if TOOLS` / `#endif` to prevent the class from being included in exported builds. GDScript `@tool` scripts are excluded from exports automatically.
+> Wrap editor-only C# scripts in `#if TOOLS` / `#endif` to keep them out of exports. Do not wrap a node the game uses. A GDScript `@tool` script runs in exports too.
 
 **Key rules:**
-- Add `@tool` / `[Tool]` at the top of every script that needs editor access.
-- Always guard runtime-only code with `Engine.is_editor_hint()` to avoid crashing the editor when processing begins before the scene is fully loaded.
+- A `@tool` script runs in the editor and in the game. Branch on `Engine.is_editor_hint()`: game logic must not run in the editor (it can change or crash the open scene), and editor-only calls must not run in the game.
 - Call `update_configuration_warnings()` whenever a property changes that might affect the warning state.
 
 ---
@@ -107,6 +140,8 @@ public partial class MyToolSprite : Sprite2D
 ## 3. EditorPlugin Base
 
 The main plugin script extends `EditorPlugin`. Godot calls `_enter_tree()` when the plugin is enabled and `_exit_tree()` when it is disabled or the project is closed. **Everything added in `_enter_tree()` must be removed in `_exit_tree()`.**
+
+For each object you create and register (dock, inspector plugin, preview generator, gizmo plugin): keep a member reference; in `_exit_tree()`, if it is set, remove it, free it if it is a node, set it to `null`. A setup step that can fail at run time (a `load()` that returns `null`) calls `push_error()` and returns. The dock scaffold in [references/dock-panels.md](references/dock-panels.md) shows both.
 
 ### GDScript
 
@@ -186,129 +221,68 @@ public partial class MyPlugin : EditorPlugin
 
 **add_tool_menu_item** adds an entry under **Project** in the top menu bar. Pass a `Callable` that takes no arguments.
 
-### Unsaved-State & Script Editor Control (Godot 4.7+)
-
-Godot 4.7 adds file-management APIs useful for build/export tooling — check for unsaved work before running an action, or refresh scripts changed by an external tool.
-
-```gdscript
-func _run_pre_build_check() -> void:
-    var unsaved_scenes := EditorInterface.get_unsaved_scenes()  # PackedStringArray of scene paths
-    var script_editor := EditorInterface.get_script_editor()
-    var unsaved_files := script_editor.get_unsaved_files()      # PackedStringArray of script paths
-    if not unsaved_scenes.is_empty() or not unsaved_files.is_empty():
-        push_warning("Unsaved work detected — save before building.")
-
-    script_editor.save_all_scripts()   # saves every open script
-    script_editor.reload_open_files()  # re-read files changed outside the editor
-    # Closes the tab, discarding unsaved changes; OK or ERR_FILE_NOT_FOUND.
-    var err := script_editor.close_file("res://addons/my_plugin/generated.gd")
-```
-
-```csharp
-#if TOOLS
-private void RunPreBuildCheck()
-{
-    string[] unsavedScenes = EditorInterface.Singleton.GetUnsavedScenes();
-    var scriptEditor = EditorInterface.Singleton.GetScriptEditor();
-    string[] unsavedFiles = scriptEditor.GetUnsavedFiles();
-    if (unsavedScenes.Length > 0 || unsavedFiles.Length > 0)
-        GD.PushWarning("Unsaved work detected — save before building.");
-
-    scriptEditor.SaveAllScripts();
-    scriptEditor.ReloadOpenFiles();
-    Error err = scriptEditor.CloseFile("res://addons/my_plugin/Generated.cs");
-}
-#endif
-```
+> **Godot 4.7+:** build or export tooling can check for unsaved scenes and scripts, save all scripts and reload files changed by an external tool: [references/dock-panels.md](references/dock-panels.md).
 
 ---
 
 ## 4. Custom Inspector Plugin
 
-When you want a custom widget for an exported property of a specific type, register an `EditorInspectorPlugin` from your main `EditorPlugin`. The inspector plugin overrides `_can_handle` to opt in and `_parse_property` (or `_parse_begin`) to inject custom widgets. Pair with an `EditorProperty` subclass for the actual UI.
+When you want a custom widget for an exported property of a specific type, register an `EditorInspectorPlugin` from your main `EditorPlugin`. The inspector plugin overrides `_can_handle` to opt in and `_parse_property` (or `_parse_begin`) to inject custom widgets. Pair with an `EditorProperty` subclass for the actual UI. Full GDScript and C# scaffold: [references/inspector-plugins.md](references/inspector-plugins.md)
 
-> See [references/inspector-plugins.md](references/inspector-plugins.md) for the full GDScript and C# scaffold (custom inspector + EditorProperty + registration boilerplate).
-
-> **Godot 4.7+:** the static `EditorInspector.create_default_inspector(filter_line_edit: LineEdit = null)` returns an inspector with the same configuration as the editor's Inspector dock, ready to embed in plugin UIs — pass a `LineEdit` for live property filtering (see [references/inspector-plugins.md](references/inspector-plugins.md)). `EditorContextMenuPlugin` also gains `CONTEXT_SLOT_INSPECTOR_PROPERTY` in `ContextMenuSlot`, so context-menu plugins can extend the inspector property right-click menu: `_popup_menu()` receives `[object ID, property name]` and the option callback receives the `EditorProperty` directly.
+> **Godot 4.7+** (same reference): `EditorInspector.create_default_inspector()` returns an inspector configured like the editor's Inspector dock, to embed in plugin UIs with optional `LineEdit` filtering; `CONTEXT_SLOT_INSPECTOR_PROPERTY` lets an `EditorContextMenuPlugin` extend the right-click menu of an inspector property.
 
 ---
 
 ## 5. Custom Dock Panel
 
-Add a custom dock to the editor by calling `add_control_to_dock(slot, control)` from your `EditorPlugin._enter_tree`. Free the control on `_exit_tree`. Useful for project-wide tooling UIs (level browser, asset summary, build dashboard).
-
-> See [references/dock-panels.md](references/dock-panels.md) for the full GDScript and C# dock scaffold.
+Add a custom dock to the editor by calling `add_control_to_dock(slot, control)` from your `EditorPlugin._enter_tree`. Free the control on `_exit_tree`. Useful for project-wide tooling UIs (level browser, asset summary, build dashboard). Full GDScript and C# scaffold: [references/dock-panels.md](references/dock-panels.md)
 
 ---
 
 ## 6. Custom Resource Editors
 
-`EditorResourcePicker` lets you constrain a property to a specific Resource subclass with a tooltip and base-type filter. `EditorResourcePreviewGenerator` provides custom thumbnails for resources in the FileSystem dock and Inspector.
-
-> See [references/inspector-plugins.md](references/inspector-plugins.md) for the full GDScript and C# `EditorResourcePicker` and `EditorResourcePreviewGenerator` scaffolds.
+`EditorResourcePicker` lets you constrain a property to a specific Resource subclass with a tooltip and base-type filter. `EditorResourcePreviewGenerator` provides custom thumbnails for resources in the FileSystem dock and Inspector. Full GDScript and C# scaffolds: [references/inspector-plugins.md](references/inspector-plugins.md)
 
 ---
 
 ## 7. Gizmos
 
-`EditorNode3DGizmoPlugin` adds visual handles for 3D nodes in the editor — wireframe shapes, draggable handles, rotation rings. Implement `_init` (materials), `_get_gizmo_name`, `_has_gizmo`, `_redraw` (draw lines/handles), and `_get_handle_value` / `_set_handle` / `_commit_handle` for interactive editing.
+`EditorNode3DGizmoPlugin` adds visual handles for 3D nodes in the editor - wireframe shapes, draggable handles, rotation rings. Implement `_init` (materials), `_get_gizmo_name`, `_has_gizmo`, `_redraw` (draw lines/handles), and `_get_handle_value` / `_set_handle` / `_commit_handle` for interactive editing. Full GDScript and C# gizmo plugin with undo/redo: [references/gizmos-deep-dive.md](references/gizmos-deep-dive.md)
 
-> See [references/gizmos-deep-dive.md](references/gizmos-deep-dive.md) for the full GDScript and C# gizmo plugin (with undo/redo wiring for handle commits).
-
-> **Godot 4.7+:** override `_can_commit_handle_on_click() -> bool` (returns `false` if not overridden) to commit a handle action even when the final handle position is the same as the initial one — i.e. on a plain click.
+> **Godot 4.7+:** override `_can_commit_handle_on_click() -> bool` (returns `false` if not overridden) to commit a handle action on a plain click, when the handle did not move.
 
 ---
 
 ## 8. Testing Plugins
 
-Toggle the plugin off and on in **Project Settings → Plugins** to reload it; saving a `@tool` script hot-reloads automatically, but new class registrations and dock changes need the full cycle. `print()` / `push_warning()` / `push_error()` go to the Output panel. **C# plugins must recompile first** — `Could not find type "Plugin"` means the assembly failed to build, so check the MSBuild panel before anything else.
+**Goal:** prove the plugin loads and unloads cleanly. **Done when:**
+- the plugin is enabled and the log has no error that names it;
+- after a disable then enable cycle there is 1 of each dock, custom type and inspector widget, not 2, and still no error.
 
-Reload recipes (GDScript + C# `PluginReloader`), console launch flags, and the lifecycle-gotcha table (orphaned docks, stale custom types, double-registered inspector plugins): [references/testing-plugins.md](references/testing-plugins.md)
+Steps:
+1. Start the editor from a terminal so the log is on the console: `godot --editor --path <project>` (confirm the flags with `godot --help`; **godot-headless-runs** covers time limits and log scans). **C# plugins must recompile first**: `Could not find type "Plugin"` means the assembly failed to build, so fix the build errors (MSBuild panel) first. Check: the editor opens the project.
+2. Enable the plugin (section 1, or `EditorInterface.set_plugin_enabled`). Check: the first "done when" line; `print()` / `push_warning()` / `push_error()` go to the Output panel and the console.
+3. Disable and enable it again. Saving a `@tool` script hot-reloads it, but new class registrations and dock changes need this full cycle. Check: the second "done when" line.
 
----
+**Blocked:** if you cannot run the editor, or an error remains after 2 fix attempts, stop. Report "not tested" (or the error line and what you tried) to whoever gave you the task, and leave the last "Always" item of the checklist unticked.
 
-## 9. plugin.cfg Format
-
-`plugin.cfg` is a plain INI file placed at the root of the plugin folder. Write all five keys of the `[plugin]` section below. The example is complete.
-
-```ini
-[plugin]
-
-name="My Plugin"
-description="Adds MyNode, a custom inspector, and a dock panel to the editor."
-author="Your Name"
-version="1.0.0"
-script="plugin.gd"
-```
-
-**Field reference:**
-
-| Key | Type | Description |
-|---|---|---|
-| `name` | String | Display name shown in Project Settings → Plugins |
-| `description` | String | Short summary shown in the Plugins panel |
-| `author` | String | Author name or organisation |
-| `version` | String | Semantic version string (e.g. `"1.2.0"`) |
-| `script` | String | Path to the main `EditorPlugin` script, **relative to the plugin folder** |
-
-> There are no optional keys and no other standard keys in Godot 4.x `plugin.cfg`. Dependency management is handled externally (e.g., by the Asset Library or manual installation instructions).
+Reload scripts and the lifecycle-gotcha table (orphaned docks, stale types, double registration): [references/testing-plugins.md](references/testing-plugins.md)
 
 ---
 
-## 10. Checklist
+## 9. Checklist
 
-- [ ] `addons/<plugin_name>/plugin.cfg` exists with `name`, `description`, `author`, `version`, `script`
-- [ ] Main script extends `EditorPlugin` and is decorated with `@tool` (GDScript) or `[Tool]` inside `#if TOOLS` (C#)
+**Always:**
+- [ ] `addons/<plugin_name>/plugin.cfg` exists with all five keys
+- [ ] Main script extends `EditorPlugin` with `@tool` (GDScript) or `[Tool]`; every C# plugin script is inside `#if TOOLS` / `#endif`
 - [ ] Everything registered in `_enter_tree()` is unregistered in `_exit_tree()`
-- [ ] Custom node types use `add_custom_type` / `remove_custom_type` with a matching icon SVG
-- [ ] `@tool` scripts guard editor-only code with `Engine.is_editor_hint()`
-- [ ] `_get_configuration_warnings()` returns non-empty array when node is misconfigured
-- [ ] Inspector plugins implement `_can_handle` to avoid handling unintended types
-- [ ] `_parse_property` returns `true` only for properties that need a custom editor
-- [ ] Dock scenes have a `Custom Minimum Size` set so the panel is usable at default dock widths
-- [ ] Dock `Control` is freed with `queue_free()` in `_exit_tree()`
-- [ ] `EditorResourcePreviewGenerator` is both added and removed via `EditorInterface.get_resource_previewer()`
-- [ ] Gizmo plugin implements `_commit_handle` with `get_undo_redo()` so handle drags are undoable
-- [ ] Plugin tested by full disable/enable cycle after each structural change
-- [ ] `push_error()` used instead of silent failures in all `_enter_tree` setup paths
-- [ ] C# plugin scripts wrapped in `#if TOOLS` / `#endif`
+- [ ] `@tool` scripts branch on `Engine.is_editor_hint()` (rule in section 2)
+- [ ] A setup step in `_enter_tree` that can fail calls `push_error()`, never fails silently
+- [ ] Section 8 is "done" after the last structural change
+
+**Only if you built one:**
+- [ ] Custom node type: `add_custom_type` / `remove_custom_type` with a matching icon SVG; `_get_configuration_warnings()` returns a non-empty array when the node is misconfigured
+- [ ] Inspector plugin: `_can_handle` claims only the intended types; `_parse_property` returns `true` only for properties that need a custom editor
+- [ ] Dock: the scene has a `Custom Minimum Size` usable at default dock widths; the `Control` is freed with `queue_free()` in `_exit_tree()`
+- [ ] `EditorResourcePreviewGenerator`: added and removed via `EditorInterface.get_resource_previewer()`
+- [ ] Gizmo plugin: `_commit_handle` uses `get_undo_redo()` so handle drags are undoable

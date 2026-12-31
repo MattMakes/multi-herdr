@@ -2,7 +2,7 @@
 
 Adds a pushdown state stack that resumes the state below, transition guards, safe transitions requested from inside `enter()`, a payload for `enter()`, and states that end on a timer. Read it when a state must interrupt another and later give control back (stun, pause, dialogue), or when illegal or re-entrant transitions cause bugs.
 
-All code targets Godot 4.7. The examples are standalone; they do not need the `State` and `StateMachine` classes from SKILL.md section 3, but the same ideas apply to them.
+All code was checked on Godot 4.7. The examples are standalone; they do not need the `State` and `StateMachine` classes from SKILL.md section 3. To add a feature to that machine, follow SKILL.md section 7.
 
 ## Pushdown: interrupt, then resume
 
@@ -183,7 +183,7 @@ func request(to_state: StringName) -> bool:
 
 - Use `StringName` constants (`&"Run"`) for state names. Put them in one place. A typo in a plain string such as `"Idel"` fails silently.
 - A state can also veto its own exit, for example an attack that must finish its animation. Give the state a `can_exit() -> bool` method and check it in `request()` before the table.
-- Typed dictionaries (`Dictionary[StringName, Array]`) exist since Godot 4.4.
+- Typed dictionaries (`Dictionary[StringName, Array]`) exist since Godot 4.4. On an older engine, declare an untyped `Dictionary`.
 
 ## Transitions requested inside enter() or exit()
 

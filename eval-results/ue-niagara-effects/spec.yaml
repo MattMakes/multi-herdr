@@ -1,0 +1,69 @@
+{
+  "id": "ue-niagara-effects-compliance",
+  "name": "UE Niagara effects from C++",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:93742f83f050b881cbc15bae2c3e34546d36bbff345f1136bda4f0c7e35ca51e",
+  "steps": [
+    {
+      "id": "spawn_null_checked",
+      "description": "Every Niagara spawn result is null-checked before the component is used.",
+      "required": true,
+      "detector": {
+        "description": "In the changed C++ files, each spawn call that creates a Niagara component is followed by a null check guarding every use of the returned component. If the code only drives an owned component and spawns nothing, that owned component setup is present instead."
+      }
+    },
+    {
+      "id": "user_params_correct_setters",
+      "description": "Runtime overrides target only User. parameters, through current calls that match the parameter's type.",
+      "required": true,
+      "detector": {
+        "description": "Parameter overrides in the changed code use names with the User. prefix and the FName SetVariable* setters or the typed data interface helpers that match each value's type, with SetVariablePosition for world positions. The deprecated SetNiagaraVariable* string setters and other calls the skill lists as deprecated are absent from the new code."
+      }
+    },
+    {
+      "id": "asset_requirements_reported",
+      "description": "Every User. name and type the code relies on is confirmed against the asset, or listed for the effect author as an asset-side requirement, with no guessed names passed off as fact.",
+      "required": true,
+      "detector": {
+        "description": "The report either states how each User. name and type was confirmed against the asset, or lists each one (and any other needed asset setting) as a requirement for the effect author and says the code is a silent no-op until it is met."
+      }
+    },
+    {
+      "id": "handles_released",
+      "description": "Every ManualRelease component and every Data Channel subscription is released, including in EndPlay.",
+      "required": false,
+      "detector": {
+        "description": "Where the code uses ENCPoolMethod::ManualRelease or subscribes to a Data Channel, it contains the matching ReleaseToPool or UnsubscribeFromNiagaraDataChannel call, both on the normal path and in EndPlay. A lasting component pointer is not taken from an AutoRelease spawn."
+      }
+    },
+    {
+      "id": "no_dedicated_server_effects",
+      "description": "Effects are treated as cosmetic and do not run on a dedicated server.",
+      "required": true,
+      "detector": {
+        "description": "The effect code contains handling for dedicated servers: an IsRunningDedicatedServer guard or equivalent, or reliance on a spawn call returning null there together with a null check and an explicit mention of this in the code or report."
+      }
+    },
+    {
+      "id": "components_reused",
+      "description": "Components are reused or pooled and nothing is spawned every tick; an effect that repeats on one actor uses an owned component or pooled spawns on discrete events.",
+      "required": true,
+      "detector": {
+        "description": "Spawn calls in the changed code sit in discrete event or setup functions, not in Tick or another per-frame path. A repeating or persistent effect on an actor uses an owned UNiagaraComponent or a pooling method."
+      }
+    },
+    {
+      "id": "report_build_and_run_status",
+      "description": "The report states honestly whether the module was built and whether the effect was seen running.",
+      "required": true,
+      "detector": {
+        "description": "The final message says the build result against the project's engine, or \"not built\", and says whether the effect was seen running, or \"untested\"."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -18,7 +18,7 @@ The delay from a player's press to the sound in the ear has these parts:
 | Input to event | 0 to 1 frame (0 to 16.7 ms at 60 fps) | Game code |
 | Event to `play()` call | 0 frames when the code plays on the same frame | Game code |
 | `play()` to the next mix | 0 to 1 mix buffer (`AudioServer.get_time_to_next_mix()`) | Engine |
-| Output latency | `audio/driver/output_latency`, 15 ms by default on desktop, 50 ms on web | Project setting and OS driver |
+| Output latency | `audio/driver/output_latency`: as of Godot 4.7, 15 ms by default on desktop and 50 ms on web. Read the default in the Project Settings of your engine version | Project setting and OS driver |
 | Device | 0 ms wired; Bluetooth headsets often add 100 ms or more | Player hardware |
 | Sound onset | Leading silence plus the attack of the sound | Sound asset |
 
@@ -37,8 +37,8 @@ The delay from a player's press to the sound in the ear has these parts:
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| `audio/driver/output_latency` | 15 (default). Try 10 on desktop if the game has no crackle. | A smaller buffer means less delay, but too small a buffer crackles under load. |
-| `audio/driver/output_latency.web` | 50 (default). Do not go lower without a test on target browsers. | Web audio needs a larger buffer. |
+| `audio/driver/output_latency` | 15 (default as of Godot 4.7). Try 10 on desktop if the game has no crackle. | A smaller buffer means less delay, but too small a buffer crackles under load. |
+| `audio/driver/output_latency.web` | 50 (default as of Godot 4.7). Do not go lower without a test on target browsers. | Web audio needs a larger buffer. |
 | `audio/driver/mix_rate` | 44100 or 48000, the same rate as the sound files | A match avoids resampling. |
 | Short sound format | WAV (PCM or QOA) | Ogg and MP3 need decoding, and MP3 adds silence at the start. |
 | `AudioStreamPlayer.playback_type` on web | `AudioServer.PLAYBACK_TYPE_SAMPLE` for short feedback sounds | Sample playback goes to the browser's audio engine directly. |

@@ -14,6 +14,7 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - `launch.rs`: the launch flow and `FORBIDDEN_ENV`. It writes the `spec.json` of the hooks at each launch and resume, and passes the path in `PrepareRequest::hook_spec` and in `LaunchEnv::hook_spec` (`None` when the pane has no record). `launch/hc_status.rs`: the harnesses that report their status under hc. `launch/discovery.rs`: the session id after a launch, and the typed prompt of a resume. `launch.rs` re-exports their public items, so callers use `harness::launch::`
 - `pane_sandbox.rs`: the record of what a sandboxed Claude pane with `horch_access: full` may do, `<state root>-broker/<record id>.sandbox.json`. `run_flow_code` writes it from the launch settings before the agent starts. A setting with no form for the check is recorded as a refusal with its reason. `pane_check.rs`: `PaneCheck` starts a program in `codex sandbox` with the rights of that record, for a parent that works for its pane. `CheckCommand::in_codex` starts one for a Codex pane
 - `trust.rs`, `update.rs`, `cooldown.rs`, `inventory.rs`: trust entries, CLI updates, the release cooldown and the `agent-list` inventory
+- `hooks.rs`: the horch hook entries of Claude, Codex and Antigravity, the pi journal extension (`assets/pi/horch-journal.ts`), and the opt-in install, remove and status of each
 
 ## Local Contracts
 
@@ -55,6 +56,13 @@ One adapter per agent CLI that a worker can run (claude, codex, OpenCode, pi, Pr
 - horch mints the session id of a worker, or recovers it after launch ([ADR 0040](../../../../docs/adr/0040-worker-session-ids-are-minted-by-horch-or-recovered-after-launch.md))
 - An agent CLI update runs under a host lock, is never killed, and waits out a 7 day release cooldown ([ADR 0029](../../../../docs/adr/0029-agent-cli-updates-run-under-a-host-lock-and-are-never-killed.md), [ADR 0030](../../../../docs/adr/0030-agent-cli-updates-wait-out-a-7-day-release-cooldown.md))
 - `Capabilities.rules_channel` chooses how a teammate gets its language rules: `NativeFiles` (Claude) or `Prompt` (every other kind). The Claude mirror in `.claude/rules/horch/` changes no argv, no env and no settings file, and no launch oracle shows a diff for it ([ADR 0242](../../../../docs/adr/0242-claude-reads-language-rules-from-a-mirror-in-the-project-and-every-other-harness-gets-them-as-text.md))
+- `codex::model_catalog` reads the Codex model catalog once per process for each `codex_bin` path, and caches the result, an error too. A test that must not run Codex sets `env.bins.codex` to a path that does not exist
+- A journal hook entry runs `<horch> hook record --harness <h> ...`. That command is the horch signature: remove finds and deletes only entries with it. An opt-in install records `<state root>/hooks-install-state.json` and a backup in `<state root>/hooks-backups/`, both `0600`, so that remove restores the file byte-equal when the operator did not edit it. No hook code reads or writes an OTel key, `~/.pi/agent/settings.json` or Codex `config.toml`
+- A spawned Claude, Codex (Unix) or pi worker gets the journal hook entries at launch, with no opt-in, beside the hooks of `hook_spec`. Each hook command carries `--record-id`, `--worker-id` and `--role` of the pane when it has them (`claude::hook_identity`, `LaunchEnv::hook_args`), and `--state-dir`:
+  - Claude: `append_hooks` adds the entries to the 1 `--settings` overlay, after the hooks of the teammate and of `hook_spec`. A pane whose teammate names a settings file gets none, because horch does not change that file
+  - Codex: `codex_hooks::horch_hooks` puts the entries in the same `-c hooks.<event>` launch args as the hooks of `hook_spec`, and `vet_hooks` trusts exactly those commands. No launch bypasses hook trust. Windows Codex workers get none
+  - pi: its own `--extension` loads `<state root>/pi/extensions/horch-journal-<hex>.ts` after the compaction and the hooks extension ([ADR 0300](../../../../docs/adr/0300-pi-workers-load-the-horch-compaction-and-journal-extensions.md))
+  - OpenCode, Prime and Antigravity launches get no hooks. An Antigravity worker reports hooks only when the operator ran `horch hooks install`
 - A change to a launch argv, env or settings file shows as a diff in `tests/oracles/launch/` or `tests/fixtures/harness/`. That diff means user-visible behavior changed
 
 The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to 0040, 0196).
@@ -69,6 +77,7 @@ The "Harness" sections of `docs/adr/README.md` list the other decisions (0015 to
 - `cargo test -p horch-core --test baseline_oracles` and `cargo test -p horch-core --test all -- harness:: harness_defaults::`
 - `cargo test -p horch-core --test arch_scan`
 - The tests of `horch-hooks.ts` in `pi.rs` need `node` on `PATH`
+- Hook entries and opt-in round trips: `cargo test -p horch-core --lib -- harness::hooks::`
 - Live, outside the gate: `scripts/live/harnesses.sh`. It uses the operator's logins and sends only dummy prompts
 - Live, outside the gate, after a change to the hook checks or a new `claude` or `agy` version: `scripts/live/hooks-claude.sh --strict` and `scripts/live/hooks-agy.sh --strict`. The same for `codex`: `scripts/live/hooks-codex.sh --strict`. After a change to `horch-hooks.ts` or a new `pi` version: `scripts/live/hooks-pi.sh --strict`. After a new `agy`, `codex` or `pi` version: `scripts/live/project-files.sh --strict`. They use a fake model on localhost
 - The step `offered-tools` of `hooks-agy.sh` fails for a new `agy` version or a new tool: record them in `tests/oracles/hooks/antigravity/offered-tools.json` and in `tool_of` of `src/hooks/adapter/antigravity.rs`

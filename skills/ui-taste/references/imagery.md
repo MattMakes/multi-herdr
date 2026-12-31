@@ -2,8 +2,6 @@
 
 Choosing images is a taste decision before it is a production task. For generating images, logos, or illustrations, use the `design-imagery` skill if it is available. This file covers what to show and what never to fake.
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`.
-
 ## Does the brief need images?
 
 Decide from the subject. Act on the first row that matches.
@@ -15,7 +13,7 @@ Decide from the subject. Act on the first row that matches.
 | SaaS or app marketing | A real product screenshot or a real rendered component. Abstract imagery only as a small accent. |
 | Docs, API, CLI, developer reference | Usually none. Code blocks and diagrams carry the page. |
 | Manifesto, essay, type-led editorial | Usually none. Type is the design. |
-| Unclear | Ask one question: "Will real photos be available, or should I leave swappable slots?" |
+| Unclear | Ask one question (`SKILL.md`, When you must ask): "Will real photos be available, or should I leave swappable slots?" |
 
 A text-only page is right for docs and statements, and wrong for a subject people need to see. A page about a product, a place, or a person without images is unfinished, not minimal.
 
@@ -28,7 +26,7 @@ A text-only page is right for docs and statements, and wrong for a subject peopl
 
 ## Placeholder slots
 
-- Mark each slot with a `data-placeholder` attribute, for example `<img data-placeholder="hand-thrown mug on linen, 1600x1200" ...>`, and list every slot in the handoff. Write no HTML or code comment for a slot.
+- Mark each slot with a `data-placeholder` attribute, for example `<img data-placeholder="hand-thrown mug on linen, 1600x1200" ...>`, and list every slot in the handoff (the report, step 7 of `SKILL.md`). Write no HTML or code comment for a slot.
 - Use deterministic placeholder sources for previews, for example `https://picsum.photos/seed/<brand>-<slot>/<w>/<h>`. Put the base URL in one constant so one edit swaps every slot.
 - `alt` text describes the intended subject, not the placeholder.
 - In production, prefer self-hosted assets. Third-party hosts add requests to other servers and a dependency on their uptime; say so in the handoff.
@@ -44,7 +42,7 @@ A text-only page is right for docs and statements, and wrong for a subject peopl
 
 ## Icons
 
-- One library per project, one stroke width, sizes 16, 20, 24, or 32 px, colored with `currentColor`. Use the library the project already has. Otherwise choose for the need: Phosphor (several weights), Tabler (breadth), Heroicons (Tailwind projects), Lucide (common default), Radix icons (Radix projects). For the technique (CSS mask, SVG `use` or inline SVG), read `ui-atoms/icons`.
+- One library per project, one stroke width, sizes 16, 20, 24, or 32 px, colored with `currentColor`. Use the library the project already has. Otherwise choose for the need. Examples, which date, so check that the library is still maintained: Phosphor (several weights), Tabler (breadth), Heroicons (Tailwind projects), Lucide (common default), Radix icons (Radix projects). For the technique (CSS mask, SVG `use` or inline SVG), read `ui-atoms/icons`.
 - Do not hand-draw icon paths. If a glyph is missing, use a close match from the same library.
 - No emoji as icons, bullets, or badges. Emoji render differently on every device and break the stroke voice.
 - Avoid cliché metaphors (a rocket for "launch", a shield for "security") when a more precise icon exists.
@@ -56,12 +54,12 @@ A text-only page is right for docs and statements, and wrong for a subject peopl
 - Monochrome, height-aligned (about 24 to 40 px), with gutters 2 to 3 times the logo height.
 - Logos only: no category labels under each logo.
 - The wall goes below the hero, not inside it.
-- Sources for real marks: the brand's media kit first, then Simple Icons (`simple-icons` package or `https://cdn.simpleicons.org/<slug>`).
+- Sources for real marks: the brand's media kit first, then a public icon set of brand marks, for example Simple Icons (`simple-icons` package or `https://cdn.simpleicons.org/<slug>`; check that the address still answers).
 - A logo works on both light and dark surfaces (single-color via `currentColor`, or two variants).
 
 ## Backgrounds and texture
 
 - Solid tinted surfaces are the default.
-- A gradient has two stops in one hue family, sits on a hero or one band (not the whole page), and does not animate.
+- A gradient follows `color.md`, Rules, sits on a hero or one band (not the whole page), and does not animate.
 - Grain: an SVG `feTurbulence` overlay under 10% opacity on a fixed, `pointer-events: none` pseudo-element, never on scrolling containers.
 - No aurora blobs, floating orbs, particles, or starfields.

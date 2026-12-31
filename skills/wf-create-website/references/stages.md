@@ -1,14 +1,18 @@
 # Stage methods
 
-Each method below belongs to this skill. Run the stage from it, and tell the
-user that you do. Do not look for, load or install anything else.
+Each method below belongs to this skill. Run the stage from it. The rule
+against any other skill or package is in "The ten stages" of `SKILL.md`.
 
 Every stage uses the stage loop of `SKILL.md`: open, work, decide, show the
 draft, write, close.
 
 A number in these methods that names no source is an unsourced working
-default, for example the type sizes, the font budget, the quiz length and the
-animation time. Present it as a starting point, never as a fact.
+default, for example the type sizes, the font budget, the quiz length, the
+animation time and the bar of a score. The same holds for a shape that a
+method proposes, such as the layout techniques of stage 4 and the quiz
+structure of stage 9. Present it as a starting point, never as a fact. You may
+propose something else when it fits this audience better: say why, and the
+user decides.
 
 ## 1. Audience and goal
 
@@ -25,7 +29,9 @@ Aim: choose who the site is for and what one action it asks for.
 4. Write 1 differentiator line. Test it: replace the user's name with the
    name of a competitor. If the line still reads true, it fails. Rewrite it.
 5. Map the visitor's steps before the purchase and during the purchase. Give
-   each step a page, and give each page exactly 1 job.
+   each step a page, and give each page exactly 1 job. Record the steps and
+   the page jobs in the segments section of `docs/CUSTOMER.md`. Stage 2 turns
+   them into the page list of `docs/WEBSITE.md`.
 6. Decisions: the user signs off on the target group and the one goal a visit should reach.
 
 Writes: `docs/MARKETING.md` (segment, profile, differentiator, goal) and a
@@ -59,11 +65,15 @@ Writes: `docs/POSITIONING.md` (narrative, pitch, messages per surface) and
 Aim: copy that stays in the visitor's mind.
 
 1. Score the copy from 1 to 5 on 6 factors: simple, unexpected, concrete,
-   credible, emotional, told as a story.
+   credible, emotional, told as a story. The score chooses what to rework:
+   rewrite the copy for each factor at 2 or lower, then score it again and
+   show the user both scores.
 2. Replace each vague benefit with a concrete outcome that has a number or a
    unit ("saves 2 hours each week", not "saves time").
 3. Add 1 opening line that surprises.
-4. Add 1 short story of a real customer.
+4. Add 1 short story of a real customer. When the user has none, leave the
+   story out and list "collect a customer story" as a next action. Never
+   write one yourself.
 5. Decisions: the user signs off on the new wording and says which figures are
    accurate enough to publish. Leave out any figure the user cannot vouch for.
 
@@ -71,17 +81,32 @@ Writes: the key messages section of `docs/POSITIONING.md`.
 
 ## 4. Visual direction
 
-Aim: a look that the visitor notices and remembers.
+Aim: a look that the visitor notices and remembers, and that fits this
+audience and this message. A look that could belong to any brand fails.
 
-1. Start with the screen that must make the biggest impression, most often
+This stage is creative work. You propose, the user chooses. The steps give
+the order, and the techniques in them are examples, not requirements.
+
+1. Read the segment, the customer profile and the pitch from stages 1 to 3,
+   and intake answer 7 (how much visual craft matters). Derive the look from
+   them.
+2. Start with the screen that must make the biggest impression, most often
    the upper part of the home page.
-2. Use large differences in size, an asymmetric layout, and an entrance
-   sequence in steps. Animate only transform position and opacity.
-3. Propose a color system made for this brand. Avoid the common purple to
-   blue gradient.
-4. Rate the result 1 (weak) to 5 (strong) for each of: lettering, composition, animation, palette, finish.
-5. Keep the native mouse pointer by default. Offer a custom pointer only as
-   an option the user turns on.
+3. Offer the user 2 or 3 directions that clearly differ, each with the reason
+   it fits the audience. Means that often work: large differences in size, an
+   asymmetric layout, an entrance sequence in steps. Use them only where they
+   serve the direction.
+4. Propose a color system made for this brand. A palette seen on many other
+   sites, such as the common purple to blue gradient, does not pass.
+5. Rate the chosen direction 1 (weak) to 5 (strong) for each of: lettering,
+   composition, animation, palette, finish. Rework each aspect at 2 or lower,
+   or log that the user accepts it.
+
+Hard constraints, whatever the direction:
+
+- Animate only transform position and opacity.
+- Keep the native mouse pointer by default. Offer a custom pointer only as
+  an option the user turns on.
 
 Writes: creates `docs/DESIGN.md` with the visual direction section.
 
@@ -118,6 +143,11 @@ Writes: the tokens and components sections of `docs/DESIGN.md`.
 ## 7. Usability
 
 Aim: find and fix what blocks or confuses visitors.
+
+First ask the user what exists to audit: built pages (a URL or the code
+location), or only the documents. With only documents, audit the page briefs
+and copy in `docs/WEBSITE.md` and the design in `docs/DESIGN.md`, and list
+each check that needs a built page as an open next action.
 
 1. Audit each page against standard usability heuristics (status visible,
    match with the real world, user control, consistency, error prevention,
@@ -169,7 +199,10 @@ backlog in `docs/EXPERIMENTS.md`.
 
 ## 9. Lead quiz
 
-Run this stage only when the user wants a path to nurture leads.
+Run this stage only when the user wants a path to nurture leads. Steps 2 to
+5 give a starting structure: propose it, and change it when the audience or
+the offer calls for another one. The consent notice of step 2 and the honest
+promise of step 1 are fixed.
 
 1. An entry page with an upbeat opener. Its promise covers only what the quiz
    gives.
@@ -186,7 +219,10 @@ Writes: the quiz design in `docs/WEBSITE.md` and the email sequences in
 
 This stage can be postponed. It can never be skipped.
 
-1. Look at the site as a stranger who has never seen it.
+1. Look at the site as a stranger who has never seen it. Ask the user for
+   the built site (a URL or the code location). When no page is built yet,
+   review the documents, and the outcome is `not ready`: a path of step 4
+   that nobody could walk is a fix that blocks the launch.
 2. State the core point of the site in 1 sentence.
 3. Count how many actions a visitor takes before receiving anything useful.
 4. Walk these paths: an error, an empty state, a slow load, the not-found

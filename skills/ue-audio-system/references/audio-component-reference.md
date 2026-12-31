@@ -48,4 +48,4 @@ AudioComponent->OnAudioPlaybackPercent.RemoveAll(this);
 AudioComponent->OnAudioFinishedNative.RemoveAll(this);
 ```
 
-The other delegates with a `...Native` twin (`AudioComponent.h:441-481`) are `OnAudioPlayStateChanged`, `OnAudioVirtualizationChanged`, `OnAudioSingleEnvelopeValue` and `OnAudioMultiEnvelopeValue`. `OnQueueSubtitles` (`:485`) has no twin: it is a single-cast dynamic delegate (`DECLARE_DYNAMIC_DELEGATE_TwoParams`, `:67`), bound with `BindDynamic`.
+The delegates with a `...Native` twin (`AudioComponent.h`) are `OnAudioFinished`, `OnAudioPlayStateChanged`, `OnAudioVirtualizationChanged`, `OnAudioPlaybackPercent`, `OnAudioSingleEnvelopeValue` and `OnAudioMultiEnvelopeValue`. `OnQueueSubtitles` has no twin: it is a single-cast dynamic delegate (`DECLARE_DYNAMIC_DELEGATE_TwoParams`), bound with `BindDynamic`. Line numbers move with each engine release, so find a delegate in the header by name.

@@ -5,12 +5,12 @@ Reference for `skills/godot-tween-animation/SKILL.md` — `set_loops()`, `finish
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Looping & Signals
 
 ### Looping
 
 ```gdscript
-# Loop forever (0 = infinite)
+# Loop forever (0 = infinite). as_relative() on purpose: the spin keeps adding TAU.
+# A loop that must return to the same place uses absolute values, as the second example does.
 var tween := create_tween().set_loops()
 tween.tween_property($Icon, "rotation", TAU, 2.0).as_relative()
 

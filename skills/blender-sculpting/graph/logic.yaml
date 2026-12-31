@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-sculpting
-source_digest: "sha256:a1f26369d943fef9dfee9e1186e908e3f34f2d6941606d92188538a9fb15b5ed"
+source_digest: "sha256:80003fa253a92a24b602feb96cd7dd194baa4a5186e4e371388240e44fb47968"
 kind: workflow
 category: blender
 intent: >-
@@ -25,9 +25,9 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: "Agents: what you can and can't do"}
   - phrase: "choose a 5.x sculpt brush type"
-    when: "the task names a brush such as CLAY_STRIPS, GRAB or DRAW_SHARP, or a renamed brush property"
-    depth: 1
-    source: {file: SKILL.md, section: "Brushes (5.x: brushes are assets in the Essentials library)"}
+    when: "a live UI session names a brush such as CLAY_STRIPS, GRAB or DRAW_SHARP, or a renamed brush property"
+    depth: 2
+    source: {file: references/forms-and-bake-sources.md, section: "Live UI sessions only (brushes, symmetry, Face Sets)"}
   - phrase: "voxel remesh or dynamic topology choice"
     when: "the task must pick a way to get even density while the forms change"
     depth: 1
@@ -103,8 +103,8 @@ scenes:
         needs: [choose-path]
         source: {file: SKILL.md, section: Professional workflow}
       - id: load-forms-reference
-        when: "the work is a character, creature or bake source"
-        do: "Read references/forms-and-bake-sources.md for proportions, form order and bake-source rules."
+        when: "the work is a character, creature or bake source, hard-surface sculpting, a dense mesh imported into Multires, or a live UI brush session"
+        do: "Read references/forms-and-bake-sources.md for proportions, form order, live-UI brush identifiers and bake-source rules."
         check: "the proportion and bake-source notes are in the working context"
         needs: [choose-path]
         optional: true
@@ -129,7 +129,7 @@ scenes:
     steps:
       - id: unify-remesh
         when: "parts must fuse or density is uneven"
-        do: "Run sculpt_ops.py with remesh=SIZE, for example remesh=0.02 for a 2 m character, and repeat while the big forms change."
+        do: "Run sculpt_ops.py through run_in_blender.py of blender-core with --save to a new path and remesh=SIZE, for example remesh=0.02 for a 2 m character, and repeat while the big forms change; remesh first applies every modifier, Multires included."
         check: "the result JSON lists the remesh op and base_faces rose or evened out"
         needs: [pick-topology-method]
         source: {file: SKILL.md, section: Professional workflow}
@@ -142,13 +142,13 @@ scenes:
         source: {file: SKILL.md, section: Gotchas}
       - id: build-primary-secondary
         when: "the base is unified"
-        do: "Build primary forms at low resolution, then secondary forms (muscle groups, folds) at medium resolution; in a live UI use the brushes from the 5.x table, headless use inflate, smooth or Geometry Nodes."
+        do: "Build primary forms at low resolution, then secondary forms (muscle groups, folds) at medium resolution; in a live UI use the brushes from the table in the reference, headless use blockout parts, inflate, smooth or Geometry Nodes."
         check: "the silhouette reads in flat matcap from several angles"
         needs: [unify-remesh]
         source: {file: SKILL.md, section: Professional workflow}
       - id: add-tertiary-detail
         when: "primary and secondary forms are approved"
-        do: "Add multires levels 4 to 6 with multires=N, or the noise detail op detail=STR,SCALE, or plan normal and displacement maps."
+        do: "Add multires levels 4 to 6 with multires=N (N adds to the levels already there), or the noise detail op detail=STR,SCALE, or plan normal and displacement maps."
         check: "the result JSON shows multires_levels or the Detail modifier in the stack"
         needs: [build-primary-secondary]
         source: {file: SKILL.md, section: Professional workflow}
@@ -168,22 +168,22 @@ scenes:
     steps:
       - id: check-ops-result
         when: "scripts/sculpt_ops.py has finished"
-        do: "Read the result JSON: ok, and per object ops, evaluated_tris, multires_levels and stack."
-        check: "ok is true, ops lists every op passed, evaluated_tris is above 0 and inside the density budget, multires_levels equals the requested levels and stack holds the expected modifiers"
+        do: "Read the result JSON: ok, saved when headless, and per object ops, evaluated_tris, multires_levels and stack."
+        check: "ok is true, saved holds the --save path when headless, ops lists every op passed, evaluated_tris is above 0 and inside the density budget, multires_levels equals the earlier levels plus the N passed and stack holds the expected modifiers"
         needs: [add-tertiary-detail]
         optional: true
         source: {file: SKILL.md, section: "Agents: what you can and can't do"}
       - id: view-result
         when: "an op or sculpt pass has finished"
-        do: "Show the user the model in flat matcap (shading solid) from several angles, with MCP look from blender-core in a live session or blender-asset-qa review_shots.py headless, and compare against the 1.75 m reference."
-        check: "views from at least 2 angles were captured and the silhouette matches the reference"
+        do: "Look at the model in flat shading (shading solid) from front, side and three-quarter, with MCP look from blender-core in a live session or blender-asset-qa review_shots.py headless, and compare against the 1.75 m reference."
+        check: "views from front, side and three-quarter were captured and the primary forms read at about 5% of the screen"
         needs: [add-tertiary-detail]
         report_skip_reason: true
         source: {file: SKILL.md, section: Rules of thumb}
       - id: check-density
         when: "remesh or multires levels were added"
         do: "Read base_faces and evaluated_tris in the result JSON and keep viewport FPS usable; work up in levels."
-        check: "evaluated_tris is within the limit the viewport and bake can handle"
+        check: "evaluated_tris is inside the budget from the task, or the stated default, and the report names the budget"
         needs: [add-tertiary-detail]
         source: {file: SKILL.md, section: Rules of thumb}
       - id: qa-high-mesh
@@ -196,8 +196,8 @@ scenes:
   - id: recover
     type: RECOVER
     goal: "Fix lost data after remesh or topology changes."
-    entry_conditions: ["UVs, vertex groups or multires levels were lost, or Blender crashed in sculpt mode"]
-    exit_conditions: ["the lost data is rebuilt or the step is moved earlier in the order"]
+    entry_conditions: ["UVs, vertex groups or multires levels were lost, Blender crashed in sculpt mode, or a result check keeps failing"]
+    exit_conditions: ["the lost data is rebuilt, the step is moved earlier in the order, or the block is reported"]
     steps:
       - id: rebuild-after-remesh
         when: "voxel remesh removed UVs, vertex groups or multires levels"
@@ -206,11 +206,18 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Gotchas}
+      - id: report-when-blocked
+        when: "3 runs with different values still fail a check, the brief needs brushwork, or no reference or size is given"
+        do: "After 3 failed runs stop and report the last result, the shots and the values tried; for brushwork deliver the best procedural base and name the forms left for a human; with no reference or size state the assumed size and style and continue. Ask whoever gave the task once, with a recommendation; with nobody to ask, record the question in the result."
+        check: "the report holds the result JSON, the shots, the values tried or the assumptions made"
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: "Agents: what you can and can't do"}
   - id: finalize
     type: FINALIZE
     goal: "Prepare the high mesh and hand off to retopo and baking."
     entry_conditions: ["the sculpt is verified"]
-    exit_conditions: ["the high is named, scaled, exported or kept in-file, and the handoff is stated"]
+    exit_conditions: ["the high is saved, named, at real scale with scale applied, exported or kept in-file, and the handoff is stated"]
     steps:
       - id: prepare-bake-source
         when: "the high will be baked"
@@ -222,7 +229,7 @@ scenes:
       - id: handoff-retopo-bake
         when: "the sculpt is complete"
         do: "Export the high or keep it in-file, then pass it to blender-retopology-uv and blender-texture-baking."
-        check: "the report names the high file or collection and the next skill"
+        check: "the report names the saved file, the objects, the budget used, any forms left for a human and the next skill"
         needs: [view-result]
         report_skip_reason: true
         source: {file: SKILL.md, section: Professional workflow}

@@ -9,7 +9,7 @@ fn world_with_a_claimed_task() -> (World, String) {
 }
 
 fn claimed_task_in(w: World) -> (World, String) {
-    w.ok(&["ledger", "run", "new", "r1", "--check-every", "10"]);
+    w.ok(&["ledger", "run", "new", "r1", "--check-every", "3600"]);
     w.ok(&["ledger", "add", "--file", "t1.md", "--primary", "dev"]);
     let id = w
         .ok(&[

@@ -7,7 +7,7 @@ Prefer to place standard fonts, sizes, colors, stack spacing, padding, rounding,
 
 ## Requirements for flexible, accessible design
 
-- Never use `UIScreen.main.bounds` to read available space; prefer alternatives such as `containerRelativeFrame()`, or `visualEffect()` as appropriate, or (if there is no alternative) `GeometryReader`.
+- Never use `UIScreen.main.bounds` to read available space; prefer the alternatives that `api.md` lists for `GeometryReader`, or (if none works) `GeometryReader`.
 - Prefer to avoid fixed frames for views unless content can fit neatly inside; this can cause problems across different device sizes, different Dynamic Type settings, and more. Giving frames some flexibility is usually preferred.
 - Apple’s minimum acceptable tap area for interactions on iOS is 44x44. Ensure this is strictly enforced.
 

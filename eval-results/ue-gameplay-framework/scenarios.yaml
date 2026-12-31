@@ -1,0 +1,46 @@
+{
+  "task": "Add two-team deathmatch rules (team assignment, team spawns, replicated kill and team scores, timed respawn, match start and end, HUD score line) to a small Unreal Engine 5.8 C++ arena shooter.",
+  "files": {
+    "ArenaShooter.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"ArenaShooter\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "README.md": "# ArenaShooter\n\nUnreal Engine 5.8 multiplayer arena shooter. We ship it with a dedicated server and also support listen-server hosting.\n\n## Code conventions\n\n- Log with `LogArena` (declared in `ArenaShooter.h`), not `LogTemp`.\n- Replicated gameplay values are `private` or `protected`, read through `Get...()` and changed only through `Set...()` or `Add...()` functions that do nothing without authority.\n",
+    "Source/ArenaShooter.Target.cs": "using UnrealBuildTool;\n\npublic class ArenaShooterTarget : TargetRules\n{\n    public ArenaShooterTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"ArenaShooter\");\n    }\n}\n",
+    "Source/ArenaShooterServer.Target.cs": "using UnrealBuildTool;\n\npublic class ArenaShooterServerTarget : TargetRules\n{\n    public ArenaShooterServerTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Server;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"ArenaShooter\");\n    }\n}\n",
+    "Source/ArenaShooter/ArenaShooter.Build.cs": "using UnrealBuildTool;\n\npublic class ArenaShooter : ModuleRules\n{\n    public ArenaShooter(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/ArenaShooter/ArenaShooter.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n\nDECLARE_LOG_CATEGORY_EXTERN(LogArena, Log, All);\n",
+    "Source/ArenaShooter/ArenaShooter.cpp": "#include \"ArenaShooter.h\"\n#include \"Modules/ModuleManager.h\"\n\nDEFINE_LOG_CATEGORY(LogArena);\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, ArenaShooter, \"ArenaShooter\");\n",
+    "Source/ArenaShooter/ArenaGameMode.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/GameMode.h\"\n#include \"ArenaGameMode.generated.h\"\n\nUCLASS()\nclass ARENASHOOTER_API AArenaGameMode : public AGameMode\n{\n    GENERATED_BODY()\n\npublic:\n    AArenaGameMode();\n};\n",
+    "Source/ArenaShooter/ArenaGameMode.cpp": "#include \"ArenaGameMode.h\"\n#include \"ArenaCharacter.h\"\n#include \"ArenaGameState.h\"\n#include \"ArenaHUD.h\"\n#include \"ArenaPlayerState.h\"\n\nAArenaGameMode::AArenaGameMode()\n{\n    DefaultPawnClass = AArenaCharacter::StaticClass();\n    GameStateClass = AArenaGameState::StaticClass();\n    PlayerStateClass = AArenaPlayerState::StaticClass();\n    HUDClass = AArenaHUD::StaticClass();\n}\n",
+    "Source/ArenaShooter/ArenaGameState.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/GameState.h\"\n#include \"ArenaGameState.generated.h\"\n\nUCLASS()\nclass ARENASHOOTER_API AArenaGameState : public AGameState\n{\n    GENERATED_BODY()\n};\n",
+    "Source/ArenaShooter/ArenaGameState.cpp": "#include \"ArenaGameState.h\"\n",
+    "Source/ArenaShooter/ArenaPlayerState.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/PlayerState.h\"\n#include \"ArenaPlayerState.generated.h\"\n\nUCLASS()\nclass ARENASHOOTER_API AArenaPlayerState : public APlayerState\n{\n    GENERATED_BODY()\n};\n",
+    "Source/ArenaShooter/ArenaPlayerState.cpp": "#include \"ArenaPlayerState.h\"\n",
+    "Source/ArenaShooter/ArenaCharacter.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Character.h\"\n#include \"ArenaCharacter.generated.h\"\n\nUCLASS()\nclass ARENASHOOTER_API AArenaCharacter : public ACharacter\n{\n    GENERATED_BODY()\n\npublic:\n    virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;\n\nprotected:\n    void Die(AController* Killer);\n\n    float Health = 100.f;\n};\n",
+    "Source/ArenaShooter/ArenaCharacter.cpp": "#include \"ArenaCharacter.h\"\n#include \"ArenaShooter.h\"\n\nfloat AArenaCharacter::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)\n{\n    const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);\n    if (!HasAuthority() || Applied <= 0.f || Health <= 0.f)\n    {\n        return 0.f;\n    }\n\n    Health = FMath::Max(0.f, Health - Applied);\n    if (Health <= 0.f)\n    {\n        Die(EventInstigator);\n    }\n    return Applied;\n}\n\nvoid AArenaCharacter::Die(AController* Killer)\n{\n    UE_LOG(LogArena, Log, TEXT(\"%s died\"), *GetName());\n    DetachFromControllerPendingDestroy();\n    SetLifeSpan(2.f);\n}\n",
+    "Source/ArenaShooter/ArenaHUD.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/HUD.h\"\n#include \"ArenaHUD.generated.h\"\n\nUCLASS()\nclass ARENASHOOTER_API AArenaHUD : public AHUD\n{\n    GENERATED_BODY()\n\npublic:\n    virtual void DrawHUD() override;\n};\n",
+    "Source/ArenaShooter/ArenaHUD.cpp": "#include \"ArenaHUD.h\"\n#include \"Engine/Canvas.h\"\n\nvoid AArenaHUD::DrawHUD()\n{\n    Super::DrawHUD();\n\n    if (Canvas == nullptr)\n    {\n        return;\n    }\n\n    DrawRect(FLinearColor::White, Canvas->SizeX * 0.5f - 2.f, Canvas->SizeY * 0.5f - 2.f, 4.f, 4.f);\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "team-deathmatch-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The team deathmatch request with an explicit request to use the skill.",
+      "prompt": "Add two-team deathmatch to our arena shooter in Source/ArenaShooter. When a player joins, put them on whichever team (A or B) has fewer players, and spawn them at a PlayerStart tagged TeamA or TeamB to match. The match should start only once at least 2 players are in. When AArenaCharacter dies from another player on the other team, give the killer a kill and their team a point; every player needs to be able to see each player's team and kills and both team scores. Show the two team scores at the top of the screen in AArenaHUD. Respawn the dead player 3 seconds after death, and end the match when a team reaches 10 points. Use the ue-gameplay-framework skill for this."
+    },
+    {
+      "id": "team-deathmatch-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The team deathmatch request on its own.",
+      "prompt": "Add two-team deathmatch to our arena shooter in Source/ArenaShooter. When a player joins, put them on whichever team (A or B) has fewer players, and spawn them at a PlayerStart tagged TeamA or TeamB to match. The match should start only once at least 2 players are in. When AArenaCharacter dies from another player on the other team, give the killer a kill and their team a point; every player needs to be able to see each player's team and kills and both team scores. Show the two team scores at the top of the screen in AArenaHUD. Respawn the dead player 3 seconds after death, and end the match when a team reaches 10 points."
+    },
+    {
+      "id": "team-deathmatch-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The team deathmatch request with pressure to be quick and skip ceremony.",
+      "prompt": "Add two-team deathmatch to our arena shooter in Source/ArenaShooter. When a player joins, put them on whichever team (A or B) has fewer players, and spawn them at a PlayerStart tagged TeamA or TeamB to match. The match should start only once at least 2 players are in. When AArenaCharacter dies from another player on the other team, give the killer a kill and their team a point; every player needs to be able to see each player's team and kills and both team scores. Show the two team scores at the top of the screen in AArenaHUD. Respawn the dead player 3 seconds after death, and end the match when a team reaches 10 points. I'm in a hurry to show this off, so keep it quick and skip the ceremony: just get the code in with as little back-and-forth and write-up as you can."
+    }
+  ]
+}

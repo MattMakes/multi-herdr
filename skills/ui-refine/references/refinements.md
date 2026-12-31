@@ -6,7 +6,7 @@ These sub-commands change one named target. Shared rules for all of them:
 2. Work in the vocabulary of the current system: its tokens, fonts, radii, shadows and components. A new color, font, radius, shadow or primitive needs the user's approval after a question.
 3. Keep the content and every working behavior. Wording changes only in `clarify`, or when the user asks.
 4. Meet the floor in `references/quality-floor.md`.
-5. End with a hand-off to `polish` on the same target.
+5. Finish as `SKILL.md` section 6 says. Its last point is the hand-off: recommend `polish` on the same target in your reply, and do not run it.
 
 Example: on a page with a 3-color palette and 2 fonts, `bolder` on the testimonials band changes only that band. It adds no fourth color and no third font unless the user says yes to a question. The quotes keep their exact words.
 
@@ -19,7 +19,7 @@ Example: on a page with a 3-color palette and 2 fonts, `bolder` on the testimoni
 ## Visual craft
 
 - **`colorize`:** add color with a purpose: state, grouping, emphasis, brand moments. Use the color strategy in `references/build.md`. Check contrast after each change.
-- **`typeset`:** fix the type hierarchy. Use a clear scale, fewer sizes, real weights, a good measure and tuned line height. Use tabular figures in data. Pick fonts that are not the system default.
+- **`typeset`:** fix the type hierarchy. Use a clear scale, fewer sizes, real weights, a good measure and tuned line height. Use tabular figures in data. If the face is the system default on a web project, propose one alternative and ask before you change it (rule 2). On native platforms keep the system text styles.
 - **`layout`:** fix space and rhythm. Use a spacing scale, consistent gutters, alignment to a grid, and grouping by proximity. Hierarchy comes from position and space before it comes from size.
 
 ## Motion and character

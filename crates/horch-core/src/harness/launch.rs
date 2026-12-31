@@ -57,6 +57,7 @@ pub struct LaunchEnv {
     pub hook_spec: Option<PathBuf>,
     pub child_worker_id: Option<String>,
     pub child_record_id: Option<String>,
+    pub hook_args: Vec<String>,
 }
 
 impl LaunchEnv {
@@ -91,6 +92,7 @@ impl LaunchEnv {
             hook_spec: None,
             child_worker_id: None,
             child_record_id: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -123,6 +125,7 @@ impl LaunchEnv {
             hook_spec: None,
             child_worker_id: None,
             child_record_id: None,
+            hook_args: Vec::new(),
         }
     }
 
@@ -620,6 +623,7 @@ fn launch_command(
     env.report_socket = report_socket(ctx, req);
     env.broker_socket = broker_socket(ctx, req);
     env.group_worktrees = req.group_worktrees.map(Path::to_path_buf);
+    env.hook_args = super::claude::hook_identity(req.role, &req.child_env);
     if let Some((_, dir)) = req
         .child_env
         .iter()

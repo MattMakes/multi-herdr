@@ -2,7 +2,7 @@
 
 Adds the slide-collision loop, one-way platforms with drop-through, moving platforms, the floor properties and a 2D step-up for small ledges. Read it when the body must react to what it hit, or when platforms or slopes behave wrong.
 
-All code targets Godot 4.7 and `CharacterBody2D`.
+All code is for `CharacterBody2D`. Engine version, input action names and how to merge a recipe into a controller: see the top of SKILL.md and its "Combining recipes".
 
 ## React to each hit after move_and_slide()
 
@@ -53,7 +53,7 @@ A one-way platform is set on the platform's collider, not on the player.
 - On a TileSet, enable one-way on the tile's physics polygon.
 - `one_way_collision_margin` makes the platform thicker for fast bodies. Raise it if fast falls pass through.
 
-Godot 4.7 changed one detail. The pass-through direction of a `CollisionShape2D` now follows the shape's own rotation, and the new `one_way_collision_direction` property (default `Vector2(0, 1)`) sets it. If a project from an older version rotates its one-way shapes, check each one after the upgrade.
+As of Godot 4.7 one detail differs (check the `CollisionShape2D` page of the class reference for the project's version). The pass-through direction of a `CollisionShape2D` now follows the shape's own rotation, and the new `one_way_collision_direction` property (default `Vector2(0, 1)`) sets it. If a project from an older version rotates its one-way shapes, check each one after the upgrade.
 
 ### Drop-through
 

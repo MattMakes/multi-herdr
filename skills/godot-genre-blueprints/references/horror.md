@@ -23,7 +23,7 @@ stops working; the relief is part of the design.
 | First-person body | lean, crouch, shake | `godot-player-controller`, `godot-camera-system` |
 | Safe-room saves | save points that never hitch | `godot-save-load`, `godot-multithreading` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Level (Node3D)

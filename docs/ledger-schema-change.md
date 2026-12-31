@@ -2,24 +2,28 @@
 
 All fleets of a computer share 1 task ledger, `~/.horch/ledger.sqlite3`. A
 newer installed horch upgrades that file with its first command that needs it.
-Every older horch then refuses the file. A horch that is not the installed one,
-such as a build or a copy of it, does not upgrade the file. This page has the
-order for a computer on which 2 fleets run, and the way back from schema 17 to
-horch 0.8.1.
+An older horch refuses the file when the floor of the file is above its own
+schema version. Schema 17 keeps the floor at 16. Horch of schema 16 can still
+use the file. Horch of schema 15 would ignore the review loops and the gate
+defaults. A build or copy of horch does not upgrade the file. The installed
+horch waits to upgrade while a process of a fleet would lose access. This
+page gives the order of an update and the way back to horch 0.8.1.
 
-The reasons are in [ADR 0274](adr/0274-the-ledger-can-go-1-schema-back.md).
+The reasons are in [ADR 0274](adr/0274-the-ledger-can-go-1-schema-back.md) and
+[ADR 0297](adr/0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md).
 
 ## An update that waits
 
-`horch install` refuses when it would change the schema while a worker, a
-finish run or a watchdog of any fleet lives. The message names each process and
-its project. Nothing is installed: the old binary, its roster and its skills
-stay, and the ledger keeps its schema.
+`horch install` exits with 3 when it would change the schema and lock out a
+worker, a finish run or a watchdog of any fleet that lives. The message names
+each process and its project. The old binary, its roster and its skills stay,
+and the ledger keeps its schema. The new build is only kept in
+`~/.local/share/horch/versions/`.
 
 `horch self-update` and the update at the start of `horch fleet` run the
-`install` of the new release, so they wait too. `horch fleet` prints
-`the update failed`, goes on with the old horch and starts the fleet. The next
-start tries again.
+`install` of the new release, so they wait too. `horch fleet` prints that the
+release is not in use yet (horch 0.8.1 and older: `the update failed`), goes on
+with the old horch and starts the fleet. The next start tries again.
 
 A worker whose process is dead does not block the update. When no process is
 left, the update installs. To update while the fleets run, use the order below.
@@ -66,8 +70,9 @@ Its agent runs on, and each `horch` command that it types uses the new binary.
 
 `horch ledger step-back` sets the ledger from schema 17 to 15, the schema
 that horch 0.8.1 uses. No release used schema 16. Every record stays, including
-orchestrator records that have no run. A later upgrade reuses these records and
-fills in the project roots of workers added by horch 0.8.1.
+orchestrators without a run. The file has no compatibility floor after the
+step back, so the next upgrade checks for live processes again. That upgrade
+reuses the tables and fills in project roots for workers added by horch 0.8.1.
 
 The command looks for the installed horch in `PATH` and in `~/.local/bin`. It
 refuses when it finds none, when 1 of them is the new horch, or when the 2 are
@@ -102,8 +107,9 @@ ledger again after B5.
 After the step back, a process of the new horch that started before it cannot
 upgrade the ledger. It fails with a message that says to stop it. This holds
 also for a mail courier, which `step-back` cannot name because it records no
-PID. A new horch that starts after the step back upgrades the ledger as usual.
-So a second update needs only the order of the install.
+PID. A new horch that starts after the step back upgrades the ledger as usual, when
+no process of the old horch lives. So a second update needs only the order of
+the install.
 
 horch compares the start time of its own process with the time of the step
 back. This is the only place that uses the clock:

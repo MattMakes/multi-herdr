@@ -8,15 +8,41 @@ metadata:
 
 # UE Niagara Effects
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: C++ game code that spawns, parameterizes, feeds and releases Niagara effects with calls that exist in the project's engine, and with no silent failure left unchecked. Assumes Unreal C++ basics (`UCLASS`, `UPROPERTY`, modules).
 
-Niagara ships as the `Niagara` plugin (`Engine/Plugins/FX/Niagara`, enabled by default). Game code spawns and drives systems through `UNiagaraFunctionLibrary` and `UNiagaraComponent`, feeds them structured data through data interfaces and Niagara Data Channels, and controls cost through component pooling and `UNiagaraEffectType` scalability. Add `"Niagara"` to your module's `PublicDependencyModuleNames`, plus `"NiagaraCore"` when you subclass `UNiagaraDataInterface`.
+Niagara ships as the `Niagara` plugin (`Engine/Plugins/FX/Niagara`, enabled by default).
+
+## Principles
+
+These hold on every engine version; the sections below are the UE 5.8 way to meet them.
+
+- Only what the effect author exposed is a contract between the effect and the code.
+- Failures are silent (wrong name, wrong type, rejected spawn): confirm against the asset and check every result.
+- Effects are cosmetic: none on a dedicated server.
+- Reuse components; never spawn per tick.
+- Whoever takes a manual handle or a subscription releases it.
+- Events go through Data Channels, lasting state through parameters.
+
+## Done when
+
+- The module builds against the project's engine. If you cannot build, report "not built".
+- Every `User.` name and type in the code is confirmed against the asset (`GetAllUserParameters`) or listed as an asset-side requirement.
+- Every spawn result is null-checked.
+- Every `ManualRelease` component and every Data Channel subscription is released, also in `EndPlay`.
+- The code was read against Common Mistakes and Deprecated.
+- The report says whether the effect was seen running. If not, report "untested".
+
+Blocked: after 2 failed build fixes made against the headers, stop and report the error, the header signature and what you tried to whoever gave you the task.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+**Engine version.** Verified against the UE 5.8 headers. Check the project's version first (`EngineAssociation` in the `.uproject`). If it is not 5.8, or a call here does not compile, the installed engine headers win: open the header this skill names and use its signature.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+**Project.** Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). If it is missing, read module names from the `.uproject` and `Build.cs` and continue; do not create it unless asked.
+
+**Asset side.** This skill covers C++ only; the effect author edits the asset in the Niagara editor. When the code needs something on the asset (a `User.` parameter, `PoolPrimeSize`, fixed tick, `bUseLUT` off), or the asset does not exist yet, do not guess a name: code against a named requirement, list each one in your report for the effect author, and say that the code is a silent no-op until it is met.
+
+**Questions.** Find the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
 
 | Request is about… | Go to |
 |---|---|
@@ -24,7 +50,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Firing an effect, attaching a trail | [Spawning Systems](#spawning-systems) |
 | Activate, reset, pause, seek | [Lifecycle Control](#lifecycle-control) |
 | Pushing floats, colors, vectors into an effect | [Setting User Parameters](#setting-user-parameters) |
-| Skeletal/static mesh, curve, array, texture DIs | [Data Interfaces](#data-interfaces) |
+| Skeletal/static mesh, curve, array, texture data interfaces (DIs) | [Data Interfaces](#data-interfaces) |
 | Exposing game-specific data to Niagara scripts | [Custom Data Interfaces](#custom-data-interfaces) |
 | Gameplay events into Niagara, VFX-to-VFX messaging | [Niagara Data Channels](#niagara-data-channels) |
 | Knowing when an effect is done | [Completion Callbacks](#completion-callbacks) |
@@ -33,7 +59,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Spawn cost, reuse, priming | [Component Pooling](#component-pooling) |
 | Culling, tick order, determinism | [Scalability and Tick Behavior](#scalability-and-tick-behavior) |
 | Build.cs and includes | [Build Setup](#build-setup) |
-| A call that no longer compiles or is marked deprecated | [Deprecated — do not use](#deprecated--do-not-use) |
+| A call that no longer compiles or is marked deprecated | [Deprecated - do not use](#deprecated---do-not-use) |
 | Reviewing finished Niagara code for known pitfalls | [Common Mistakes](#common-mistakes) |
 
 ## System and Component Model
@@ -149,40 +175,24 @@ Setters take an `FName` including the namespace prefix. They are silent no-ops w
 
 ```cpp
 NiagaraComp->SetVariableFloat(FName("User.DamageAmount"), 150.0f);
-NiagaraComp->SetVariableInt(FName("User.ProjectileCount"), 12);
 NiagaraComp->SetVariableBool(FName("User.bIsCritical"), bIsCriticalHit);
-NiagaraComp->SetVariableVec2(FName("User.UVOffset"), FVector2D(0.5, 0.25));
 NiagaraComp->SetVariableVec3(FName("User.TargetDirection"), AimDirection);
-NiagaraComp->SetVariableVec4(FName("User.CustomData"), FVector4(1.0, 0.5, 0.0, 1.0));
 NiagaraComp->SetVariableLinearColor(FName("User.TintColor"), FLinearColor::Red);
-NiagaraComp->SetVariableQuat(FName("User.Orientation"), GetActorQuat());
-NiagaraComp->SetVariableMatrix(FName("User.LocalToTarget"), TargetMatrix);
+// Same form: the Int, Vec2, Vec4, Quat and Matrix setters (type table linked below).
 
-// Positions go through the LWC-aware setter, not SetVariableVec3.
+// Positions go through the setter that handles large world coordinates (LWC), not SetVariableVec3.
 NiagaraComp->SetVariablePosition(FName("User.WorldOrigin"), WorldSpaceOrigin);
 
-// Object-valued parameters.
+// Object-valued parameters. Same form: the Actor, Material, StaticMesh, Texture and
+// TextureRenderTarget setters (type table linked below).
 NiagaraComp->SetVariableObject(FName("User.TargetMesh"), TargetMeshComponent);
-NiagaraComp->SetVariableActor(FName("User.SourceActor"), this);
-NiagaraComp->SetVariableMaterial(FName("User.FXMaterial"), DynamicMaterial);
-NiagaraComp->SetVariableStaticMesh(FName("User.ScatterMesh"), ScatterMesh);
-NiagaraComp->SetVariableTexture(FName("User.FlowMap"), FlowTexture);
-NiagaraComp->SetVariableTextureRenderTarget(FName("User.SceneRT"), SceneRenderTarget);
 
 // Getters report success through an out parameter and are [[nodiscard]].
 bool bIsValid = false;
 const float CurrentRate = NiagaraComp->GetVariableFloat(FName("User.EmitRate"), bIsValid);
 ```
 
-| Namespace prefix | Settable from C++ |
-|---|---|
-| `User.` | Yes — the only runtime-overridable namespace |
-| `System.` | No — engine-owned (Age, DeltaTime, ExecutionState) |
-| `Emitter.` | No — per-emitter simulation state |
-| `Particle.` | No — per-particle simulation state |
-| `Module.` | No — private to a stack node |
-
-Full C++-to-Niagara type table, the array function library matrix and the pool-method values are in [niagara-parameter-types.md](references/niagara-parameter-types.md).
+The full C++-to-Niagara type table and the array function library matrix are in [niagara-parameter-types.md](references/niagara-parameter-types.md).
 
 ## Data Interfaces
 
@@ -192,11 +202,7 @@ Data interfaces are `UNiagaraDataInterface` subclasses exposed as `User.*` param
 UNiagaraFunctionLibrary::OverrideSystemUserVariableSkeletalMeshComponent(
     NiagaraComp, TEXT("User.SourceMesh"), GetMesh());
 
-UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones(
-    NiagaraComp, TEXT("User.SourceMesh"), { FName("hand_l"), FName("hand_r") });
-
-UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceSamplingRegions(
-    NiagaraComp, TEXT("User.SourceMesh"), { FName("UpperBody") });
+// Bone, socket and sampling-region filters: "Mesh DIs" in the reference linked below.
 
 UNiagaraFunctionLibrary::OverrideSystemUserVariableStaticMeshComponent(
     NiagaraComp, TEXT("User.ScatterMesh"), ScatterMeshComponent);
@@ -212,9 +218,7 @@ Array DIs are the workhorse for pushing gameplay data per frame. These helpers t
 TArray<FVector> Waypoints = BuildWaypoints();
 UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(
     NiagaraComp, FName("User.Waypoints"), Waypoints);
-
-UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayFloatValue(
-    NiagaraComp, FName("User.HeatData"), /*Index=*/ 5, /*Value=*/ 0.9f, /*bSizeToFit=*/ false);
+// Single-index setters (SetNiagaraArrayFloatValue): array matrix in niagara-parameter-types.md.
 ```
 
 Fetch a DI object when you need to mutate it directly:
@@ -225,26 +229,15 @@ Fetch a DI object when you need to mutate it directly:
 UNiagaraDataInterfaceCurve* CurveDI =
     UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceCurve>(
         NiagaraComp, FName("User.SpeedCurve"));
-
-if (CurveDI)
-{
-    CurveDI->Curve.Reset();
-    CurveDI->Curve.AddKey(0.0f, 0.0f);
-    CurveDI->Curve.AddKey(1.0f, 500.0f);
-#if WITH_EDITORONLY_DATA
-    CurveDI->UpdateLUT();    // editor-only
-#endif
-    // With bUseLUT (default true) CPU and GPU both sample the LUT baked at cook time
-    // (NiagaraDataInterfaceCurve.cpp:182), so key edits only take effect in cooked builds
-    // if the DI was authored with bUseLUT off.
-}
+// Null-check, then mutate. The curve-key example, with the UpdateLUT() guard and the
+// bUseLUT (lookup table, LUT) rule, is under "Curve DIs" in the reference linked below.
 ```
 
 The non-template overload `GetDataInterface(UClass* DIClass, UNiagaraComponent*, FName)` covers the case where the class is only known at runtime. The built-in DI catalogue with header paths, properties and sim-target support is in [niagara-data-interfaces.md](references/niagara-data-interfaces.md).
 
 ## Custom Data Interfaces
 
-Subclass `UNiagaraDataInterface` (`NiagaraDataInterface.h`). The function list is editor-only data: the override is `GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const` declared inside `#if WITH_EDITORONLY_DATA`, plus `GetVMExternalFunction` to bind the CPU implementations and `Equals` / `CopyToInternal` so instances compare and duplicate correctly. GPU support adds `ProvidePerInstanceDataForRenderThread` and `PerInstanceDataPassedToRenderThreadSize`. Full class template in [niagara-data-interfaces.md](references/niagara-data-interfaces.md).
+Subclass `UNiagaraDataInterface` (`NiagaraDataInterface.h`). The function list is editor-only data: override `GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const` inside `#if WITH_EDITORONLY_DATA`. The full class template, with CPU function binding, `Equals` / `CopyToInternal` and GPU support, is in [niagara-data-interfaces.md](references/niagara-data-interfaces.md).
 
 ## Niagara Data Channels
 
@@ -258,6 +251,7 @@ Data Channels are the supported bridge between gameplay code and Niagara, and be
 
 void AMyProjectile::ReportImpact(const FVector& ImpactPoint, const FVector& ImpactNormal)
 {
+    // Legacy search-parameter form: see the note at the end of this section.
     const FNiagaraDataChannelSearchParameters SearchParams(GetRootComponent());
 
     UNiagaraDataChannelWriter* Writer = UNiagaraDataChannelLibrary::WriteToNiagaraDataChannel(
@@ -278,31 +272,13 @@ void AMyProjectile::ReportImpact(const FVector& ImpactPoint, const FVector& Impa
 }
 ```
 
-Reading back on the game side:
-
-```cpp
-void AMyProjectile::DrainImpacts()
-{
-    const FNiagaraDataChannelSearchParameters SearchParams(GetRootComponent());
-
-    UNiagaraDataChannelReader* Reader = UNiagaraDataChannelLibrary::ReadFromNiagaraDataChannel(
-        this, ImpactChannel, SearchParams, /*bReadPreviousFrame=*/ true);
-
-    for (int32 Index = 0; Reader && Index < Reader->Num(); ++Index)
-    {
-        bool bValid = false;
-        const FVector Position = Reader->ReadPosition(FName("Position"), Index, bValid);
-        if (bValid)
-        {
-            SpawnDecalAt(Position);
-        }
-    }
-}
-```
+Reading back on the game side: `ReadFromNiagaraDataChannel(this, ImpactChannel, SearchParams, /*bReadPreviousFrame=*/ true)` returns a `UNiagaraDataChannelReader*`. Null-check it, loop `Index` up to `Reader->Num()`, and read with `Reader->ReadPosition(FName("Position"), Index, bValid)`, which reports success through the `bool` out parameter `bValid`.
 
 `SubscribeToNiagaraDataChannel(WorldContextObject, Channel, SearchParams, UpdateDelegate, UnsubscribeToken)` pushes an `FOnNewNiagaraDataChannelPublish` callback whenever new elements are published; its `FNiagaraDataChannelUpdateContext` carries `Reader`, `FirstNewDataIndex`, `LastNewDataIndex` and `NewElementCount`. Pair every subscription with `UnsubscribeFromNiagaraDataChannel` using the stored token.
 
-`UNiagaraDataChannelLibrary` also offers `GetDataChannelElementCount`, single-element `ReadFromNiagaraDataChannelSingle` / `WriteToNiagaraDataChannelSingle`, and `_WithContext` variants that take an `FNDCAccessContextInst` instead of `FNiagaraDataChannelSearchParameters`. The search-parameter overloads are the legacy path and do not support newer channel types; prefer the context variants for new channels.
+`UNiagaraDataChannelLibrary` also offers `GetDataChannelElementCount`, single-element `ReadFromNiagaraDataChannelSingle` / `WriteToNiagaraDataChannelSingle`, and `_WithContext` variants that take an `FNDCAccessContextInst` instead of `FNiagaraDataChannelSearchParameters`.
+
+The write and the read above use the search-parameter overloads: the legacy path, which does not support newer channel types. For a new channel, use the `_WithContext` variant of the same call. This skill does not hold its signature: read it in `NiagaraDataChannelFunctionLibrary.h` of the project's engine. Keep the search-parameter form only to extend code that already uses it, and say so in your report.
 
 ## Completion Callbacks
 
@@ -377,7 +353,7 @@ void UMyVFXComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 ## Simulation Caches
 
-A `UNiagaraSimCache` records simulation frames and plays them back deterministically — useful for cinematics, network-visible hero effects and regression tests.
+A `UNiagaraSimCache` records simulation frames and plays them back deterministically - useful for cinematics, network-visible hero effects and regression tests.
 
 ```cpp
 #include "NiagaraComponent.h"
@@ -402,13 +378,13 @@ NiagaraComp->ClearSimCache(/*bResetSystem=*/ true);
 
 ## Lightweight Emitters
 
-Emitters come in two modes, reported by `FNiagaraEmitterHandle::GetEmitterMode()`: `ENiagaraEmitterMode::Standard` (`UNiagaraEmitter`, full scripted simulation) and `ENiagaraEmitterMode::Stateless` (`UNiagaraStatelessEmitter`, a fixed-cost analytic emitter with no per-particle simulation buffers). Stateless emitters are authored in the Niagara editor and cost far less on CPU and memory; prefer them for ambient, high-instance-count effects.
+`FNiagaraEmitterHandle::GetEmitterMode()` reports which of the 2 modes of the [model](#system-and-component-model) an emitter has. A `Stateless` emitter is a fixed-cost analytic emitter with no per-particle simulation buffers. Stateless emitters are authored in the Niagara editor and cost far less on CPU and memory; prefer them for ambient, high-instance-count effects.
 
-`UNiagaraStatelessEmitter` lives in the module-internal `Internal/Stateless/NiagaraStatelessEmitter.h`, so game modules cannot include it. Drive stateless emitters the same way as any other system — through `UNiagaraComponent` and `User.` parameters. To detect them from game code, read `bIsLightweight` on `FNiagaraMinimalEmitterInfo` from `UNiagaraFunctionLibrary::GetAllEmitters`.
+`UNiagaraStatelessEmitter` lives in the module-internal `Internal/Stateless/NiagaraStatelessEmitter.h`, so game modules cannot include it. Drive stateless emitters the same way as any other system - through `UNiagaraComponent` and `User.` parameters. To detect them from game code, read `bIsLightweight` on `FNiagaraMinimalEmitterInfo` from `UNiagaraFunctionLibrary::GetAllEmitters`.
 
 ## Component Pooling
 
-`ENCPoolMethod` on every spawn call selects pool behavior: `None` (fresh component), `AutoRelease` (returned automatically on completion; do not keep the pointer past the spawning tick) and `ManualRelease` (you call `ReleaseToPool()`). `ManualRelease_OnComplete` and `FreeInPool` are hidden internal states.
+`ENCPoolMethod` on every spawn call selects pool behavior: `None`, `AutoRelease` or `ManualRelease`. What each one does, and the hidden internal values, are in [ENCPoolMethod Values](references/niagara-parameter-types.md#encpoolmethod-values).
 
 ```cpp
 #include "NiagaraComponentPool.h"
@@ -416,14 +392,14 @@ Emitters come in two modes, reported by `FNiagaraEmitterHandle::GetEmitterMode()
 
 // Prime one world before a gameplay-critical moment. Call the pool directly:
 // FNiagaraWorldManager::PrimePool / PrimePoolForAllWorlds are not NIAGARA_API
-// (NiagaraWorldManager.h:236-238) and fail to link from a game module.
+// (see NiagaraWorldManager.h) and fail to link from a game module.
 if (FNiagaraWorldManager* WorldMan = FNiagaraWorldManager::Get(GetWorld()))
 {
     WorldMan->GetComponentPool()->PrimePool(ExplosionSystem, GetWorld());
 }
 ```
 
-Pool capacity is a per-system property on the asset (`MaxPoolSize`, `PoolPrimeSize` on `UFXSystemAsset`, `Particles/ParticleSystem.h:126,135`); priming creates `min(PoolPrimeSize, MaxPoolSize)` components and `PoolPrimeSize` defaults to 0, so set it or priming is a no-op (`NiagaraComponentPool.cpp:285`). Global CVars: `FX.NiagaraComponentPool.Enable`, `FX.NiagaraComponentPool.KillUnusedTime`, `FX.NiagaraComponentPool.CleanTime`, `FX.NiagaraComponentPool.Validation`.
+Pool capacity is a per-system property on the asset (`MaxPoolSize`, `PoolPrimeSize` on `UFXSystemAsset`, `Particles/ParticleSystem.h`); priming creates `min(PoolPrimeSize, MaxPoolSize)` components and `PoolPrimeSize` defaults to 0, so priming is a no-op until the asset sets it (`PrimePool` in `NiagaraComponentPool.cpp`). Global console variables (CVars), each prefixed `FX.NiagaraComponentPool.`: `Enable`, `KillUnusedTime`, `CleanTime`, `Validation`.
 
 ## Scalability and Tick Behavior
 
@@ -432,18 +408,17 @@ NiagaraComp->SetAllowScalability(true);    // let the scalability manager cull t
 NiagaraComp->SetTickBehavior(ENiagaraTickBehavior::UsePrereqs);
 ```
 
-| `ENiagaraTickBehavior` | Meaning |
-|---|---|
-| `UsePrereqs` | Tick after attachment and data-interface prerequisites. Safest, and the default. |
-| `UseComponentTickGroup` | Ignore prerequisites; use the component's own tick group. |
-| `ForceTickFirst` | Tick in the first tick group. |
-| `ForceTickLast` | Tick in the last tick group. |
+`ENiagaraTickBehavior` values:
+
+- `UsePrereqs`: tick after attachment and data-interface prerequisites. Safest, and the default.
+- `UseComponentTickGroup`: ignore prerequisites; use the component's own tick group.
+- `ForceTickFirst` / `ForceTickLast`: tick in the first or the last tick group.
 
 Scalability lives in the `UNiagaraEffectType` assigned to the system: `SystemScalabilitySettings`, `EmitterScalabilitySettings`, `CullReaction`, `UpdateFrequency` and an instanced `SignificanceHandler`. It is data-driven; no per-platform C++.
 
 **CPU vs GPU sim**: CPU simulations support every data interface and can be read back; GPU simulations scale to far higher counts but support a narrower DI set and cannot be read back without an explicit readback path.
 
-**Determinism**: for effects that must match across clients, enable fixed tick on the `UNiagaraSystem` asset (`bFixedTickDelta` / `FixedTickDeltaTime`, readable through `HasFixedTickDelta()` and `GetFixedTickDeltaTime()`) and use CPU simulation. Cosmetic effects belong on clients only — guard spawns with `IsRunningDedicatedServer()`.
+**Determinism**: for effects that must match across clients, enable fixed tick on the `UNiagaraSystem` asset (`bFixedTickDelta` / `FixedTickDeltaTime`, readable through `HasFixedTickDelta()` and `GetFixedTickDeltaTime()`) and use CPU simulation. Cosmetic effects belong on clients only - guard spawns with `IsRunningDedicatedServer()`.
 
 **Occlusion**: `SetOcclusionQueryMode(ENiagaraOcclusionQueryMode)` / `GetOcclusionQueryMode()` control occlusion queries per component (`Default`, `AlwaysEnabled`, `AlwaysDisabled`).
 
@@ -457,7 +432,7 @@ PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engi
 
 `"NiagaraCore"` is only needed when you derive from `UNiagaraDataInterface`. Headers under `Internal/` (for example `Internal/DataInterface/NiagaraDataInterfaceStaticMesh.h`) are not includable from game modules.
 
-## Deprecated — do not use
+## Deprecated - do not use
 
 | Do not emit | Use in 5.8 | Source |
 |---|---|---|
@@ -479,23 +454,25 @@ PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engi
 
 **Wrong namespace or wrong type:** `SetVariableFloat(FName("Emitter.Speed"), 300.f)` and `SetVariableVec3` on a `Color` parameter both fail silently. The author must expose the value as `User.Speed`, the setter must match the authored type, and world positions go through `SetVariablePosition` so LWC is handled.
 
-**Ignoring the return value of a spawn call:** it is `nullptr` on dedicated servers and when the pre-cull check rejects the spawn. Null-check before touching the component.
+**Ignoring the return value of a spawn call:** it can be `nullptr` (see Spawning Systems). Null-check before touching the component.
 
 **`UFUNCTION()` on an out-of-line definition:** the macro only has meaning inside a `UCLASS` body. A `OnSystemFinished` handler marked `UFUNCTION()` above its `.cpp` definition will not bind; declare it in the header as shown above.
 
 **Holding a pointer to an `AutoRelease` component:** the pool reclaims it as soon as the system completes, and later access is unsafe. Use `ManualRelease` plus `ReleaseToPool()` when you need a lasting handle.
 
-**Treating a data interface like a component:** `UpdateLUT()` is `WITH_EDITORONLY_DATA` and must be guarded, and `MarkRenderStateDirty()` does not exist — `UNiagaraDataInterface` derives from `UObject`. Array changes are picked up on the next simulation tick; curve key changes only if the curve DI has `bUseLUT` off.
+**Treating a data interface like a component:** `UpdateLUT()` is `WITH_EDITORONLY_DATA` and must be guarded, and `MarkRenderStateDirty()` does not exist - `UNiagaraDataInterface` derives from `UObject`. Array changes are picked up on the next simulation tick; curve key changes only if the curve DI has `bUseLUT` off.
 
 ## Related Skills
 
-- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
-- `ue-module-build-system` — Build.cs dependency lists for the modules in Build Setup
-- `ue-materials-rendering` — particle materials, dynamic material instances, render targets fed to DIs
-- `ue-actor-component-architecture` — component creation, attachment, activation and lifecycle
-- `ue-animation-system` — skeletal mesh sockets, notifies and bone data that drive mesh-sampling DIs
-- `ue-gameplay-abilities` — GameplayCue-driven effect spawning and ability-scoped VFX ownership
-- `ue-audio-system` — sound submixes and spectrum analysis behind the audio data interfaces
-- `ue-async-threading` — render-thread and task-graph rules when feeding DIs from background work
-- `ue-procedural-generation` — generating the point and spline data that array and spline DIs consume
-- `ue-sequencer-cinematics` — Level Sequences, playback, cine cameras and Movie Render Graph
+Load one only when the task crosses into that area.
+
+- `ue-project-context`: creates `.agents/ue-project-context.md`
+- `ue-module-build-system`: Build.cs dependency lists
+- `ue-materials-rendering`: particle materials, dynamic material instances, render targets fed to DIs
+- `ue-actor-component-architecture`: component creation, attachment, lifecycle
+- `ue-animation-system`: sockets, notifies and bone data for mesh-sampling DIs
+- `ue-gameplay-abilities`: GameplayCue-driven effects, ability-scoped VFX ownership
+- `ue-audio-system`: submixes and spectrum analysis behind the audio DIs
+- `ue-async-threading`: render-thread and task-graph rules for feeding DIs
+- `ue-procedural-generation`: point and spline data for array and spline DIs
+- `ue-sequencer-cinematics`: Level Sequences, cine cameras, Movie Render Graph

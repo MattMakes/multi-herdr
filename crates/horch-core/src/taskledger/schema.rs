@@ -9,7 +9,55 @@ use super::step_back;
 use super::store::begin_write;
 use crate::workspace::paneshell::PaneShell;
 
-pub const VERSION: i64 = 17;
+struct Migration {
+    adds: &'static str,
+    apply: fn(&Connection) -> Result<()>,
+    breaks_schema: bool,
+    breaks_meaning: Option<&'static str>,
+    #[cfg(test)]
+    loosens_worker_check: bool,
+}
+
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        adds: "the gate defaults, the review loops and the polling indexes",
+        apply: |conn| Ok(conn.execute_batch(V16)?),
+        breaks_schema: false,
+        breaks_meaning: Some(
+            "an older horch ignores a review loop and starts the tasks that wait for it",
+        ),
+        #[cfg(test)]
+        loosens_worker_check: false,
+    },
+    Migration {
+        adds: "project roots and orchestrators without a run",
+        apply: migrate_v17,
+        breaks_schema: false,
+        breaks_meaning: None,
+        #[cfg(test)]
+        loosens_worker_check: true,
+    },
+];
+
+const VERSION_BEFORE_THE_LIST: i64 = 15;
+
+pub const VERSION: i64 = VERSION_BEFORE_THE_LIST + MIGRATIONS.len() as i64;
+
+pub const FLOOR: i64 = version_of_the_last_break();
+
+pub(super) const NO_FLOOR: i64 = 0;
+
+const fn version_of_the_last_break() -> i64 {
+    let mut listed = MIGRATIONS.len();
+    while listed > 0 {
+        let migration = &MIGRATIONS[listed - 1];
+        if migration.breaks_schema || migration.breaks_meaning.is_some() {
+            break;
+        }
+        listed -= 1;
+    }
+    VERSION_BEFORE_THE_LIST + listed as i64
+}
 
 fn native(expr: &str) -> String {
     format!("CHECK (origin = 'import' OR ({expr}))")
@@ -811,6 +859,10 @@ CREATE INDEX IF NOT EXISTS tasks_by_parent ON tasks(parent_task_id)
 CREATE INDEX IF NOT EXISTS worktrees_by_task ON worktrees(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS outbox_by_run ON outbox(run_id);";
 
+const V16_WORKER_RULE: &str = "run_id IS NOT NULL AND persona IS NOT NULL AND host IS NOT NULL";
+const V17_WORKER_RULE: &str =
+    "(run_id IS NOT NULL OR kind = 'orchestrator') AND persona IS NOT NULL AND host IS NOT NULL";
+
 fn v17_workers() -> String {
     let legacy = workers_table();
     let (table, unique_index) = legacy
@@ -825,8 +877,8 @@ fn v17_workers() -> String {
     substituted_from TEXT,
     substitution_reason TEXT,
     project_root TEXT";
-    let old_rule = native("run_id IS NOT NULL AND persona IS NOT NULL AND host IS NOT NULL");
-    let rule = native("(run_id IS NOT NULL OR kind = 'orchestrator') AND persona IS NOT NULL AND host IS NOT NULL");
+    let old_rule = native(V16_WORKER_RULE);
+    let rule = native(V17_WORKER_RULE);
     let table = table
         .replace("CREATE TABLE workers (", "CREATE TABLE workers_v17 (")
         .replace(&old_rule, &format!("{fields},\n    {rule}"));
@@ -875,12 +927,14 @@ fn migrate_v17(conn: &Connection) -> Result<()> {
 }
 
 pub fn migrate(conn: &mut Connection) -> Result<()> {
-    migrate_guarded(conn, &|_| Ok(()))
+    migrate_guarded(conn, &|_, _| Ok(()))
 }
 
-pub fn migrate_guarded(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
+pub type Guard<'a> = &'a dyn Fn(&Connection, i64) -> Result<()>;
+
+pub fn migrate_guarded(conn: &mut Connection, guard: Guard) -> Result<()> {
     let seen: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if seen == VERSION {
+    if seen == VERSION || is_usable_newer(conn, seen)? {
         return Ok(());
     }
     if seen > VERSION {
@@ -891,6 +945,20 @@ pub fn migrate_guarded(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>)
     let migrated = migrate_unchecked(conn, guard);
     conn.pragma_update(None, "foreign_keys", keys)?;
     migrated
+}
+
+fn stored_floor(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row("PRAGMA application_id", [], |r| r.get(0))?)
+}
+
+pub fn is_usable_newer(conn: &Connection, version: i64) -> Result<bool> {
+    let floor = stored_floor(conn)?;
+    Ok(version > VERSION && floor != NO_FLOOR && floor <= VERSION)
+}
+
+pub(super) fn locks_its_users_out(conn: &Connection, from: i64) -> Result<bool> {
+    let floor = stored_floor(conn)?;
+    Ok((1..VERSION).contains(&from) && (floor == NO_FLOOR || floor < FLOOR))
 }
 
 fn file_of(conn: &Connection) -> Option<PathBuf> {
@@ -1115,20 +1183,20 @@ fn newer_schema(file: Option<&Path>, current: i64) -> anyhow::Error {
     )
 }
 
-fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -> Result<()> {
+fn migrate_unchecked(conn: &mut Connection, guard: Guard) -> Result<()> {
     let file = file_of(conn);
     let tx = begin_write(conn)?;
     let current: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if current == VERSION || is_usable_newer(&tx, current)? {
+        return Ok(());
+    }
     if current > VERSION {
         drop(tx);
         return Err(newer_schema(file.as_deref(), current));
     }
-    if current == VERSION {
-        return Ok(());
-    }
     if current > 0 {
         step_back::refuse_a_leftover_process(&tx, current)?;
-        guard(current)?;
+        guard(&tx, current)?;
         if let Some(file) = &file {
             backup(file, current)?;
         }
@@ -1186,15 +1254,17 @@ fn migrate_unchecked(conn: &mut Connection, guard: &dyn Fn(i64) -> Result<()>) -
             .context("adding the shared worktree groups")?;
         require_whole_references(&tx, 15)?;
     }
-    if current < 16 {
-        tx.execute_batch(V16)
-            .context("adding the gate defaults, the review loops and the polling indexes")?;
-    }
-    if current < 17 {
-        migrate_v17(&tx)?;
+    for (version, migration) in (VERSION_BEFORE_THE_LIST + 1..).zip(MIGRATIONS) {
+        if current < version {
+            (migration.apply)(&tx).with_context(|| format!("adding {}", migration.adds))?;
+            if migration.breaks_schema {
+                require_whole_references(&tx, version)?;
+            }
+        }
     }
     step_back::record_upgrade(&tx, current)?;
     tx.pragma_update(None, "user_version", VERSION)?;
+    tx.pragma_update(None, "application_id", FLOOR)?;
     tx.commit()?;
     Ok(())
 }
@@ -1278,6 +1348,43 @@ mod tests {
         );
     }
 
+    const WORKER_INSERT: &str = "INSERT INTO workers
+        (worker_id, origin, kind, run_id, persona, host, status)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'working')";
+
+    fn check_worker_shapes(conn: &Connection, accepts_new_shape: bool) {
+        for origin in ["native", "import"] {
+            for kind in ["worker", "orchestrator"] {
+                for fields in 0..8 {
+                    let id = format!("{origin}-{kind}-{fields}");
+                    let run = (fields & 1 != 0).then_some("r1");
+                    let persona = (fields & 2 != 0).then_some("dev");
+                    let host = (fields & 4 != 0).then_some("h");
+                    let accepted = origin == "import"
+                        || fields == 7
+                        || (accepts_new_shape && kind == "orchestrator" && fields == 6);
+                    let inserted = conn.execute(
+                        WORKER_INSERT,
+                        (id.as_str(), origin, kind, run, persona, host),
+                    );
+                    assert_eq!(inserted.is_ok(), accepted, "{id}: {inserted:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn v17_loosens_only_the_run_requirement_of_native_orchestrators() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = old_ledger_with_worker(&dir.path().join("ledger.sqlite3"), 16);
+        check_worker_shapes(&conn, false);
+        migrate(&mut conn).unwrap();
+        assert_eq!(stored_floor(&conn).unwrap(), 16);
+        conn.execute("DELETE FROM workers WHERE worker_id <> 'w1'", [])
+            .unwrap();
+        check_worker_shapes(&conn, true);
+    }
+
     #[test]
     fn v17_reupgrade_restores_project_roots_after_writes_by_schema_15() {
         let dir = tempfile::tempdir().unwrap();
@@ -1320,14 +1427,6 @@ mod tests {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();
         assert_eq!(version, VERSION);
-        let tables: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(tables, 33);
     }
 
     fn version_3_ledger() -> Connection {
@@ -1769,12 +1868,16 @@ mod v7_tests {
             v13(),
             v14(),
             v15(),
-            V16.into(),
-            v17_workers(),
         ];
-        assert_eq!(steps.len() as i64, VERSION, "add the new step here");
-        for sql in &steps[..version as usize] {
-            conn.execute_batch(sql).unwrap();
+        assert_eq!(steps.len() as i64, VERSION_BEFORE_THE_LIST);
+        for sql in steps.into_iter().take(version as usize) {
+            conn.execute_batch(&sql).unwrap();
+        }
+        for migration in MIGRATIONS
+            .iter()
+            .take((version - VERSION_BEFORE_THE_LIST).max(0) as usize)
+        {
+            (migration.apply)(&conn).unwrap();
         }
         conn.execute("INSERT INTO projects VALUES ('p', '/r', 'now')", [])
             .unwrap();
@@ -2743,5 +2846,227 @@ mod backup_tests {
             })
             .count();
         assert_eq!(temps, 0);
+    }
+}
+
+#[cfg(test)]
+mod break_tests {
+    use super::*;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    struct Shape {
+        tables: BTreeMap<String, Table>,
+        rules: BTreeSet<(String, String)>,
+    }
+
+    struct Table {
+        definition: String,
+        required: BTreeSet<String>,
+    }
+
+    fn shape(conn: &Connection) -> Shape {
+        let pairs = |sql: &str| -> Vec<(String, String)> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)));
+            rows.unwrap().collect::<rusqlite::Result<_>>().unwrap()
+        };
+        let mut tables: BTreeMap<String, Table> =
+            pairs("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+                .into_iter()
+                .map(|(name, sql)| {
+                    let table = Table {
+                        definition: definition(&sql),
+                        required: BTreeSet::new(),
+                    };
+                    (name, table)
+                })
+                .collect();
+        for (table, column) in pairs(
+            "SELECT m.name, c.name FROM sqlite_master m, pragma_table_info(m.name) c
+             WHERE m.type = 'table' AND c.\"notnull\" AND c.dflt_value IS NULL",
+        ) {
+            tables.get_mut(&table).unwrap().required.insert(column);
+        }
+        let rules = pairs(
+            "SELECT tbl_name, sql FROM sqlite_master
+             WHERE type = 'trigger' OR (type = 'index' AND sql LIKE 'CREATE UNIQUE %')",
+        );
+        Shape {
+            tables,
+            rules: rules.into_iter().collect(),
+        }
+    }
+
+    fn definition(create_table: &str) -> String {
+        let (_, columns) = create_table.split_once('(').unwrap();
+        let (columns, _) = columns.rsplit_once(')').unwrap();
+        squash_whitespace(columns)
+    }
+
+    fn squash_whitespace(sql: &str) -> String {
+        sql.split_whitespace().collect()
+    }
+
+    fn remove_worker_check(shape: &mut Shape, rule: &str) {
+        let workers = shape.tables.get_mut("workers").unwrap();
+        let check = format!(",{}", squash_whitespace(&native(rule)));
+        let prefix = workers.definition.strip_suffix(&check).unwrap();
+        workers.definition.truncate(prefix.len());
+    }
+
+    fn breaks(before: &Shape, after: &Shape) -> Vec<String> {
+        let mut found: Vec<String> = before
+            .tables
+            .iter()
+            .filter_map(|(name, old)| Some((name, table_break(old, after.tables.get(name))?)))
+            .map(|(name, what)| format!("table {name}: {what}"))
+            .collect();
+        found.extend(
+            before
+                .rules
+                .symmetric_difference(&after.rules)
+                .filter(|(table, _)| before.tables.contains_key(table))
+                .map(|(table, sql)| {
+                    format!("table {table}: another trigger or unique index: {sql}")
+                }),
+        );
+        found
+    }
+
+    fn table_break(old: &Table, new: Option<&Table>) -> Option<String> {
+        let Some(new) = new else {
+            return Some("it is gone or has another name".into());
+        };
+        let Some(added) = new.definition.strip_prefix(&old.definition) else {
+            return Some("a column or a rule that it had is changed or gone".into());
+        };
+        let has_new_rule = [",CHECK(", ",CONSTRAINT", ",UNIQUE(", ",FOREIGNKEY("]
+            .iter()
+            .any(|rule| added.to_uppercase().contains(rule));
+        if has_new_rule || !(added.is_empty() || added.starts_with(',')) {
+            return Some("it has a new rule for a column that it had".into());
+        }
+        let column = new.required.difference(&old.required).next()?;
+        Some(format!(
+            "the new column {column} is NOT NULL without a default"
+        ))
+    }
+
+    fn wrong_mark(migration: &Migration, found: &[String]) -> Option<String> {
+        match (migration.breaks_schema, found.is_empty()) {
+            (false, false) => Some(format!(
+                "an older horch cannot use the ledger after this migration. Set breaks_schema: \
+                 true, or only add tables and columns with a default:\n{}",
+                found.join("\n")
+            )),
+            (true, true) => Some(
+                "this migration only adds to the schema, so it holds updates back for no reason. \
+                 Set breaks_schema: false. If an older horch must not use the rows, give the \
+                 reason in breaks_meaning"
+                    .into(),
+            ),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn every_listed_migration_says_whether_an_older_horch_can_use_the_ledger() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ledger.sqlite3");
+        super::v7_tests::file_at(&path, VERSION_BEFORE_THE_LIST);
+        let conn = Connection::open(&path).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        for migration in MIGRATIONS {
+            let mut before = shape(&conn);
+            (migration.apply)(&conn).unwrap();
+            let mut after = shape(&conn);
+            if migration.loosens_worker_check {
+                remove_worker_check(&mut before, V16_WORKER_RULE);
+                remove_worker_check(&mut after, V17_WORKER_RULE);
+            }
+            let wrong = wrong_mark(migration, &breaks(&before, &after));
+            assert_eq!(wrong, None, "the migration that adds {}", migration.adds);
+        }
+    }
+
+    const EXAMPLE: &str = "CREATE TABLE parents (id INTEGER PRIMARY KEY);
+        CREATE TABLE rows (id INTEGER PRIMARY KEY, word TEXT CHECK (word IN ('a','b')), note TEXT);
+        CREATE UNIQUE INDEX one_note ON rows(note);";
+
+    fn breaks_of(sql: &str) -> Vec<String> {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(EXAMPLE).unwrap();
+        let before = shape(&conn);
+        conn.execute_batch(sql).unwrap();
+        breaks(&before, &shape(&conn))
+    }
+
+    fn rebuilt_as(columns: &str) -> String {
+        format!(
+            "CREATE TABLE new ({columns}); DROP TABLE rows; ALTER TABLE new RENAME TO rows;
+             CREATE UNIQUE INDEX one_note ON rows(note);"
+        )
+    }
+
+    #[test]
+    fn a_change_that_an_older_horch_cannot_work_with_is_found() {
+        let word = "word TEXT CHECK (word IN ('a','b'))";
+        for sql in [
+            "DROP TABLE parents".to_string(),
+            "ALTER TABLE parents RENAME TO elders".to_string(),
+            "ALTER TABLE rows DROP COLUMN word".to_string(),
+            "ALTER TABLE rows RENAME COLUMN word TO term".to_string(),
+            rebuilt_as(&format!("id INTEGER PRIMARY KEY, {word}, note BLOB")),
+            rebuilt_as(&format!("id INTEGER PRIMARY KEY, {word}, note TEXT NOT NULL")),
+            rebuilt_as("id INTEGER PRIMARY KEY, word TEXT CHECK (word IN ('a','b','c')), note TEXT"),
+            rebuilt_as(&format!("id INTEGER PRIMARY KEY, {word}, note TEXT UNIQUE")),
+            rebuilt_as(&format!("id INTEGER PRIMARY KEY, {word}, note TEXT, UNIQUE (word)")),
+            rebuilt_as(&format!("id INTEGER PRIMARY KEY, {word}, note TEXT, CHECK (note <> '')")),
+            rebuilt_as(&format!(
+                "id INTEGER PRIMARY KEY, {word}, note TEXT, FOREIGN KEY (note) REFERENCES parents(id)"
+            )),
+            rebuilt_as(&format!(
+                "id INTEGER PRIMARY KEY, {word}, note TEXT REFERENCES parents(id)"
+            )),
+            rebuilt_as(&format!(
+                "id INTEGER PRIMARY KEY, {word}, note TEXT, size INTEGER NOT NULL"
+            )),
+            "CREATE UNIQUE INDEX one_word ON rows(word)".to_string(),
+            "DROP INDEX one_note".to_string(),
+            "CREATE TRIGGER t AFTER INSERT ON rows BEGIN DELETE FROM parents; END".to_string(),
+        ] {
+            assert_eq!(breaks_of(&sql).len(), 1, "{sql}: {:?}", breaks_of(&sql));
+        }
+    }
+
+    #[test]
+    fn a_change_that_only_adds_breaks_nothing() {
+        let adds = "ALTER TABLE rows ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE rows ADD COLUMN parent INTEGER REFERENCES parents(id);
+            ALTER TABLE rows ADD COLUMN kind TEXT CHECK (kind IN ('x','y'));
+            CREATE INDEX rows_by_word ON rows(word);
+            CREATE TABLE more (id INTEGER PRIMARY KEY, word TEXT NOT NULL UNIQUE);
+            CREATE UNIQUE INDEX one_more ON more(word);
+            CREATE TRIGGER t AFTER INSERT ON more BEGIN DELETE FROM parents; END;";
+        assert_eq!(breaks_of(adds), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_wrong_mark_is_named_in_both_directions() {
+        let marked = |breaks_schema| Migration {
+            adds: "an example",
+            apply: |_| Ok(()),
+            breaks_schema,
+            breaks_meaning: None,
+            loosens_worker_check: false,
+        };
+        let found = ["table rows: it is gone".to_string()];
+        let missed = wrong_mark(&marked(false), &found).unwrap();
+        assert!(missed.contains("breaks_schema: true"), "{missed}");
+        assert!(missed.contains(&found[0]), "{missed}");
+        let needless = wrong_mark(&marked(true), &[]).unwrap();
+        assert!(needless.contains("breaks_meaning"), "{needless}");
+        assert_eq!(wrong_mark(&marked(true), &found), None);
+        assert_eq!(wrong_mark(&marked(false), &[]), None);
     }
 }

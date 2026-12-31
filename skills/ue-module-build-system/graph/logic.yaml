@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-module-build-system
-source_digest: "sha256:8f83bca15897b4c72913cd6c88126084f4d536d453cef0e13413ae662fe76d51"
+source_digest: "sha256:ded5b2e4e45b438db1feb26925002732906753301396923ea586b1fcb69de291"
 kind: reference
 category: unreal
 intent: >-
@@ -32,7 +32,7 @@ triggers:
   - phrase: "deprecated Build.cs or Target.cs field"
     when: "a rules field such as bEnforceIWYU, bUseAVX or bUsesSteam appears in generated code"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "BuildSettingsVersion or IncludeOrderVersion pin"
     when: "the task upgrades the engine version or picks default build settings"
     depth: 1
@@ -107,7 +107,7 @@ topics:
   - id: task-routing
     title: "Request routing"
     triggers: ["which section to read", "Build.cs or Target.cs or .uproject", "build error lookup"]
-    summary: "Maps 7 request kinds to the section that answers them, after reading .agents/ue-project-context.md when it exists."
+    summary: "Reads .agents/ue-project-context.md when it exists and the engine version of the project, says how to adapt when the engine is not 5.8, then maps 7 request kinds to the section that answers them."
     source: {file: SKILL.md, section: Context}
   - id: buildcs-anatomy
     title: "Build.cs anatomy"
@@ -117,7 +117,7 @@ topics:
   - id: target-cs
     title: "Target.cs"
     triggers: ["TargetRules", "BuildSettingsVersion.V7", "EngineIncludeOrderVersion.Unreal5_8", "TargetType", "ExtraModuleNames"]
-    summary: "Class naming rule, game and editor target examples, the defaults each BuildSettingsVersion turns on, target types and build configurations."
+    summary: "Class naming rule, game and editor target examples, the pinned BuildSettingsVersion and IncludeOrderVersion, target types and build configurations."
     source: {file: SKILL.md, section: Target.cs}
   - id: uproject-file
     title: ".uproject file"
@@ -127,12 +127,12 @@ topics:
   - id: creating-module
     title: "Creating a module"
     triggers: ["IModuleInterface", "IMPLEMENT_MODULE", "IMPLEMENT_GAME_MODULE", "IMPLEMENT_PRIMARY_GAME_MODULE", "StartupModule"]
-    summary: "Folder layout, module interface and implementation, the 3 macros, the module-name check, and the 3 places a module must be registered."
+    summary: "5 ordered steps, the registration rule for a project module and for a plugin module, folder layout, module interface and implementation, the 3 macros and the module-name check."
     source: {file: SKILL.md, section: Creating a New Module}
   - id: creating-plugin
     title: "Creating a plugin"
     triggers: [".uplugin", "runtime and editor module pair", "CanContainContent", "Missing precompiled manifest", "engine versus project plugin"]
-    summary: "Plugin folder layout, .uplugin fields, runtime and editor Build.cs examples, the plugin dependency warning and installed-engine limits."
+    summary: "5 ordered steps, plugin folder layout, .uplugin fields, runtime and editor Build.cs examples, the plugin dependency warning and installed-engine limits."
     source: {file: SKILL.md, section: Creating a Plugin}
   - id: module-for-type
     title: "Which module provides a type"
@@ -142,7 +142,7 @@ topics:
   - id: verify
     title: "Verify a build edit"
     triggers: ["build after a Build.cs edit", "regenerate project files", "new module loads"]
-    summary: "After a Build.cs, Target.cs or descriptor edit, regenerate project files when modules change, build the target with ue-build-verify, fix errors from the triage table, and check that a new module loads."
+    summary: "After a Build.cs, Target.cs or descriptor edit, regenerate project files when modules change, build the target with ue-build-verify, fix errors from the triage table, and check that a new module loads. When blocked, report the edit as not verified with the error text."
     source: {file: SKILL.md, section: Verify}
   - id: build-error-triage
     title: "Build error triage"
@@ -153,12 +153,7 @@ topics:
     title: "Deprecated APIs"
     triggers: ["bEnforceIWYU", "bUseAVX", "CppCompileWarningSettings", "WhitelistPlatforms", "Type Developer"]
     summary: "15 obsolete rules fields and descriptor keys with the 5.8 replacement and the source that marks each obsolete."
-    source: {file: SKILL.md, section: Deprecated — do not use}
-  - id: common-mistakes
-    title: "Common mistakes"
-    triggers: ["everything public", "editor code in runtime module", "module registered in one place", "transitive includes"]
-    summary: "9 recurring mistakes with the rule that avoids each."
-    source: {file: SKILL.md, section: Common Mistakes}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: buildcs-fields
     title: "Build.cs and Target.cs field reference"
     triggers: ["PCHUsage", "CppStandard", "RuntimeDependencies", "Target.Platform", "BuildSettingsVersion table", "ModuleRules helper methods"]

@@ -1,11 +1,10 @@
 # Subemitters
 
-Reference for `skills/godot-particles-vfx/SKILL.md` — trigger modes, scene setup, limitations. **GDScript + C# parity** (v1.6.0).
+Reference for `skills/godot-particles-vfx/SKILL.md` - trigger modes, scene setup, limitations.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Subemitters
 
 Subemitters are child particle systems that spawn in response to parent particle events.
 

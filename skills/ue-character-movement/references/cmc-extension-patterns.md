@@ -1,6 +1,6 @@
 # CMC Extension Patterns
 
-Working templates for extending `UCharacterMovementComponent` in UE 5.8: a custom movement mode, a predicted saved move, custom network move data, and movement-base handling. Every signature below is copied from `GameFramework/CharacterMovementComponent.h`, `GameFramework/Character.h` and `GameFramework/CharacterMovementReplication.h`.
+Working templates for extending `UCharacterMovementComponent` in UE 5.8: a custom movement mode, a predicted saved move, custom network move data, and movement-base handling. Every signature below is copied from the 5.8 `GameFramework/CharacterMovementComponent.h`, `GameFramework/Character.h` and `GameFramework/CharacterMovementReplication.h`. Check each one against the same header of the project's engine; the header wins (SKILL.md, top).
 
 ---
 
@@ -71,6 +71,8 @@ protected:
 ## 2. PhysCustom and mode transitions
 
 The template calls `Super::PhysCustom` first. The ordering rule and its reason are owned by SKILL.md, section "Custom Movement Modes"; change the rule there, not here.
+
+`PhysClimb` is a minimal sketch. It sets `Velocity` directly because this climb wants no friction or braking; a mode that should accelerate and brake uses `CalcVelocity` (SKILL.md, "Common Mistakes"). It leaves out sub-stepping (movement-pipeline.md, "Tick dispatch") and tunable constants: the `50.f` wall pressure here and the `60.f` trace length in section 7 are placeholders. Choose the values for the game and expose them as properties.
 
 ```cpp
 // MyCharacterMovement.cpp
@@ -376,7 +378,7 @@ UMyCharacterMovement::UMyCharacterMovement()
 }
 ```
 
-`SetNetworkMoveDataContainer` stores a pointer, not a copy — the container must outlive every component that uses it, hence `static`. On the server, reach the unpacked data with `GetCurrentNetworkMoveData()` from inside `MoveAutonomous` or `UpdateFromCompressedFlags`:
+`SetNetworkMoveDataContainer` stores a pointer, not a copy - the container must outlive every component that uses it, hence `static`. On the server, reach the unpacked data with `GetCurrentNetworkMoveData()` from inside `MoveAutonomous` or `UpdateFromCompressedFlags`:
 
 ```cpp
 void UMyCharacterMovement::MoveAutonomous(float ClientTimeStamp, float DeltaTime, uint8 CompressedFlags, const FVector& NewAccel)
@@ -396,7 +398,7 @@ The server-to-client response side mirrors this with `FCharacterMoveResponseData
 
 ## 6. Movement base handling in a subclass
 
-The base a character stands on is `FMovementBaseInterfaceData` (`Interfaces/MovementBaseInterface.h`), not a `UPrimitiveComponent*`.
+The principle and the 5.8 types: SKILL.md, "Movement Base".
 
 ```cpp
 void UMyCharacterMovement::ApplyPlatformBoost()
@@ -446,7 +448,7 @@ void UMyCharacterMovement::OnClientCorrectionReceived(FNetworkPredictionData_Cli
 
 `SetBaseFromFloor(const FFindFloorResult& FloorResult)` does the same from `CurrentFloor`. Space conversions relative to the base use `MovementBaseUtility::TransformLocationToLocal`, `TransformLocationToWorld`, `TransformDirectionToLocal`, `TransformDirectionToWorld` and `GetMovementBaseTransform`, all taking `const FMovementBaseInterfaceData*`.
 
-To react to mounting and dismounting on the client, override `OnClientCorrectionReceived` — the overload taking `FMovementBaseInterfaceData*`, declared in section 1. Overriding the deprecated `UPrimitiveComponent*` overload compiles but is never called. `ACharacter::BaseChange()` and `ACharacter::OnRep_ReplicatedBasedMovement()` are the actor-level notifications.
+To react to mounting and dismounting on the client, override `OnClientCorrectionReceived` - the overload taking `FMovementBaseInterfaceData*`, declared in section 1 (why not the `UPrimitiveComponent*` one: SKILL.md, "Common Mistakes"). `ACharacter::BaseChange()` and `ACharacter::OnRep_ReplicatedBasedMovement()` are the actor-level notifications.
 
 ---
 
@@ -513,17 +515,18 @@ void AMyCharacter::TryClimb()
 }
 ```
 
-`SetDefaultSubobjectClass<UMyCharacterMovement>(ACharacter::CharacterMovementComponentName)` is the only supported way to swap the movement component class — the subobject is created by `ACharacter`'s constructor.
+`SetDefaultSubobjectClass<UMyCharacterMovement>(ACharacter::CharacterMovementComponentName)` is the only supported way to swap the movement component class - the subobject is created by `ACharacter`'s constructor.
 
 ---
 
 ## 8. Checklist for a predicted custom mode
 
+0. Install the subclass on the character with `SetDefaultSubobjectClass` (section 7). Without it, nothing in steps 1-7 runs.
 1. Add the state to the CMC subclass (`bWantsTo*`, plus any vectors).
 2. Save and restore it in `FMySavedMove::SetMoveFor` / `PrepMoveFor`, and reset it in `Clear`.
 3. Pack booleans into `GetCompressedFlags` and read them back in `UpdateFromCompressedFlags`.
 4. Reject combining in `CanCombineWith` whenever the state differs.
 5. Return your saved-move type from `AllocateNewMove`, and your prediction data from `GetPredictionData_Client`.
 6. Anything wider than four bits goes into `FCharacterNetworkMoveData` plus a `static` container registered with `SetNetworkMoveDataContainer`.
-7. Override `GetMaxSpeed` so combine heuristics and animation agree on the speed cap.
+7. Override `GetMaxSpeed` to return the mode's speed cap (section 2). Check: while the mode is active it returns your cap, not `MaxCustomMovementSpeed`.
 8. Test with `p.NetShowCorrections 1` and simulated latency; a mode that only desyncs under lag is a missing `PrepMoveFor`.

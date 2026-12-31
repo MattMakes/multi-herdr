@@ -7,17 +7,17 @@ direction. Target engine: UE 5.8.
 
 | Mechanism | Ships in | Addressing | Threading | Payload |
 |---|---|---|---|---|
-| Multicast delegate on a subsystem | Core engine | Direct — listeners hold the subsystem | Game thread, synchronous | Delegate parameters |
+| Multicast delegate on a subsystem | Core engine | Direct - listeners hold the subsystem | Game thread, synchronous | Delegate parameters |
 | `AsyncMessageSystem` plugin (Experimental in 5.8) | `Engine/Plugins/Experimental/AsyncMessageSystem` | `FAsyncMessageId`, a gameplay tag, with parent fan-out | Tick group, named thread or task priority; deferred | `FInstancedStruct` |
 | GAS gameplay events | `GameplayAbilities` plugin | `FGameplayTag` on an ability system component | Game thread | `FGameplayEventData` |
 
 Start with the delegate. Move to `AsyncMessageSystem` when you need tag hierarchy, off-thread
 listeners or a payload type the sender does not want to expose. Use GAS events when both ends already
-have an `UAbilitySystemComponent` — that path belongs to `ue-gameplay-abilities`
+have an `UAbilitySystemComponent` - that path belongs to `ue-gameplay-abilities`
 (`UAbilitySystemBlueprintLibrary::SendGameplayEventToActor`,
 `UAbilitySystemComponent::RegisterGameplayTagEvent`, `UAbilityTask_WaitGameplayEvent`).
 
-## Option 1 — a delegate on a subsystem
+## Option 1 - a delegate on a subsystem
 
 Enough for most games, costs nothing, and the Blueprint side gets a red event node for free.
 
@@ -58,12 +58,13 @@ Listeners do `GetWorld()->GetSubsystem<UMyScoreSubsystem>()->OnScoreChanged.AddD
 and `RemoveDynamic` on teardown. Use a non-dynamic `TMulticastDelegate` if no Blueprint needs to bind.
 
 Limits, and why the next option exists: every listener must know the subsystem type, the broadcast is
-synchronous on the calling thread, and there is no hierarchy — a listener cannot say "any score event".
+synchronous on the calling thread, and there is no hierarchy - a listener cannot say "any score event".
 
-## Option 2 — the AsyncMessageSystem plugin
+## Option 2 - the AsyncMessageSystem plugin
 
 Experimental in 5.8 (`"IsExperimentalVersion": true` in `AsyncMessageSystem.uplugin`), disabled by
-default. Enable it in the `.uproject` and add the module:
+default, and free to change between engine versions: re-check every signature below in the plugin
+headers of the project's engine. Enable it in the `.uproject` and add the module:
 
 ```csharp
 PublicDependencyModuleNames.AddRange(new string[] { "GameplayTags", "AsyncMessageSystem" });
@@ -79,7 +80,7 @@ and its module loads at `PreDefault`.
 | `FAsyncMessageSystemBase` | `AsyncMessageSystemBase.h` | Abstract system: bind, unbind, queue, process |
 | `FAsyncGameplayMessageSystem` | `AsyncGameplayMessageSystem.h` | Concrete system driven by tick groups and task-graph threads |
 | `UAsyncMessageWorldSubsystem` | `AsyncMessageWorldSubsystem.h` | One message system per `UWorld` |
-| `FAsyncMessageId` | `AsyncMessageId.h` | Message identity — internally an `FGameplayTag` |
+| `FAsyncMessageId` | `AsyncMessageId.h` | Message identity - internally an `FGameplayTag` |
 | `FAsyncMessageHandle` | `AsyncMessageHandle.h` | Identifies one bound listener |
 | `FAsyncMessage` | `AsyncMessage.h` | One queued message plus its `FInstancedStruct` payload copy |
 | `FAsyncMessageBindingOptions` | `AsyncMessageBindingOptions.h` | Where and when a listener is called |
@@ -87,7 +88,7 @@ and its module loads at `PreDefault`.
 | `UAsyncMessageBindingComponent` | `AsyncMessageBindingComponent.h` | Actor component that owns an endpoint |
 | `FAsyncMessageStore` | `AsyncMessageStore.h` | Per-binding message queues |
 
-### Verbatim signatures
+### Verbatim signatures (UE 5.8)
 
 ```cpp
 // UAsyncMessageWorldSubsystem
@@ -239,7 +240,7 @@ struct FMyScorePayload
 };
 ```
 
-Listener — bind in `BeginPlay`, unbind in `EndPlay`:
+Listener - bind in `BeginPlay`, unbind in `EndPlay`:
 
 ```cpp
 // MyScoreWidgetActor.h
@@ -302,6 +303,7 @@ void AMyScoreWidgetActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
     Super::EndPlay(EndPlayReason);
 }
 
+// LogMyGame stands for your module's log category.
 void AMyScoreWidgetActor::HandleScoreChanged(const FAsyncMessage& Message)
 {
     if (const FMyScorePayload* Payload = Message.GetPayloadData<const FMyScorePayload>())
@@ -345,7 +347,7 @@ void UMyScoreComponent::BroadcastScore(AActor* Scorer, int32 NewScore)
   on other threads can read it safely. Keep payloads small; for expensive data, put a pointer in the
   payload and synchronise it yourself.
 - **Delivery is deferred.** Messages sit in `FAsyncMessageStore` until the system processes the queue
-  for that binding — the next matching tick group, or an async task. Never assume a listener has run by
+  for that binding - the next matching tick group, or an async task. Never assume a listener has run by
   the time `QueueMessageForBroadcast` returns.
 - **It returns false when nobody is listening.** `QueueMessageForBroadcast` returns true only if the
   message had listeners and was queued.
@@ -362,13 +364,14 @@ void UMyScoreComponent::BroadcastScore(AActor* Scorer, int32 NewScore)
   and `QueueMessageForBroadcast` and only listeners on that endpoint hear it. Add a
   `UAsyncMessageBindingComponent` to an actor to get a per-actor endpoint; it creates the endpoint in
   `InitializeComponent` and destroys it in `UninitializeComponent`, and exposes it through
-  `IAsyncMessageBindingEndpointInterface::GetEndpoint()`. The stock component never sets
+  `IAsyncMessageBindingEndpointInterface::GetEndpoint()`. True in 5.8, verify in your engine before
+  applying: the stock component never sets
   `bWantsInitializeComponent`, and `AActor::InitializeComponents` skips components without it
-  (`Actor.cpp:6404`), so as shipped its endpoint stays null: subclass it and set
+  (`Actor.cpp`), so as shipped its endpoint stays null: subclass it and set
   `bWantsInitializeComponent = true` in the constructor. Omit the endpoint (or pass a null one) and
   the world's default one is used.
 - **Lifetime.** `UAsyncMessageWorldSubsystem::OnShutdownMessageSystem` fires when the world's system is
-  torn down — bind it if you cache the shared pointer anywhere.
+  torn down - bind it if you cache the shared pointer anywhere.
 - **Debugging.** `ENABLE_ASYNC_MESSAGES_DEBUG` (on by default outside Shipping) enables recording the
   callstack at queue time on `FAsyncMessage`. Force it on in Shipping with
   `PublicDefinitions.Add("ENABLE_ASYNC_MESSAGES_DEBUG=1");` in your `Build.cs`.
@@ -382,11 +385,11 @@ void UMyScoreComponent::BroadcastScore(AActor* Scorer, int32 NewScore)
 (`LyraGame/GameplayMessageRuntime`), not engine code. No such header exists under `Engine/Source` or
 `Engine/Plugins`, so `#include "GameFramework/GameplayMessageSubsystem.h"` fails to compile in a clean
 project, and the Blueprint "Listen For Gameplay Messages" async node is part of that same sample.
-Either copy those files into your own module from the Lyra sample, or use `AsyncMessageSystem` — it is
+Either copy those files into your own module from the Lyra sample, or use `AsyncMessageSystem` - it is
 the engine-side answer to the same problem, with the same tag-addressed, hierarchical model.
 
 ## Messaging and the network
 
 None of these mechanisms replicate. A message is local to the process that queued it. To cross the
 wire, replicate a property or call an RPC, and broadcast the message from the `OnRep` or the RPC body
-on each machine — see `ue-networking-replication`.
+on each machine - see `ue-networking-replication`.

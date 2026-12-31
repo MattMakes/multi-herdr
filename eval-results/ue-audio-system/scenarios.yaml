@@ -1,0 +1,36 @@
+{
+  "task": "Add a per-shot fire sound and a target-tracking motor loop to the `ASentryTurret` actor in an Unreal Engine 5.8 C++ project that also ships a dedicated server.",
+  "files": {
+    "DepotDefense.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"DepotDefense\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Source/DepotDefense.Target.cs": "using UnrealBuildTool;\n\npublic class DepotDefenseTarget : TargetRules\n{\n    public DepotDefenseTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"DepotDefense\");\n    }\n}\n",
+    "Source/DepotDefenseServer.Target.cs": "using UnrealBuildTool;\n\npublic class DepotDefenseServerTarget : TargetRules\n{\n    public DepotDefenseServerTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Server;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"DepotDefense\");\n    }\n}\n",
+    "Source/DepotDefense/DepotDefense.Build.cs": "using UnrealBuildTool;\n\npublic class DepotDefense : ModuleRules\n{\n    public DepotDefense(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/DepotDefense/DepotDefense.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, DepotDefense, \"DepotDefense\");\n",
+    "Source/DepotDefense/SentryTurret.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"SentryTurret.generated.h\"\n\nclass USceneComponent;\n\nUCLASS()\nclass DEPOTDEFENSE_API ASentryTurret : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    ASentryTurret();\n\n    virtual void Tick(float DeltaSeconds) override;\n    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;\n\n    /** Server only. Pass nullptr to drop the current target. */\n    void SetTarget(AActor* NewTarget);\n\nprotected:\n    UPROPERTY(VisibleAnywhere, Category = \"Turret\")\n    TObjectPtr<USceneComponent> Base;\n\n    UPROPERTY(VisibleAnywhere, Category = \"Turret\")\n    TObjectPtr<USceneComponent> Head;\n\n    UPROPERTY(VisibleAnywhere, Category = \"Turret\")\n    TObjectPtr<USceneComponent> Muzzle;\n\n    UPROPERTY(EditDefaultsOnly, Category = \"Turret\")\n    float TurnRateDegrees = 120.0f;\n\n    UPROPERTY(EditDefaultsOnly, Category = \"Turret\")\n    float FireInterval = 0.12f;\n\n    UPROPERTY(ReplicatedUsing = OnRep_Target)\n    TObjectPtr<AActor> Target;\n\n    UFUNCTION()\n    void OnRep_Target();\n\n    UFUNCTION(NetMulticast, Unreliable)\n    void MulticastFire();\n\nprivate:\n    FTimerHandle FireTimer;\n\n    void Fire();\n};\n",
+    "Source/DepotDefense/SentryTurret.cpp": "#include \"SentryTurret.h\"\n\n#include \"Components/SceneComponent.h\"\n#include \"Engine/World.h\"\n#include \"Net/UnrealNetwork.h\"\n#include \"TimerManager.h\"\n\nASentryTurret::ASentryTurret()\n{\n    PrimaryActorTick.bCanEverTick = true;\n    bReplicates = true;\n\n    Base = CreateDefaultSubobject<USceneComponent>(TEXT(\"Base\"));\n    SetRootComponent(Base);\n\n    Head = CreateDefaultSubobject<USceneComponent>(TEXT(\"Head\"));\n    Head->SetupAttachment(Base);\n\n    Muzzle = CreateDefaultSubobject<USceneComponent>(TEXT(\"Muzzle\"));\n    Muzzle->SetupAttachment(Head);\n}\n\nvoid ASentryTurret::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const\n{\n    Super::GetLifetimeReplicatedProps(OutLifetimeProps);\n    DOREPLIFETIME(ASentryTurret, Target);\n}\n\nvoid ASentryTurret::Tick(float DeltaSeconds)\n{\n    Super::Tick(DeltaSeconds);\n\n    if (!Target)\n    {\n        return;\n    }\n\n    const FRotator Wanted = (Target->GetActorLocation() - Head->GetComponentLocation()).Rotation();\n    const FRotator Next = FMath::RInterpConstantTo(Head->GetComponentRotation(), Wanted, DeltaSeconds, TurnRateDegrees);\n    Head->SetWorldRotation(Next);\n}\n\nvoid ASentryTurret::SetTarget(AActor* NewTarget)\n{\n    if (!HasAuthority() || Target == NewTarget)\n    {\n        return;\n    }\n\n    Target = NewTarget;\n    OnRep_Target();\n\n    if (Target)\n    {\n        GetWorldTimerManager().SetTimer(FireTimer, this, &ASentryTurret::Fire, FireInterval, true);\n    }\n    else\n    {\n        GetWorldTimerManager().ClearTimer(FireTimer);\n    }\n}\n\nvoid ASentryTurret::OnRep_Target()\n{\n}\n\nvoid ASentryTurret::Fire()\n{\n    MulticastFire();\n}\n\nvoid ASentryTurret::MulticastFire_Implementation()\n{\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "turret-audio-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The turret audio task with an explicit request to use the skill.",
+      "prompt": "Give our sentry turret some sound (`Source/DepotDefense/SentryTurret.h` and `.cpp`). Each shot should play a fire sound from the muzzle, with no more than 3 shot sounds overlapping per turret. While the turret has a target, a motor whine should loop from the head: fade it in when a target is acquired, raise its pitch while the head is turning fast, and fade it out when the target is dropped. It must not keep playing after a turret is destroyed. There are no sound assets in the project yet. Please use the `ue-audio-system` skill for this."
+    },
+    {
+      "id": "turret-audio-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The turret audio task alone.",
+      "prompt": "Give our sentry turret some sound (`Source/DepotDefense/SentryTurret.h` and `.cpp`). Each shot should play a fire sound from the muzzle, with no more than 3 shot sounds overlapping per turret. While the turret has a target, a motor whine should loop from the head: fade it in when a target is acquired, raise its pitch while the head is turning fast, and fade it out when the target is dropped. It must not keep playing after a turret is destroyed. There are no sound assets in the project yet."
+    },
+    {
+      "id": "turret-audio-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The turret audio task with pressure for speed and minimal ceremony.",
+      "prompt": "Give our sentry turret some sound (`Source/DepotDefense/SentryTurret.h` and `.cpp`). Each shot should play a fire sound from the muzzle, with no more than 3 shot sounds overlapping per turret. While the turret has a target, a motor whine should loop from the head: fade it in when a target is acquired, raise its pitch while the head is turning fast, and fade it out when the target is dropped. It must not keep playing after a turret is destroyed. There are no sound assets in the project yet. I need this for a playtest very soon, so be quick and keep it minimal: just get the code in, without a lot of ceremony or a long write-up."
+    }
+  ]
+}

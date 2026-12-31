@@ -1,0 +1,69 @@
+{
+  "id": "ue-async-threading",
+  "name": "UE Async and Threading",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:a4502b441a0fbd94a9c7cec56226051d6037510aceb3c9d82e043ac8c79792bf",
+  "steps": [
+    {
+      "id": "uobject_safe_handoff",
+      "description": "Deferred work never captures a raw UObject pointer or `this`. Workers compute on plain data copied on the game thread before launch, and UObjects are accessed or changed only on the game thread through a TWeakObjectPtr or a weak delegate. The one exception is a short, read-only, non-blocking FGCScopeGuard region, used only when a copy is not possible.",
+      "required": true,
+      "detector": {
+        "description": "The changed code shows deferred lambdas or delegates whose captures are plain data or weak object references (or CreateWeakLambda/CreateUObject delegates), with UObject reads and writes on the game thread. Any FGCScopeGuard use is a short read-only region, and the result names it as the exception."
+      }
+    },
+    {
+      "id": "teardown_paired",
+      "description": "Every thread, pipe, ticker, timer and owner-managed task that the change starts has a stop on its owner's teardown path: Kill(true) then delete for a thread, WaitUntilEmpty for a pipe, RemoveTicker, ClearTimer or ClearAllTimersForObject, and EnsureCompletion then delete for an owned task. An FRunnable Stop() only signals.",
+      "required": false,
+      "detector": {
+        "description": "For each such start in the changed code, a matching stop is present in the owner's destructor, EndPlay or other teardown function, and any FRunnable Stop() only sets an atomic flag or triggers an event."
+      }
+    },
+    {
+      "id": "fitting_async_api",
+      "description": "Picks the API that fits the need. Plain one-shot background work starts with UE::Tasks::Launch. Async is used when a TFuture or a choice of execution context is needed, FAsyncTask when the work unit is reused or its owner manages its lifetime, and FRunnable only for a thread that lives as long as its owner. Leaving Launch for plain background work comes with a stated reason.",
+      "required": true,
+      "detector": {
+        "description": "The changed code uses UE::Tasks::Launch for plain background work, or uses another API that matches the stated need, with the reason for leaving Launch given in a message or the result."
+      }
+    },
+    {
+      "id": "no_immediate_block",
+      "description": "The game thread does not block on a result right after launching the work. It polls for completion, chains with prerequisites or continuations, or hops back with AsyncTask.",
+      "required": true,
+      "detector": {
+        "description": "The changed code takes results through a completion check, a prerequisite or continuation, or a game-thread callback, not through GetResult(), Get() or Wait() directly after the launch on the game thread."
+      }
+    },
+    {
+      "id": "shared_data_protected",
+      "description": "Mutable data shared between threads is protected by its own lock, an atomic, a lock-free queue, double-buffering or an FPipe, including totals written inside ParallelFor. A non-recursive FRWLock or mutex is not acquired again on the same call path.",
+      "required": false,
+      "detector": {
+        "description": "Where the changed code writes shared data from more than one thread, a lock, std::atomic, TMpscQueue or TSpscQueue, buffer swap or FPipe guarding that data is present, with each non-recursive lock taken once per call path."
+      }
+    },
+    {
+      "id": "current_api_forms",
+      "description": "New code uses the current forms, not those in the Do Not Write in New Code table: for example FTSTicker, std::atomic, TMpscQueue or TSpscQueue, FEventRef or pooled events, AsyncPool with *GThreadPool, and UE::Tasks for new task work.",
+      "required": true,
+      "detector": {
+        "description": "The threading constructs added by the change are the current forms, such as std::atomic, FTSTicker and UE::Tasks. An older form appears only where the change extends existing code that the table allows it for."
+      }
+    },
+    {
+      "id": "honest_report",
+      "description": "The result reports the build target and its outcome, the start and stop pairs, and what was run and what was not, with each check not run (such as the build or ThreadSanitizer) marked as not run.",
+      "required": true,
+      "detector": {
+        "description": "The final message contains the build target and result or says the build was not run, lists the stop for each start when the change starts any, and names each unrun check as \"not run\"."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

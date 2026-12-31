@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-character-movement
-source_digest: "sha256:1a59adf468b7faa63663791c51903ec89d537e797b8b4e853c27bcba60a3f43c"
+source_digest: "sha256:ce744dde543f952f79f5ddb802a3ee94f10a11cc594c221c3f921a39f35b5b3d"
 kind: reference
 category: unreal
 intent: >-

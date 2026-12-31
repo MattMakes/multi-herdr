@@ -2,6 +2,12 @@
 
 Covers `.number`, `.percent`, and `.currency` format styles for `Float`, `Double`, `Int`, and `Decimal`.
 
+Check for (each is a finding):
+
+- A currency value stored as `Float` or `Double` instead of `Decimal`, or a currency style without an ISO 4217 code.
+- A percent with the wrong scale: an integer is literal (100 = "100%"), a floating-point value is a fraction (1.0 = "100%").
+- A locale set to the user's current locale: that is the default. Set a locale only when you need a specific one.
+
 ## Number style
 
 Basic usage:

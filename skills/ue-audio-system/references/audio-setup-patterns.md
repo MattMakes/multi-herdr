@@ -3,7 +3,8 @@
 Worked audio architectures for UE 5.8. Every API here is verified against `Components/AudioComponent.h`,
 `Kismet/GameplayStatics.h`, `Sound/SoundSubmix.h`, `Sound/SoundSubmixSend.h`, `Sound/SoundConcurrency.h`,
 `Sound/SoundAttenuation.h`, `Quartz/QuartzSubsystem.h`, `MetasoundBuilderSubsystem.h`,
-`AudioModulationStatics.h` and the Audio Synesthesia NRT classes.
+`AudioModulationStatics.h` and the Audio Synesthesia NRT classes. On another engine version, confirm each
+call in that engine's header before you use it, as SKILL.md says.
 
 Example types use the `AMy*` / `UMy*` / `FMy*` convention and the `MYGAME_API` export macro.
 
@@ -11,7 +12,7 @@ Example types use the `AMy*` / `UMy*` / `FMy*` convention and the `MYGAME_API` e
 
 ## Pattern 1: Music System with Crossfading
 
-Two `UAudioComponent` slots — one active, one incoming — crossfaded with `FadeIn`/`FadeOut`.
+Two `UAudioComponent` slots - one active, one incoming - crossfaded with `FadeIn`/`FadeOut`.
 
 ### MyMusicManager.h
 
@@ -146,7 +147,7 @@ void AMyMusicManager::OnTrackFinished()
 ```
 
 Use `EAudioFaderCurve::Sin` (equal power) instead of `Linear` when both tracks are full-bandwidth
-music — a linear crossfade dips in perceived loudness at the midpoint.
+music - a linear crossfade dips in perceived loudness at the midpoint.
 
 ---
 
@@ -437,7 +438,7 @@ void UMyWeaponAudioComponent::PlayFireSound()
         1.0f, 1.0f, 0.0f,
         WeaponAttenuation,
         FireConcurrency,
-        GetOwner());   // OwningActor — required for bLimitToOwner concurrency
+        GetOwner());   // OwningActor - required for bLimitToOwner concurrency
 }
 
 void UMyWeaponAudioComponent::PlayReloadSound()
@@ -490,7 +491,7 @@ A `UMetaSoundSource` with `RPM` (float), `Engaged` (bool), `GearIndex` (int32) a
 `OnGearShift` trigger input, driven from the vehicle.
 
 ```cpp
-// MyVehicle.h — inside the class body
+// MyVehicle.h - inside the class body
 UPROPERTY(EditDefaultsOnly, Category = "Audio")
 TObjectPtr<UMetaSoundSource> EngineSoundAsset;
 
@@ -555,7 +556,11 @@ void AMyVehicle::OnGearShift(int32 NewGear)
 }
 ```
 
-Parameter names are matched by `FName` against the MetaSound graph inputs — a typo fails silently.
+Parameter names are matched by `FName` against the MetaSound graph inputs: a typo fails silently.
+
+Members of `UMetasoundGeneratorHandle` (`MetasoundGeneratorHandle.h`), the handle on the running generator:
+`IsValid()`, `GetAudioComponentId()`, `ApplyParameterPack(UMetasoundParameterPack*)`, `GetGenerator()`,
+plus `OnGeneratorHandleAttached` / `OnGeneratorHandleDetached`.
 
 ---
 
@@ -564,7 +569,7 @@ Parameter names are matched by `FName` against the MetaSound graph inputs — a 
 Player volume sliders belong on submixes, not sound mixes: one linear gain, no stack to unwind.
 
 ```cpp
-// MyGameUserSettings.h — inside the class body
+// MyGameUserSettings.h - inside the class body
 UPROPERTY(config)
 float MasterVolume = 1.0f;
 
@@ -589,8 +594,8 @@ TObjectPtr<USoundSubmix> SFXSubmix;
 #include "Sound/SoundSubmix.h"
 #include "Engine/Engine.h"
 
-// UGameUserSettings is outered to the transient package (UnrealEngine.cpp:17941), so its own
-// GetWorld() is always null — take the world context from the caller.
+// UGameUserSettings is outered to the transient package (UnrealEngine.cpp), so its own
+// GetWorld() is always null - take the world context from the caller.
 void UMyGameUserSettings::ApplyAudioSettings(const UObject* WorldContextObject)
 {
     UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
@@ -631,7 +636,7 @@ Slider positions are perceptual, so map the UI 0..1 to gain with a curve (for ex
 Drive a material parameter and a light radius from submix spectral analysis.
 
 ```cpp
-// MyBeaconLight.h — inside the class body
+// MyBeaconLight.h - inside the class body
 UPROPERTY(EditDefaultsOnly, Category = "Audio")
 TObjectPtr<USoundSubmix> MusicSubmix;
 
@@ -721,6 +726,14 @@ void AMyBeaconLight::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 `AttackTimeMsec` and `ReleaseTimeMsec` are `int32` on `FSoundSubmixSpectralAnalysisBandSettings`, not floats.
 
+The full call is `AddSpectralAnalysisDelegate(WorldContext, BandSettings, Delegate, UpdateRate,
+DecibelNoiseFloor, bDoNormalize, bDoAutoRange, AutoRangeAttackTime, AutoRangeReleaseTime)`.
+`UAudioMixerBlueprintLibrary::MakeMusicalSpectralAnalysisBandSettings`,
+`MakeFullSpectrumSpectralAnalysisBandSettings` and `MakePresetSpectralAnalysisBandSettings` build the band
+array for you. `StartAnalyzingOutput` / `StopAnalyzingOutput` plus `GetMagnitudeForFrequencies` /
+`GetPhaseForFrequencies` give a polling API. Recording uses `StartRecordingOutput` / `StopRecordingOutput`
+(`EAudioRecordingExportType::SoundWave` or `WavFile`).
+
 ---
 
 ## Pattern 7: Quartz-Synced Stingers
@@ -728,7 +741,7 @@ void AMyBeaconLight::EndPlay(const EEndPlayReason::Type EndPlayReason)
 A Quartz clock keeps gameplay stingers on the musical grid regardless of when the event fires.
 
 ```cpp
-// MyMusicDirector.h — inside the class body
+// MyMusicDirector.h - inside the class body
 UPROPERTY(Transient)
 TObjectPtr<UQuartzClockHandle> ClockHandle;
 
@@ -821,9 +834,9 @@ void AMyMusicDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 ```
 
 `StartClock`, `StopClock`, `SubscribeToQuantizationEvent` and `PlayQuantized` take the handle as
-`UQuartzClockHandle*&` (`Quartz/AudioMixerClockHandle.h:53,56,99`; `Components/AudioComponent.h:523`).
+`UQuartzClockHandle*&` (`Quartz/AudioMixerClockHandle.h`; `Components/AudioComponent.h`).
 A `TObjectPtr` member cannot bind to that (its `T*&` conversion is `explicit` and deprecated,
-`UObject/ObjectPtr.h:745-746`), so keep the `UPROPERTY` for GC and pass a raw local copy.
+`UObject/ObjectPtr.h`), so keep the `UPROPERTY` for GC and pass a raw local copy.
 
 ---
 
@@ -831,7 +844,7 @@ A `TObjectPtr` member cannot bind to that (its `T*&` conversion is `explicit` an
 
 `UMetaSoundBuilderSubsystem` is a `UEngineSubsystem`. `Build(const FMetaSoundBuilderOptions&)` is
 editor-only (`WITH_EDITORONLY_DATA`); at runtime either `Audition` the builder directly or create a
-transient asset with `BuildNewMetaSound(FName NameBase)` (`MetasoundBuilderBase.h:586`).
+transient asset with `BuildNewMetaSound(FName NameBase)` (`MetasoundBuilderBase.h`).
 
 ```cpp
 #include "MetasoundBuilderSubsystem.h"
@@ -880,7 +893,7 @@ void AMyProceduralEmitter::BuildAndAudition()
 //   void HandleGeneratorDetached();
 void AMyProceduralEmitter::HandleGeneratorDetached()
 {
-    // The generator went away (sound stopped or virtualized) — drop cached state here.
+    // The generator went away (sound stopped or virtualized) - drop cached state here.
 }
 
 void AMyProceduralEmitter::OnGeneratorCreated(UMetasoundGeneratorHandle* GeneratorHandle)
@@ -920,7 +933,7 @@ void AMyTensionDirector::BeginPlay()
     }
 
     // VolumeParameter is a USoundModulationParameterVolume asset. Leave Activate false: manual
-    // activation is deprecated (AudioModulationStatics.h:81) — routing onto a playing sound activates it.
+    // activation is deprecated (AudioModulationStatics.h) - routing onto a playing sound activates it.
     TensionBus = UAudioModulationStatics::CreateBus(this, TEXT("TensionBus"),
         VolumeParameter, /*Activate=*/false);
 
@@ -946,7 +959,7 @@ void AMyTensionDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (TensionBus)
     {
-        // DeactivateBus is UE_DEPRECATED(5.6) (AudioModulationStatics.h:227)
+        // DeactivateBus is UE_DEPRECATED(5.6) (AudioModulationStatics.h)
         UAudioModulationStatics::ClearGlobalBusMixValue(this, TensionBus);
     }
     Super::EndPlay(EndPlayReason);
@@ -961,15 +974,15 @@ replaces it. On assets and in native `Audio::FModulationDestination` code the se
 ## Pattern 10: Offline Beat Map with Audio Synesthesia NRT
 
 `AnalyzeAudio()` is `WITH_EDITOR` only. Bake the data in an editor utility, store it in a data asset,
-and read it at runtime — never run FFT per frame to find beats you already know about.
+and read it at runtime - never run FFT per frame to find beats you already know about.
 
-`AnalyzeAudio()` only starts a background task (`AudioAnalyzerNRT.cpp:180`); the result is set later
+`AnalyzeAudio()` only starts a background task (`AudioAnalyzerNRT.cpp`); the result is set later
 on the game thread, which then broadcasts `OnAnalysisComplete` (`WITH_EDITORONLY_DATA`,
-`AudioAnalyzerNRT.h:174`). Read the analyzer from that callback, and hold it in a `UPROPERTY` until
-then — the task only keeps a weak pointer to it.
+`AudioAnalyzerNRT.h`). Read the analyzer from that callback, and hold it in a `UPROPERTY` until
+then - the task only keeps a weak pointer to it.
 
 ```cpp
-// MyBeatMapFactory.h — editor-only utility. Build.cs: "AudioSynesthesia", "AudioAnalyzer"
+// MyBeatMapFactory.h - editor-only utility. Build.cs: "AudioSynesthesia", "AudioAnalyzer"
 #pragma once
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
@@ -1064,19 +1077,54 @@ void UMyBeatMapFactory::HandleLoudnessReady()
 #endif // WITH_EDITOR
 ```
 
-`UAudioAnalyzerNRT::Sound` is a `USoundWave` whose editor picker disallows `UMetaSoundSource` and `USoundSourceBus` (`DisallowedClasses`, `AudioAnalyzerNRT.h:83`) — it needs a real wave.
+`UAudioAnalyzerNRT::Sound` is a `USoundWave` whose editor picker disallows `UMetaSoundSource` and `USoundSourceBus` (`DisallowedClasses`, `AudioAnalyzerNRT.h`) - it needs a real wave.
 For live reactions use submix spectral analysis (Pattern 6) instead.
 
 ---
 
+## Debugging a Sound
+
+Goal: name the one cause of a sound that is silent, too loud, cut off or not spatialized, and fix that cause.
+Section names below are sections of SKILL.md. Check in this order and stop at the first check that fails:
+
+1. **The call runs with a sound.** Log the call site and the `USoundBase*`. An asset property that nobody
+   assigned in the editor is null. This is a hand-off item, not a code bug.
+2. **Net mode.** A dedicated server has no audio device (Common Mistakes).
+3. **2D or 3D.** `PlaySound2D` skips attenuation and spatialization, so the sound is full volume and centred.
+   A world sound needs an attenuation asset with `bAttenuate` and `bSpatialize` enabled.
+4. **Distance.** Compare the listener distance with the attenuation shape and `FalloffDistance`. A muffled
+   sound points at occlusion or the air-absorption low-pass filter (Attenuation and Spatialization).
+5. **Concurrency.** At `MaxCount` the `ResolutionRule` stops a voice or prevents the new one, `RetriggerTime`
+   blocks a quick replay, and `Priority` picks the survivor. A missing `OwningActor` turns a per-owner limit
+   into a group-wide one. On a component, log `GetPlayState()` and bind `OnAudioVirtualizationChanged`.
+6. **The handle.** A component from `CreateSound2D`, or one with `bAutoActivate = false`, is silent until
+   `Play()`. A loop spawned with `bAutoDestroy = true` leaves a dangling handle.
+7. **The mix.** A sound mix that was pushed and never popped leaves its classes ducked. Check the sound
+   class `Volume`, `SetSubmixOutputVolume`, `bMuteWhenBackgrounded` and `SetOutputToBusOnly`.
+8. **MetaSound inputs.** A parameter name that does not match the graph input fails silently, and a
+   parameter set on a sound that is not a MetaSound does nothing.
+9. **No audio at all on Windows.** An empty `AudioMixerModuleName` stops audio from starting (Platform Notes).
+
+To watch live voices, use the audio debug commands and views of the project's engine. This skill does not
+list them: look them up in that engine's documentation, and do not guess a command name. `ue-testing-debugging`
+covers logging.
+
+Report the check that failed, the fix, and whether you heard the result in the running game. If every check
+passes and the sound is still wrong, stop and report what each check showed to whoever gave you the task.
+
+---
+
 ## Asset Setup Checklist
+
+This is also the hand-off list: when you cannot create or edit an asset, copy the open items into your result
+with the asset name, so the person who works in the editor can finish them.
 
 For every 3D sound:
 
 - [ ] `AttenuationSettings` assigned, with `FalloffDistance` tuned to gameplay scale
 - [ ] `bAttenuate` and `bSpatialize` both enabled in the attenuation asset
 - [ ] `DistanceAlgorithm` chosen deliberately (`NaturalSound` for most gameplay sources)
-- [ ] `SoundClassObject` set — SFX, Music, Voice or Ambient
+- [ ] `SoundClassObject` set - SFX, Music, Voice or Ambient
 - [ ] `SoundSubmixObject` set, and `SoundSubmixSends` configured for reverb/analysis buses
 - [ ] `ConcurrencySet` populated for anything that can fire more than twice a second
 - [ ] `Priority` raised above 1.0 for sounds that must survive voice culling

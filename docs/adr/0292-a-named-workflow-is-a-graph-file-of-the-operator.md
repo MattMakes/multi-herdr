@@ -40,7 +40,7 @@ of the computer, and a sandboxed worker cannot write there
   and V19 of a built-in workflow do not apply to it. The rules of 1 phase do.
   A copy of a built-in workflow has the final steps and the hooks of its
   original
-  ([ADR 0300](0300-a-copy-of-a-workflow-names-the-phases-of-its-original.md)).
+  ([ADR 0311](0311-a-copy-of-a-workflow-names-the-phases-of-its-original.md)).
 - `horch skills search` and `horch workflow search` rank workflows with the
   same code. The words of the skills in a named workflow count less than its
   own name and description.

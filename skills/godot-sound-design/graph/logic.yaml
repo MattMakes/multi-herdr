@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-sound-design
-source_digest: "sha256:e08e70fecadbda99a6710920c9d1703abd20c021c5c3749e9db77640a69180a8"
+source_digest: "sha256:f06fd6d738733c89860a3b0c5340f1ef628f676cb350b175448edc05fd6bbbcc"
 kind: workflow
 category: godot
 intent: >-
@@ -119,12 +119,12 @@ scenes:
     steps:
       - id: choose-loudness-target
         when: "the task starts"
-        do: "Use -24 LUFS for TV and speakers or -18 LUFS for handheld and laptop; when the task names no platform, use -18 LUFS and ask once about the -24 LUFS option: a QUESTION: to the orchestrator in a fleet run, else a question at the top of the report to the user."
+        do: "Use -24 LUFS for TV and speakers or -18 LUFS for handheld and laptop; when the task names no platform, use -18 LUFS and ask once about the -24 LUFS option, with your recommendation: ask whoever gave the task, by the way the task names (for example a QUESTION: to the orchestrator of a fleet run), else put the question at the top of the report; do not wait for the answer."
         check: "the target is written and the question was asked when the platform was unnamed"
         source: {file: SKILL.md, section: Report}
       - id: list-events-and-rates
         when: "the work is a new sound set"
-        do: "List the events and mark each as player action, reward, bad news, world, UI or silent, with its events per second."
+        do: "List the events and mark each as player action, reward, bad news, world, UI or silent, with its events per second; with no event bus, build it first with godot-event-bus; with no session that can run, estimate each rate from the design and mark it as an estimate."
         check: "every event has a category and a rate"
         needs: [choose-loudness-target]
         source: {file: references/review-checklist.md, section: 1. Inventory (code)}
@@ -132,7 +132,7 @@ scenes:
     type: REASON
     goal: "Find which rules fail before any fix."
     entry_conditions: ["the game already has sounds"]
-    exit_conditions: ["a report row exists for each rule with a value or the words not run"]
+    exit_conditions: ["a report row exists for each check with a value or the words not run"]
     steps:
       - id: run-review-first
         when: "the task tunes an existing game"
@@ -152,15 +152,21 @@ scenes:
     entry_conditions: ["events and rates are listed"]
     exit_conditions: ["files, bus layout and the map exist"]
     steps:
+      - id: write-sound-identity
+        when: "the work is a new sound set"
+        do: "Write 2 or 3 words for the character of the sound, 1 key and a palette of timbres, taken from the art and theme; the task giver's stated identity wins, else the worker decides."
+        check: "the words, the key and the palette are written"
+        needs: [list-events-and-rates]
+        source: {file: SKILL.md, section: Sound identity}
       - id: design-feedback-sounds
         when: "the work is a new sound set"
         do: "Read research and feedback-design; set length by event rate, variation, reward tiers from net gain, combo steps and quieter bad news."
         check: "each cue has a length inside its rate row and a reward tier rule"
-        needs: [list-events-and-rates]
+        needs: [write-sound-identity]
         source: {file: references/feedback-design.md, section: 2. Length by event rate}
       - id: synthesize-files
         when: "the cues are designed"
-        do: "When the project has no generator, write the synthesis script, render the files and commit both; when it has the godot-game-audio generator, use it."
+        do: "Search the project for a seeded script that renders the sound files; when it has the godot-game-audio generator, keep it and use it; when it has none, write the synthesis script from the recipes, which are starting points to change; render the files."
         check: "2 runs of the script give byte-identical files"
         needs: [design-feedback-sounds]
         source: {file: references/synthesis.md, section: "2. Recipes: recipes.py"}
@@ -178,7 +184,7 @@ scenes:
         source: {file: references/event-sound-map.md, section: 4. Wiring}
       - id: fix-in-order
         when: "the review found failing rules"
-        do: "Fix in this order: honesty, latency, loudness and masking, repetition, taste."
+        do: "Fix in this order: honesty, latency, loudness and masking, repetition, taste; a review-only task changes no file."
         check: "the fixes follow the order and each fix has a before value"
         needs: [run-review-first]
         optional: true
@@ -218,7 +224,7 @@ scenes:
     steps:
       - id: fix-and-remeasure
         when: "a row is FAIL"
-        do: "Change 1 thing, measure again and record the before and after values."
+        do: "Change 1 thing, measure again and record the before and after values; a row that still fails after 2 fix attempts stays FAIL with what was tried."
         check: "the report shows both values for the changed row"
         needs: [measure-assets]
         optional: true
@@ -232,14 +238,14 @@ scenes:
     steps:
       - id: write-report
         when: "the checks are done"
-        do: "Write 1 row per rule with the measured value and the pass mark, then the fixes ordered by honesty, latency, loudness, repetition, taste."
+        do: "Write 1 row per check in the format of review-checklist section 6, with the measured value, the pass mark and the result, then the fixes ordered by honesty, latency, loudness, repetition, taste."
         check: "each row has a value or not run with a reason"
         needs: [run-contract-test, measure-assets]
         report_skip_reason: true
         source: {file: SKILL.md, section: Report}
       - id: commit-and-hand-off
-        when: "the report is written"
-        do: "Commit the sound files, the synthesis script, the bus layout and the map in 1 commit, then hand the report to whoever gave the task."
+        when: "the report is written and the task is not review-only"
+        do: "Commit the sound files, the generator or synthesis script, the bus layout and the map in 1 commit, then hand the report to whoever gave the task."
         check: "git log shows the commit and the report went to the task giver"
         needs: [write-report]
         source: {file: SKILL.md, section: Workflow}

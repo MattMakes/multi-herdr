@@ -1,0 +1,55 @@
+{
+  "id": "blender-environment-kits-compliance",
+  "name": "Blender environment kits compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:c9fe47e262cf4e36d1c0f26e3868e1f54634e92ce7bb8f07a6992a3df09a107d",
+  "steps": [
+    {
+      "id": "generate_terrain",
+      "description": "For a task with terrain, run the skill's terrain script to shape the ground, flattening any play areas and requesting the material and engine exports the task needs, at a grid size the target engine imports without resampling.",
+      "required": false,
+      "detector": {
+        "description": "A run of the skill's terrain script, directly or from Python inside Blender, that sets the terrain size and grid resolution. It includes flattened areas when the task has play or build areas, and heightmap or splat exports when the task asks for them."
+      }
+    },
+    {
+      "id": "scatter_layers",
+      "description": "For a task with scatter, run the skill's scatter script after the terrain exists, with one layer per call, big objects before small ones, and without realizing instances for the verification run.",
+      "required": false,
+      "detector": {
+        "description": "One or more runs of the skill's scatter script, each placing a single source collection on the terrain with density, spacing, slope, height or mask filters, with larger layers before smaller ones, and at least the verification run keeping instances unrealized.",
+        "after_step": "generate_terrain"
+      }
+    },
+    {
+      "id": "build_kit_pieces",
+      "description": "For a task with a modular kit, model the pieces to one grid and module metrics, with a single pivot convention and the static mesh name prefix.",
+      "required": false,
+      "detector": {
+        "description": "Code or a Blender run that creates or edits modular pieces with dimensions that are multiples of a chosen grid, origins at one pivot convention and prefixed names."
+      }
+    },
+    {
+      "id": "check_kit",
+      "description": "Run the skill's kit check on the pieces, then fix and rerun until the kit passes.",
+      "required": false,
+      "detector": {
+        "description": "A run of the skill's kit check script on the kit pieces whose result shows that the kit passes, or repeated runs with fixes between them working toward a pass.",
+        "after_step": "build_kit_pieces"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Give a final result that lists the commands run, the result line of each, every starting value departed from with the reason, any choice made for an unspecified engine, world size, play area, player scale or grid, and how remaining warnings or failures were handled.",
+      "required": true,
+      "detector": {
+        "description": "A final message or result file that names the commands run with their result lines, states departures from the starting values or that there were none, records the question and chosen answer for anything the task left unspecified, and gives a fix or reason for each warning. If a step failed twice, it reports the command and full result line."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "id": "ue-editor-tools-compliance",
+  "name": "UE Editor Tools compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:6cb4db23f38630dd6e58f85e36b9286042e8f3d0305476b1c8aec495c24ace57",
+  "steps": [
+    {
+      "id": "editor_only_module",
+      "description": "Editor code lives in a module of Type Editor. No Runtime module depends on an editor module unconditionally, and editor-only hooks in runtime classes are guarded with WITH_EDITOR. A new module has a module descriptor entry with a LoadingPhase, a Build.cs file, and IMPLEMENT_MODULE after the module class and its function definitions.",
+      "required": true,
+      "detector": {
+        "description": "The changed files show the editor code inside a module declared with Type Editor, with editor dependencies listed in that module's Build.cs. Any new module also shows its LoadingPhase and an IMPLEMENT_MODULE line placed after the definitions."
+      }
+    },
+    {
+      "id": "paired_unregistration",
+      "description": "Everything registered in StartupModule is unregistered in ShutdownModule, including class and property layouts, thumbnail renderers, commands, menu startup callbacks and menu owners. Property editor unregistration is guarded by a check that the module is loaded. Applies when the task registers something.",
+      "required": false,
+      "detector": {
+        "description": "ShutdownModule contains the matching unregister call for each register call in StartupModule, with a module-loaded guard around property editor unregistration."
+      }
+    },
+    {
+      "id": "transacted_edits",
+      "description": "Every editor edit of a UObject is wrapped in a transaction, with Modify called on the object before the write. Direct property writes on an asset are followed by marking the package dirty and PostEditChange. Applies when the task edits objects.",
+      "required": false,
+      "detector": {
+        "description": "The changed code opens an FScopedTransaction and calls Modify on each edited object before writing to it, or writes through a property handle's SetValue, which handles the transaction."
+      }
+    },
+    {
+      "id": "menus_by_name",
+      "description": "Menus and toolbars are extended by name through UToolMenus, registered from a startup callback under an owner scope, not rebuilt. Applies when the task adds a menu or toolbar entry.",
+      "required": false,
+      "detector": {
+        "description": "The changed code calls ExtendMenu with a menu name inside a function deferred through RegisterStartupCallback that declares an FToolMenuOwnerScoped."
+      }
+    },
+    {
+      "id": "discovered_types",
+      "description": "Where one fits, the extension uses a type the editor discovers by itself (subsystem, UEdMode, asset definition, factory, validator) instead of a manual registry. Applies when the task adds such a kind of extension.",
+      "required": false,
+      "detector": {
+        "description": "The changed files declare a subclass of an auto-discovered base such as UEditorSubsystem, UEdMode, UAssetDefinition, UFactory or UEditorValidatorBase that provides the requested feature through that base alone."
+      }
+    },
+    {
+      "id": "engine_correct_api",
+      "description": "The code uses the current API forms for the project's engine version and none of the forms in the skill's Deprecated table. For an engine other than 5.8, the signatures used are confirmed against the project's engine headers.",
+      "required": true,
+      "detector": {
+        "description": "The changed code uses the current forms, such as FAppStyle, the SupportedClasses array and the current validator and customization signatures, and the messages or result state the project's engine version or how signatures were confirmed for it."
+      }
+    },
+    {
+      "id": "verify_report",
+      "description": "The result lists each Verify step (checklist, building the editor and game targets, checking the extension in the editor, undo, shutdown) as passed, failed or not tested. Steps that could not run are marked not tested with the reason.",
+      "required": true,
+      "detector": {
+        "description": "The final message contains a list of the Verify steps, each marked passed, failed or not tested, with a reason for every step not tested."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

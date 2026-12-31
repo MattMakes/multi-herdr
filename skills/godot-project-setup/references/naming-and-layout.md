@@ -1,6 +1,6 @@
 # Naming, feature folders and `.gdignore`
 
-Adds the naming rules, the feature-folder variant and `.gdignore` for raw
+Adds the naming rules, the 2 alternative layouts and `.gdignore` for raw
 art sources. Read it when you create files, folders or nodes in a project, or
 when you review a change that adds them.
 
@@ -27,9 +27,9 @@ A signal names something that happened (`door_opened`), not an order
 
 ## Stable node references
 
-A path such as `$"../../UI/HealthBar"` breaks when a node moves. Mark the
-node **Access as Unique Name** in the scene dock (the `.tscn` stores
-`unique_name_in_owner = true`) and read it with `%`. The `%` lookup works
+A path such as `$"../../UI/HealthBar"` breaks when a node moves. Set
+`unique_name_in_owner = true` on the node in the `.tscn` (in the editor:
+**Access as Unique Name** in the scene dock) and read it with `%`. The `%` lookup works
 from any node in the same scene, at any depth.
 
 ```gdscript
@@ -46,10 +46,45 @@ func show_score(value: int) -> void:
 A unique name is local to its scene. It does not reach into an instanced
 child scene, and two nodes in one scene cannot share it.
 
-## Feature folders
+## Alternative layouts
 
-The SKILL.md shows a split layout and a co-located layout. A third common
-form groups by feature at the top level and keeps shared code apart:
+The split layout of SKILL.md is the default. Use one of these 2 only when
+the task names it or the project already has it (SKILL.md, step 1).
+
+The co-located layout keeps scenes and scripts together by feature, so a
+feature moves as 1 folder:
+
+```
+res://
+├── assets/
+│   ├── audio/
+│   ├── fonts/
+│   └── textures/
+├── entities/
+│   ├── player/
+│   │   ├── player.tscn
+│   │   ├── player.gd          # or Player.cs
+│   │   └── player_state.gd
+│   └── enemy/
+│       ├── enemy.tscn
+│       └── enemy.gd
+├── levels/
+│   ├── level_01/
+│   │   ├── level_01.tscn
+│   │   └── level_01.gd
+│   └── main_menu/
+│       ├── main_menu.tscn
+│       └── main_menu.gd
+├── systems/
+│   ├── inventory/
+│   └── dialogue/
+├── autoloads/
+├── resources/
+└── addons/
+```
+
+Feature folders group by feature at the top level and keep shared code
+apart:
 
 ```
 res://
@@ -64,8 +99,8 @@ res://
 └── addons/
 ```
 
-Pick one layout at project start and record it in the project README. Do not
-mix layouts in one project. When a project already has a layout, follow it.
+Record the layout in the project README. Do not mix layouts in one project.
+When a project already has a layout, follow it.
 
 ## `.gdignore` for raw sources
 

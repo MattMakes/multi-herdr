@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-state-machine
-source_digest: "sha256:9b8b26684d55aff9f6f630f061c66b9ad85b16a3518660f7469f23a05496c3a0"
+source_digest: "sha256:86c15bbe0a7f33f8a95efa01c69fd6d6608cc98b356765bc8388f2cd0f7505a6"
 kind: reference
 category: godot
 intent: >-
@@ -79,7 +79,7 @@ skill_links:
   - type: similar_to
     target: godot-limboai
     when: ["the agent needs a behavior tree alongside the FSM"]
-    reason: "godot-limboai gives a C++ behavior tree and HSM addon for Godot 4.6+."
+    reason: "godot-limboai gives a C++ behavior tree and HSM addon."
   - type: similar_to
     target: godot-beehave
     when: ["the agent needs a GDScript-only behavior tree"]
@@ -88,7 +88,7 @@ topics:
   - id: approach-comparison
     title: "Approach comparison"
     triggers: ["enum vs node vs resource FSM", "how complex is the state machine"]
-    summary: "Enum-based fits fewer than 5 states, node-based fits characters with complex behavior, and resource-based fits data-driven or editor-configured AI."
+    summary: "Enum-based fits fewer than 5 states with no enter/exit logic, node-based fits characters with complex behavior, and resource-based fits data-driven or editor-configured AI."
     source: {file: SKILL.md, section: 1. Approach Comparison}
   - id: enum-fsm
     title: "Enum-based FSM"
@@ -103,7 +103,7 @@ topics:
   - id: resource-fsm
     title: "Resource-based FSM"
     triggers: ["StateData resource", "Inspector-configured states", "can_transition_to"]
-    summary: "An Array of StateData resources holds state name, animation, speed and allowed transitions that designers edit in the Inspector."
+    summary: "An Array of StateData resources holds state name, animation, speed and allowed transitions that designers edit in the Inspector; a controller checks can_transition_to before a switch, and behavior stays in code."
     source: {file: SKILL.md, section: "4. Approach 3: Resource-Based (Data-Driven)"}
   - id: hierarchical-parallel
     title: "Hierarchical and parallel machines"
@@ -113,13 +113,18 @@ topics:
   - id: decision-flowchart
     title: "Decision flowchart"
     triggers: ["which FSM pattern", "fewer than 5 states"]
-    summary: "Fewer than 5 states gives enum; independent concerns give parallel; nesting gives hierarchical; Inspector configuration gives resource; otherwise node-based."
+    summary: "Fewer than 5 states and no enter/exit logic gives enum; independent concerns give parallel; nesting gives hierarchical; Inspector configuration gives resource; otherwise node-based; then section 7 adds a feature per symptom."
     source: {file: SKILL.md, section: 6. Decision Flowchart}
+  - id: add-ons
+    title: "Interrupts, guards, observers and utility"
+    triggers: ["combine guards, queue and observers with the node-based machine", "which add-on for this symptom"]
+    summary: "A symptom table leads to pushdown, payload, guard, queue, observer and utility add-ons, and 4 changes add them to the section 3 StateMachine; StateStack replaces it when states pause and resume."
+    source: {file: SKILL.md, section: "7. Interrupts, Guards, Observers and Utility"}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["FSM review", "state machine done"]
-    summary: "7 checks: matched approach, explicit enter and exit, named transitions, animation start and cleanup, no same-frame loops, flat FSM split past 8 states, one concern per parallel machine."
-    source: {file: SKILL.md, section: 7. Implementation Checklist}
+    summary: "8 checks: matched approach, explicit enter and exit for node-based and above, named transitions, animation start and cleanup, no same-frame loops, flat FSM split past about 8 states, one concern per parallel machine, every transition driven once in a run."
+    source: {file: SKILL.md, section: 8. Implementation Checklist}
   - id: pushdown
     title: "Pushdown stack with resume"
     triggers: ["push_state", "pop_state", "stun over movement", "pause menu over gameplay"]

@@ -1,6 +1,6 @@
 # Bandwidth Optimization
 
-Reference for `skills/godot-multiplayer-sync/SKILL.md` — sync only changed properties, quantize floats, distance-based sync rate, reliable vs unreliable channel selection.
+Reference for `skills/godot-multiplayer-sync/SKILL.md` - sync only changed properties, quantize floats, distance-based sync rate, reliable vs unreliable channel selection, and the C# version of the visibility filter. The rates and ranges here are starting values (SKILL.md, "Numbers").
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -30,7 +30,7 @@ public override void _Ready()
 
 ### Quantize Floats
 
-Reduce float precision before sending. A 16-bit integer covers ±32767 cm — more than enough for most game worlds.
+Reduce float precision before sending. A 16-bit integer covers ±32767 cm - more than enough for most game worlds.
 
 ```gdscript
 # Encode a position component to a 16-bit integer (1 cm precision, ±327 m range).
@@ -59,7 +59,7 @@ public static float Dequantize(int value)
 Reduce the sync rate for objects far from the local player to save bandwidth.
 
 ```gdscript
-# distance_sync_manager.gd — call from a timer or _physics_process
+# distance_sync_manager.gd - call from a timer or _physics_process
 func update_sync_intervals(local_player: Node2D) -> void:
     for sync_node in get_tree().get_nodes_in_group("synced_objects"):
         var obj := sync_node.get_parent() as Node2D
@@ -68,15 +68,15 @@ func update_sync_intervals(local_player: Node2D) -> void:
         var dist: float = local_player.global_position.distance_to(obj.global_position)
         var multiplayer_sync := sync_node as MultiplayerSynchronizer
         if dist < 200.0:
-            multiplayer_sync.replication_interval = 0.05   # 20 Hz — nearby
+            multiplayer_sync.replication_interval = 0.05   # 20 Hz - nearby
         elif dist < 600.0:
-            multiplayer_sync.replication_interval = 0.1    # 10 Hz — medium
+            multiplayer_sync.replication_interval = 0.1    # 10 Hz - medium
         else:
-            multiplayer_sync.replication_interval = 0.5    # 2 Hz  — distant
+            multiplayer_sync.replication_interval = 0.5    # 2 Hz  - distant
 ```
 
 ```csharp
-// DistanceSyncManager.cs — call from a timer or _PhysicsProcess
+// DistanceSyncManager.cs - call from a timer or _PhysicsProcess
 public void UpdateSyncIntervals(Node2D localPlayer)
 {
     foreach (Node syncNode in GetTree().GetNodesInGroup("synced_objects"))
@@ -86,11 +86,11 @@ public void UpdateSyncIntervals(Node2D localPlayer)
         float dist = localPlayer.GlobalPosition.DistanceTo(obj.GlobalPosition);
         var multiplayerSync = (MultiplayerSynchronizer)syncNode;
         if (dist < 200.0f)
-            multiplayerSync.ReplicationInterval = 0.05;  // 20 Hz — nearby
+            multiplayerSync.ReplicationInterval = 0.05;  // 20 Hz - nearby
         else if (dist < 600.0f)
-            multiplayerSync.ReplicationInterval = 0.1;   // 10 Hz — medium
+            multiplayerSync.ReplicationInterval = 0.1;   // 10 Hz - medium
         else
-            multiplayerSync.ReplicationInterval = 0.5;   // 2 Hz  — distant
+            multiplayerSync.ReplicationInterval = 0.5;   // 2 Hz  - distant
     }
 }
 ```
@@ -104,7 +104,7 @@ public void UpdateSyncIntervals(Node2D localPlayer)
 | Spawn / despawn events | `reliable` | One-time events that must not be missed |
 | Chat messages | `reliable` | Ordering and delivery matter to the user |
 
-In Godot, set the channel per `@rpc` annotation:
+The channel is a choice for hand-written RPCs (inputs, corrections, one-off events: SKILL.md, "Synchronizer or RPC"). The example shows only the annotation syntax:
 
 ```gdscript
 @rpc("any_peer", "call_remote", "unreliable")
@@ -130,5 +130,23 @@ private void TakeDamage(int amount)
 }
 ```
 
----
+### Visibility Filter (C#)
 
+The C# version of the distance filter in SKILL.md section 1. `GetPlayerNode` is your own lookup from a peer id to its player node.
+
+```csharp
+// Only send updates to peers within 500 units of this object.
+public override void _Ready()
+{
+    var sync = GetNode<MultiplayerSynchronizer>("MultiplayerSynchronizer");
+    sync.AddVisibilityFilter(Callable.From<int, bool>(IsPeerInRange));
+}
+
+private bool IsPeerInRange(int peerId)
+{
+    var peerPlayer = GetPlayerNode(peerId);
+    if (peerPlayer is null)
+        return false;
+    return GlobalPosition.DistanceTo(peerPlayer.GlobalPosition) <= 500.0f;
+}
+```

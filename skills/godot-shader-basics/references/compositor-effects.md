@@ -5,18 +5,10 @@ Reference for `skills/godot-shader-basics/SKILL.md` — CompositorEffect setup, 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Compositor Effects (Godot 4.3+)
 
 The `Compositor` resource and `CompositorEffect` class let you insert custom render passes into the rendering pipeline. This is the official way to add screen-space effects, custom SSAO, outline passes, or any GPU compute work.
 
-### When to Use Compositor vs Other Approaches
-
-| Approach | Use For |
-|----------|---------|
-| ShaderMaterial on node | Per-object effects (dissolve, outline on one sprite) |
-| CanvasLayer + ColorRect | Simple full-screen 2D post-processing |
-| WorldEnvironment | Built-in 3D post-processing (glow, SSAO, DOF) |
-| **CompositorEffect** | Custom render passes, compute shaders, effects not available in WorldEnvironment |
+When to choose a CompositorEffect over a lighter technique: see the table in [SKILL.md](../SKILL.md), "Before You Write a Shader".
 
 ### Setup
 
@@ -30,7 +22,11 @@ The `Compositor` resource and `CompositorEffect` class let you insert custom ren
    - `PRE_TRANSPARENT` — before transparent geometry
    - `POST_TRANSPARENT` — after all geometry (most common for post-processing)
 
+Result: a `Compositor` resource on the WorldEnvironment (or Camera3D) with the effect in its effects list.
+
 ### Custom CompositorEffect (GDScript)
+
+Both examples below are skeletons: they stop before the compute shader and the pipeline. A working effect needs both. Follow the engine's Compositor tutorial for the project's version.
 
 ```gdscript
 # custom_outline_effect.gd
@@ -56,7 +52,7 @@ func _render_callback(effect_callback_type: int, render_data: RenderData) -> voi
     # ... dispatch compute shaders or draw commands
 ```
 
-The C# port requires `[Tool]` (so the effect runs in the editor preview) and explicit `RenderingDevice` lifecycle management via `_Notification(NotificationPredelete)`. The compute pipeline setup mirrors the GDScript version one-to-one.
+The C# port requires `[Tool]` (so the effect runs in the editor preview) and explicit `RenderingDevice` lifecycle management via `_Notification(NotificationPredelete)`.
 
 ```csharp
 // CustomOutlineEffect.cs
@@ -86,8 +82,7 @@ public partial class CustomOutlineEffect : CompositorEffect
         if (size.X == 0 || size.Y == 0) return;
 
         // Dispatch the compute shader against the resolved color texture.
-        // (Compute pipeline / shader compilation omitted for brevity —
-        // see references/post-processing.md for the full setup.)
+        // (Compute pipeline and shader compilation are not part of this skeleton.)
     }
 
     public override void _Notification(int what)

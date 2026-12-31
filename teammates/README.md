@@ -946,6 +946,12 @@ or `[::1]`) in `~/.pi/agent/models.json`:
 }
 ```
 
+The Qwen3.8 long-context benchmark scored `low` above `xhigh`. Pi's bundled
+worker uses `effort: low`. On Qwen3.8, `--thinking off` needs a
+`thinkingLevelMap` in the model entry to turn thinking off. If the
+OpenAI-compatible Ollama endpoint hangs on a `qwen3.8:27b` tool call, use
+Ollama's native endpoint or select `qwen3.6:27b` in your Pi configuration.
+
 ### Remote provider
 
 Add a remote endpoint in `~/.pi/agent/models.json` (or authenticate a built-in

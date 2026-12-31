@@ -5,7 +5,7 @@
 - The method part says how rules are written, read, checked and updated. It is the same in every project. Copy it as it is.
 - The project part holds the rules of this film: tokens, owner rules, rig limits and the change log. Fill it in per project.
 
-The animator named in the task owns `MOTION.md`. Other teammates send a change they need to the orchestrator.
+The animator named in the task owns `MOTION.md`. Anyone else sends a change they need to whoever gave them their task (the orchestrator in a horch fleet).
 
 ## How to start a project file
 
@@ -31,17 +31,17 @@ Write a rule:
 Read first:
 - Read this whole file before you build or change any scene.
 - Read it again at the start of every fix round. The last round can have changed it.
-- When a task and this file disagree, ask the orchestrator before you build.
+- When a task and this file disagree, ask whoever gave you the task before you build.
 
 Check:
 - Every rule has a check. Use the strongest that fits:
   1. a script: `scan_linear_motion.py` for eases, the seek self-check, `compare_frames.py` of the `video-motion-match` skill for a reference (`horch skills path video-motion-match --script scripts/compare_frames.py`);
   2. a frame check: render the named frames and look at them;
   3. a read check: read the scene code against the rule.
-- Run every check of every rule before a scene is called done. Name each check and its result in the DONE line.
+- Run every check of every rule before a scene is called done. Name each check and its result in your report (`DONE:` in a horch fleet).
 
 Update each round:
-- After each critic round, add a log line: round number, the note, the rule added or changed.
+- After each critic round (1 pass of reviewer notes), add a log line: round number, the note, the rule added or changed.
 - Change a rule in place and add `(changed round <n>, was <old value>)`. Do not delete a rule.
   Mark a rule that no longer holds `(dropped round <n>: <why>)`.
 - A note that names a value becomes a rule before the fix. Then fix the scenes to the rule.
@@ -77,6 +77,7 @@ Update each round:
 
 ## Notes on the tokens
 
+- This block is the 1 home of the token names and defaults. The ranges and the intent behind them are in `SKILL.md`, "Motion grammar": `ease.enter` is a fast start with a soft landing (`expo.out` is close), `ease.exit` a slow start with a fast leave (`power2.in` is close).
 - The 4 spring tokens name the presets of `seek-timeline.js`. A tween with a spring ease and no `duration` takes the preset duration: ui 0.45 s, camera 1.2 s, heavy 0.9 s, playful 0.75 s. `SeekTimeline.springs` holds the exact numbers.
 - Pick the preset by the role of the element, not by taste per tween:
   - `spring-ui`: buttons, cards, labels, chips.

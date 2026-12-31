@@ -1,6 +1,6 @@
 # Optimizing SwiftUI Performance with Instruments (Summary)
 
-Context: WWDC session introducing the next-generation SwiftUI Instrument in Instruments 26 and how to diagnose SwiftUI-specific bottlenecks.
+Context: WWDC session introducing the next-generation SwiftUI Instrument in Instruments 26 and how to diagnose SwiftUI-specific bottlenecks. The lane, template and graph names below are those of Instruments 26 and can differ in another release: check them in yours. The workflow describes the Instruments window. From the command line, record and export as in `SKILL.md` section 3.
 
 ## Key takeaways
 

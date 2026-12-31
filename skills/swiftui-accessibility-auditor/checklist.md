@@ -14,6 +14,8 @@ Use VoiceOver, Dynamic Type, and keyboard navigation where applicable.
 - [ ] Related elements are grouped logically when appropriate
 - [ ] Reading order matches the visual and logical layout
 - [ ] Custom tappable views expose both button semantics and an activation action
+- [ ] Reorder, drag/drop, swipe actions, and gesture-first flows expose purpose, value, actions, and feedback
+- [ ] Feature, tab, menu, and action names are clear, localizable, and usable with Voice Control
 
 ## Reading & Text Experiences
 - [ ] Long-form text supports granular navigation, continuous reading, and text selection where relevant
@@ -53,13 +55,12 @@ Use VoiceOver, Dynamic Type, and keyboard navigation where applicable.
 - [ ] Animations are subtle and do not block interaction
 - [ ] Reduce Motion preferences are respected where applicable
 
-## WWDC26 / SDK 2027 Readiness
+## Windows, Materials and Other Newer Platform Surfaces
+The named features are the examples as of the WWDC26 SDKs. Test only those that the project's SDK and deployment target have.
 - [ ] Resizing, iPhone Mirroring, iPad windowing, and toolbar overflow keep text readable and focus order stable
 - [ ] Liquid Glass, translucent materials, and scroll edge effects remain legible with Reduce Transparency and Increase Contrast
-- [ ] Reorder, drag/drop, swipe actions, and gesture-first flows expose purpose, value, actions, and feedback
 - [ ] Direct touch is used only for gesture-heavy surfaces that need it and requires explicit activation where appropriate
 - [ ] Media screens expose subtitle selection and respect system subtitle styles
-- [ ] Feature, tab, menu, and action names are clear, localizable, and usable with Voice Control
 
 ---
 

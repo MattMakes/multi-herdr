@@ -68,6 +68,11 @@ enum Command {
 
 fn main() -> std::process::ExitCode {
     let argv: Vec<OsString> = std::env::args_os().collect();
+    if let [_, hook, record, rest @ ..] = argv.as_slice() {
+        if hook == "hook" && record == "record" {
+            return cmd::hook::main(rest);
+        }
+    }
     match run() {
         Ok(code) => code,
         Err(_) if starts_session_start_hook(&argv) => std::process::ExitCode::SUCCESS,
@@ -697,6 +702,7 @@ mod tests {
             ("cost", false),
             ("spawn", false),
             ("usage", false),
+            ("journal", false),
             ("agent-list", false),
             ("quota", false),
             ("route", false),
@@ -715,6 +721,7 @@ mod tests {
             ("browser", false),
             ("workflow", false),
             ("hook", false),
+            ("hooks", false),
             ("smoke", false),
             ("worker", true),
             ("pane-launch", true),
@@ -773,7 +780,7 @@ mod tests {
         "ledger auto-spawn resume",
     ];
 
-    const STARTS_NO_WATCHDOG: [&str; 49] = [
+    const STARTS_NO_WATCHDOG: [&str; 51] = [
         "channel serve --agent claude",
         "update",
         "inbox --roles",
@@ -787,6 +794,8 @@ mod tests {
         "teammates",
         "cost",
         "usage",
+        "journal",
+        "hooks status",
         "agent-list",
         "quota",
         "route opus",

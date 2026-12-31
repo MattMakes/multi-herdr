@@ -13,6 +13,18 @@ Every finding in a critique or an audit has one severity:
 
 Give each finding an id (`F1`, `F2`, ...) that stays the same within one report.
 
+## Scores
+
+A critique heuristic and an audit area get the same 0-4 score, set by the worst finding you filed under it:
+
+| Score | Worst finding under it |
+|---|---|
+| 4 | none |
+| 3 | P3 |
+| 2 | P2 |
+| 1 | P1 |
+| 0 | P0 |
+
 ## Rating bands
 
 Compute the percentage: total / maximum x 100. Then:
@@ -41,7 +53,7 @@ A critique with 2 heuristics marked `n/a` and 24 points over the other 8 reads 2
 
 1. **Choose a single, stable thing to review.** Prefer the file path over a localhost address. If the request cannot be narrowed to one page, one component or one file, still deliver the report, but do not save it. Explain that history is kept only for reviews of one page, component or file.
 2. **Apply the ignore list.** If `.ui-refine/ignore.md` exists, drop the known false positives it lists.
-3. **Assessment A, the design review.** Give every one of the ten usability heuristics by Nielsen a score on a 0-4 scale:
+3. **Assessment A, the design review.** Give every one of the ten usability heuristics by Nielsen a score on the 0-4 scale (see **Scores**):
    1. The interface keeps people informed of what is happening now
    2. The wording and conventions fit the user's world, not the system's
    3. People can undo, cancel and back out with ease
@@ -55,7 +67,7 @@ A critique with 2 heuristics marked `n/a` and 24 points over the other 8 reads 2
 
    Also judge: how specific the design is to this product, cognitive load, the emotional arc of the visit, and walk-throughs as 2 or 3 personas from `PRODUCT.md`.
 4. **Assessment B, the evidence pass.** Inspect the rendered page (`SKILL.md` section 5) and check the target by hand against the avoid list in `references/quality-floor.md`.
-5. **Order.** Finish assessment A before you merge any finding of assessment B, so evidence does not bend judgment. Run A, then B, yourself in this context. Start no helper agent.
+5. **Order.** Finish assessment A before you merge any finding of assessment B, so evidence does not bend judgment. Run A, then B, yourself in this context.
 6. **Not applicable.** A Persuade or Experience surface can make a heuristic irrelevant, such as heuristic 10 on an art showcase. Score it `n/a` and give the reason in one line. Each `n/a` takes 4 points off the maximum, and the band uses that smaller maximum.
 
 ### Critique report layout
@@ -77,7 +89,7 @@ A critique with 2 heuristics marked `n/a` and 24 points over the other 8 reads 2
 
 The audit documents issues. It fixes nothing.
 
-Score 5 areas from 0 to 4, total out of 20:
+Score 5 areas from 0 to 4 (see **Scores**), total out of 20:
 
 | Area | What you check |
 |---|---|
@@ -101,7 +113,7 @@ On a native project, use the audit rules in `references/native.md` instead of th
 
 ## Saved history
 
-Deliver the report in chat first. Then save a copy. Saving applies to a critique of one page, one component or one file. A failed save gets one line in the reply. It never stops the reply.
+Deliver the report in chat first. Then save a copy. Saving applies to a critique or an audit of one page, one component or one file. A critique saves its report body and a score record. An audit saves its report body only, for the user to read: it has no score record, and `polish` and the bare-call picks read only the critique record. A failed save gets one line in the reply. It never stops the reply.
 
 Folder: `.ui-refine/` at the project root.
 
@@ -126,7 +138,7 @@ Score record (one entry per run, newest last, inside `history`):
       "total": 24,
       "maximum": 32,
       "band": "Good",
-      "severity_counts": {"P0": 0, "P1": 2, "P2": 3, "P3": 1},
+      "severity_counts": {"P0": 0, "P1": 0, "P2": 2, "P3": 4},
       "fingerprint": "git blob id of the target file, local files only",
       "priority_issues": [{"id": "F1", "status": "open"}, {"id": "F2", "status": "open"}],
       "backlog": "open"
@@ -152,7 +164,7 @@ When an earlier entry exists for the same target:
 
 ## `polish`
 
-1. Read `DESIGN.md`.
+1. Read `DESIGN.md`. With no `DESIGN.md`, infer the system from the code and recommend `document` in your reply.
 2. Classify each drift from the system:
 
    | Drift | Meaning |
@@ -165,6 +177,7 @@ When an earlier entry exists for the same target:
 3. Read the latest saved critique for the target, if it is current:
    - It is current when its `backlog` is `open` and, for a local file, its fingerprint equals the file's content now.
    - If the file changed since the save, treat that backlog as closed and run an independent pass. Keep the history.
+   - With no saved critique, run an independent pass.
 4. Fix in this order:
    1. broken tasks and paths that some users cannot use;
    2. missing states;
@@ -172,6 +185,6 @@ When an earlier entry exists for the same target:
    4. inconsistent visuals and motion;
    5. cleanup.
 5. Verify at each supported size, using keyboard, pointer and touch input.
-6. Update the saved record. Mark each priority issue you cleared as `fixed`. Set `backlog` to `closed` only when every priority issue from that critique is cleared. If some remain, the backlog stays `open` for the next pass.
+6. Update the saved record, if one exists. Mark each priority issue you cleared as `fixed`. Set `backlog` to `closed` only when every priority issue from that critique is cleared. If some remain, the backlog stays `open` for the next pass.
 
 Example: a saved critique of a checkout page lists 3 priority issues. A polish pass fixes 2. The backlog stays open. The next pass clears the last one. Now the backlog closes.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftdata-pro
-source_digest: "sha256:826c85aa9cb23ac4f5aca94a0e03a0a0d219329bac9c42c314f401d8f546cf35"
+source_digest: "sha256:f08aed49e737def13cad9e453ddf22ee092cdc590ab318630bf300417a5a5594"
 kind: procedure
 category: apple
 intent: >-
@@ -174,7 +174,7 @@ scenes:
     steps:
       - id: apply-fixes
         when: "the user asked to write or improve code and not for a review"
-        do: "Apply the same rules and change the code directly. Do not suggest Core Data unless SwiftData cannot solve the need. Name any needed third-party framework to the orchestrator and wait for the answer."
+        do: "Apply the same rules and change the code directly. Do not suggest Core Data unless SwiftData cannot solve the need. Name any needed third-party framework to whoever gave you the task, with your recommendation, and wait for the answer."
         check: "no change adds a framework that the task did not allow"
         needs: [check-core-rules]
         optional: true
@@ -182,11 +182,11 @@ scenes:
         source: {file: SKILL.md, section: Core Instructions}
       - id: test-changes
         when: "the code changes are made"
-        do: "Build the target, run an in-memory fetch test for each changed predicate, and open a store from the previous schema version for each changed migration."
+        do: "Build the target with the project's own build command, run an in-memory fetch test for each changed predicate, and open a store from the previous schema version for each changed migration. Report the changes, the tests, the untested changes and the assumptions."
         check: "the build passes, each changed predicate and migration has a passing test, and any untested change is named in the reply"
         needs: [apply-fixes]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Output Format}
+        source: {file: SKILL.md, section: Writing or improving code}
   - id: report
     type: FINALIZE
     goal: "Report the findings in the required format."
@@ -200,5 +200,5 @@ scenes:
         needs: [check-core-rules]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Output Format}
+        source: {file: SKILL.md, section: Review output}
 findings: []

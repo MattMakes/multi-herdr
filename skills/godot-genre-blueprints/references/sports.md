@@ -22,7 +22,7 @@ restart. The match clock and the score frame every action.
 | Broadcast camera | follow the ball, zoom on action, replays | `godot-camera-system` |
 | Online | server-owned ball and score | `godot-multiplayer-sync` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Match (Node3D)

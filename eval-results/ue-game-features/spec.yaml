@@ -1,0 +1,69 @@
+{
+  "id": "ue-game-features-compliance",
+  "name": "UE Game Features compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:01c85b59a63079379ab9095a9e2cb2f3d764568c0568a49ec626e383f741faee",
+  "steps": [
+    {
+      "id": "plugin_descriptor",
+      "description": "A feature plugin lives under Plugins/GameFeatures/<Name>/, its .uplugin sets ExplicitlyLoaded to true, and it has no plugin-level Type key.",
+      "required": true,
+      "detector": {
+        "description": "A .uplugin file at a path under Plugins/GameFeatures/ that contains \"ExplicitlyLoaded\": true, with no top-level \"Type\" key (a Type inside a Modules entry is fine)."
+      }
+    },
+    {
+      "id": "feature_data_asset",
+      "description": "The UGameFeatureData asset is named after the plugin, placed in its Content/ folder and made only in the editor or by editor scripting. Without an editor, it is specified and reported as not done, never hand-written.",
+      "required": true,
+      "detector": {
+        "description": "Either an editor script that creates the asset and fills its actions, or a message that gives the asset path named after the plugin, its class and each action with its properties and says this step is not done. No hand-written .uasset file is among the changed files."
+      }
+    },
+    {
+      "id": "reversible_activation",
+      "description": "Whatever activation or injection adds, deactivation removes, including kept request handles and resumed paused deactivations.",
+      "required": true,
+      "detector": {
+        "description": "Changed code or asset specification where each addition has its removal: an engine AddComponents action, or a custom action whose deactivation drops the stored request handles or destroys what it added, and executes any deactivation pause delegate on every path."
+      }
+    },
+    {
+      "id": "receiver_registration",
+      "description": "Each actor that receives injected components registers as a receiver in BeginPlay and unregisters in EndPlay.",
+      "required": true,
+      "detector": {
+        "description": "Target actor code that calls AddGameFrameworkComponentReceiver in BeginPlay and RemoveGameFrameworkComponentReceiver in EndPlay."
+      }
+    },
+    {
+      "id": "base_game_unaware",
+      "description": "The feature is optional: hosts opt in, and neither the base game nor another feature hard-references it.",
+      "required": true,
+      "detector": {
+        "description": "Base game code outside the feature plugin that only registers actors as receivers or uses generic engine types, with no include of, or direct reference to, the feature's classes or assets."
+      }
+    },
+    {
+      "id": "unverified_checks_reported",
+      "description": "Build, discovery, activation and deactivation checks count as done only when observed. Each check that could not run is reported as not verified, with the command or asset left to do.",
+      "required": true,
+      "detector": {
+        "description": "A final message that, for each of build, discover, activate and deactivate, either shows the observed output, says it is not verified and names the command or asset left to do, or says why the request does not need it."
+      }
+    },
+    {
+      "id": "design_choices_explained",
+      "description": "The result says why the split into features, the action and the base class were chosen, preferring an engine-provided action and writing a custom one only when none fits.",
+      "required": true,
+      "detector": {
+        "description": "A passage in the final message that gives reasons for the chosen feature split, action (engine-provided, or why none of those fits) and component base class."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-render
-source_digest: "sha256:3a666b7a7af525eac6cac8c05c78bb4d2b12a0affaed044bc4124d93e1eb63b2"
+source_digest: "sha256:63c2fcdc02d354e7f1dd16a1b50c937816f22042b595dfc6ced868102665a367"
 kind: workflow
 category: video
 intent: >-
@@ -52,7 +52,7 @@ triggers:
     depth: 2
     source: {file: references/blur-parallel-revision.md, section: Parallel scene render}
   - phrase: "self-notes before the critic"
-    when: "the master is ready and the hand-off to video-critic is next"
+    when: "the first round's master is ready and the hand-off is next"
     depth: 2
     source: {file: references/blur-parallel-revision.md, section: Self-notes before the critic}
   - phrase: "raster_upscale check of video-qa"
@@ -108,7 +108,7 @@ scenes:
     steps:
       - id: check-tools
         when: "a render starts"
-        do: "Check Node 22 or later, ffmpeg and ffprobe on PATH, and Chrome at the default path or CHROME_PATH."
+        do: "Check Node 22 or later, ffmpeg and ffprobe on PATH, and Chrome at CHROME_PATH, else the binary that horch browser binary prints, else the macOS default path."
         check: "node --version, ffmpeg -version and ffprobe -version exit 0 and Chrome starts"
         source: {file: SKILL.md}
       - id: check-inputs
@@ -139,7 +139,7 @@ scenes:
         source: {file: references/blur-parallel-revision.md, section: Parallel scene render}
       - id: render-text-overlays
         when: "the film has captions, labels, lower thirds or title cards"
-        do: "Make scenes/overlay-captions/index.html with a transparent body, then render it with --transparent --out render/overlays/captions."
+        do: "Write scenes/overlay-captions/index.html inside the constraints of references/ffmpeg-compositing.md section 5, then render it with --transparent --out render/overlays/captions."
         check: "render/overlays/captions/frame_%06d.png files exist with an alpha channel"
         needs: [check-inputs]
         source: {file: SKILL.md, section: Step 2 - render all on-screen text in Chrome}
@@ -171,22 +171,22 @@ scenes:
     steps:
       - id: check-mix-length
         when: "the scene clips and overlays are ready"
-        do: "Read the length of audio/mix.wav with ffprobe. A mix shorter than meta.duration_sec by more than 1 frame goes back to video-audio and nothing is assembled."
+        do: "Read the length of audio/mix.wav with ffprobe. A mix shorter than meta.duration_sec by more than 1 frame goes back to its author (video-audio phase) and nothing is assembled."
         check: "the mix is at most 1 frame shorter than meta.duration_sec"
         needs: [render-scene, render-text-overlays]
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: assemble-master
         when: "the mix length is right"
-        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; it exits 1 on a mix more than 1 frame short, and --pad-mix is only for a film that ends in silence on purpose. Send a beat miss back to the timeline owner and re-run check_timeline.py of video-storyboard."
+        do: "Run assemble_master.mjs --master timeline.json --out render/master.mp4; it exits 1 on a mix more than 1 frame short, and --pad-mix is only for a film that ends in silence on purpose. Send a beat miss back to the author of timeline.json and re-run check_timeline.py of video-storyboard."
         check: "the script exits 0 and prints frames equal to round(meta.duration_sec x meta.fps)"
         needs: [check-mix-length]
         source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
       - id: write-master-timeline
         when: "the master is encoded"
-        do: "Write timeline-master.json with intro scenes first and film scenes after, in the same order as the encoded master."
-        check: "the scene order in timeline-master.json equals the scene order in the encoded master"
+        do: "Check timeline-master.json, which assemble_master.mjs writes next to timeline.json; never write it by hand."
+        check: "the scene ids in timeline-master.json, in order, equal scenes[].id of the assemble_master.mjs report"
         needs: [assemble-master]
-        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
+        source: {file: references/encoded-gates.md, section: Real master timeline}
   - id: verify-master
     type: VERIFY
     goal: "Gate the encoded master and its derived files."
@@ -201,14 +201,14 @@ scenes:
         source: {file: references/ffmpeg-compositing.md, section: 7. Verify the master}
       - id: gate-loudness
         when: "the master is encoded"
-        do: "Run ffmpeg with ebur128=peak=true on render/master.mp4."
+        do: "Run ffmpeg with ebur128=peak=true on render/master.mp4 and read I: and Peak: of the summary."
         check: "integrated loudness is between -15 and -13 LUFS and true peak is -1.0 dBTP or lower"
         needs: [assemble-master]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Step 3 - assemble render/master.mp4}
+        source: {file: references/encoded-gates.md, section: Loudness and true peak}
       - id: gate-frame-counts
         when: "derived MP4 files exist"
-        do: "Run ffprobe -count_frames on master.mp4 and on every derived MP4."
+        do: "Run ffprobe -count_frames on every MP4 in render/."
         check: "each derived MP4 has the same frame count as master.mp4"
         needs: [publish-pack]
         report_skip_reason: true
@@ -252,7 +252,7 @@ scenes:
         needs: [render-scene]
         source: {file: SKILL.md, section: Step 4 - self-notes and revision scope}
       - id: scope-check
-        when: "a fix round is rendered and before encoding"
+        when: "a fix round is rendered and before the master is assembled"
         do: "Run render_frames.mjs --scope-check timeline.json --before <previous round> --after <this round> --fix <ids>."
         check: "the command exits 0 and changed is empty"
         needs: [sample-round]
@@ -260,15 +260,15 @@ scenes:
         report_skip_reason: true
         source: {file: references/blur-parallel-revision.md, section: Revision scope check}
       - id: write-self-notes
-        when: "the master passes its gates and the publish pack is next"
-        do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes 1 time. When the gate fails, correct the note lines it names and run the gate again; that is not a second round."
+        when: "the first round's master passes its gates and the publish pack is next"
+        do: "Write qa/self-notes.md with 3 or more timestamped notes and send all fixes in 1 message, 1 time. When the gate fails, correct the note lines it names and run the gate again; that is not a second round."
         check: "render_frames.mjs --self-notes qa/self-notes.md --timeline timeline.json exits 0"
         needs: [probe-master, gate-loudness]
         report_skip_reason: true
         source: {file: references/blur-parallel-revision.md, section: Self-notes before the critic}
   - id: finalize
     type: FINALIZE
-    goal: "Hand the render folder to video-qa."
+    goal: "Hand the render folder to whoever gave the task, for the video-qa check."
     entry_conditions: ["the gates pass and the self-notes gate passes"]
     exit_conditions: ["the hand-off names render/master.mp4 and the warnings"]
     steps:
@@ -281,9 +281,9 @@ scenes:
         source: {file: references/self-test-and-gotchas.md, section: Self-test}
       - id: hand-off-to-qa
         when: "the self-notes gate passes"
-        do: "Hand render/master.mp4, the publish pack, raster-sizes.json and the warnings to video-qa."
+        do: "Send 1 message to whoever gave the task: each file in render/, qa/self-notes.md and every warning a script printed. The video-qa skill checks them next."
         check: "the hand-off message lists each file and each warning"
         needs: [write-self-notes, gate-frame-counts]
         report_skip_reason: true
-        source: {file: references/ffmpeg-compositing.md, section: 7. Verify the master}
+        source: {file: SKILL.md, section: "Order of a round, and done"}
 findings: []

@@ -5,7 +5,6 @@ Reference for `skills/godot-tween-animation/SKILL.md` — kill/replace patterns,
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Tween Lifecycle
 
 ### Killing and Replacing Tweens
 

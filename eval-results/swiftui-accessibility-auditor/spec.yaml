@@ -1,0 +1,61 @@
+{
+  "id": "swiftui-accessibility-auditor",
+  "name": "SwiftUI Accessibility Auditor",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ff019432464c358bf40c7011727638fe34a67533ec9f2e3069bafb446002c321",
+  "steps": [
+    {
+      "id": "prioritized_findings",
+      "description": "Findings are grouped under P0, P1 and P2. Each has 1 priority, the highest that applies: P0 if a VoiceOver, Voice Control, Switch Control or keyboard user cannot complete a core task; P1 if the task can be completed but with wrong or missing information or much more effort; P2 for polish and consistency. Groups with no finding are not listed. With no findings at all, the response says so in 1 line and invents no P2 items.",
+      "required": true,
+      "detector": {
+        "description": "The final response shows findings under P0, P1 or P2 headings or labels, and each priority matches what the user can or cannot do. If nothing is wrong, it shows a one-line statement that there are no findings."
+      }
+    },
+    {
+      "id": "complete_findings",
+      "description": "Each finding states what is wrong, why it matters in 1-2 lines, and the exact fix, with a patch-ready snippet of the changed lines and enough context to place them. For a screen description with no code, each fix is the SwiftUI modifiers to add to a named element, and the response says line numbers are unknown.",
+      "required": true,
+      "detector": {
+        "description": "Every finding in the response has a statement of the problem, a short statement of its effect on the user, and a concrete code snippet or named-element modifier that fixes it."
+      }
+    },
+    {
+      "id": "manual_test_steps",
+      "description": "The response gives manual test steps with the expected accessibility outcome of each and a brief regression-risk note. The steps are the checklist items that the findings touch or that code cannot settle (such as contrast, clipping at large text sizes or real reading order), and are not reported as findings when code cannot settle them. They always include the 3 Final validation items: usable with VoiceOver, usable at extreme text sizes, no new accessibility regressions.",
+      "required": true,
+      "detector": {
+        "description": "The response has a manual test list tied to the findings and to checks code cannot settle, with expected outcomes, a regression-risk note, and the 3 final validation items."
+      }
+    },
+    {
+      "id": "voice_switch_control_checks",
+      "description": "When a finding affects activation, labels, grouping or custom actions on iOS or iPadOS, the manual test steps also include Voice Control or Switch Control checks.",
+      "required": false,
+      "detector": {
+        "description": "The manual test steps contain a Voice Control or Switch Control check related to a finding about activation, labels, grouping or custom actions."
+      }
+    },
+    {
+      "id": "minimal_scoped_fixes",
+      "description": "Fixes are small, localized accessibility changes. They keep visible copy, layout and behavior unless accessibility requires a change, add no redundant accessibility label where visible text is already correct, and give each accessibility modifier a reason. Rewrites or refactors are proposed only for blocker-level issues. A fix that conflicts with a stated constraint keeps its real priority, names the conflict and gives the closest fix that keeps the constraint.",
+      "required": true,
+      "detector": {
+        "description": "The snippets or changed files show only targeted accessibility changes, each with a stated reason, with existing copy, layout and behavior preserved or the need for a change or constraint conflict explained."
+      }
+    },
+    {
+      "id": "availability_and_assumptions",
+      "description": "Suggested APIs respect the deployment target. Newer APIs have their availability called out, or marked unverified if it cannot be checked. When the platform or deployment target is unknown, the audit covers iOS and macOS. When an element's intent is unknown, the simplest intent is assumed, stated, and an alternative fix is given.",
+      "required": false,
+      "detector": {
+        "description": "The response states a minimum OS version or unverified availability for newer APIs, coverage of both iOS and macOS for an unknown platform, or an explicit intent assumption with an alternative fix."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,6 +1,6 @@
 # Deployment
 
-Reference for `skills/godot-dedicated-server/SKILL.md` — Dockerfile, Linux VPS setup, systemd service file, log rotation.
+Reference for `skills/godot-dedicated-server/SKILL.md` - Dockerfile, Linux VPS setup, systemd service file, log output.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -130,39 +130,7 @@ func log_error(msg: String) -> void:
     push_error("[ERROR] %s  %s" % [Time.get_datetime_string_from_system(), msg])
 ```
 
-When exporting a C# dedicated server, ensure the .NET runtime is bundled in the export preset (Project → Export → Dotnet → Include Scripts Content = enabled, and the target system has the matching `dotnet` runtime installed).
-
-```csharp
-using Godot;
-
-public partial class ServerBoot : Node
-{
-    public override void _Ready()
-    {
-        if (OS.HasFeature("dedicated_server"))
-        {
-            RenderingServer.SetRenderLoopEnabled(false);
-            GD.Print($"Dedicated server build — display: {DisplayServer.GetName()}");
-            StartGameLoop();
-        }
-    }
-
-    private void StartGameLoop()
-    {
-        // Server tick loop entry point
-    }
-
-    private void LogInfo(string msg)
-    {
-        GD.Print($"[INFO]  {Time.GetDatetimeStringFromSystem()}  {msg}");
-    }
-
-    private void LogError(string msg)
-    {
-        GD.PushError($"[ERROR] {Time.GetDatetimeStringFromSystem()}  {msg}");
-    }
-}
-```
+**C# projects:** the Dockerfile above installs no .NET runtime. Before you deploy, check in the export documentation of your engine version whether the export carries the runtime or the host must install it, then prove it with the one-shot run of "Linux VPS Setup" step 3, inside the image.
 
 ---
 

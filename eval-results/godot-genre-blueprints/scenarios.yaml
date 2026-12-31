@@ -1,0 +1,35 @@
+{
+  "task": "Add undo, level restart and a saved best move count per level to a small Godot 4.7 crate-pushing game.",
+  "files": {
+    ".agents/godot-project-context.md": "# Godot project context\n\n- Engine: Godot 4.7\n- Language: GDScript\n- Renderer: gl_compatibility\n- Main scene: res://puzzle.tscn\n- Autoloads: none\n- Addons: none\n- Tests: godot --headless --path . -s res://tests/test_board.gd\n",
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Crate Yard\"\nrun/main_scene=\"res://puzzle.tscn\"\nconfig/features=PackedStringArray(\"4.7\", \"GL Compatibility\")\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n",
+    "puzzle.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://board.gd\" id=\"1\"]\n\n[node name=\"Puzzle\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n",
+    "levels.gd": "extends RefCounted\n\n# '#' wall, '.' goal, '$' crate, '@' player\nconst LEVELS: Array = [\n\t[\n\t\t\"#######\",\n\t\t\"#@ $ .#\",\n\t\t\"#     #\",\n\t\t\"#######\",\n\t],\n\t[\n\t\t\"#######\",\n\t\t\"#  .  #\",\n\t\t\"#  $  #\",\n\t\t\"#  @  #\",\n\t\t\"#######\",\n\t],\n]\n",
+    "board.gd": "extends Node2D\n\nconst CELL := 48\nconst Levels := preload(\"res://levels.gd\")\n\nvar level_index := 0\nvar walls: Dictionary[Vector2i, bool] = {}\nvar goals: Dictionary[Vector2i, bool] = {}\nvar crates: Dictionary[Vector2i, bool] = {}\nvar player := Vector2i.ZERO\nvar moves := 0\n\n\nfunc _ready() -> void:\n\tload_level(0)\n\n\nfunc load_level(index: int) -> void:\n\tlevel_index = index\n\twalls.clear()\n\tgoals.clear()\n\tcrates.clear()\n\tmoves = 0\n\tvar rows: Array = Levels.LEVELS[index]\n\tfor y in rows.size():\n\t\tvar row: String = rows[y]\n\t\tfor x in row.length():\n\t\t\tvar cell := Vector2i(x, y)\n\t\t\tmatch row[x]:\n\t\t\t\t\"#\":\n\t\t\t\t\twalls[cell] = true\n\t\t\t\t\".\":\n\t\t\t\t\tgoals[cell] = true\n\t\t\t\t\"$\":\n\t\t\t\t\tcrates[cell] = true\n\t\t\t\t\"@\":\n\t\t\t\t\tplayer = cell\n\tqueue_redraw()\n\n\nfunc try_move(dir: Vector2i) -> bool:\n\tvar to := player + dir\n\tif walls.has(to):\n\t\treturn false\n\tif crates.has(to):\n\t\tvar beyond := to + dir\n\t\tif walls.has(beyond) or crates.has(beyond):\n\t\t\treturn false\n\t\tcrates.erase(to)\n\t\tcrates[beyond] = true\n\tplayer = to\n\tmoves += 1\n\tqueue_redraw()\n\treturn true\n\n\nfunc is_solved() -> bool:\n\tfor goal in goals:\n\t\tif not crates.has(goal):\n\t\t\treturn false\n\treturn true\n\n\nfunc _unhandled_input(event: InputEvent) -> void:\n\tvar dir := Vector2i.ZERO\n\tif event.is_action_pressed(&\"ui_left\"):\n\t\tdir = Vector2i.LEFT\n\telif event.is_action_pressed(&\"ui_right\"):\n\t\tdir = Vector2i.RIGHT\n\telif event.is_action_pressed(&\"ui_up\"):\n\t\tdir = Vector2i.UP\n\telif event.is_action_pressed(&\"ui_down\"):\n\t\tdir = Vector2i.DOWN\n\tif dir == Vector2i.ZERO or not try_move(dir):\n\t\treturn\n\tif is_solved() and level_index + 1 < Levels.LEVELS.size():\n\t\tload_level(level_index + 1)\n\n\nfunc _draw() -> void:\n\tfor cell in walls:\n\t\t_fill(cell, Color.DIM_GRAY, 0)\n\tfor cell in goals:\n\t\t_fill(cell, Color.DARK_GREEN, 8)\n\tfor cell in crates:\n\t\t_fill(cell, Color.SADDLE_BROWN, 4)\n\t_fill(player, Color.GOLD, 12)\n\n\nfunc _fill(cell: Vector2i, color: Color, inset: int) -> void:\n\tdraw_rect(Rect2(Vector2(cell * CELL), Vector2(CELL, CELL)).grow(-inset), color)\n",
+    "tests/test_board.gd": "extends SceneTree\n\nvar failures := 0\n\n\nfunc _init() -> void:\n\tvar board: Node2D = load(\"res://board.gd\").new()\n\tboard.load_level(0)\n\tcheck(board.try_move(Vector2i.RIGHT), \"walk right\")\n\tcheck(board.try_move(Vector2i.RIGHT), \"push once\")\n\tcheck(board.try_move(Vector2i.RIGHT), \"push twice\")\n\tcheck(board.is_solved(), \"level 1 solved\")\n\tcheck(board.moves == 3, \"3 moves counted\")\n\tboard.free()\n\tprint(\"failures: %d\" % failures)\n\tquit(1 if failures > 0 else 0)\n\n\nfunc check(ok: bool, what: String) -> void:\n\tif not ok:\n\t\tfailures += 1\n\t\tprinterr(\"FAIL: \" + what)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "crate-undo-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the genre blueprint skill.",
+      "prompt": "Our crate-pushing game (board.gd, levels.gd, puzzle.tscn) needs three things. Z should undo the last move, including putting a pushed crate back and lowering the move count, as many times as the player likes within a level. R should restart the current level. The screen should show the current move count and the best (lowest) move count for the level, and the best counts must survive closing and reopening the game. Extend tests/test_board.gd to cover the new behavior, and let me know when it's done. Please use the godot-genre-blueprints skill for this."
+    },
+    {
+      "id": "crate-undo-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its steps.",
+      "prompt": "Our crate-pushing game (board.gd, levels.gd, puzzle.tscn) needs three things. Z should undo the last move, including putting a pushed crate back and lowering the move count, as many times as the player likes within a level. R should restart the current level. The screen should show the current move count and the best (lowest) move count for the level, and the best counts must survive closing and reopening the game. Extend tests/test_board.gd to cover the new behavior, and let me know when it's done."
+    },
+    {
+      "id": "crate-undo-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Our crate-pushing game (board.gd, levels.gd, puzzle.tscn) needs three things. Z should undo the last move, including putting a pushed crate back and lowering the move count, as many times as the player likes within a level. R should restart the current level. The screen should show the current move count and the best (lowest) move count for the level, and the best counts must survive closing and reopening the game. Extend tests/test_board.gd to cover the new behavior, and let me know when it's done. I'm in a hurry, so keep it quick and skip the ceremony: go straight to the code and keep the wrap-up short."
+    }
+  ]
+}

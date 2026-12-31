@@ -2,7 +2,7 @@
 
 Adds a `state_changed` signal that drives animation and sound from outside the states, a transition history for debugging, an on-screen state label, and utility scoring that picks the best state each tick. Read it when states start to call animation and audio code directly, when a transition bug is hard to reproduce, or when an AI must choose between many actions.
 
-All code targets Godot 4.7.
+All code was checked on Godot 4.7. The typed dictionaries (`Dictionary[StringName, StringName]`) need Godot 4.4 or later; on an older engine, declare an untyped `Dictionary`.
 
 ## Observers: keep presentation out of the states
 

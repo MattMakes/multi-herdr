@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-stylized-npr
-source_digest: "sha256:ce6c3f630f46da75d86544ba21330d066052aa8648a7d2bda2879d69f19bcb92"
+source_digest: "sha256:d454021f7e062ab12ee1f2a5b49ac4413ef4bf7465ff0c20a60c7d4f6dcbfb44"
 kind: procedure
 category: blender
 intent: >-
@@ -23,7 +23,7 @@ triggers:
   - phrase: "outline normals for a game engine"
     when: "an engine outline shader must not open gaps on hard edges"
     depth: 1
-    source: {file: SKILL.md, section: Outlines (pros use several at once)}
+    source: {file: SKILL.md, section: Outlines}
   - phrase: "toon shading that reacts to every light and cast shadow"
     when: "the task wants scene lighting instead of a single key sun"
     depth: 1
@@ -90,7 +90,13 @@ scenes:
         do: "Apply object scale first because the Solidify thickness is in object space."
         check: "the object scale is (1, 1, 1)"
         optional: true
-        source: {file: SKILL.md, section: Gotchas}
+        source: {file: SKILL.md, section: Steps}
+      - id: render-before
+        when: "a restore of the original look may be asked for"
+        do: "Render a before still with the Verify render command, before toon_setup.py runs."
+        check: "the before PNG exists"
+        optional: true
+        source: {file: SKILL.md, section: Steps}
   - id: reason
     type: REASON
     goal: "Choose the lighting mode and the outline methods for the render or engine target."
@@ -109,7 +115,7 @@ scenes:
         check: "the chosen method matches the target in the outline table"
         needs: [scope-targets]
         optional: true
-        source: {file: SKILL.md, section: Outlines (pros use several at once)}
+        source: {file: SKILL.md, section: Outlines}
       - id: enable-freestyle
         when: "the chosen outline method is Freestyle"
         do: "Run blender -b f.blend --python-expr that sets render.use_freestyle, line_thickness_mode ABSOLUTE, line_thickness and view_layers[0].use_freestyle, then saves."
@@ -117,7 +123,7 @@ scenes:
         needs: [pick-outline]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Outlines (pros use several at once)}
+        source: {file: SKILL.md, section: Outlines}
   - id: act
     type: ACT
     goal: "Run toon_setup.py and add the optional face, hair and Grease Pencil work."
@@ -126,7 +132,7 @@ scenes:
     steps:
       - id: run-toon-setup
         when: "the options are chosen"
-        do: "Run scripts/toon_setup.py -- --objects <names> with the chosen bands, tint, rim, spec, lighting and outline flags."
+        do: "Run blender -b f.blend -P scripts/toon_setup.py -- --objects <names> with the chosen bands, tint, rim, spec, lighting and outline flags, and --save <path> in background mode."
         check: "the printed @@JSON@@ line has ok true and the materials list names every target material"
         needs: [pick-lighting]
         source: {file: SKILL.md, section: One call each}
@@ -144,7 +150,7 @@ scenes:
         check: "the result has line_art and no camera warning"
         needs: [run-toon-setup]
         optional: true
-        source: {file: SKILL.md, section: Outlines (pros use several at once)}
+        source: {file: SKILL.md, section: Outlines}
       - id: transfer-face-normals
         when: "the asset is an anime face with blotchy shadows"
         do: "Add a Data Transfer modifier with custom normals from an ellipsoid proxy, masked by a face vertex group."
@@ -166,7 +172,7 @@ scenes:
     steps:
       - id: read-result
         when: "toon_setup.py has printed its result"
-        do: "Read the result JSON for warning keys: scene lighting outside EEVEE, a missing material, a missing camera."
+        do: "Read the result JSON for ok false and for a warning: scene lighting outside EEVEE, a missing material, a missing camera; fix the cause with the section When it does not work and run again, and stop and report after 2 failed fixes of the same check."
         check: "the result has no warning key, or each warning is explained in the report"
         needs: [run-toon-setup]
         report_skip_reason: true
@@ -174,7 +180,7 @@ scenes:
       - id: test-render
         when: "the look is applied"
         do: "Render one frame with blender-rendering render_batch.py --preset preview --frames 1 (EEVEE for --lighting scene) and open the PNG."
-        check: "the JSON lists every target material and view_transform Standard, the render shows 2 or 3 flat bands, a tinted shadow and a continuous outline, and a render after --remove matches the render before the setup"
+        check: "the JSON lists every target material and view_transform Standard, the render shows 2 or 3 flat bands, a tinted shadow and a continuous outline, and a render after --remove and after deleting a created NPR_Key matches the before still"
         needs: [read-result]
         report_skip_reason: true
         source: {file: SKILL.md, section: Verify}
@@ -201,7 +207,7 @@ scenes:
         source: {file: SKILL.md, section: Gotchas}
       - id: remove-toon
         when: "the toon look must be undone"
-        do: "Run scripts/toon_setup.py -- --objects <names> --remove, and add --line-art to delete the Line Art object."
+        do: "Run scripts/toon_setup.py -- --objects <names> --remove, add --line-art to delete the Line Art object, and delete a sun NPR_Key that the script created."
         check: "the result lists the removed materials and the original surface links and view transform are back"
         optional: true
         source: {file: SKILL.md, section: One call each}

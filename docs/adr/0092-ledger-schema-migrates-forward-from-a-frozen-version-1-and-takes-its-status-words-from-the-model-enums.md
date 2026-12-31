@@ -4,8 +4,9 @@
 per version, starting from version 1. Version 1 runs as a migration on
 existing files, so its SQL text never changes: it keeps the words that version
 1 wrote, and later versions add new words. The test `v1_text_is_pinned` pins
-the length and the hash of that text. A file from a newer binary is refused:
-this binary would not know its columns.
+the length and the hash of that text. A file from a newer binary is used as
+it is when its floor allows it, and refused otherwise
+([ADR 0297](0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md)).
 
 Ledger SQL never spells a status word. A query takes it from
 `sql_words::word` or `sql_words::list`, built from the enums in

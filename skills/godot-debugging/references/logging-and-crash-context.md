@@ -95,7 +95,7 @@ exists, so use it only around a specific failure.
 
 ## 3. Checks That Survive Release Builds
 
-> proof: not run (needs a release export template). The statements on release builds were not measured; only debug runs were.
+> proof: not run (needs a release export template). The statements on release builds were not measured; only debug runs were. In this file, "proof: not run" marks a statement that was not measured here: verify it on your own build before you rely on it.
 
 `assert()` is removed from release exports: the condition is not even
 evaluated. Use it only for programmer errors you want to catch while

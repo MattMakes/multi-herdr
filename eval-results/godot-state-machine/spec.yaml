@@ -1,0 +1,69 @@
+{
+  "id": "godot-state-machine",
+  "name": "Godot state machine",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:86c15bbe0a7f33f8a95efa01c69fd6d6608cc98b356765bc8388f2cd0f7505a6",
+  "steps": [
+    {
+      "id": "fitting_pattern",
+      "description": "The state machine uses the simplest pattern that fits the object's real complexity. Enum-based suits fewer than 5 states with no enter/exit logic. Parallel suits independent concerns, hierarchical suits nested states, resource-based suits states that designers configure in the Inspector, and node-based suits the rest. The counts are rough guides: duplicated enter/exit code or mixed concerns mean moving up. When extending an existing machine, its pattern is kept.",
+      "required": true,
+      "detector": {
+        "description": "The changed files contain a state machine whose pattern (enum, node, resource, hierarchical or parallel, or the project's existing one) is consistent with the number of states, the enter/exit needs, the concerns and the configuration needs of the task"
+      }
+    },
+    {
+      "id": "follows_project_code",
+      "description": "The code is written in the project's language. An existing state machine is extended in its own style, and the listings are adapted to the project's own entity type and state names.",
+      "required": true,
+      "detector": {
+        "description": "The changed files use the project's language, entity type and state names, and where a state machine already existed, the new behavior sits inside that machine in its style"
+      }
+    },
+    {
+      "id": "explicit_transitions",
+      "description": "Every state has clear enter and exit behavior, and every transition is named explicitly with no implicit fallthrough between states. In node-based and higher patterns, every state has explicit enter() and exit() methods or an equivalent.",
+      "required": true,
+      "detector": {
+        "description": "The changed code names the target state at each transition, and in node-based or higher patterns each state has enter and exit methods, its own or clearly inherited equivalents"
+      }
+    },
+    {
+      "id": "animation_enter_exit",
+      "description": "Where states have animations, they are started on entering the state and cleaned up on leaving it where needed. A state_changed observer is an accepted way to drive animation and sound from outside the states.",
+      "required": false,
+      "detector": {
+        "description": "The changed code starts each state's animation in its enter logic or in a state_changed observer, with cleanup on exit where the animation or effect needs it"
+      }
+    },
+    {
+      "id": "symptom_driven_features",
+      "description": "Extra features are chosen by the symptom in the task: a pushdown stack for interrupt and resume, an enter payload or timed state for start data or a fixed duration, a guard table for illegal transitions, a queued transition for requests made inside enter() or exit(), observers, history or a label for presentation calls or hard bugs, and utility scoring for many AI actions.",
+      "required": false,
+      "detector": {
+        "description": "For each such symptom in the task, the changed code contains the matching feature, and each extra feature present answers a symptom or a need stated in the task or the project"
+      }
+    },
+    {
+      "id": "one_concern_no_loops",
+      "description": "Transitions cannot recurse without end within a single frame, and parallel machines each handle one concern without writing the same data such as velocity.",
+      "required": true,
+      "detector": {
+        "description": "The transition conditions in the changed code cannot cycle endlessly in one frame (any request from inside enter or exit is queued), and any parallel machines each modify separate properties"
+      }
+    },
+    {
+      "id": "verified_transitions",
+      "description": "The agent runs the scene, drives every transition once and confirms the order with a state label or transition history. If the scene cannot be run, the result says so and lists the transitions that were not checked.",
+      "required": true,
+      "detector": {
+        "description": "A message or final text that reports a run in which each transition was driven, with the observed order from a label or history, or that states the scene could not be run and lists the unchecked transitions"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

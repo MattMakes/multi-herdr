@@ -5,11 +5,35 @@ description: Use when implementing AI movement — NavigationAgent2D/3D, steerin
 
 # AI Navigation in Godot 4.3+
 
-Cover NavigationAgent2D/3D, steering behaviors, behavior trees, and patrol patterns. All examples target Godot 4.3+ with no deprecated APIs.
+Goal: an enemy or NPC reaches its target (a patrol point, the player, a crowd goal) without getting stuck, jittering or waiting forever on a target it cannot reach. Done when every box of section 10 is ticked.
 
-> **Related skills:** **godot-state-machine** for AI state management, **godot-component-system** for modular AI behaviors, **godot-player-controller** for movement physics patterns, **godot-math-essentials** for pathfinding vectors and steering math, **godot-limboai** for BT + HSM with a visual editor, **godot-beehave** for lightweight GDScript behavior trees. For a structured behavior tree (rather than steering/navigation), see the comparison tables in **godot-limboai** and **godot-beehave**.
+**Before you start**
 
----
+- Read the project's engine version (`godot --version`, or `config/features` in `project.godot`). Baseline: Godot 4.3. An item marked "(4.x+)" needs that version; below it, use the synchronous form next to it. Two references (`costs-links-obstacles-and-recovery.md`, `server-crowds-and-queries.md`) target 4.7: on an older engine, look up each call in your version's class reference first.
+- Use the language the project already uses. The GDScript and C# examples are equivalent; C# uses the same names in PascalCase (`BakeNavigationMesh()`).
+- In every version, a bake or a region change reaches the navigation map later. Wait for `map_changed` on `NavigationServer2D` or `NavigationServer3D`, or one physics frame, before you set a target or query a path.
+
+**Terms**
+
+- **Navigation mesh:** the walkable area. **Bake:** compute that mesh from the level geometry.
+- **Path:** a route over the mesh. It goes around walls.
+- **Avoidance (RVO):** a velocity change each frame that dodges other agents and moving obstacles. It does not go around walls; only the path does.
+- **RID:** a handle to a server object that has no node.
+
+**Choose the approach**
+
+| The task has | Use |
+|---|---|
+| walls or obstacles in the level | navigation mesh + NavigationAgent (sections 1-3) |
+| open space, no walls | steering (section 4) |
+| a fixed route | patrol (section 5) |
+| two or three behaviors | enum states (section 7) |
+| many behaviors | behavior tree (section 6), or **godot-limboai** / **godot-beehave** |
+| hundreds of units, and the profiler shows agent nodes as the cost | server agents (the reference that section 8 names) |
+
+Build in this order: the region and its bake, then one agent that reaches a fixed point (section 2, "Verify that a path exists"), then the behavior.
+
+> **Related skills:** **godot-state-machine** (AI states), **godot-component-system** (modular AI behaviors), **godot-player-controller** (movement physics), **godot-math-essentials** (steering math), **godot-limboai** (behavior trees and hierarchical state machines with a visual editor), **godot-beehave** (lightweight GDScript behavior trees).
 
 ## 1. Navigation Setup
 
@@ -38,21 +62,13 @@ $NavigationRegion2D.bake_navigation_polygon()
 $NavigationRegion3D.bake_navigation_mesh()
 ```
 
-```csharp
-// 2D
-GetNode<NavigationRegion2D>("NavigationRegion2D").BakeNavigationPolygon();
-
-// 3D
-GetNode<NavigationRegion3D>("NavigationRegion3D").BakeNavigationMesh();
-```
+**No editor window:** steps 3 and 4 need it. Use step 5, and make the walkable outline in code as in "Bake a generated level" of [references/server-crowds-and-queries.md](references/server-crowds-and-queries.md).
 
 ### Async Navigation Baking (Godot 4.4+)
 
-Navigation baking can cause frame drops on large maps. Godot 4.4 supports baking on a background thread: pass `true` to `bake_navigation_polygon(true)` (2D) or `bake_navigation_mesh(true)` (3D) and connect the region's `bake_finished` signal (use `CONNECT_ONE_SHOT`) to know when the mesh is ready.
+A bake on a large map can drop frames. Use a background-thread bake when the mesh is rebuilt at runtime (generated levels, destructible terrain): pass `true` to `bake_navigation_polygon(true)` (2D) or `bake_navigation_mesh(true)` (3D) and connect the region's `bake_finished` signal with `CONNECT_ONE_SHOT`.
 
-> See [references/async-baking.md](references/async-baking.md) for the full GDScript and C# background-thread bake examples (2D and 3D).
-
-> **When to use async baking:** Procedurally generated levels, destructible terrain, or any scene where the navigation mesh must be rebuilt at runtime. The game continues running while the mesh bakes.
+> See [references/async-baking.md](references/async-baking.md) for the examples: GDScript for 2D and 3D, C# for 3D.
 
 ### Navigation Layers
 
@@ -68,21 +84,7 @@ $NavigationAgent2D.navigation_layers = 2   # air only
 $NavigationAgent2D.navigation_layers = 1 | 2  # both (bitwise OR)
 ```
 
-```csharp
-// Assign layer bits on the NavigationRegion (Inspector or code)
-// Layer 1 = ground, Layer 2 = air, Layer 3 = large
-
-var navAgent = GetNode<NavigationAgent2D>("NavigationAgent2D");
-navAgent.NavigationLayers = 1;       // ground only
-navAgent.NavigationLayers = 2;       // air only
-navAgent.NavigationLayers = 1 | 2;   // both (bitwise OR)
-```
-
-> Set `navigation_layers` on both the **NavigationRegion** and the **NavigationAgent** so they match. Mismatched layers are one of the most common reasons an agent finds no path.
-
 > **Roads cheaper than mud, jumps and ladders, or moving obstacles:** read [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md) for region enter and travel costs, NavigationLink2D/3D with `link_reached`, and NavigationObstacle avoidance versus mesh carving.
-
----
 
 ## 2. NavigationAgent2D Basic Usage
 
@@ -133,7 +135,7 @@ func set_target(target_pos: Vector2) -> void:
 | `target_position` | World-space destination |
 | `path_desired_distance` | How close to each waypoint counts as reached (default 1) |
 | `target_desired_distance` | How close to the final target counts as finished (default 10) |
-| `avoidance_enabled` | Enable RVO obstacle avoidance |
+| `avoidance_enabled` | Enable avoidance (see Terms) |
 | `radius` | Agent collision radius for avoidance |
 | `time_horizon_agents` | Seconds of avoidance look-ahead (tune to reduce jitter) |
 
@@ -191,8 +193,6 @@ public partial class Enemy2D : CharacterBody2D
 }
 ```
 
----
-
 ## 3. NavigationAgent3D Basic Usage
 
 ### GDScript
@@ -211,7 +211,6 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	# Apply gravity
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 
@@ -297,25 +296,19 @@ public partial class Enemy3D : CharacterBody3D
 }
 ```
 
----
-
 ## 4. Steering Behaviors
 
 Lightweight per-frame calculations (seek, flee, arrive, wander) that produce natural-looking movement without a navigation mesh. Combine them by summing the returned vectors, or pick one and assign it to `velocity` each `_physics_process` tick.
 
-> See [references/steering-behaviors.md](references/steering-behaviors.md) for the full GDScript and C# implementations of seek, flee, arrive (with deceleration ramp), and wander (with circle-projection jitter).
-
----
+> See [references/steering-behaviors.md](references/steering-behaviors.md) for the GDScript and C# implementations of seek, flee, arrive and wander.
 
 ## 5. Patrol Patterns
 
-A `NavigationAgent2D` plus an array of `Marker2D` waypoints and a `Timer` for the pause at each point produces a clean patrol loop. Cycle the index on `wait_timer.timeout`, set `nav_agent.target_position` to the next waypoint, and gate movement on `is_navigation_finished()`.
+A `NavigationAgent2D` plus an array of `Marker2D` waypoints and a `Timer` for the pause at each point produces a clean patrol loop. Cycle the index on `wait_timer.timeout`, set `nav_agent.target_position` to the next waypoint, skip a waypoint that fails the reachable check of section 2, and gate movement on `is_navigation_finished()`.
 
-> See [references/patrol-patterns.md](references/patrol-patterns.md) for the full GDScript and C# waypoint-chain patrol with wait-timer pauses.
+> See [references/patrol-patterns.md](references/patrol-patterns.md) for the full GDScript and C# waypoint-chain patrol with wait-timer pauses and the skip of unreachable waypoints.
 
 > **A patrol point is unreachable, an agent gets stuck, or a group moves in formation:** read [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md) for unreachable-target handling, stuck detection and recovery, and leader-relative formations.
-
----
 
 ## 6. Behavior Tree Concept
 
@@ -329,13 +322,13 @@ A behavior tree (BT) is a tree of nodes evaluated every tick. Three core node ty
 
 Sequences model "do A then B then C". Selectors model "try A, else try B, else try C".
 
-> See [references/behavior-trees.md](references/behavior-trees.md) for the full lightweight BT implementation (BTNode base + Sequence / Selector / Action) and a worked enemy that uses "chase OR patrol", in both GDScript and C#.
-
----
+> See [references/behavior-trees.md](references/behavior-trees.md) for a lightweight BT implementation and a worked "chase OR patrol" enemy, in GDScript and C#.
 
 ## 7. Chase + Attack Pattern
 
-Combines NavigationAgent2D with a state machine. See the **godot-state-machine** skill for the full FSM infrastructure.
+Combines NavigationAgent2D with a finite state machine (FSM). See the **godot-state-machine** skill for the full FSM infrastructure.
+
+How an enemy notices, chases and gives up sets the feel of the game: you decide it per enemy, unless the requester gave ranges or states. Keep the structure: an escape range larger than the detect range (or the enemy flickers between PATROL and CHASE), a new chase target on a timer and not every frame, movement along the agent's path. The numbers in the reference and the set of states are starting values: tune them, and add states the design needs, for example a search state after the player is lost.
 
 ### States
 
@@ -345,24 +338,13 @@ Combines NavigationAgent2D with a state machine. See the **godot-state-machine**
 | CHASE | player in detect_range | player in attack_range OR player escaped |
 | ATTACK | player in attack_range | player left attack_range |
 
-> See [references/chase-attack.md](references/chase-attack.md) for the full GDScript and C# implementation (PATROL → CHASE → ATTACK transitions, attack cooldown timer, patrol-waypoint advancement, escape-range hand-off back to patrol).
+> See [references/chase-attack.md](references/chase-attack.md) for the full GDScript and C# implementation, with the retarget timer, the attack cooldown and the hand-off back to patrol.
 
-> For larger projects, extract each state into its own node class using the **godot-state-machine** skill and inject the `NavigationAgent2D` reference from the parent.
+## 8. Direct Server Queries
 
----
-
-## 8. Dedicated 2D Navigation Server (Godot 4.5+)
-
-Prior to Godot 4.5, `NavigationServer2D` was a thin frontend that delegated all work to the 3D navigation server internally. Godot 4.5 splits them into fully independent servers. The change is **transparent** — no API changes and no code migration is required — but it brings two practical benefits:
-
-- **Performance:** 2D pathfinding no longer competes with 3D navigation for server resources. Large 2D scenes with many agents see lower CPU overhead.
-- **Smaller exports for 2D-only games:** The 3D navigation server can be stripped from 2D-only export templates, reducing binary size.
+Query a path from the server with no agent node. The map must have synced first (see "Before you start"); a query on a map that has not synced returns an empty path.
 
 ```gdscript
-# No code change needed — NavigationServer2D calls work identically.
-# The split is internal; you continue using NavigationServer2D as before.
-
-# Example: query a path directly via the server (unchanged API).
 func query_path_to(target: Vector2) -> PackedVector2Array:
     var map: RID = get_world_2d().get_navigation_map()
     return NavigationServer2D.map_get_path(
@@ -373,20 +355,9 @@ func query_path_to(target: Vector2) -> PackedVector2Array:
     )
 ```
 
-```csharp
-// No code change needed — NavigationServer2D calls work identically.
-public Vector2[] GetPathTo(Vector2 target)
-{
-    var map = GetWorld2D().GetNavigationMap();
-    return NavigationServer2D.MapGetPath(map, GlobalPosition, target, true);
-}
-```
+In C#: `NavigationServer2D.MapGetPath(GetWorld2D().GetNavigationMap(), GlobalPosition, target, true)`.
 
-> **Hundreds of units, many path queries per frame, or a generated level to bake:** read [references/server-crowds-and-queries.md](references/server-crowds-and-queries.md) for server-side avoidance agents, reused `query_path` objects, procedural bakes from parsed source geometry, async region updates (4.5) and empty AStar paths from a blocked start (4.6).
-
-> **2D-only projects:** In **Project Settings → Modules**, you can disable the `NavigationServer3D` module to reduce export size. This is only safe if no 3D navigation nodes (`NavigationRegion3D`, `NavigationAgent3D`) are used anywhere in the project.
-
----
+> **Hundreds of units, many path queries per frame, or a generated level to bake:** read [references/server-crowds-and-queries.md](references/server-crowds-and-queries.md) for server-side avoidance agents, reused `query_path` objects, procedural bakes from parsed source geometry, and the version notes for 4.5 to 4.7.
 
 ## 9. Common Pitfalls
 
@@ -397,16 +368,16 @@ public Vector2[] GetPathTo(Vector2 target)
 | **Avoidance jitter** | Agent stutters or oscillates when near other agents | Increase `time_horizon_agents` (try 2–4 s) or slightly lower `max_speed` on the agent |
 | **Path recalculation too frequent** | CPU spike each frame; agents lag | Add a `Timer` (0.2–0.5 s) and only set `target_position` when the timer fires, not every physics frame |
 | **Wrong navigation layer** | Agent ignores some regions or finds no path | Confirm `navigation_layers` bitmask matches between the NavigationRegion and the NavigationAgent |
-| **Target set before NavigationServer is ready** | Path is empty on the first frame | Defer `target_position` assignment to `_ready()` or await `NavigationServer2D.map_changed` |
+| **Target set before NavigationServer is ready** | Path is empty on the first frame | Wait one physics frame (`await get_tree().physics_frame`) or for `NavigationServer2D.map_changed` before the first `target_position` |
 | **Gravity ignored in 3D** | Agent floats or sinks into the floor | Always accumulate `velocity.y` from gravity separately; only zero out X/Z from the nav direction |
 | **Baking causes frame drop** | Synchronous bake on large maps blocks the main thread | Use async baking: `bake_navigation_mesh(true)` (Godot 4.4+); connect `bake_finished` signal |
 
-> ⚠️ **Changed in Godot 4.7:** `NavigationServer3D.map_get_closest_point_normal(map, to_point)` now returns a normalized vector ([GH-119022](https://github.com/godotengine/godot/pull/119022)) — previously the returned surface normal could be unnormalized. Code that compensated by calling `normalized()` on the result keeps working; code that relied on the unnormalized magnitude breaks.
-
----
-
 ## 10. Checklist
 
+Done when every box is ticked. Prove the first two by a run of the scene (a `--headless` run is enough).
+
+- [ ] One physics frame after `target_position` is set, `get_current_navigation_path()` is not empty
+- [ ] The agent comes within `target_desired_distance` of a reachable target inside a time limit that you set and state in your result
 - [ ] NavigationRegion2D/3D added to the scene with a NavigationPolygon/NavigationMesh resource
 - [ ] Navigation mesh baked (edit-time or at runtime before the agent needs a path)
 - [ ] `navigation_layers` bitmask matches between NavigationRegion and NavigationAgent
@@ -419,9 +390,5 @@ public Vector2[] GetPathTo(Vector2 target)
 - [ ] A target that can be unreachable is checked with `is_target_reachable()` one physics frame after `target_position` is set, before the agent waits for `is_navigation_finished()`
 - [ ] Gravity applied independently of horizontal nav velocity (3D only)
 - [ ] Large or dynamic maps use async baking (`bake_navigation_mesh(true)`) to avoid frame drops (Godot 4.4+)
-- [ ] 2D-only projects on Godot 4.5+ can disable `NavigationServer3D` in Project Settings to reduce export size
 
-## Fleet additions
-
-- [references/costs-links-obstacles-and-recovery.md](references/costs-links-obstacles-and-recovery.md) — region costs, navigation links, moving obstacles, unreachable targets, stuck detection, formations.
-- [references/server-crowds-and-queries.md](references/server-crowds-and-queries.md) — server avoidance agents, reused path queries, procedural bake from parsed source geometry, async region updates (4.5) and empty AStar paths from a blocked start (4.6).
+**When blocked:** the path stays empty or the agent does not arrive after you checked the three causes of an empty path (no mesh, mesh not baked, mismatched `navigation_layers`) and applied each matching row of section 9 once. Stop; do not guess a further fix. Tell whoever gave you the task, once: the engine version, the scene, the target, what each check showed, and the fix you recommend. With nobody to ask, record that in your result and continue with the rest of the task.

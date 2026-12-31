@@ -22,7 +22,7 @@ upgrade a card → next fight.
 | Deck lists and runs | save decks, unlocks, run state | `godot-save-load` |
 | Foil and glow | card shaders | `godot-shader-basics` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Match (Node)

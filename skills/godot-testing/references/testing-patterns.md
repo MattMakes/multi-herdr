@@ -1,6 +1,6 @@
 # Testing Patterns
 
-Reference for `skills/godot-testing/SKILL.md` — testing scenes with nodes, signal testing, mocking/doubling, awaiting async operations.
+Reference for `skills/godot-testing/SKILL.md`: testing scenes with nodes, signal testing, mocking/doubling, awaiting async operations.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -9,7 +9,7 @@ Reference for `skills/godot-testing/SKILL.md` — testing scenes with nodes, sig
 
 ### Scenes with Nodes
 
-Always use `add_child_autofree` (GUT) or `auto_free` (gdUnit4) so nodes are freed after each test. Never call `queue_free()` manually inside tests — it causes race conditions.
+Always use `add_child_autofree` (GUT) or `auto_free` (gdUnit4) so nodes are freed after each test. Never call `queue_free()` manually inside tests: it causes race conditions.
 
 #### GUT
 
@@ -141,14 +141,21 @@ public void PlayerUsesHealthComponent()
 
 ### Waiting for Async Operations
 
+Wait for the event (a signal, or a condition) with a bound, or for a fixed
+number of frames. Never wait a fixed number of seconds and then assert: that
+passes on a fast machine and fails on a loaded one. The reason and the
+`TestFrames` helper are in [deterministic-tests.md](deterministic-tests.md),
+"Step frames, never sleep". `move_finished` and `tween_finished` stand for
+whatever your own code emits or sets.
+
 #### GUT
 
 ```gdscript
 func test_tween_completes() -> void:
     _player.start_move_tween()
 
-    # Wait a fixed duration
-    await wait_seconds(0.5)
+    # Wait for the signal; 2.0 is the time limit, not the wait
+    await wait_for_signal(_player.move_finished, 2.0)
     assert_eq(_player.position, Vector2(100, 0))
 
     # Wait a number of frames
@@ -161,7 +168,9 @@ func test_tween_completes() -> void:
 ```gdscript
 func test_tween_completes() -> void:
     _player.start_move_tween()
-    await await_millis(500)
+    # Checks once per physics tick, 240 ticks at most
+    var done: bool = await TestFrames.until(get_tree(), func() -> bool: return _player.tween_finished, 240)
+    assert_that(done).is_true()
     assert_that(_player.position).is_equal(Vector2(100, 0))
 ```
 

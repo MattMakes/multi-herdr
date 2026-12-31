@@ -21,7 +21,7 @@ next level adds a twist. Precision platformers respawn in under a second.
 | Checkpoints and progress | last checkpoint, collectibles, level unlocks | `godot-gameplay-loops` (revival, collection), `godot-save-load` |
 | Assist options | slower game speed, extra jumps, remapping | `godot-input-handling` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Level (Node2D)

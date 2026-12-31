@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-highlight-reel
-source_digest: "sha256:fda7d7b3cb3b738d1a4624da0a3b7f628dbadcafad751fa9beb89d6428f0d4c2"
+source_digest: "sha256:07a7d493508e25dc4428203b9538ecac9fbbaeea1e9b1b97827df644f230ed52"
 kind: workflow
 category: video
 intent: >-
@@ -71,7 +71,7 @@ skill_links:
   - type: depends_on
     target: godot-build-verify
     when: ["the project has no .godot folder yet"]
-    reason: "step 5 imports the project through step 4 of godot-build-verify."
+    reason: "step 5 imports the project; godot-build-verify holds the detail of the import."
   - type: composes_with
     target: video-qa
     when: ["the film has a timeline.json"]
@@ -99,33 +99,33 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: write-shot-list
         when: "the type of fun is chosen"
-        do: "Write a hook of 2 to 3 s, 4 to 7 beats of 3 to 6 s that grow in scale, then a peak. Exclude menus, debug text, endings, late bosses and full upgrade trees."
+        do: "Write a hook, beats that grow in scale, then a peak; start from a hook of 2 to 3 s and 4 to 7 beats of 3 to 6 s, and say in BRIEF.md why when the pace of the game needs other numbers. Exclude menus, debug text, endings, late bosses and full upgrade trees."
         check: "each shot sells that 1 type of fun and shows the player act and the game answer"
         needs: [choose-fun]
         source: {file: SKILL.md, section: Workflow}
       - id: check-parts
         when: "the shot list is written"
-        do: "List the parts needed in highlight-reel/src/ and send QUESTION: if the studio has no intro or the game has no title screen."
+        do: "List the parts needed in highlight-reel/src/ and their sources, and send QUESTION: if the intro, the title screen, an end card or the wording of the call to action is missing."
         check: "each part is present or a QUESTION: is sent; no brand art is guessed"
         needs: [write-shot-list]
         report_skip_reason: true
         source: {file: SKILL.md, section: Parts}
       - id: prepare-state
         when: "the shot list is written"
-        do: "Drive the play with a scripted driver and a fixed seed, using the staging rules of godot-visual-verification and video-capture."
+        do: "Drive the play with a scripted driver (a script in the game that feeds input or sets state, started by a game argument after -- or as its own scene with --scene) and a fixed seed, normally 1 take per beat; write the driver, the seed and the command of each take in BRIEF.md; use the staging rules of godot-visual-verification and video-capture."
         check: "2 runs with 1 seed show the same play"
         needs: [write-shot-list]
         source: {file: SKILL.md, section: Workflow}
       - id: guard-save
         when: "the game writes a save"
         do: "Run through capture.sh with its private HOME; to start from a seeded save, run 1 short take, copy the save into user:// under that home (macOS Library/Application Support/Godot/app_userdata/<name>, Linux xdg/data/godot/app_userdata/<name>, which capture.sh sets through XDG_DATA_HOME) and pass the same --home. Pass a game save argument after --. Send QUESTION: if the game writes an absolute path."
-        check: "the checksum of the player's save is the same before and after"
+        check: "the checksum of the player's real save is the same before and after; with no real save, BRIEF.md says so"
         needs: [prepare-state]
         report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
       - id: import-project
         when: "the project is not imported"
-        do: "Import the project as in step 4 of godot-build-verify."
+        do: "Import the project with godot --headless --path <project> --import; godot-build-verify holds the detail."
         check: ".godot/ exists and override.cfg does not"
         needs: [prepare-state]
         source: {file: SKILL.md, section: Workflow}
@@ -143,7 +143,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: record-take
         when: "the dry run passed"
-        do: "Run the same capture.sh command without --dry-run; use a background shell for a long take; follow the Capture rules (window lock, window size, frame size, time limit, stop by PID, real window, AVI limit); on a non-zero exit go to the Faults table."
+        do: "Run the same capture.sh command without --dry-run; use a background shell for a long take; follow the Capture rules (window lock, window size, frame size, time limit, stop by PID, real window, AVI limit); on a non-zero exit go to the Faults table; after 3 failed takes with 1 symptom report BLOCKED:."
         check: "exit 0 and the size and frames lines are as requested"
         needs: [dry-run-capture]
         source: {file: SKILL.md, section: [Workflow, Capture rules]}
@@ -161,7 +161,7 @@ scenes:
     steps:
       - id: read-fault-table
         when: "capture.sh exits non-zero or the take has the wrong size, too few frames or covered frames"
-        do: "Match the symptom to the Faults table: find the owner of override.cfg, read the lock pid, set --size to the base viewport, or read <take>.avi.log and fix the driver. Stop a take only with the PID of capture.sh or the PID in <take>.pid."
+        do: "Match the symptom to the Faults table: wait for the other take or move the developer's override.cfg aside and put it back, read the lock pid, set --size to the base viewport, or read <take>.avi.log and fix the driver. Stop a take only with the PID of capture.sh or the PID in <take>.pid."
         check: "the cause is named and the next take runs without the same symptom"
         needs: [dry-run-capture]
         optional: true
@@ -175,7 +175,7 @@ scenes:
     steps:
       - id: edit-gameplay
         when: "the take passed the contact sheet"
-        do: "Cut on action and on the music beat; make it read with the sound off; add no captions; scale pixel art with flags=neighbor; write the edit as a script."
+        do: "Cut on action and on the music beat; make it read with the sound off; add no captions unless the requester asks; scale pixel art with flags=neighbor; write the edit as a script."
         check: "ffprobe gives 28 to 34 s"
         needs: [look-at-take]
         source: {file: SKILL.md, section: Workflow}
@@ -188,7 +188,7 @@ scenes:
       - id: assemble-cuts
         when: "the assembly plan passed"
         do: "Run assemble_reel.py without --dry-run, with --pixel-art for pixel art; it takes 1 to 4 minutes."
-        check: "exit 0 and fails is empty for each cut: size, -14 LUFS within 1 LU, true peak at most -1.0 dBTP, audio and video lengths within 0.1 s"
+        check: "exit 0, no warning: line about the gameplay length, and fails is empty for each cut: size, -14 LUFS within 1 LU, true peak at most -1.0 dBTP, audio and video lengths within 0.1 s"
         needs: [plan-assembly]
         source: {file: SKILL.md, section: Workflow}
   - id: review
@@ -205,7 +205,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
   - id: ship
     type: FINALIZE
-    goal: "Commit the videos and delete the raw takes."
+    goal: "Commit the videos, report them and delete the raw takes."
     entry_conditions: ["the cuts passed the review"]
     exit_conditions: ["the videos are committed and the scratch folder is gone"]
     steps:
@@ -216,8 +216,8 @@ scenes:
         needs: [review-cuts]
         source: {file: SKILL.md, section: Workflow}
       - id: delete-takes
-        when: "the reel is approved"
-        do: "Delete the raw takes and write in BRIEF.md how to capture each clip again."
+        when: "the videos are committed"
+        do: "Send the requester the paths of the 3 cuts and the contact sheets; after they accept the reel, delete the raw takes and write in BRIEF.md how to capture each clip again."
         check: "the scratch folder is gone and BRIEF.md says how to capture each clip again"
         needs: [commit-videos]
         report_skip_reason: true

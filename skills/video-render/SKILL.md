@@ -5,16 +5,50 @@ description: "Use when a video project pack has scenes, captures and a mastered 
 
 # Video Render, Composite and Publish
 
-Phase 5 of the video pipeline. Inputs come from the earlier phases. Outputs go
-to `render/` and the critic (video-qa) reads them next.
+Goal: turn a finished video project into `render/master.mp4` and the publish
+pack, the same files on every run, and hand them on only after every gate
+passes. This is phase 5 of the video pipeline. The video-qa skill checks the
+result next (in a horch fleet the `video-critic` teammate runs it).
 
-`<skill-dir>` means the directory where this SKILL.md sits. Every command below runs
-from the video project directory, the folder that holds `timeline.json`.
+`<skill-dir>` is the directory of this SKILL.md. Every command runs from the
+video project directory, the folder that holds `timeline.json`.
 
 Tools: Node 22 or later (built-ins only), `ffmpeg` and `ffprobe` on `PATH`,
-Google Chrome. The script looks for Chrome at
-`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Set
-`CHROME_PATH` to use another binary. Nothing is downloaded or installed.
+Google Chrome. `horch` is the CLI of the
+agent fleet that ships this skill. The scripts find Chrome in this order:
+`CHROME_PATH`, the output of `horch browser binary` (installs 1 if missing), the macOS default path.
+With `horch` on `PATH`, a render first takes the fleet's browser lock
+(`horch browser run-exclusive --hold`) and fails when it cannot.
+
+## Order of a round, and done
+
+A round is 1 render-and-review pass. A fix round is every round after the
+first. Work in this order, not in step order:
+
+1. Step 1 (scenes, determinism probe) and Step 2 (overlays).
+2. Step 4.1: sample. Fix round: Step 4.2, the scope check, passes before Step 3.
+3. Step 3: the master and its encoded gates.
+4. First round only: Step 4.3, self-notes. Their fixes start a fix round at 1.
+5. Step 5: publish pack, then the frame-count gate on every derived MP4.
+6. Hand off: 1 message to whoever gave you the task. It lists each file in
+   `render/`, `qa/self-notes.md` and every warning a script printed.
+
+Done when: `timeline-master.json`, `render/raster-sizes.json` and every file
+of the Writes column that the film's format needs exist. Every gate of
+`references/encoded-gates.md` passed on the encoded files. The scope check
+(fix round) and the self-notes gate exited `0`. The hand-off is sent.
+
+When a command or gate fails, do not assemble, package or hand off past it:
+
+- `timeline.json` timing (a cut off its beat): never edit it here. To its author (video-storyboard phase), then re-run the plan checker: `references/ffmpeg-compositing.md`, section 2.
+- `audio/mix.wav` short or outside the loudness gate: to its author (video-audio phase).
+- A scene that fails the probe or changes outside `--fix`: to the author of the scene or of the fix.
+- Your own input (overlay page, a flag): fix and re-run, at most 2 times for 1 failure.
+- Anything else, or an owner you cannot reach: whoever gave you the task.
+
+Send a defect 1 time, with the command and its output. Who gave you the task
+is who you ask: 1 time, with your recommendation. With nobody to ask, record
+the question in your result and continue with the steps it does not block.
 
 ## Inputs and outputs
 
@@ -23,12 +57,7 @@ Google Chrome. The script looks for Chrome at
 | `timeline.json` (`meta`, `scenes[]` with `start_sec`, `duration_sec`, `transition_out`, `focal_point`, `critical_regions`, `narration`, `caption`, optional `title`) | `render/scenes/<scene-id>.mp4` (one clip per HTML scene) |
 | `scenes/<scene-id>/index.html` (exposes `window.__seekToFrame`) | `render/overlays/<name>/frame_%06d.png` (transparent text layers) |
 | `captures/<scene-id>.mp4` (browser plates) | `render/master.mp4` |
-| `audio/mix.wav`, `audio/beats.json` (`bpm`, `beats_sec`, `downbeats_sec`) | `render/16x9.mp4`, `render/9x16.mp4`, `render/1x1.mp4` |
-| | `render/captions.srt`, `render/captions.vtt`, `render/chapters.txt`, `render/cover.jpg`, `render/preview.gif`, `render/preview.mp4` |
-
-Do not edit `timeline.json` timing here. When a cut misses its beat, send the
-fix back to the timeline owner and re-run the plan checker:
-`python3 "$(horch skills path video-storyboard --script scripts/check_timeline.py)" timeline.json`.
+| `audio/mix.wav`, `audio/beats.json` (`bpm`, `beats_sec`, `downbeats_sec`) | the publish pack in `render/`: every file of the Step 5 table |
 
 ## Step 1 - render each HTML scene frame by frame
 
@@ -49,32 +78,30 @@ What the script does, in order:
 4. Fails unless `typeof window.__seekToFrame === "function"`.
 5. For each frame `k`, awaits `window.__seekToFrame(k, fps)`, then captures a
    PNG of the viewport. Wall-clock time never enters the frame.
-6. For an `.mp4` out, encodes the PNGs with
-   `-framerate <fps> -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p
-   -profile:v high -level:v 4.2 -g <fps> -bf 2 -movflags +faststart`
-   (constant frame rate). For a directory out, keeps `frame_%06d.png` files,
-   named by frame index.
+6. For an `.mp4` out, encodes the PNGs at a constant frame rate with
+   `libx264 -preset slow -crf 16 -pix_fmt yuv420p -profile:v high
+   -level:v 4.2 -g <fps> -bf 2`. For a directory out, keeps
+   `frame_%06d.png` files, named by frame index.
 
 Frame count comes from `--frames`, else `--duration` x `--fps`, else
-`window.__videoMeta.duration`. Both sizes need an even number of pixels.
+`window.__videoMeta.duration`.
 
 | Flag | Meaning |
 |---|---|
 | `--frames 120` | frames 0 to 119 |
-| `--frames 0,15,30` | only those frames (write one index as `30,`) |
+| `--frames 0,15,30` | only those frames. For 1 frame, end with a comma: `30,` |
 | `--reverse` | capture in descending order, same file names |
 | `--transparent` | clear page background, RGBA PNGs (frames directory only) |
 | `--subframes 8` | motion blur: average 8 seeks per frame (1, 2, 4 or 8) |
 | `--raster-sizes f.json` | also write image natural vs drawn sizes |
 
-Render all HTML scenes in parallel workers (60 % of CPUs, at most 8), each
-with its tail handle:
+Render all HTML scenes in parallel workers:
 `render_frames.mjs --scenes timeline.json --out-dir render/scenes [--subframes 8]`.
 It also writes `render/raster-sizes.json` for the video-qa `raster_upscale`
-check: `references/raster-sizes.md`. Review renders and probes use 1 subframe. The final master uses 8 for smooth
-motion. Rules: `references/blur-parallel-revision.md`.
+check: `references/raster-sizes.md`. Review renders and probes use 1 subframe, the final master 8 for smooth
+motion: `references/blur-parallel-revision.md`.
 
-Tail handle: render each clip `transition_out` seconds longer than
+Tail handle: every clip is `transition_out` seconds longer than
 `duration_sec`, so the next transition has frames to blend (Step 3).
 
 Determinism probe for video-qa, cold forward and then warm reverse:
@@ -89,68 +116,56 @@ not, the scene keeps state between seeks. Fix the scene, not the renderer.
 
 ## Step 2 - render all on-screen text in Chrome
 
-Every caption, label, lower third and title card is HTML, not an `ffmpeg`
-`drawtext`, `subtitles` or `ass` filter. Those filters depend on how `ffmpeg`
-was built, and HTML text keeps the fonts and the style of the scenes:
+Every caption, label, lower third and title card is an HTML page that Chrome
+renders, so text has the fonts and layout of the scenes and is the same on
+every run. Never use the `ffmpeg` `drawtext`, `subtitles` or `ass` filters,
+even when the local `ffmpeg` has them.
 
-1. Make `scenes/overlay-captions/index.html` with a transparent `body` and a
-   `__seekToFrame` that shows the kinetic caption for time `k / fps`.
+1. Write `scenes/overlay-captions/index.html`, whose `__seekToFrame(k, fps)`
+   shows the caption for time `k / fps`. You write it and decide its look,
+   inside `DIRECTION.md` (the film's palette, type scale and motion grammar,
+   at the project root). The fixed constraints of every text layer:
+   `references/ffmpeg-compositing.md`, section 5.
 2. Render it for the full film with `--transparent --out render/overlays/captions`.
-3. Composite the PNG sequence with the `overlay` filter (Step 3).
-
-Keep caption text inside the safe zone that the plan checker enforces (bottom
-`18%` stays clear of `critical_regions`, right `15%` on `9:16`).
+   Step 3 composites it.
 
 ## Step 3 - assemble render/master.mp4
 
 1. Read the mix length:
    `ffprobe -v error -show_entries format=duration -of csv=p=0 audio/mix.wav`.
    A mix shorter than `meta.duration_sec` by more than 1 frame is an audio
-   defect: send it back to video-audio and do not assemble.
+   defect: send it back and do not assemble.
 2. Assemble:
    `node "<skill-dir>/scripts/assemble_master.mjs" --master timeline.json --out render/master.mp4`.
-   It exits `1` on a short mix. `--pad-mix` is only for a film that ends in
-   silence on purpose.
-3. Write `timeline-master.json` in the scene order of the encoded master (`references/encoded-gates.md`, section "Real master timeline").
-4. Run every gate of `references/encoded-gates.md` on the real encoded files: loudness and true peak, frame counts, exact frame selection and audio length. Continue only when all pass.
+   `--pad-mix` is only for a film that ends in silence on purpose.
+3. Run the gates of `references/encoded-gates.md` on the encoded master. They include the check of `timeline-master.json`, which the script writes next to `timeline.json`: never write it by hand. Continue only when all pass.
 
-What the script reads, relative to the folder of `timeline.json`:
+The script reads, relative to the folder of `timeline.json`:
 
-- Scene clip, first match wins: `render/scenes/<scene-id>.mp4` (the Step 1
-  render), then `captures/<scene-id>.mp4`. Each clip is normalized to
-  `meta.fps`, fitted and padded to `meta.width` x `meta.height`, and trimmed
-  by frame count. A short clip holds its last frame.
-- Transitions come from each scene's `transition_out`. The transition starts
-  at the next scene's `start_sec`, so render each clip with its tail handle.
-  The accepted names and exact ffmpeg mapping are in
-  `references/ffmpeg-compositing.md`.
-- Beat check: when `audio/beats.json` exists, every scene start after the
-  first must be within `1` frame of a value in `beats_sec` or
-  `downbeats_sec`. A miss fails. The script never shifts a cut.
-- Text layers: every `render/overlays/<name>/frame_%06d.png` sequence (Step
-  2), frame 0 at film time 0, overlaid back to front in name order.
-- `audio/mix.wav`, cut to the exact film length with `apad,atrim`, never with `-shortest`. The pad only closes the rounding gap of the encoder.
+- Scene clip, first match wins: `render/scenes/<scene-id>.mp4` (Step 1),
+  then `captures/<scene-id>.mp4`.
+- Every `render/overlays/<name>/` sequence (Step 2), back to front in name order.
+- `audio/mix.wav` and, when present, `audio/beats.json`: every scene start
+  after the first must be within `1` frame of a beat or downbeat. A miss
+  fails. The script never shifts a cut.
 
-The scripts pad a clip that does not fill the frame with black. A clip at the exact frame size gets no pad. When a plate must letterbox, normalize it first with the `DIRECTION.md` background colour (`references/ffmpeg-compositing.md` section 3) and save it as `render/scenes/<scene-id>.mp4`, which wins over `captures/`.
-
-Output: CFR H.264 High@L4.2, `-crf 16`, `yuv420p`, AAC `320 kbps`,
-`48 kHz`, stereo, `round(meta.duration_sec x meta.fps)` frames. A missing
-clip or `audio/mix.wav` exits `1` with a list of each missing path. The
-script prints a JSON report: `frames`, `duration_sec`, `mix_sec`, `beat_checked`, the
-source and transition of each scene, and the overlays used.
-
-The filter graph is explained in `references/ffmpeg-compositing.md`.
+A missing clip or mix exits `1` with a list of each missing path. The script
+prints a JSON report: `frames`, `duration_sec`, `mix_sec`, `beat_checked`,
+`master_timeline`, the source and transition of each scene, and the overlays.
+Normalizing, transitions, encode settings and the filter graph:
+`references/ffmpeg-compositing.md`.
 
 ## Step 4 - self-notes and revision scope
 
-Rules and formats: `references/blur-parallel-revision.md`.
+Flags of `render_frames.mjs`. Rules and formats: `references/blur-parallel-revision.md`.
 
-1. Every round: `--scenes timeline.json --sample --out-dir qa/scope/round-<n>`.
-2. Fix round, before encoding: `--scope-check timeline.json --before
+1. Every round, after Step 1: `--scenes timeline.json --sample --out-dir qa/scope/round-<n>`.
+2. Fix round, before Step 3: `--scope-check timeline.json --before
    qa/scope/round-<n-1> --after qa/scope/round-<n> --fix <ids>`. A changed
    scene outside `--fix` fails with its id.
-3. Before the publish pack and the critic: watch the master and write
-   `qa/self-notes.md`, 3 or more timestamped notes. Route the fixes 1 time.
+3. First round, before Step 5: watch the master and write
+   `qa/self-notes.md`, 3 or more timestamped notes. Send all the fixes in 1
+   message, 1 time.
    Gate: `--self-notes qa/self-notes.md --timeline timeline.json`. When the gate fails, correct the note lines it names and run the gate again. That is not a second self-notes round.
 
 ## Step 5 - publish pack
@@ -161,7 +176,7 @@ node "<skill-dir>/scripts/render_frames.mjs" --package timeline.json \
   [--cover-sec 2.1] [--scene-clips render/aspect]
 ```
 
-It writes, with the same inputs giving the same text files every run:
+It writes (the text files are the same on every run):
 
 | File | Rule |
 |---|---|
@@ -189,29 +204,18 @@ The script prints `outputs`, `warnings`, `frame_counts` and each scene's
 
 ### Formats: `short` and `long`
 
-The script reads `meta.format` from `timeline.json`. Each rule below names its format.
+By `meta.format` in `timeline.json`:
 
-`short` rules (every rule above stays in force for `short`):
+- `short`: every rule above applies. Write `9x16` and `1x1` when the plan
+  asks for them.
+- `long`: `chapters.txt` comes from `meta.chapters`. Only `16x9` is written:
+  a short cut of a long film is a separate `short` production. `cover.jpg`
+  is 75% into the last chapter. The last `meta.end_screen_sec` seconds stay
+  clear of captions.
 
-- Write `9x16` and `1x1` variants when the plan asks for them.
-- Take `chapters.txt` from scene titles.
-- Take `cover.jpg` from the hook scene.
-
-`long` rules:
-
-- Write `chapters.txt` from `meta.chapters`: 1 line per chapter, `M:SS <title>`.
-- The first line is `0:00`.
-- Write the `16x9` export only. Skip `9x16` and `1x1` and print a warning.
-  A short cut of a long film is a separate `short` production.
-- Take `cover.jpg` from the hero chapter, the last chapter, 75% into it.
-  `--cover-sec` overrides this.
-- Keep the end screen clear of captions for the last `meta.end_screen_sec` seconds.
-
-Chapter warnings repeat the YouTube rules: 3 or more chapters, each 10 s or
-longer. Scenes are 2-8 s, so give `title` only to the scene that opens each
-chapter.
+Full `long` rules and chapter warnings: `references/ffmpeg-compositing.md`, section 9.
 
 ## Self-test and gotchas
 
-After a change to a script, run the self-tests in `references/self-test-and-gotchas.md`, section "Self-test". Read its section "Gotchas" when a render hangs or `xfade` fails.
+`references/self-test-and-gotchas.md`: run its self-tests after a change to a script. Read its gotchas when a render hangs or `xfade` fails.
 

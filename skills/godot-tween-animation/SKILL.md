@@ -1,11 +1,15 @@
 ---
 name: godot-tween-animation
-description: Use when implementing tweens — property animation, method tweening, chaining, parallel sequences, easing, and common UI/gameplay motion recipes. Fleet additions cover nested timelines with tween_subtween (4.4+), Curve-based custom easing, PathFollow path tweens, physics-tick tweens with reset_physics_interpolation, feel presets as Resources, and the hard limits of the Tween API
+description: Use when implementing tweens - property animation, method tweening, chaining, parallel sequences, easing, and common UI/gameplay motion recipes. Also covers nested timelines with tween_subtween (4.4+), Curve-based custom easing, PathFollow path tweens, physics-tick tweens with reset_physics_interpolation, feel presets as Resources, and the hard limits of the Tween API
 ---
 
 # Tweens in Godot 4.3+
 
-The examples in this file target Godot 4.3+ with no deprecated APIs, except `has_tweeners()` (4.7+, section 7). `references/tween-composition.md` was checked on Godot 4.7, and its section 1 (`tween_subtween()`) needs 4.4+. GDScript is shown first, then C#.
+**Goal:** tween code that gives the wanted motion with a deliberate easing choice, does not fight other tweens, and behaves as intended on pause, node free and loops. Section 10 says when it is done.
+
+**Check the project's Godot version first** (`config/features` in `project.godot`, or `godot --version`). The examples work from 4.3 with no deprecated APIs. An API with a higher floor is marked where it appears: `has_tweeners()` 4.7+ (section 7), `tween_subtween()` 4.4+. `references/tween-composition.md` was checked on 4.7. On a newer engine, trust its class docs (`Tween`, `PropertyTweener`) over this file.
+
+GDScript comes first. Where no C# block follows, the C# call is the same name in PascalCase (`tween_property` -> `TweenProperty`).
 
 > **Related skills:** **godot-animation-system** for AnimationPlayer/AnimationTree (keyframe-based), **godot-ui** for UI transitions, **godot-shader-basics** for tweening shader parameters, **godot-camera-system** for camera shake and transitions, **godot-math-essentials** for easing curves and interpolation math, **godot-particles-vfx** for code-driven VFX timing and sequencing.
 
@@ -15,13 +19,13 @@ The examples in this file target Godot 4.3+ with no deprecated APIs, except `has
 
 ### Tween vs AnimationPlayer
 
-| Feature         | Tween (code-driven)                        | AnimationPlayer (data-driven)              |
-|-----------------|--------------------------------------------|--------------------------------------------|
-| Setup           | Code only — no editor needed               | Animation panel with keyframes             |
-| Best for        | Procedural motion, UI transitions, VFX     | Complex multi-track, artist-driven clips   |
-| Reusability     | Recreated per use — lightweight            | Saved as resources, reusable across scenes |
-| Blending        | No — one tween per property at a time      | Yes — AnimationTree supports blending      |
-| Method calls    | `tween_callback()` at any point            | Call Method tracks at keyframed times      |
+| Feature | Tween (code-driven) | AnimationPlayer (data-driven) |
+| --- | --- | --- |
+| Setup | Code only, no editor needed | Animation panel with keyframes |
+| Best for | Procedural motion, UI transitions, VFX | Complex multi-track, artist-driven clips |
+| Reusability | Recreated per use, lightweight | Saved as resources, reusable across scenes |
+| Blending | No: one tween per property at a time | Yes: AnimationTree supports blending |
+| Method calls | `tween_callback()` at any point | Call Method tracks at keyframed times |
 
 **Rule of thumb:** Use Tweens for one-off procedural animations (fade in, bounce, slide). Use AnimationPlayer for repeating, artist-tuned animations (walk cycle, attack sequence).
 
@@ -30,7 +34,6 @@ The examples in this file target Godot 4.3+ with no deprecated APIs, except `has
 Tweens are created from any `Node` and auto-bind to it. When the node is freed, the tween stops automatically.
 
 ```gdscript
-# Creates a tween bound to this node
 var tween := create_tween()
 tween.tween_property(self, "position", Vector2(400, 300), 1.0)
 ```
@@ -40,7 +43,7 @@ var tween = CreateTween();
 tween.TweenProperty(this, "position", new Vector2(400, 300), 1.0f);
 ```
 
-> **Important:** Each call to `create_tween()` creates a new tween. Previous tweens on the same property are **not** automatically killed — they compete. Kill old tweens before creating new ones on the same property if you don't want conflicts.
+> **Important:** Each call to `create_tween()` creates a new tween. Previous tweens on the same property are **not** killed: they compete. Kill the old one first (section 7).
 
 ---
 
@@ -50,7 +53,6 @@ tween.TweenProperty(this, "position", new Vector2(400, 300), 1.0f);
 
 ```gdscript
 var tween := create_tween()
-# Animate position over 0.5 seconds
 tween.tween_property($Sprite2D, "position", Vector2(200, 100), 0.5)
 # Animate modulate alpha (fade out)
 tween.tween_property($Sprite2D, "modulate:a", 0.0, 0.3)
@@ -99,7 +101,6 @@ tween.TweenProperty(this, "modulate:a", 1.0f, 0.3);
 ### tween_method() — Animate a custom method with interpolated values
 
 ```gdscript
-# Animate a method that receives interpolated float values
 func _ready() -> void:
     var tween := create_tween()
     tween.tween_method(_set_health_bar, 100.0, 0.0, 2.0)
@@ -163,7 +164,6 @@ var tween := create_tween().set_parallel(true)
 # These two run at the same time
 tween.tween_property(self, "position", Vector2(300, 200), 0.5)
 tween.tween_property(self, "scale", Vector2(2, 2), 0.5)
-# Switch back to sequential for the next step
 tween.chain().tween_property(self, "modulate:a", 0.0, 0.3)
 tween.tween_callback(queue_free)
 ```
@@ -224,30 +224,30 @@ tween.TweenProperty(this, "position:y", 0.0f, 0.5f)
 
 ### Transition Types
 
-| Transition       | Character                              | Common Use                          |
-|------------------|----------------------------------------|-------------------------------------|
-| `TRANS_LINEAR`   | Constant speed                         | Progress bars, timers               |
-| `TRANS_SINE`     | Gentle acceleration                    | Subtle UI animations                |
-| `TRANS_QUAD`     | Moderate curve                         | General movement                    |
-| `TRANS_CUBIC`    | Smooth curve                           | Most UI transitions                 |
-| `TRANS_QUART`    | Strong curve                           | Dramatic entrances                  |
-| `TRANS_QUINT`    | Very strong curve                      | Emphasis effects                    |
-| `TRANS_EXPO`     | Exponential — sharp start/stop         | Snap-to-position                    |
-| `TRANS_CIRC`     | Circular — smooth deceleration         | Natural motion                      |
-| `TRANS_BACK`     | Overshoots target slightly             | Bouncy UI buttons                   |
-| `TRANS_ELASTIC`  | Spring oscillation                     | Playful/cartoon effects             |
-| `TRANS_BOUNCE`   | Bounces at the end                     | Dropping objects, landing           |
+| Transition | Character | Common Use |
+| --- | --- | --- |
+| `TRANS_LINEAR` | Constant speed | Progress bars, timers |
+| `TRANS_SINE` | Gentle acceleration | Subtle UI animations |
+| `TRANS_QUAD` | Moderate curve | General movement |
+| `TRANS_CUBIC` | Smooth curve | Most UI transitions |
+| `TRANS_QUART` | Strong curve | Dramatic entrances |
+| `TRANS_QUINT` | Very strong curve | Emphasis effects |
+| `TRANS_EXPO` | Exponential: sharp start/stop | Snap-to-position |
+| `TRANS_CIRC` | Circular: smooth deceleration | Natural motion |
+| `TRANS_BACK` | Overshoots target slightly | Bouncy UI buttons |
+| `TRANS_ELASTIC` | Spring oscillation | Playful/cartoon effects |
+| `TRANS_BOUNCE` | Bounces at the end | Dropping objects, landing |
 
 ### Ease Types
 
-| Ease          | Behavior                                |
-|---------------|-----------------------------------------|
-| `EASE_IN`     | Slow start, fast end                    |
-| `EASE_OUT`    | Fast start, slow end (most natural)     |
-| `EASE_IN_OUT` | Slow at both ends                       |
-| `EASE_OUT_IN` | Fast at both ends (rarely used)         |
+| Ease | Behavior |
+| --- | --- |
+| `EASE_IN` | Slow start, fast end |
+| `EASE_OUT` | Fast start, slow end (most natural) |
+| `EASE_IN_OUT` | Slow at both ends |
+| `EASE_OUT_IN` | Fast at both ends (rarely used) |
 
-> **Most common combo:** `TRANS_CUBIC` + `EASE_OUT` for natural-feeling UI transitions. `TRANS_BACK` + `EASE_OUT` for playful bounce-in effects.
+> **Starting points, not rules:** `TRANS_CUBIC` + `EASE_OUT` for natural-feeling UI transitions. `TRANS_BACK` + `EASE_OUT` for playful bounce-in effects. You choose the transition, ease and duration that fit the feel the task asks for, and say why in your result; a feel the task names wins.
 
 ---
 
@@ -269,7 +269,7 @@ Each `tween_property()` call returns a `PropertyTweener` you can chain modifiers
 
 ## 7. Tween Lifecycle
 
-Tweens are owned by their host SceneTree. Kill running tweens with `tween.kill()` before starting a new one to avoid stacking. Use `set_pause_mode`, `set_speed_scale`, `set_ignore_time_scale` for runtime control. `node.create_tween()` binds the tween to that node. `get_tree().create_tween()` binds it to no node: call `bind_node(node)` so the tween follows that node's pause and process mode and is killed with it (`references/tween-composition.md`, section 6).
+The SceneTree runs every tween; the bound node decides when it pauses and dies. Kill running tweens with `tween.kill()` before starting a new one to avoid stacking. Use `set_pause_mode`, `set_speed_scale`, `set_ignore_time_scale` for runtime control. `get_tree().create_tween()` binds the tween to no node: call `bind_node(node)` so the tween follows that node's pause and process mode and is killed with it (`references/tween-composition.md`, section 6).
 
 > See [references/lifecycle.md](references/lifecycle.md) for kill/replace patterns, pause modes, speed scale, ignore-time-scale.
 
@@ -297,42 +297,59 @@ if (!tween.HasTweeners())
 
 The patterns most projects need: fade in/out, UI panel slide in/out, button press bounce, damage number popup, pulsing/breathing effect, screen shake, shader parameter animation.
 
-> See [references/common-recipes.md](references/common-recipes.md) for ready-to-use code for each recipe.
+> See [references/common-recipes.md](references/common-recipes.md) for the code of each recipe. Read the note at its top before you copy one.
 
 ---
 
 ## 9. Common Pitfalls
 
-| Symptom                             | Cause                                            | Fix                                                                |
-|-------------------------------------|---------------------------------------------------|--------------------------------------------------------------------|
-| Tween jumps or jitters              | Multiple tweens competing on the same property    | Kill the old tween before creating a new one                       |
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Tween jumps or jitters | Multiple tweens competing on the same property | Kill the old tween before creating a new one |
 | Tween stops, and code after `await tween.finished` never runs | The node that owns the tween was freed. That kills the tween, and `finished` never fires (measured on 4.7.2) | Put follow-up work in a `tween_callback()` on the same tween, which runs before the free, or keep the owner alive until the tween ends |
-| Tween runs during pause             | Default pause mode doesn't match expectation      | Set `set_pause_mode(TWEEN_PAUSE_PROCESS)` for pause-immune tweens  |
-| `from()` value ignored              | Called after `set_parallel()` changed ordering    | Call `from()` directly on the PropertyTweener, not on the Tween    |
-| Tween doesn't loop smoothly         | End value doesn't match start for seamless loop   | Use `as_relative()` for rotation, or match start/end values        |
-| Relative tween drifts over loops    | `as_relative()` accumulates each loop             | Use absolute values for looping; relative for one-shot moves       |
-| Callback fires at wrong time        | Callback added to parallel section                | Use `chain()` to switch back to sequential before the callback     |
-| Tween property path not found       | Typo or wrong path format                         | Use `"property:component"` — e.g., `"position:x"`, `"modulate:a"` |
-| Tween faster/slower than expected   | `Engine.time_scale` affects tween                 | Use `set_ignore_time_scale()` for UI tweens during slow-mo         |
+| Tween stops when the game pauses, but should keep running (pause menu) | The default `TWEEN_PAUSE_BOUND` follows the bound node | `set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)` |
+| Tween runs during pause, but should stop | `TWEEN_PAUSE_PROCESS` is set, or a `get_tree().create_tween()` tween has no bound node | Keep the default `TWEEN_PAUSE_BOUND`, and `bind_node()` a tree tween (lifecycle.md) |
+| Looping tween jumps at the loop point, or drifts | `as_relative()` adds to the value on each loop; absolute values do not | Loop that returns to the same place (pulse, bob): absolute values, last step ending where the first starts. Loop that keeps accumulating (endless spin): `as_relative()` |
+| Callback fires at wrong time | Callback added to parallel section | Use `chain()` to switch back to sequential before the callback |
+| Tween property path not found | Typo or wrong path format | Use `"property:component"`, e.g. `"position:x"`, `"modulate:a"` |
+| Tween faster/slower than expected | `Engine.time_scale` affects tween | Use `set_ignore_time_scale()` for UI tweens during slow-mo |
 
 ---
 
 ## 10. Implementation Checklist
 
+**Done when** (observed, not assumed):
+
+- The scene ran and you watched the motion, or a headless run printed the end value of the tweened property
+- Triggering the motion twice in quick succession does not jitter
+- Pausing mid-tween and freeing the node mid-tween do what the task intends
+- Every item under "Always" holds
+
+**If blocked:**
+
+- The project's Godot version lacks an API named here: use the older form (for example a plain sequence in place of `tween_subtween()`) and say so in your result
+- You cannot run the scene: say "not run" and list the checks you could not make
+- A check still fails after 2 fix attempts: stop and ask whoever gave you the task, once, with the symptom, what you tried, the Godot version and your recommendation. With nobody to ask, record the question in your result and continue
+
+**Always:**
+
 - [ ] Old tweens are killed before creating new ones on the same property
 - [ ] Tween references are stored in variables when they need to be killed later
-- [ ] Easing is set (`TRANS_CUBIC` + `EASE_OUT` for natural motion, not default `TRANS_LINEAR`)
-- [ ] `set_parallel(true)` is used when multiple properties should animate simultaneously
-- [ ] `chain()` is used to switch back to sequential after parallel sections
-- [ ] `from()` or `from_current()` is used when the start value matters (not just the end value)
-- [ ] `as_relative()` is used for incremental movement instead of computing absolute targets
-- [ ] Looping tweens use `set_loops()` — not manual recreation
-- [ ] Tweens that must run during pause use `set_pause_mode(TWEEN_PAUSE_PROCESS)`
-- [ ] `tween_callback(queue_free)` is used at the end of fire-and-forget sequences (damage numbers, particles)
+- [ ] Easing and duration are a deliberate choice that fits the feel wanted (tables in section 4); linear only where constant speed is the intent
 - [ ] Every `get_tree().create_tween()` calls `bind_node()` on the node it animates
 - [ ] A tween that moves a physics body uses `set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)` ([references/tween-composition.md](references/tween-composition.md), section 4)
-- [ ] `tween_subtween()` is used only on Godot 4.4+, and a `Curve` easing goes through `set_custom_interpolator()` (tween-composition.md, sections 1 and 2)
+- [ ] An API with a version floor (`tween_subtween()` 4.4+, `has_tweeners()` 4.7+) is used only when the project's Godot version has it
 
-## Fleet additions
+**When it applies:**
 
-- [references/tween-composition.md](references/tween-composition.md) — subtween timelines, custom interpolators from a `Curve`, path motion, physics-synced tweens, data-driven feel presets, API limits.
+- [ ] Properties animate at once: `set_parallel(true)`, then `chain()` before a step that must come after
+- [ ] The start value matters: `from()` or `from_current()`
+- [ ] A move is an increment from the current value: `as_relative()`
+- [ ] The motion repeats: `set_loops()`, not manual recreation (relative or absolute: section 9)
+- [ ] The tween must run during pause: `set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)`
+- [ ] A fire-and-forget node (damage number, particle): `tween_callback(queue_free)` as the last step
+- [ ] Easing comes from a `Curve`: `set_custom_interpolator()` (tween-composition.md, section 2)
+
+## Advanced composition
+
+- [references/tween-composition.md](references/tween-composition.md): subtween timelines, custom interpolators from a `Curve`, path motion, physics-synced tweens, data-driven feel presets, API limits.

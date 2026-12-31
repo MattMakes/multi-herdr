@@ -2,7 +2,7 @@
 
 Adds tank steering, a pixel-art display that does not jitter, and a way to stop off-screen bodies. Read it for a top-down vehicle, a low-resolution game, or a scene with many characters.
 
-All code targets Godot 4.7.
+Engine version and input action names: see the top of SKILL.md.
 
 ## Tank controls
 

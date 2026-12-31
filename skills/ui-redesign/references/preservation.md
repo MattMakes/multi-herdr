@@ -1,5 +1,7 @@
 # Preservation: what must not move
 
+"Approval" in this file is the approval of the requester: whoever gave you the task (`SKILL.md`, Inputs).
+
 A redesign changes the visual and interaction layer. Users, search engines, analytics, and other code depend on everything else. Write the do-not-change list in step 3 and check it again at the end.
 
 ## Never change without explicit approval
@@ -19,7 +21,7 @@ To find selectors in use, search the code for each ID and class you plan to rena
 
 - Edit the named files in place, or add new components and tokens wired through the existing routes.
 - Before editing, list the files you will modify, create, and delete. Any deletion needs approval of that list.
-- If the change would remove several components, replace a route tree, or collapse pages into one, stop and ask: `horch tell orchestrator "[<role>] QUESTION: ..."` with the file list and your recommendation.
+- If the change would remove several components, replace a route tree, or collapse pages into one, stop and ask the requester (`SKILL.md`, Inputs), with the file list and your recommendation.
 - A global stylesheet is append-only: keep framework directives (`@tailwind`, `@import "tailwindcss"`) where they are, put new tokens below them, and keep any new `@import` at the top. Reuse the project's existing token names (`--background`, `--foreground`, a Tailwind `@theme`) instead of a parallel set.
 - Briefs, PDFs, and docs are source material, not page copy, unless the user asks for verbatim text.
 

@@ -304,6 +304,35 @@ fn check_sandbox_host(env: &LaunchEnv, teammate: &Teammate) -> Result<()> {
     )
 }
 
+pub(crate) fn hook_identity(role: &str, pane_env: &[(String, String)]) -> Vec<String> {
+    let value = |key: &str| {
+        pane_env
+            .iter()
+            .rfind(|(k, v)| k == key && !v.is_empty())
+            .map(|(_, v)| v.clone())
+    };
+    [
+        ("--record-id", value("HORCH_RECORD_ID")),
+        ("--worker-id", value("HORCH_WORKER_ID")),
+        ("--role", (!role.is_empty()).then(|| role.to_owned())),
+    ]
+    .into_iter()
+    .filter_map(|(flag, v)| Some([flag.to_owned(), v?]))
+    .flatten()
+    .collect()
+}
+
+pub(crate) fn hook_args(identity: &[String], state_root: Option<&Path>) -> Vec<String> {
+    let mut args = identity.to_vec();
+    if let Some(root) = state_root {
+        args.extend([
+            "--state-dir".to_owned(),
+            root.to_string_lossy().into_owned(),
+        ]);
+    }
+    args
+}
+
 fn push_settings_arg(cmd: &mut Command, env: &LaunchEnv, teammate: &Teammate) -> Result<()> {
     let arg = match &teammate.settings {
         Some(settings) => inline_settings_arg(env, teammate, settings).map(Some),
@@ -347,11 +376,12 @@ fn inline_settings_arg(env: &LaunchEnv, teammate: &Teammate, settings: &str) -> 
         || window.is_some()
         || teammate.sandbox.is_some()
         || env.hook_spec.is_some()
-        || session_start_ids(env).is_some();
+        || session_start_ids(env).is_some()
+        || !env.hook_args.is_empty();
     if inline && overlays {
         return merged_inline_settings(env, teammate, settings, window);
     }
-    if !pane_hooks(env).is_empty() {
+    if !pane_hooks(env).is_empty() || !env.hook_args.is_empty() {
         eprintln!(
             "claude: NOTE: the native hooks of horch are off in this pane: horch does not change \
              the settings file {settings}"
@@ -408,7 +438,23 @@ fn append_hooks(env: &LaunchEnv, settings: &mut serde_json::Map<String, Value>) 
             .with_context(|| format!("hooks.{event} must be a list"))?
             .push(entry);
     }
-    Ok(changed)
+    Ok(changed | append_journal_hooks(env, settings)?)
+}
+
+fn append_journal_hooks(
+    env: &LaunchEnv,
+    settings: &mut serde_json::Map<String, Value>,
+) -> Result<bool> {
+    if env.hook_args.is_empty() {
+        return Ok(false);
+    }
+    let extra = hook_args(&env.hook_args, env.state_root.as_deref());
+    let call = super::hooks::HookCall {
+        horch: &env.horch_exe,
+        extra: &extra,
+    };
+    super::hooks::merge_into(HarnessKind::Claude, settings, &call)?;
+    Ok(true)
 }
 
 fn pane_hooks(env: &LaunchEnv) -> serde_json::Map<String, Value> {
@@ -3401,10 +3447,10 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn session_start_hook_appended_when_worker_id_present_and_preserves_operator_hook() {
+    fn session_start_keeps_the_operator_hook_and_adds_resume_and_journal_hooks() {
         let env = LaunchEnv {
-            child_worker_id: Some("w-1".into()),
-            ..LaunchEnv::for_test()
+            child_worker_id: Some("w-9".into()),
+            ..hooked_env()
         };
         let own = json!({"hooks": [{"type": "command", "command": "mine"}]});
         let mut teammate = quiet("m");
@@ -3412,15 +3458,19 @@ mod tests {
         let overlay = settings_overlay_of(&built(&env, &teammate, Session::Unmanaged, ""));
         let entries = overlay["hooks"]["SessionStart"].as_array().unwrap();
 
-        assert_eq!(entries.len(), 2);
+        assert_eq!(entries.len(), 3);
         assert_eq!(entries[0], own);
         assert_eq!(
             entries[1]["hooks"][0],
             json!({
                 "type": "command",
-                "command": "'horch' hook session-start --worker-id 'w-1' 2>/dev/null || true",
+                "command": "'/opt/bin/horch' hook session-start --worker-id 'w-9' 2>/dev/null || true",
                 "timeout": 15,
             })
+        );
+        assert_eq!(
+            entries[2]["hooks"][0]["command"],
+            format!("/opt/bin/horch hook record --harness claude --event session_start {IDENTITY}")
         );
     }
 
@@ -3456,5 +3506,100 @@ mod tests {
         t.settings = Some(r#" { "a" : 1 } "#.into());
         let args = built(&env, &t, Session::Unmanaged, "");
         assert!(args.contains(&r#" { "a" : 1 } "#.to_string()));
+    }
+
+    fn hooked_env() -> LaunchEnv {
+        LaunchEnv {
+            horch_exe: PathBuf::from("/opt/bin/horch"),
+            state_root: Some(PathBuf::from("/state/horch")),
+            hook_args: hook_identity(
+                "opus-5",
+                &[
+                    ("HORCH_RECORD_ID".into(), "r-7".into()),
+                    ("HORCH_WORKER_ID".into(), "w-9".into()),
+                ],
+            ),
+            ..LaunchEnv::for_test()
+        }
+    }
+
+    fn hook_command(settings: &Value, event: &str) -> String {
+        let groups = settings["hooks"][event].as_array().unwrap();
+        let horch: Vec<&str> = groups
+            .iter()
+            .flat_map(|g| g["hooks"].as_array().unwrap())
+            .filter_map(|h| h["command"].as_str())
+            .filter(|c| c.starts_with("/opt/bin/horch hook"))
+            .collect();
+        assert_eq!(horch.len(), 1, "{settings}");
+        horch[0].to_owned()
+    }
+
+    const IDENTITY: &str = "--record-id r-7 --worker-id w-9 --role opus-5 --state-dir /state/horch";
+
+    #[test]
+    fn a_worker_without_settings_gets_the_hook_entries_in_its_overlay() {
+        let teammate = Teammate {
+            model: Some("opus".into()),
+            ..Default::default()
+        };
+        let cmd = claude_command(&hooked_env(), &teammate, Session::Unmanaged, "go", None).unwrap();
+        let settings = settings_arg(&cmd);
+        for (event, kind) in [
+            ("SessionStart", "session_start"),
+            ("UserPromptSubmit", "prompt"),
+            ("PreToolUse", "tool_start"),
+            ("PostToolUse", "tool_end"),
+            ("PostToolUseFailure", "tool_end"),
+            ("Stop", "turn_end"),
+            ("SessionEnd", "session_end"),
+        ] {
+            assert_eq!(
+                hook_command(&settings, event),
+                format!("/opt/bin/horch hook record --harness claude --event {kind} {IDENTITY}")
+            );
+        }
+        let args = command_args(&cmd);
+        assert_eq!(
+            args.iter().filter(|a| *a == "--settings").count(),
+            1,
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn inline_teammate_settings_keep_their_keys_and_their_own_hooks_beside_the_horch_hooks() {
+        let mine = json!({"hooks": [{"type": "command", "command": "echo mine"}]});
+        let teammate = Teammate {
+            model: Some("opus".into()),
+            settings: Some(json!({"theme": "dark", "hooks": {"Stop": [mine]}}).to_string()),
+            ..Default::default()
+        };
+        let cmd = claude_command(&hooked_env(), &teammate, Session::Unmanaged, "go", None).unwrap();
+        let settings = settings_arg(&cmd);
+        assert_eq!(settings["theme"], "dark");
+        assert_eq!(settings["hooks"]["Stop"][0], mine);
+        assert_eq!(
+            hook_command(&settings, "Stop"),
+            format!("/opt/bin/horch hook record --harness claude --event turn_end {IDENTITY}")
+        );
+    }
+
+    #[test]
+    fn a_teammate_settings_file_is_passed_as_it_is_without_the_journal_hooks() {
+        let mut teammate = quiet("m");
+        teammate.settings = Some("/srv/worker.json".into());
+        let args = built(&hooked_env(), &teammate, Session::Unmanaged, "go");
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--settings", "/srv/worker.json"]));
+    }
+
+    #[test]
+    fn the_hook_identity_names_only_the_ids_the_pane_has() {
+        assert_eq!(
+            hook_identity("solo", &[("HORCH_WORKER_ID".into(), String::new())]),
+            ["--role", "solo"]
+        );
     }
 }

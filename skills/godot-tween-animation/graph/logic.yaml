@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-tween-animation
-source_digest: "sha256:d9004989dc464a37e6198f435509b3f04ee7fed11e5186fab7603554a9b1ffe3"
+source_digest: "sha256:c09e8547a7efa5224cf5a0c934715ed94002c2eeb900d7969b9ebc8545994bb1"
 kind: reference
 category: godot
 intent: >-
@@ -32,11 +32,11 @@ triggers:
   - phrase: "from, from_current, as_relative or set_delay on a tweener"
     when: "a tweener needs a custom start, relative end or staggered delay"
     depth: 1
-    source: {file: references/property-tweener-modifiers.md, section: 5. PropertyTweener Modifiers}
+    source: {file: references/property-tweener-modifiers.md, section: PropertyTweener Modifiers}
   - phrase: "looping tween and finished or loop_finished signal"
     when: "a tween repeats or code must react when it ends"
     depth: 1
-    source: {file: references/looping-and-signals.md, section: 6. Looping & Signals}
+    source: {file: references/looping-and-signals.md, section: Looping and Signals}
   - phrase: "tween jitters or stacks on the same property"
     when: "two tweens fight, or a tween must be killed and replaced"
     depth: 1
@@ -52,7 +52,7 @@ triggers:
   - phrase: "damage number, button bounce, screen shake or shader dissolve"
     when: "the task needs a ready-made motion recipe"
     depth: 1
-    source: {file: references/common-recipes.md, section: 8. Common Recipes}
+    source: {file: references/common-recipes.md, section: Common Tween Recipes}
   - phrase: "nested timeline of tweens with tween_subtween"
     when: "one tween sequence grows into a cutscene built from parts"
     depth: 1
@@ -118,23 +118,23 @@ topics:
   - id: easing
     title: "Easing and transitions"
     triggers: ["set_trans", "set_ease", "TRANS_CUBIC", "TRANS_BACK", "EASE_OUT"]
-    summary: "Set trans and ease on the tween as defaults or per tweener; TRANS_CUBIC with EASE_OUT suits most UI and TRANS_BACK with EASE_OUT gives a playful overshoot."
+    summary: "Set trans and ease on the tween as defaults or per tweener; TRANS_CUBIC with EASE_OUT and TRANS_BACK with EASE_OUT are starting points, and the worker chooses the pair and the duration that fit the feel the task asks for."
     source: {file: SKILL.md, section: 4. Easing & Transitions}
   - id: tweener-modifiers
     title: "PropertyTweener modifiers"
     triggers: ["from()", "from_current()", "as_relative()", "set_delay()"]
     summary: "Chain from for a custom start, from_current to capture the live value, as_relative to add to the current value and set_delay to stagger parallel tweeners."
-    source: {file: references/property-tweener-modifiers.md, section: 5. PropertyTweener Modifiers}
+    source: {file: references/property-tweener-modifiers.md, section: PropertyTweener Modifiers}
   - id: looping-signals
     title: "Looping and signals"
     triggers: ["set_loops", "finished", "loop_finished", "step_finished"]
     summary: "set_loops(N) repeats N times and 0 is infinite; finished fires after the final loop, loop_finished after each loop and step_finished after each tweener."
-    source: {file: references/looping-and-signals.md, section: 6. Looping & Signals}
+    source: {file: references/looping-and-signals.md, section: Looping and Signals}
   - id: lifecycle
     title: "Tween lifecycle"
     triggers: ["kill old tween", "set_pause_mode", "set_speed_scale", "set_ignore_time_scale", "get_tree().create_tween bind_node"]
     summary: "Store the tween in a variable and kill it when valid before making a new one; TWEEN_PAUSE_PROCESS keeps a tween running during pause, set_ignore_time_scale ignores Engine.time_scale, and a tree tween needs bind_node to follow and die with a node."
-    source: {file: references/lifecycle.md, section: 7. Tween Lifecycle}
+    source: {file: references/lifecycle.md, section: Tween Lifecycle}
   - id: has-tweeners
     title: "has_tweeners (Godot 4.7+)"
     triggers: ["has_tweeners", "empty tween"]
@@ -143,17 +143,17 @@ topics:
   - id: common-recipes
     title: "Common recipes"
     triggers: ["fade in", "panel slide", "button bounce", "damage popup", "pulse", "screen shake", "shader parameter animation"]
-    summary: "Ready code for fade, slide, press bounce, damage number, pulse, camera shake and shader_parameter dissolve; the screen shake adds 1 step per random offset, in GDScript and C#."
-    source: {file: references/common-recipes.md, section: 8. Common Recipes}
+    summary: "Motion-only code for fade, slide, press bounce, damage number, pulse, camera shake and shader_parameter dissolve, with values as starting points; a recipe that can re-trigger needs kill-and-replace; the screen shake adds 1 step per random offset, in GDScript and C#."
+    source: {file: references/common-recipes.md, section: Common Tween Recipes}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["tween jitters", "tween does nothing", "await tween.finished never returns", "relative tween drifts", "time_scale tween speed"]
-    summary: "Nine symptom, cause and fix rows: competing tweens, a freed owner that kills the tween so finished never fires, pause mode, from() order, loop mismatch, relative drift, callback in parallel section, bad property path and time scale."
+    summary: "Eight symptom, cause and fix rows: competing tweens, a freed owner that kills the tween so finished never fires, a tween that stops on pause but should run, a tween that runs on pause but should stop, relative versus absolute values in a loop, callback in parallel section, bad property path and time scale."
     source: {file: SKILL.md, section: 9. Common Pitfalls}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["tween review", "tween done"]
-    summary: "13 checks: kill old tweens, store references, set easing, use set_parallel and chain correctly, from and as_relative, set_loops, pause mode, queue_free callbacks, bind_node on tree tweens, physics process mode for bodies, subtween only on 4.4+ and Curve easing through set_custom_interpolator."
+    summary: "Done when the motion was run and observed, a quick re-trigger does not jitter, and pause and node free behave as intended; a blocked rule with a 2-attempt limit; 6 checks that always hold (kill old tweens, store references, deliberate easing and duration, bind_node on tree tweens, physics process mode for bodies, version floors) and 7 that hold when they apply (parallel and chain, from, as_relative, set_loops, pause mode, queue_free callback, Curve easing through set_custom_interpolator)."
     source: {file: SKILL.md, section: 10. Implementation Checklist}
   - id: subtween-timelines
     title: "Nested timelines with tween_subtween"

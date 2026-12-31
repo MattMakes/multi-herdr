@@ -14,15 +14,20 @@ scan reads .html, .js, .mjs and .css files and reports:
   - a CSS transition on a moving property (or "all") with a linear timing.
 Opacity, colour and other non-moving properties may be linear.
 
---raster-sizes fails a sample drawn more than 1.2x its natural size, and fails
-a report with 0 samples. A sample with "sampling": "nearest" at a whole-number
-scale (pixel art) passes.
+--raster-sizes reads the report that the renderer writes (render_frames.mjs of
+the video-render skill), with sizes as [width, height] in pixels:
+  {"samples": [{"t_sec": 0.5, "src": "plate.png",
+                "natural_px": [1920, 1080], "drawn_px": [2112, 1188]}]}
+It fails a sample drawn more than 1.2x its natural size, and fails a report
+with 0 samples. A sample with "sampling": "nearest" at a whole-number scale
+(pixel art) passes. An optional "real_px" replaces "natural_px".
 
 A constant move is sometimes right: a slow camera drift, a ticker, a progress
 bar. Mark it with the comment "motion-ok: linear <reason>" on the line of the
 call or the line above it.
 
-Exit codes: 0 clean, 1 a linear move found, 2 usage or input error.
+Exit codes: 0 clean, 1 a linear move, an upscaled sample or an empty report
+found, 2 usage or input error.
 Needs only the Python standard library.
 """
 

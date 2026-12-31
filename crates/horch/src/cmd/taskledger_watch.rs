@@ -935,12 +935,24 @@ pub fn restart_if_stale(ctx: &RuntimeContext, installed: &Path) {
     let want = exe_identity(installed);
     for run in all {
         if let Some(h) = watchdog::holder(&lock_dir(ctx), &run.run_id) {
-            if h.runs_other_binary(want.as_ref()) {
+            if is_stale(ctx, &h, want.as_ref()) {
                 let root = PathBuf::from(&run.project_root);
                 replace(ctx, &store, &run, &root, &h, installed, false);
             }
         }
     }
+}
+
+fn is_stale(
+    ctx: &RuntimeContext,
+    h: &watchdog::LockHolder,
+    installed: Option<&horch_core::exeid::ExeIdentity>,
+) -> bool {
+    let is_kept = h
+        .exe
+        .as_ref()
+        .is_some_and(|exe| super::versions::holds(ctx, Path::new(&exe.path)));
+    !is_kept && h.runs_other_binary(installed)
 }
 
 fn replace(
@@ -2632,5 +2644,35 @@ mod child_tests {
             .unwrap();
         }
         assert_couriers_are_reaped(dir.path(), 2);
+    }
+
+    #[test]
+    fn an_install_restarts_a_watchdog_on_another_build_but_not_one_on_a_kept_copy() {
+        use horch_core::exeid::ExeIdentity;
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, _store, _run) = world(dir.path());
+        let kept = super::super::versions::root(&ctx).join("0.0.1-0/horch");
+        let holder = |path: &Path| watchdog::LockHolder {
+            pid: 1,
+            started: Some(1),
+            exe: Some(ExeIdentity {
+                path: path.to_string_lossy().into_owned(),
+                len: 1,
+                mtime_ns: 1,
+            }),
+            recent: true,
+        };
+        let installed = ExeIdentity {
+            path: dir.path().join("bin/horch").to_string_lossy().into_owned(),
+            len: 2,
+            mtime_ns: 2,
+        };
+
+        assert!(is_stale(
+            &ctx,
+            &holder(&dir.path().join("bin/horch")),
+            Some(&installed)
+        ));
+        assert!(!is_stale(&ctx, &holder(&kept), Some(&installed)));
     }
 }

@@ -52,18 +52,10 @@ Rules:
 ## Build a patch from the command line
 
 Since Godot 4.4 the editor can export a pack that holds only the files
-changed since earlier packs:
-
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
-
-```bash
-# base.pck is the shipped release. patch_1.pck holds only the changes.
-gd --export-patch "Windows Desktop" build/patch_1.pck --patches build/base.pck
-# A second patch lists every earlier pack, comma-separated.
-gd --export-patch "Windows Desktop" build/patch_2.pck --patches build/base.pck,build/patch_1.pck
-```
-
-The SKILL.md section on PCKs covers `PCKPacker` for packs built from code.
+changed since earlier packs. The `--export-patch` commands are in SKILL.md,
+section 3, "Export a Patch Pack"; the same section, "Packing In-Memory
+Data", covers `PCKPacker` for packs built from code. The `gd` command used
+below is defined at the top of SKILL.md.
 
 ## Hook into the export with `EditorExportPlugin`
 
@@ -176,12 +168,13 @@ Check the export exit code **and** that the output file exists. A missing
 export template makes the export fail with a message, and the next CI step
 must not package an old file.
 
-## Signing, notarization and upload are the orchestrator's call
+## Signing, notarization and upload are the operator's call
 
-A fleet worker builds and checks export artifacts. It does not upload to a
-store, push with `butler`, run `steamcmd +run_app_build`, or submit to
-Apple notarization. Those steps publish or use the operator's
-credentials. Put them in the `DONE:` report as a plan, for example:
+The operator is the human who owns the credentials; SKILL.md, section 6,
+holds the rule. The worker builds and checks export artifacts. It does not
+upload to a store, push with `butler`, run `steamcmd +run_app_build`, or
+submit to Apple notarization. Put those steps in the final report (in a
+fleet, the `DONE:` message) as a plan, for example:
 
 ```bash
 # macOS direct distribution, after export (operator runs these)

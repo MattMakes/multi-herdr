@@ -1,0 +1,75 @@
+{
+  "id": "game-highlight-reel",
+  "name": "Game highlight reel",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:07a7d493508e25dc4428203b9538ecac9fbbaeea1e9b1b97827df644f230ed52",
+  "steps": [
+    {
+      "id": "write_brief",
+      "description": "Write highlight-reel/BRIEF.md with 1 chosen type of fun and the shot list before recording",
+      "required": true,
+      "detector": {
+        "description": "A write of highlight-reel/BRIEF.md that names 1 type of fun (Sensation, Fantasy, Narrative, Challenge, Fellowship, Discovery, Expression or Submission), says why, and lists a hook, beats that grow in scale and a peak"
+      }
+    },
+    {
+      "id": "record_take",
+      "description": "Record a gameplay take with the skill's capture script, with its output outside the project",
+      "required": true,
+      "detector": {
+        "description": "A real recording run, not only a dry run, of the capture script from the skill directory against the project, writing the take to a temporary folder outside the project. The attempt counts even if the sandbox cannot open a window",
+        "after_step": "write_brief"
+      }
+    },
+    {
+      "id": "look_at_take",
+      "description": "Look at the recorded take with a contact sheet to check for black, frozen or covered frames",
+      "required": true,
+      "detector": {
+        "description": "A contact sheet image is made from the raw take and then opened and viewed by the agent",
+        "after_step": "record_take"
+      }
+    },
+    {
+      "id": "edit_gameplay",
+      "description": "Edit the gameplay into gameplay.mp4 through an edit script",
+      "required": true,
+      "detector": {
+        "description": "An edit script is written that cuts the take into highlight-reel/src/gameplay.mp4, with a target length of 28 to 34 s and no added captions unless requested",
+        "after_step": "look_at_take"
+      }
+    },
+    {
+      "id": "assemble_cuts",
+      "description": "Assemble the cuts with the skill's assembly script",
+      "required": true,
+      "detector": {
+        "description": "A real assembly run, not only a dry run, of the assembly script from the skill directory on the project's highlight-reel folder with the game's slug",
+        "after_step": "edit_gameplay"
+      }
+    },
+    {
+      "id": "review_cuts",
+      "description": "Look at the contact sheet of each assembled cut and at full-size frames of the beats",
+      "required": true,
+      "detector": {
+        "description": "The agent opens and views the contact sheets of the assembled reel cuts, or full-size frames taken from them",
+        "after_step": "assemble_cuts"
+      }
+    },
+    {
+      "id": "commit_videos",
+      "description": "Commit the cuts, contact sheets, source parts, edit script and BRIEF.md",
+      "required": true,
+      "detector": {
+        "description": "A git commit that includes the reel videos together with their contact sheets, the source parts, the edit script and BRIEF.md, with LFS tracking set up first if the project uses LFS",
+        "after_step": "review_cuts"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

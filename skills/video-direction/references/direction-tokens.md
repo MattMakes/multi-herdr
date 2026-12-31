@@ -60,3 +60,16 @@
 | `lufs_target` | `-14` LUFS integrated for the final mix. Narration sits 8 dB to 12 dB above the music bed. |
 | `sfx` | The sound for clicks, key presses, reveals and transitions. Quiet, short, consistent. |
 | `sound_off` | What carries the story with no sound (captions, on-screen text). `short`: assume a feed plays muted. `long`: captions carry the story, and game or product audio and music play under them. |
+
+## Reuse existing tokens
+
+- Copy each reused value into `DIRECTION.md` with its source file and
+  token name, for example `accent #4F7CFF (BRAND.md: color.primary)`.
+- Keep brand easing curves and durations when they fit the 2-curve and
+  250 ms to 450 ms rules. When a brand value breaks a rule, keep the rule,
+  and write the brand value and the reason for the change.
+- Add new tokens only where the brand has none. Mark them `new`.
+- A brand palette over 5 colors is cut down for the video. List which
+  colors you keep and why.
+- Brand contrast pairs still need 4.5:1. A brand pair that fails is not
+  used for text.

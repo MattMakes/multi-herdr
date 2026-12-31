@@ -1,20 +1,12 @@
 # Behavior Trees
 
-Reference for `skills/godot-ai-navigation/SKILL.md` — lightweight custom behavior tree implementation (Sequence, Selector, Action) and wiring an enemy with a chase-or-patrol BT.
+Reference for `skills/godot-ai-navigation/SKILL.md` - lightweight custom behavior tree implementation (Sequence, Selector, Action) and wiring an enemy with a chase-or-patrol BT.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
 
-A behavior tree (BT) is a tree of nodes evaluated every tick. Three core node types:
-
-| Type | Succeeds when | Fails when |
-|---|---|---|
-| **Sequence** | all children succeed (AND) | any child fails |
-| **Selector** | any child succeeds (OR) | all children fail |
-| **Action** | the leaf action completes | the leaf reports failure |
-
-Sequences model "do A then B then C". Selectors model "try A, else try B, else try C".
+The three node types (Sequence, Selector, Action) are defined in SKILL.md section 6.
 
 ### Lightweight GDScript Implementation
 

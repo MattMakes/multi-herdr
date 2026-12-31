@@ -7,37 +7,46 @@ description: Use when someone wants to plan or produce a new promotional website
 
 This skill takes a user from no site to a site that is ready to launch. The
 order of work is fixed: first the audience and the goal, then the words, then
-the visual design, then work that lifts sign-ups, and finally a launch check. Messaging
-is locked before any design work, and design is locked before the sign-up
-work begins.
+the visual design, then work that lifts sign-ups, and finally a launch check.
 
-Every piece of journey state is kept under `docs/` in the project. The plan file is
-`docs/CREATE-WEBSITE-PLAN.md`. If it exists, the journey resumes.
+It delivers the user's decisions and the approved drafts, as markdown under
+`docs/`. It does not build the pages on its own: the user builds them, or you
+do, as code edits that the user approves one by one (Write rules). Stages 7
+and 10 review what exists by then, also when no page is built yet. The journey
+is done when the exit list in "Close the journey" holds.
+
+The plan file is `docs/CREATE-WEBSITE-PLAN.md`. If it exists, the journey
+resumes.
 
 ## When to use
 
 - Guided journey: 1 user plans a new site with you, stage by stage. Follow
-  step 0 and the stage loop below.
-- Fleet workflow: an orchestrator splits the journey into tickets for workers.
-  `horch workflow show wf-create-website` prints the intake questions, the
-  phases and the gates. `horch workflow plan wf-create-website --answer
-  '<question>=<text>' --request @<file> --out <dir>`, with 1 `--answer` for each
-  question, writes `MAP.md` and the tickets into `<dir>`. The file holds the
-  request of the operator, word for word. With `--dry-run` it only prints the
-  plan. Add `--check '<cmd>'` when the repository has no stack check it can
-  detect. It needs a git repository with 1 or more commits, and an operator who
-  answers the gate questions of phases 02 and 12.
+  step 0 and the stage loop.
+- Fleet workflow: an orchestrator (an agent that coordinates worker agents)
+  splits the journey into tickets, 1 for each worker. This bullet is for that
+  coordinator. A worker follows its ticket.
+  `horch workflow plan --help` lists the current flags:
+  - `horch workflow show wf-create-website` prints the intake questions, the
+    phases and the gates (the points where a person must approve).
+  - `horch workflow plan wf-create-website --answer '<question>=<text>'
+    --request @<file> --out <dir>` writes the tickets and their overview
+    `MAP.md` into `<dir>`. Give 1 `--answer` for each question. `<file>` holds
+    the request of the operator (the person who asked for the site), word for
+    word.
+  - `--dry-run` prints the plan and writes nothing. `--check '<cmd>'` names
+    the command that tests the repository when the tool detects none.
+  - It needs a git repository with 1 or more commits, and an operator who
+    answers the gate questions of phases 02 and 12.
 
 ## Who answers the questions
 
-Every decision belongs to the user. When the skill runs in a fleet pane with
-no person at the keyboard, send each question to the orchestrator as a
-message and wait for its reply. Treat that reply as the user's answer.
+Every decision belongs to the user. When no person is at the keyboard,
+because another agent gave you the task, that agent answers for the user. Send
+it each question once, with your recommendation, the way your own instructions
+give (in a horch fleet: `horch tell orchestrator "[<role>] QUESTION: <text>"`).
+Its reply is the user's answer. For no reply, see "When blocked".
 
 ## Step 0: read the current state
-
-The next rule covers only this opening step of the skill. It does not outrank
-other instructions of the session.
 
 1. Open `docs/CREATE-WEBSITE-PLAN.md` when the project has one.
 2. Read every stage document that exists: `docs/MARKETING.md`,
@@ -46,7 +55,8 @@ other instructions of the session.
 3. Check the stage table against the status rules in
    `references/documents.md`. Note each document that a finished stage names
    but that is missing. The plan checker of `references/script-plan.md` does
-   the same check. You do not run it. The user may run it by hand.
+   the same check. You do not run it. Offer it when the user wants to check
+   the plan without you.
 
 ### When the plan file exists
 
@@ -96,6 +106,8 @@ After the reply, propose a stage plan from the answers:
 - Propose to skip stage 1 when earlier work already settled the segment, the
   customer profile and the differentiator.
 - Propose light versions of stages 4 and 5 for internal or short-lived pages.
+  A light version keeps the decisions and the document section of the stage
+  and drops the steps the user agrees to drop. Log them as a decision.
 - Never propose to skip stage 6.
 - Suggest leaving out stage 9 if a single plain call to action is enough.
 - Propose to skip stage 3 only under severe time pressure. Warn the user that
@@ -112,10 +124,12 @@ memorable, visual direction, typography, design system, usability, conversion
 lift, quiz for leads, and the gate: final launch review. The plan file
 skeleton in `references/documents.md` names the document of each stage.
 
-The method for each stage is in `references/stages.md`. Those methods are
-part of this skill. This skill never loads, installs or downloads another
-skill or a package, and a stage never executes any program. As each stage
-starts, tell the user that you work from the method that this skill carries.
+The method for each stage is in `references/stages.md` and is part of this
+skill. The journey must work with nothing but this folder. So never load,
+install, download or name another skill or a package, and never execute a
+program in a stage. As each stage starts, tell the user that you work from the
+method that this skill carries. A fleet ticket can name other skills for its
+worker: the workflow chose that, and it changes nothing here.
 
 ## Stage loop
 
@@ -171,6 +185,20 @@ Do these steps for each stage that the user opens.
 - **Names.** Stage methods use plain descriptive names. Do not attach them to
   a brand, a book title or a person.
 
+## When blocked
+
+- **No answer.** Never decide for the user. Ask once, with your
+  recommendation, and wait. With nobody to ask, put the question and your
+  recommendation in your result, do only work that needs no decision, and
+  write no stage document.
+- **Paused stage.** List the proof that an `awaiting-evidence` stage waits
+  for as a next action. Name each such stage and each `deferred` one in the
+  status of step 0. It reopens at step 1 of the stage loop when the user says
+  so or supplies the proof.
+- **Close.** The journey stays open while such a stage remains. Ask the user
+  to reopen it or to change it to `skipped: <reason>`. Stages 6 and 10 cannot
+  be skipped: with one open, report the journey as not closed.
+
 ## Optional stages
 
 When one of these conditions becomes true, offer the optional stage at that
@@ -197,26 +225,20 @@ When every stage is `done` or `skipped: <reason>`, check the exit list:
 Move each open next action into its document as a checkbox. Then describe the
 follow-up work in prose only: tuning the site after it has real visitor data,
 and building the product itself if the site promotes something that does
-not exist yet. Do not start or name another skill for them.
+not exist yet.
 
 ## What this skill touches
 
-- **Reads** the project `docs/` folder, to resume the journey and to extend
-  documents without losing their content.
-- **Reads** the code of the user's site, and only after the user names where that
-  code lives, so the planned edits match the actual code.
-- **Writes** `.md` files inside `docs/` of the project, namely the plan file and
-  each document a stage produces.
-- **Writes** to the code of the user's site, but every change waits until the user approves that
-  edit.
-- **Programs:** none. The checker script of `references/script-plan.md` exists for
-  the user to run by hand. It uses `python3` and only reads the plan file and
-  the documents it names.
-- **Hosts:** none.
+- **Reads** the project `docs/` folder, and the code of the user's site once
+  the user names where it lives.
+- **Writes** `.md` files in `docs/`: the plan file and the stage documents.
+  Code edits follow the Write rules.
+- **Programs and hosts:** none. Only the user runs the checker of
+  `references/script-plan.md`.
 
 ## References
 
 - `references/stages.md`: the method of each stage and optional stage.
 - `references/documents.md`: the plan file format, status values and
   document skeletons.
-- `references/script-plan.md`: the plan checker and its test.
+- `references/script-plan.md`: the plan checker, for the user.

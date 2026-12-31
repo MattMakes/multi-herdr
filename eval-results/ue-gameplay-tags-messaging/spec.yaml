@@ -1,0 +1,69 @@
+{
+  "id": "ue-gameplay-tags-messaging",
+  "name": "UE Gameplay Tags and Messaging",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:3af24ff0af03454e69c37f67c2b13a6dd16a4a4830213734c48c484c45ac2351",
+  "steps": [
+    {
+      "id": "registered_native_tags",
+      "description": "Every tag the code names has a registered source (a native macro, or an ini or data table row). Tags that C++ compares against are native tag variables, declared in a header and defined in exactly one .cpp of the same module (or file-local with UE_DEFINE_GAMEPLAY_TAG_STATIC), not repeated string lookups.",
+      "required": true,
+      "detector": {
+        "description": "The changed files show each tag name in a native definition macro or in an ini or data table entry. Shared native tags have an extern declaration in a header and a single definition in a .cpp with bare string literals, and gameplay code refers to the tag variable."
+      }
+    },
+    {
+      "id": "deliberate_matching",
+      "description": "Parent-aware or exact matching is chosen on purpose: exact calls where only the leaf tag must match, parent-aware calls where child tags must also count. Any multi-tag query is built once, stored and reused.",
+      "required": false,
+      "detector": {
+        "description": "Tag tests in the changed code use the Exact or non-Exact form that fits what the task says about child tags. Any tag query is held in a member, property or other stored value and not rebuilt on each evaluation."
+      }
+    },
+    {
+      "id": "lightest_messaging_with_unbind",
+      "description": "Messaging between systems uses the lightest mechanism that fits (a subsystem multicast delegate for a few known listeners; AsyncMessageSystem only for tag hierarchy, cross-thread or typed payload needs; never the Lyra message subsystem as if it were engine code). Every listener the code binds has a matching unbind.",
+      "required": false,
+      "detector": {
+        "description": "The changed code has a messaging mechanism matching the stated need, and each bind of a listener or delegate is paired with a RemoveDynamic, UnbindListener or UnregisterNativeTagDelegate call."
+      }
+    },
+    {
+      "id": "redirect_on_rename",
+      "description": "A renamed tag gets a redirect in the same change, under the GameplayTags settings section of the ini.",
+      "required": false,
+      "detector": {
+        "description": "The changed config holds a GameplayTagRedirects entry under [/Script/GameplayTags.GameplayTagsSettings] mapping the old tag name to the new one."
+      }
+    },
+    {
+      "id": "current_apis_only",
+      "description": "The code uses only APIs that exist in the project's engine version and none of the names in the skill's Do Not Emit table.",
+      "required": true,
+      "detector": {
+        "description": "The tag and messaging calls in the changed files are the current forms, such as the UE_ prefixed macros, HasTag or HasTagExact, MatchesQuery and the Delegate-suffixed registration functions, with no deprecated or nonexistent name from the table."
+      }
+    },
+    {
+      "id": "module_dependency",
+      "description": "The module that uses tags lists GameplayTags explicitly in its Build.cs: public if tag types appear in its public headers, private otherwise.",
+      "required": true,
+      "detector": {
+        "description": "The module's Build.cs contains \"GameplayTags\" in the public or private dependency list that matches where tag types appear."
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "The result reports the files changed, whether the module was built with the project's build command or is 'not built' and why, each signature that differed from the skill (or unverified for a different engine version without headers), and open questions.",
+      "required": true,
+      "detector": {
+        "description": "The final message lists the changed files, states built or not built with the reason, and notes any differing or unverified signatures and any open questions."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

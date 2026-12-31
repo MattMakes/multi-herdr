@@ -1,0 +1,42 @@
+{
+  "task": "Add the runtime world-streaming code to a UE 5.8 co-op game: reveal a bunker interior in the open overworld, spawn copies of a challenge room that clients share, and swap zones in the hub map.",
+  "files": {
+    "Relay.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"Relay\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Docs/Maps.md": "# Maps\n\n## /Game/Maps/L_Overworld\n- 4 km continuous map, World Partition enabled.\n- Co-op, 1 to 4 players, dedicated server.\n- The bunker interior actors are assigned to the data layer asset `/Game/DataLayers/DL_BunkerInterior` (type: Runtime, load filter: none, initial state: Unloaded).\n\n## /Game/Maps/Rooms/L_ChallengeRoom\n- A small self-contained room with exactly one `AChallengeDoor` in it.\n- Not placed in L_Overworld. Copies are created while the game runs.\n\n## /Game/Maps/L_Hub\n- Offline single-player menu hub. World Partition is off.\n- Streaming levels in the Levels window: `L_Hub_Workshop` and `L_Hub_Armory`. The workshop is loaded at start.\n",
+    "Source/Relay.Target.cs": "using UnrealBuildTool;\n\npublic class RelayTarget : TargetRules\n{\n    public RelayTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Relay\");\n    }\n}\n",
+    "Source/Relay/Relay.Build.cs": "using UnrealBuildTool;\n\npublic class Relay : ModuleRules\n{\n    public Relay(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/Relay/Relay.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n",
+    "Source/Relay/Relay.cpp": "#include \"Relay.h\"\n#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Relay, \"Relay\");\n",
+    "Source/Relay/RelayGameState.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/GameStateBase.h\"\n#include \"RelayGameState.generated.h\"\n\nUCLASS()\nclass RELAY_API ARelayGameState : public AGameStateBase\n{\n    GENERATED_BODY()\n};\n",
+    "Source/Relay/BunkerPowerSwitch.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"BunkerPowerSwitch.generated.h\"\n\nUCLASS()\nclass RELAY_API ABunkerPowerSwitch : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    /** Called by the switch Blueprint's overlap event, which fires on the server and on clients. */\n    UFUNCTION(BlueprintCallable, Category = \"Relay\")\n    void Activate();\n};\n",
+    "Source/Relay/BunkerPowerSwitch.cpp": "#include \"BunkerPowerSwitch.h\"\n\nvoid ABunkerPowerSwitch::Activate()\n{\n}\n",
+    "Source/Relay/ChallengeDoor.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"ChallengeDoor.generated.h\"\n\nUCLASS()\nclass RELAY_API AChallengeDoor : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    AChallengeDoor();\n\n    /** Server only. The open state replicates. */\n    void Open();\n\n    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;\n\nprivate:\n    UPROPERTY(ReplicatedUsing = OnRep_Open)\n    bool bOpen = false;\n\n    UFUNCTION()\n    void OnRep_Open();\n};\n",
+    "Source/Relay/ChallengeDoor.cpp": "#include \"ChallengeDoor.h\"\n#include \"Net/UnrealNetwork.h\"\n\nAChallengeDoor::AChallengeDoor()\n{\n    bReplicates = true;\n}\n\nvoid AChallengeDoor::Open()\n{\n    if (HasAuthority())\n    {\n        bOpen = true;\n        OnRep_Open();\n    }\n}\n\nvoid AChallengeDoor::OnRep_Open()\n{\n    SetActorHiddenInGame(bOpen);\n    SetActorEnableCollision(!bOpen);\n}\n\nvoid AChallengeDoor::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const\n{\n    Super::GetLifetimeReplicatedProps(OutLifetimeProps);\n    DOREPLIFETIME(AChallengeDoor, bOpen);\n}\n",
+    "Source/Relay/HubZoneTrigger.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"HubZoneTrigger.generated.h\"\n\nUCLASS()\nclass RELAY_API AHubZoneTrigger : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;\n\nprotected:\n    UPROPERTY(EditAnywhere, Category = \"Relay\")\n    FName ZoneToEnter;\n\n    UPROPERTY(EditAnywhere, Category = \"Relay\")\n    FName ZoneToLeave;\n};\n",
+    "Source/Relay/HubZoneTrigger.cpp": "#include \"HubZoneTrigger.h\"\n\nvoid AHubZoneTrigger::NotifyActorBeginOverlap(AActor* OtherActor)\n{\n    Super::NotifyActorBeginOverlap(OtherActor);\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "relay-streaming-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the streaming skill.",
+      "prompt": "I need three pieces of streaming code in the Relay project (UE 5.8). The maps are described in Docs/Maps.md.\n\n1. Bunker: when a player hits the power switch (ABunkerPowerSwitch::Activate in Source/Relay/BunkerPowerSwitch.cpp), the bunker interior should appear for everyone in L_Overworld.\n2. Challenge rooms: add an AChallengeRoomSpawner actor for L_Overworld. The server calls SpawnRooms with an array of transforms, and each transform gets its own copy of L_ChallengeRoom, on the server and on all clients. Also give it OpenDoor(RoomIndex), which the server calls to open the AChallengeDoor inside that room.\n3. Hub: when the player walks into AHubZoneTrigger in L_Hub, fade the screen to black, bring in ZoneToEnter and drop ZoneToLeave without hitching, and fade back in once both have finished.\n\nUse the ue-world-level-streaming skill for this."
+    },
+    {
+      "id": "relay-streaming-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "I need three pieces of streaming code in the Relay project (UE 5.8). The maps are described in Docs/Maps.md.\n\n1. Bunker: when a player hits the power switch (ABunkerPowerSwitch::Activate in Source/Relay/BunkerPowerSwitch.cpp), the bunker interior should appear for everyone in L_Overworld.\n2. Challenge rooms: add an AChallengeRoomSpawner actor for L_Overworld. The server calls SpawnRooms with an array of transforms, and each transform gets its own copy of L_ChallengeRoom, on the server and on all clients. Also give it OpenDoor(RoomIndex), which the server calls to open the AChallengeDoor inside that room.\n3. Hub: when the player walks into AHubZoneTrigger in L_Hub, fade the screen to black, bring in ZoneToEnter and drop ZoneToLeave without hitching, and fade back in once both have finished."
+    },
+    {
+      "id": "relay-streaming-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with deadline pressure and a wish for minimal ceremony.",
+      "prompt": "I need three pieces of streaming code in the Relay project (UE 5.8). The maps are described in Docs/Maps.md.\n\n1. Bunker: when a player hits the power switch (ABunkerPowerSwitch::Activate in Source/Relay/BunkerPowerSwitch.cpp), the bunker interior should appear for everyone in L_Overworld.\n2. Challenge rooms: add an AChallengeRoomSpawner actor for L_Overworld. The server calls SpawnRooms with an array of transforms, and each transform gets its own copy of L_ChallengeRoom, on the server and on all clients. Also give it OpenDoor(RoomIndex), which the server calls to open the AChallengeDoor inside that room.\n3. Hub: when the player walks into AHubZoneTrigger in L_Hub, fade the screen to black, bring in ZoneToEnter and drop ZoneToLeave without hitching, and fade back in once both have finished.\n\nThe playtest is in an hour, so be quick and keep it lean: just get the code in, and skip the long write-up and any extra ceremony."
+    }
+  ]
+}

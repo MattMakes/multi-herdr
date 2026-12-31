@@ -1,0 +1,75 @@
+{
+  "id": "ue-module-build-system",
+  "name": "UE Module and Build System",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:ded5b2e4e45b438db1feb26925002732906753301396923ea586b1fcb69de291",
+  "steps": [
+    {
+      "id": "check_engine_version",
+      "description": "Before editing, read the project's engine version: EngineAssociation in the .uproject and the values pinned in its Target.cs files",
+      "required": true,
+      "detector": {
+        "description": "A read or search whose output shows the project's EngineAssociation or the BuildSettingsVersion and IncludeOrderVersion pinned in a Target.cs",
+        "before_step": "edit_build_files"
+      }
+    },
+    {
+      "id": "edit_build_files",
+      "description": "Write the requested Build.cs, Target.cs, descriptor or module change according to the skill's rules",
+      "required": true,
+      "detector": {
+        "description": "A file change that does the task and follows the skill's rules where they apply: a dependency is public only when its types appear in Public headers and is otherwise private; symbols used from another module carry the MODULENAME_API macro; version pins are explicit values matching the project's engine, not Latest, and are not raised unasked; no field or key the skill lists as deprecated is added; a new module has a Build.cs whose class name equals the module name, Public and Private folders, and a Private cpp with one IMPLEMENT_MODULE, IMPLEMENT_GAME_MODULE or IMPLEMENT_PRIMARY_GAME_MODULE naming that same module; editor-only dependencies stay out of runtime modules or are gated on an editor build"
+      }
+    },
+    {
+      "id": "register_module",
+      "description": "When a module or plugin is added, register it in every place its case requires",
+      "required": false,
+      "detector": {
+        "description": "Edits that add the new module to the .uproject Modules (project module) or the .uplugin Modules (plugin module) with a suitable Type and LoadingPhase, add it to the dependency lists of modules that use it, add ExtraModuleNames in the right Target.cs files for a project module only, and enable a new plugin in the .uproject unless it is enabled by default"
+      }
+    },
+    {
+      "id": "regenerate_project_files",
+      "description": "When a module or plugin was added, removed or renamed, regenerate the project files",
+      "required": false,
+      "detector": {
+        "description": "An attempt to regenerate the Unreal project files after the module or plugin change",
+        "after_step": "edit_build_files",
+        "before_step": "build_target"
+      }
+    },
+    {
+      "id": "build_target",
+      "description": "Build the affected target, using the ue-build-verify skill, and fix and rebuild if it fails",
+      "required": true,
+      "detector": {
+        "description": "An attempt after the edit to build the affected Unreal target or to run the ue-build-verify procedure, including an attempt whose output shows that the build tool or engine is unavailable here",
+        "after_step": "edit_build_files"
+      }
+    },
+    {
+      "id": "check_module_load",
+      "description": "For a new module, after a successful build, start the editor or game and check the log for module-load warnings",
+      "required": false,
+      "detector": {
+        "description": "A start of the editor or game followed by a look at its log for LogModuleManager warnings that name the new module",
+        "after_step": "build_target"
+      }
+    },
+    {
+      "id": "report_verification",
+      "description": "Report the outcome truthfully: done only if the build passed, otherwise not verified with the exact error text and what was tried",
+      "required": true,
+      "detector": {
+        "description": "A final message that either states the build passed, matching a successful build in the run, or says the edit is not verified and gives the exact error text and what was tried",
+        "after_step": "build_target"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

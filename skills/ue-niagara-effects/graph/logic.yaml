@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-niagara-effects
-source_digest: "sha256:7bbf801338ede9fef2e0de94b073fbb0e1bd9bc2eef2f2d75309fc7a503d0c55"
+source_digest: "sha256:93742f83f050b881cbc15bae2c3e34546d36bbff345f1136bda4f0c7e35ca51e"
 kind: reference
 category: unreal
 intent: >-
@@ -105,6 +105,16 @@ skill_links:
     when: ["the file .agents/ue-project-context.md is missing and module names are unknown"]
     reason: "SKILL.md Context reads .agents/ue-project-context.md, which ue-project-context creates."
 topics:
+  - id: principles
+    title: "Principles"
+    triggers: ["engine version other than 5.8", "API name changed"]
+    summary: "6 rules without API names that hold on every engine version: only exposed parameters are a contract, failures are silent, effects are cosmetic, reuse components, release what you take, events through Data Channels and state through parameters."
+    source: {file: SKILL.md, section: Principles}
+  - id: done-when
+    title: "Done when"
+    triggers: ["is the Niagara code finished", "not built", "untested", "asset-side requirement"]
+    summary: "The module builds, every User. name and type is confirmed or listed as an asset-side requirement, spawn results are null-checked, manual handles and subscriptions are released, and the report says what was not built or not seen running; stop after 2 failed build fixes."
+    source: {file: SKILL.md, section: Done when}
   - id: system-component-model
     title: "System and component model"
     triggers: ["UNiagaraSystem", "FNiagaraEmitterHandle", "GetAllUserParameters"]
@@ -132,8 +142,8 @@ topics:
     source: {file: SKILL.md, section: Data Interfaces}
   - id: custom-data-interfaces
     title: "Custom data interfaces"
-    triggers: ["UNiagaraDataInterface subclass", "GetFunctionsInternal", "GetVMExternalFunction"]
-    summary: "Override GetFunctionsInternal inside WITH_EDITORONLY_DATA, bind CPU functions with GetVMExternalFunction, implement Equals and CopyToInternal, and add NiagaraCore to Build.cs."
+    triggers: ["UNiagaraDataInterface subclass", "GetFunctionsInternal"]
+    summary: "Subclass UNiagaraDataInterface and override GetFunctionsInternal inside WITH_EDITORONLY_DATA; the class template with CPU function binding, Equals, CopyToInternal and GPU support is in references/niagara-data-interfaces.md."
     source: {file: SKILL.md, section: Custom Data Interfaces}
   - id: data-channels
     title: "Niagara Data Channels"
@@ -174,7 +184,7 @@ topics:
     title: "Deprecated APIs"
     triggers: ["SetNiagaraVariableFloat", "GetFunctions", "GetSystemInstance"]
     summary: "9 forms are listed with their 5.8 replacements, such as SetVariable* FName setters, GetFunctionsInternal and GetSystemInstanceController."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["spawning every tick", "AutoRelease pointer", "UFUNCTION out of line"]

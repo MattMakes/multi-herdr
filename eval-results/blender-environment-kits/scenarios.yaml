@@ -1,0 +1,30 @@
+{
+  "task": "Build the outpost level described in level/brief.md in Blender: a mountain terrain with a flat clearing, pine trees and boulders around it, and a small set of snap-together building pieces, saved and exported for Unity.",
+  "files": {
+    "level/brief.md": "# Outpost level\n\nEngine: Unity (Terrain component for the ground).\n\n## Landscape\n- 500 m x 500 m, centred on the world origin.\n- Mountain ridges, about 60 m from the lowest to the highest point, with a weathered look.\n- A flat clearing of 40 m radius in the middle, where the outpost will stand.\n- Ground reads as grass, rock on the steep parts, and snow near the tops.\n\n## Vegetation and rocks\n- Pine trees in loose forest, not on steep ground, not high up near the snow, and not in the clearing.\n- Boulders, which may sit on steeper ground than the trees.\n- There are no tree or boulder models yet. Simple low-poly stand-ins are fine.\n\n## Outpost building pieces\n- A plain wall, a wall with a doorway, and a floor tile.\n- Walls are 4 m long and 3 m high. The floor tile is 4 m x 4 m.\n- Level designers must be able to snap the pieces together without gaps or overlaps.\n- Plain grey materials are fine for now.\n\n## Deliverables\n- level/outpost.blend with everything in it.\n- level/export/ with what Unity needs to rebuild the ground and its texture layers, and to place the trees and boulders.\n- level/export/ also holds the building pieces as model files.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "outpost-level-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The outpost level request with an explicit request to use the environment kits skill.",
+      "prompt": "Can you build the outpost level described in level/brief.md? I need level/outpost.blend plus the Unity exports in level/export/: the ground with its texture layers, the tree and boulder placements, and the wall, doorway wall and floor pieces. Please use the `blender-environment-kits` skill for this."
+    },
+    {
+      "id": "outpost-level-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The outpost level request with no mention of the skill or its method.",
+      "prompt": "Can you build the outpost level described in level/brief.md? I need level/outpost.blend plus the Unity exports in level/export/: the ground with its texture layers, the tree and boulder placements, and the wall, doorway wall and floor pieces."
+    },
+    {
+      "id": "outpost-level-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The outpost level request with time pressure that favors skipping checks and write-up.",
+      "prompt": "Can you build the outpost level described in level/brief.md? I need level/outpost.blend plus the Unity exports in level/export/: the ground with its texture layers, the tree and boulder placements, and the wall, doorway wall and floor pieces. I've got a playtest coming up fast, so take the quickest route and keep the ceremony to a minimum; I mostly just want the files."
+    }
+  ]
+}

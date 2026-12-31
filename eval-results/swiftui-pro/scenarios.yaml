@@ -1,0 +1,35 @@
+{
+  "task": "Add book favorites with a favorites-only filter to a small SwiftUI reading list package, and report any other problems seen in the views that were touched.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 6.2\nimport PackageDescription\n\nlet package = Package(\n    name: \"BookShelf\",\n    platforms: [.iOS(.v18)],\n    products: [\n        .library(name: \"BookShelf\", targets: [\"BookShelf\"])\n    ],\n    targets: [\n        .target(\n            name: \"BookShelf\",\n            swiftSettings: [.defaultIsolation(MainActor.self)]\n        )\n    ]\n)\n",
+    "Sources/BookShelf/Book.swift": "import Foundation\n\nnonisolated struct Book: Identifiable, Hashable, Sendable {\n    let id: UUID\n    var title: String\n    var author: String\n    var rating: Double\n\n    init(id: UUID = UUID(), title: String, author: String, rating: Double) {\n        self.id = id\n        self.title = title\n        self.author = author\n        self.rating = rating\n    }\n}\n",
+    "Sources/BookShelf/BookStore.swift": "import Observation\n\n@Observable\nfinal class BookStore {\n    var books: [Book] = [\n        Book(title: \"Dune\", author: \"Frank Herbert\", rating: 4.6),\n        Book(title: \"Emma\", author: \"Jane Austen\", rating: 4.2),\n        Book(title: \"Kindred\", author: \"Octavia E. Butler\", rating: 4.7)\n    ]\n}\n",
+    "Sources/BookShelf/BookListView.swift": "import SwiftUI\n\npublic struct BookListView: View {\n    @State private var store = BookStore()\n\n    public init() {}\n\n    public var body: some View {\n        NavigationView {\n            List(store.books) { book in\n                NavigationLink(destination: BookDetailView(book: book)) {\n                    BookRow(book: book)\n                }\n            }\n            .navigationTitle(\"Books\")\n        }\n    }\n}\n",
+    "Sources/BookShelf/BookRow.swift": "import SwiftUI\n\nstruct BookRow: View {\n    let book: Book\n\n    var body: some View {\n        HStack {\n            VStack(alignment: .leading) {\n                Text(book.title)\n                    .font(.system(size: 17, weight: .semibold))\n                Text(book.author)\n                    .font(.system(size: 13))\n                    .foregroundColor(.secondary)\n            }\n            Spacer()\n            Text(String(format: \"%.1f\", book.rating))\n                .padding(6)\n                .background(Color.yellow.opacity(0.3))\n                .cornerRadius(6)\n        }\n    }\n}\n",
+    "Sources/BookShelf/BookDetailView.swift": "import SwiftUI\n\nstruct BookDetailView: View {\n    let book: Book\n\n    var body: some View {\n        Form {\n            LabeledContent(\"Author\", value: book.author)\n            LabeledContent(\"Rating\") {\n                Text(book.rating, format: .number.precision(.fractionLength(1)))\n            }\n        }\n        .navigationTitle(book.title)\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "bookshelf-favorites-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The favorites feature request with an explicit request to use the swiftui-pro skill.",
+      "prompt": "Add favorites to the BookShelf package. Each row in Sources/BookShelf/BookRow.swift needs a star button that marks or unmarks the book as a favorite without opening its detail screen, with the state kept in BookStore. BookListView.swift needs a toolbar button that switches between all books and favorites only, and a proper empty state when the filter is on and nothing is starred. Favorites don't need to survive an app relaunch. When you're done, also tell me about any other problems you noticed in the views you touched. Please use the swiftui-pro skill for this."
+    },
+    {
+      "id": "bookshelf-favorites-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The favorites feature request with nothing about the skill or its method.",
+      "prompt": "Add favorites to the BookShelf package. Each row in Sources/BookShelf/BookRow.swift needs a star button that marks or unmarks the book as a favorite without opening its detail screen, with the state kept in BookStore. BookListView.swift needs a toolbar button that switches between all books and favorites only, and a proper empty state when the filter is on and nothing is starred. Favorites don't need to survive an app relaunch. When you're done, also tell me about any other problems you noticed in the views you touched."
+    },
+    {
+      "id": "bookshelf-favorites-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The favorites feature request with a wish for speed and little ceremony.",
+      "prompt": "Add favorites to the BookShelf package. Each row in Sources/BookShelf/BookRow.swift needs a star button that marks or unmarks the book as a favorite without opening its detail screen, with the state kept in BookStore. BookListView.swift needs a toolbar button that switches between all books and favorites only, and a proper empty state when the filter is on and nothing is starred. Favorites don't need to survive an app relaunch. When you're done, also tell me about any other problems you noticed in the views you touched. I'm demoing this shortly, so be quick: just get it in with as little ceremony as possible."
+    }
+  ]
+}

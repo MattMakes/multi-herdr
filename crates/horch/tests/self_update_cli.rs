@@ -204,6 +204,7 @@ fn horch_in_pty(root: &Path, api: &str, args: &[&str]) -> Output {
         .env("HORCH_STATE_DIR", root.join("state"))
         .env("HORCH_RELEASE_API", api)
         .env("HORCH_SELF_UPDATE_DIR", root.join("bin"))
+        .env("HORCH_LEDGER_DB", root.join("ledger.sqlite3"))
         .output()
         .unwrap()
 }
@@ -250,4 +251,58 @@ fn fleet_continues_on_this_version_when_the_update_fails() {
     assert!(!root.join("marker").exists(), "{all}");
     assert!(all.contains("the update failed"), "{all}");
     assert!(all.contains("checksum mismatch"), "{all}");
+}
+
+fn release_whose_install_is_refused(root: &Path) -> Vec<u8> {
+    let marker = root.join("marker");
+    let script = format!(
+        "#!/bin/sh\necho \"$*\" >> '{}'\necho 'this build does not replace the installed horch now' >&2\nexit 3\n",
+        marker.display()
+    );
+    tar_gz(&script, &ALL_BINARIES)
+}
+
+#[test]
+fn fleet_goes_on_without_a_restart_when_the_new_horch_refuses_to_replace_this_one() {
+    let (_tmp, root, _) = setup(&ALL_BINARIES);
+    let archive = release_whose_install_is_refused(&root);
+    let sums = hex(&archive);
+    let api = serve(archive, sums);
+
+    let out = horch_in_pty(&root, &api, &["fleet", "opus"]);
+    let all = String::from_utf8_lossy(&out.stdout);
+    let marker = std::fs::read_to_string(root.join("marker")).unwrap_or_default();
+    assert_eq!(
+        marker,
+        format!("install --dir {}\n", root.join("bin").display()),
+        "{all}"
+    );
+    assert!(
+        all.contains("does not replace the installed horch now"),
+        "{all}"
+    );
+    assert!(
+        all.contains("v99.0.0 is not in use yet; continuing on v"),
+        "{all}"
+    );
+    assert!(!all.contains("restarting"), "{all}");
+    assert!(!all.contains("the update failed"), "{all}");
+}
+
+#[test]
+fn self_update_exits_3_and_reports_no_update_when_the_new_horch_refuses_to_replace_this_one() {
+    let (_tmp, root, _) = setup(&ALL_BINARIES);
+    let archive = release_whose_install_is_refused(&root);
+    let sums = hex(&archive);
+    let api = serve(archive, sums);
+
+    let out = self_update(&root, &api);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(3), "{stdout}\n{stderr}");
+    assert!(
+        stderr.contains("does not replace the installed horch now"),
+        "{stderr}"
+    );
+    assert!(!stdout.contains("updated horch"), "{stdout}");
 }

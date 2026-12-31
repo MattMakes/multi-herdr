@@ -69,6 +69,7 @@ pub struct Capabilities {
     pub extensions_flag: bool,
     pub tool_selection: bool,
     pub headless: bool,
+    pub hook_session_end: bool,
     pub compaction: CompactionCaps,
     pub rules_channel: RulesChannel,
     pub native_hooks: bool,
@@ -112,6 +113,7 @@ pub(crate) const CLAUDE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: true,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -132,6 +134,7 @@ pub(crate) const CODEX: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::Bare,
         max_sends: 3,
@@ -152,6 +155,7 @@ pub(crate) const OPENCODE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Bare,
         max_sends: 3,
@@ -174,6 +178,7 @@ pub(crate) const PI: Capabilities = Capabilities {
     extensions_flag: true,
     tool_selection: true,
     headless: false,
+    hook_session_end: true,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -194,6 +199,7 @@ pub(crate) const PRIME: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::WithInstructions,
         max_sends: 1,
@@ -214,6 +220,7 @@ pub(crate) const ANTIGRAVITY: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Unknown,
         max_sends: 0,
@@ -234,6 +241,7 @@ pub(crate) const NONE: Capabilities = Capabilities {
     extensions_flag: false,
     tool_selection: false,
     headless: false,
+    hook_session_end: false,
     compaction: CompactionCaps {
         command: CompactCommand::Unknown,
         max_sends: 0,
@@ -314,6 +322,21 @@ mod tests {
                 HarnessKind::OpenCode | HarnessKind::Prime | HarnessKind::None => false,
             };
             assert_eq!(kind.capabilities().native_hooks, expected, "{kind}");
+        }
+    }
+
+    #[test]
+    fn the_session_end_hook_follows_each_harness() {
+        for (name, caps, session_end) in [
+            ("claude", CLAUDE, true),
+            ("codex", CODEX, true),
+            ("antigravity", ANTIGRAVITY, false),
+            ("pi", PI, true),
+            ("opencode", OPENCODE, false),
+            ("prime", PRIME, false),
+            ("none", NONE, false),
+        ] {
+            assert_eq!(caps.hook_session_end, session_end, "{name}");
         }
     }
 }

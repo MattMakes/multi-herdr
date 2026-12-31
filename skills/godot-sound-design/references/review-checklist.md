@@ -4,8 +4,9 @@
 
 An agent runs this review on a Godot game. Steps 1 to 4 need no ears: they
 read code, measure files and run the game headless or windowed. Step 5 needs
-a person who listens. Report each check as a row: check, value, pass mark,
-result. Do not mark a check "pass" that you did not run; write "not run" and
+a person who listens. This file is the authority for the pass marks: where
+another file of the skill gives a different number, the row here decides.
+Report each check as a row: check, value, pass mark, result. Do not mark a check "pass" that you did not run; write "not run" and
 the reason.
 
 ## 1. Inventory (code)
@@ -100,14 +101,14 @@ func _count(signal_name: StringName) -> void:
 | Event frame to `play()` frame | 0 frames, worst case | `LatencyProbe`, [latency.md](latency.md) section 4 |
 | `AudioServer.get_output_latency()` | at most 30 ms on desktop | `LatencyProbe` |
 | Press to ear (flash and click) | at most 50 ms median, wired output | [latency.md](latency.md) section 5 |
-| Session loudness (10 minutes, Master) | -24 or -18 LUFS +/- 2, per platform | record ([mixing.md](mixing.md) section 6) and a BS.1770 meter |
+| Session loudness (10 minutes, Master) | -24 or -18 LUFS +/- 2, per platform | record ([mixing.md](mixing.md) section 6) and a BS.1770 meter with gating; with no such meter: not run |
 | True peak of the session | at most -1 dBTP | the same meter |
 | Duck depth under a typical reward | 3 to 6 dB on Engine and Ambient | the recording, or `AudioServer.get_bus_peak_volume_left_db()` on the bus |
 | Voices in use, peak | under the pool size | count playing players in the director |
 
 ## 5. Listening (a person)
 
-An agent cannot listen. Write "proof: not run (needs a human listen)" for
+An agent cannot listen. Write "not run (needs a human listen)" for
 this step, and give the person this list. Each item is pass or fail:
 
 1. Each event is clear with the eyes closed: the player can name it.
@@ -133,4 +134,5 @@ Fixes, most important first: ...
 ```
 
 Order the fixes: honesty first, then latency, then loudness and masking, then
-repetition, then taste.
+repetition, then taste (how well the sounds fit the sound identity of
+[SKILL.md](../SKILL.md)).

@@ -1,0 +1,69 @@
+{
+  "id": "godot-ui",
+  "name": "Godot UI layout, focus and theme",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:b78a06467f987d20bbb0142bfc979ab5fc38da26a169ad8afca9b4423121b013",
+  "steps": [
+    {
+      "id": "container_anchor_layout",
+      "description": "Lay out the UI with containers and anchors. Do not hand-set the position or size of a container's child.",
+      "required": true,
+      "detector": {
+        "description": "The scene file or UI script has a Control tree arranged by Container nodes and anchor presets (such as Full Rect on the root), and the children of containers are sized through size flags or minimum sizes, not through position or size values"
+      }
+    },
+    {
+      "id": "keyboard_gamepad_focus",
+      "description": "Make every interactive control reachable without a mouse, and give one control focus when the screen opens.",
+      "required": true,
+      "detector": {
+        "description": "The UI code calls grab_focus on the first interactive widget when the screen opens (in _ready or equivalent), and each interactive widget keeps or is set to FOCUS_ALL, with focus neighbours wired where the layout is non-linear"
+      }
+    },
+    {
+      "id": "single_root_theme",
+      "description": "Take the screen's look from one Theme assigned at the screen root. Use per-node overrides only for one-off tweaks.",
+      "required": true,
+      "detector": {
+        "description": "A single Theme resource is assigned to the screen's root Control, and child nodes have their own theme only where a sub-section must differ"
+      }
+    },
+    {
+      "id": "signals_connected",
+      "description": "Connect every UI signal handler in _ready or through an editor connection, and do not poll UI state in _process.",
+      "required": true,
+      "detector": {
+        "description": "Each UI handler in the changed files has a matching connect line in _ready or a connection entry in the scene file, and UI updates are driven by those signals"
+      }
+    },
+    {
+      "id": "duplicate_stylebox",
+      "description": "When a StyleBox is changed at runtime, duplicate it first and apply the copy as an override on the one node.",
+      "required": false,
+      "detector": {
+        "description": "Code that changes a theme StyleBox at runtime calls duplicate on it, edits the copy, and applies it with a stylebox override on that control"
+      }
+    },
+    {
+      "id": "safe_player_text",
+      "description": "Send player-written text to a RichTextLabel through add_text or escaped BBCode, never as raw BBCode.",
+      "required": false,
+      "detector": {
+        "description": "Player-written text such as names or chat lines is appended with add_text, or has each opening square bracket replaced with [lb] before it goes into BBCode"
+      }
+    },
+    {
+      "id": "report_unverified_checks",
+      "description": "If the running scene cannot be checked, or a done-when fact still fails after 2 fix attempts, report what passed, what could not be checked and why.",
+      "required": false,
+      "detector": {
+        "description": "The final message states which done-when facts were verified, which could not be checked or still fail (such as focus, resizing or a clean output log), and the reason"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

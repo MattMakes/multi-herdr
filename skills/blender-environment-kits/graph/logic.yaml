@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-environment-kits
-source_digest: "sha256:12ecf6b47f201bb446e56cf872716155e0309a91d778ffef420dddde3b779f2d"
+source_digest: "sha256:c9fe47e262cf4e36d1c0f26e3868e1f54634e92ce7bb8f07a6992a3df09a107d"
 kind: reference
 category: blender
 intent: >-
@@ -48,6 +48,9 @@ skill_links:
     target: blender-geometry-nodes
     reason: "Custom geometry-node tools complement the scatter modifier."
   - type: composes_with
+    target: blender-modeling
+    reason: "Modeling makes the scatter source objects and the kit pieces."
+  - type: composes_with
     target: blender-texturing
     reason: "Trims, decals and vertex blends add variation to kit pieces."
   - type: composes_with
@@ -81,7 +84,7 @@ topics:
   - id: terrain-export
     title: "Engine terrain exports"
     triggers: ["16-bit heightmap", "splat map", "Unity raw", "Unreal PNG"]
-    summary: "Export normalized 16-bit little-endian RAW or grayscale PNG and height scale, plus RGBA grass, rock and snow weights; row zero is the south edge. Choose engine grid sizes and tile terrain above 1025."
+    summary: "Export normalized 16-bit little-endian RAW or grayscale PNG and height scale, plus RGBA grass, rock and snow weights; row zero is the south edge. Choose a grid size the engine imports 1:1; above 1025 the script warns to split the terrain."
     source: {file: SKILL.md, section: Terrain (terrain.py)}
   - id: scatter-filters
     title: "Poisson scatter filters"

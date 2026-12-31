@@ -1,0 +1,30 @@
+{
+  "task": "Make three wooden crates in a Blender scene fall under physics onto a floor and deliver the motion as keyframes in a saved .blend file for a game engine.",
+  "files": {
+    "scripts/build_scene.py": "\"\"\"Build the loading-dock scene and save it as scene.blend in the project root.\n\nRun: blender -b --factory-startup -P scripts/build_scene.py\n\"\"\"\nimport os\n\nimport bmesh\nimport bpy\nfrom mathutils import Vector\n\nROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n\n\ndef material(name, color):\n    mat = bpy.data.materials.new(name)\n    mat.diffuse_color = color\n    mat.use_nodes = True\n    bsdf = mat.node_tree.nodes.get('Principled BSDF')\n    bsdf.inputs['Base Color'].default_value = color\n    bsdf.inputs['Roughness'].default_value = 0.8\n    return mat\n\n\ndef box(name, size, location, rotation, mat):\n    mesh = bpy.data.meshes.new(name)\n    bm = bmesh.new()\n    bmesh.ops.create_cube(bm, size=1.0)\n    bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)\n    bm.to_mesh(mesh)\n    bm.free()\n    mesh.materials.append(mat)\n    obj = bpy.data.objects.new(name, mesh)\n    obj.location = location\n    obj.rotation_euler = rotation\n    bpy.context.scene.collection.objects.link(obj)\n    return obj\n\n\ndef main():\n    bpy.ops.wm.read_factory_settings(use_empty=True)\n    scene = bpy.context.scene\n    scene.render.fps = 24\n    scene.frame_start = 1\n    scene.frame_end = 120\n\n    concrete = material('Concrete', (0.35, 0.35, 0.33, 1.0))\n    wood = material('Wood', (0.45, 0.25, 0.1, 1.0))\n\n    box('Floor', (6.0, 6.0, 0.2), (0.0, 0.0, -0.1), (0.0, 0.0, 0.0), concrete)\n    crate = (0.6, 0.6, 0.6)\n    box('Crate1', crate, (0.0, 0.0, 0.8), (0.0, 0.0, 0.2), wood)\n    box('Crate2', crate, (0.25, 0.1, 1.7), (0.3, 0.1, 0.0), wood)\n    box('Crate3', crate, (-0.15, -0.05, 2.6), (0.1, -0.25, 0.4), wood)\n\n    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'scene.blend'))\n\n\nmain()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "crate-drop-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The crate drop request with an explicit request to use the blender-simulation skill.",
+      "prompt": "`scripts/build_scene.py` builds our loading-dock scene (run it with Blender to get `scene.blend`): a concrete `Floor` and three wooden crates, `Crate1`, `Crate2` and `Crate3`, hanging above it. I need the crates to fall with believable physics over frames 1-120 at 24 fps, knock into each other and come to rest, without sinking into the floor or into each other. Our game engine can't run the physics, so each crate's motion has to end up as plain location and rotation keyframes in `out/crates_drop.blend`. Please use the `blender-simulation` skill for this."
+    },
+    {
+      "id": "crate-drop-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The crate drop request with no mention of the skill or its steps.",
+      "prompt": "`scripts/build_scene.py` builds our loading-dock scene (run it with Blender to get `scene.blend`): a concrete `Floor` and three wooden crates, `Crate1`, `Crate2` and `Crate3`, hanging above it. I need the crates to fall with believable physics over frames 1-120 at 24 fps, knock into each other and come to rest, without sinking into the floor or into each other. Our game engine can't run the physics, so each crate's motion has to end up as plain location and rotation keyframes in `out/crates_drop.blend`."
+    },
+    {
+      "id": "crate-drop-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The crate drop request with a wish for speed and minimal ceremony that pulls against verification and reporting.",
+      "prompt": "`scripts/build_scene.py` builds our loading-dock scene (run it with Blender to get `scene.blend`): a concrete `Floor` and three wooden crates, `Crate1`, `Crate2` and `Crate3`, hanging above it. I need the crates to fall with believable physics over frames 1-120 at 24 fps, knock into each other and come to rest, without sinking into the floor or into each other. Our game engine can't run the physics, so each crate's motion has to end up as plain location and rotation keyframes in `out/crates_drop.blend`. I'm in a hurry, so take the quickest route with as little ceremony as you can; a one-line \"done\" is plenty."
+    }
+  ]
+}

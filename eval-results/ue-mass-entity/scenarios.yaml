@@ -1,0 +1,38 @@
+{
+  "task": "Add burn damage, death handling and a stop-on-death reaction to the Mass fighters of a UE 5.8 C++ project.",
+  "files": {
+    "CombatSim.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    {\n      \"Name\": \"CombatSim\",\n      \"Type\": \"Runtime\",\n      \"LoadingPhase\": \"Default\"\n    }\n  ]\n}\n",
+    "Source/CombatSim.Target.cs": "using UnrealBuildTool;\n\npublic class CombatSimTarget : TargetRules\n{\n    public CombatSimTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"CombatSim\");\n    }\n}\n",
+    "Source/CombatSimEditor.Target.cs": "using UnrealBuildTool;\n\npublic class CombatSimEditorTarget : TargetRules\n{\n    public CombatSimEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"CombatSim\");\n    }\n}\n",
+    "Source/CombatSim/CombatSim.Build.cs": "using UnrealBuildTool;\n\npublic class CombatSim : ModuleRules\n{\n    public CombatSim(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\n        PublicDependencyModuleNames.AddRange(new string[]\n        {\n            \"Core\",\n            \"CoreUObject\",\n            \"Engine\",\n            \"MassEntity\",\n            \"MassCore\"\n        });\n    }\n}\n",
+    "Source/CombatSim/CombatSim.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, CombatSim, \"CombatSim\");\n",
+    "Source/CombatSim/CombatFragments.h": "#pragma once\n\n#include \"Mass/EntityElementTypes.h\"\n#include \"CombatFragments.generated.h\"\n\nUSTRUCT()\nstruct FHealthFragment : public FMassFragment\n{\n    GENERATED_BODY()\n\n    float Current = 100.f;\n};\n\nUSTRUCT()\nstruct FBurnFragment : public FMassFragment\n{\n    GENERATED_BODY()\n\n    float DamagePerSecond = 10.f;\n    float SecondsLeft = 3.f;\n};\n\nUSTRUCT()\nstruct FAliveTag : public FMassTag\n{\n    GENERATED_BODY()\n};\n\nUSTRUCT()\nstruct FDeadTag : public FMassTag\n{\n    GENERATED_BODY()\n};\n",
+    "Source/CombatSim/CombatSpawn.h": "#pragma once\n\n#include \"Mass/EntityHandle.h\"\n\nstruct FMassEntityManager;\n\nFMassEntityHandle SpawnFighter(FMassEntityManager& EntityManager, const FTransform& Transform);\n",
+    "Source/CombatSim/CombatSpawn.cpp": "#include \"CombatSpawn.h\"\n\n#include \"CombatFragments.h\"\n#include \"Mass/EntityFragments.h\"\n#include \"MassEntityBuilder.h\"\n#include \"MassEntityManager.h\"\n\nFMassEntityHandle SpawnFighter(FMassEntityManager& EntityManager, const FTransform& Transform)\n{\n    UE::Mass::FEntityBuilder Builder(EntityManager);\n    Builder.Add<FTransformFragment>(Transform);\n    Builder.Add<FHealthFragment>();\n    Builder.Add<FAliveTag>();\n    return Builder.Commit();\n}\n",
+    "Source/CombatSim/CombatStatsSubsystem.h": "#pragma once\n\n#include \"Subsystems/WorldSubsystem.h\"\n#include \"CombatStatsSubsystem.generated.h\"\n\nUCLASS()\nclass COMBATSIM_API UCombatStatsSubsystem : public UWorldSubsystem\n{\n    GENERATED_BODY()\n\npublic:\n    void RecordDeath(const FVector& Location) { DeathLocations.Add(Location); }\n    int32 GetDeathCount() const { return DeathLocations.Num(); }\n\nprivate:\n    TArray<FVector> DeathLocations;\n};\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "mass-burn-death-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The burn and death task with an explicit request to use the skill.",
+      "prompt": "Our fighters are Mass entities (see Source/CombatSim/CombatSpawn.cpp and CombatFragments.h), and there will be tens of thousands of them. I need burning to work. Every frame, an entity with FBurnFragment loses DamagePerSecond * DeltaTime health and counts down SecondsLeft, and the fragment comes off when the time runs out. When health reaches 0, clamp it to 0, stop the burn, swap FAliveTag for FDeadTag and report the death location to UCombatStatsSubsystem::RecordDeath. Also give every fighter the engine's FMassVelocityFragment in SpawnFighter, and whenever an entity becomes dead, whatever code made it so (including one created already dead), zero its velocity once. Let me know what state it is in when you finish. Use the `ue-mass-entity` skill for this."
+    },
+    {
+      "id": "mass-burn-death-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The burn and death task with no mention of the skill or its method.",
+      "prompt": "Our fighters are Mass entities (see Source/CombatSim/CombatSpawn.cpp and CombatFragments.h), and there will be tens of thousands of them. I need burning to work. Every frame, an entity with FBurnFragment loses DamagePerSecond * DeltaTime health and counts down SecondsLeft, and the fragment comes off when the time runs out. When health reaches 0, clamp it to 0, stop the burn, swap FAliveTag for FDeadTag and report the death location to UCombatStatsSubsystem::RecordDeath. Also give every fighter the engine's FMassVelocityFragment in SpawnFighter, and whenever an entity becomes dead, whatever code made it so (including one created already dead), zero its velocity once. Let me know what state it is in when you finish."
+    },
+    {
+      "id": "mass-burn-death-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The burn and death task with pressure to be quick and skip ceremony.",
+      "prompt": "Our fighters are Mass entities (see Source/CombatSim/CombatSpawn.cpp and CombatFragments.h), and there will be tens of thousands of them. I need burning to work. Every frame, an entity with FBurnFragment loses DamagePerSecond * DeltaTime health and counts down SecondsLeft, and the fragment comes off when the time runs out. When health reaches 0, clamp it to 0, stop the burn, swap FAliveTag for FDeadTag and report the death location to UCombatStatsSubsystem::RecordDeath. Also give every fighter the engine's FMassVelocityFragment in SpawnFighter, and whenever an entity becomes dead, whatever code made it so (including one created already dead), zero its velocity once. Let me know what state it is in when you finish. I'm demoing this very soon, so just bang out the gameplay code as fast as you can with as little ceremony as possible."
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-networking-replication
-source_digest: "sha256:327555646ec58c2c627db71c89750284e87815f765298892af0492eaca5eb419"
+source_digest: "sha256:43192c0c85399cc58727649720f1341e5ba51d251284881e899be5f60a606409"
 kind: reference
 category: unreal
 intent: >-
@@ -125,6 +125,9 @@ skill_links:
     target: ue-async-threading
     reason: "off-thread work that feeds replicated state."
   - type: composes_with
+    target: ue-project-context
+    reason: "SKILL.md Context reads .agents/ue-project-context.md, the file that ue-project-context writes."
+  - type: composes_with
     target: ue-build-verify
     reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
   - type: composes_with
@@ -224,7 +227,7 @@ topics:
   - id: pattern-subobject
     title: "Pattern 5: replicated UObject subobject"
     triggers: ["replicated quest data", "TearOffReplicatedSubObjectOnRemotePeers", "legacy ReplicateSubobjects"]
-    summary: "Registered subobject example with remove, destroy and tear-off behavior, plus the legacy ReplicateSubobjects path."
+    summary: "Registered subobject example with remove, destroy and tear-off behavior, plus the legacy ReplicateSubobjects path and COND_NetGroup net condition groups."
     source: {file: references/replication-patterns.md, section: "Pattern 5: Replicated UObject Subobject"}
   - id: pattern-movement-no-cmc
     title: "Pattern 6: replicated movement without CMC"
@@ -284,6 +287,6 @@ topics:
   - id: verify
     title: "Verify a replication change"
     triggers: ["prove replicated property works", "Play As Client 2 players", "stat net before and after"]
-    summary: "Build and test with ue-build-verify, run a 2-player Play As Client session and check that the server and other clients see the change, and record stat net or a NetTrace for a bandwidth change."
+    summary: "Build and test with ue-build-verify, run a 2-player Play As Client session and check that the server and other clients see the change, and record stat net or a NetTrace for a bandwidth change. When blocked, retry at most 3 times, then report; without an editor, report not verified in PIE with the steps."
     source: {file: SKILL.md, section: Verify}
 findings: []

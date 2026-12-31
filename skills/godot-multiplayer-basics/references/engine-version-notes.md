@@ -1,11 +1,14 @@
-Adds two engine-version facts for high-level multiplayer on Godot 4.7: every peer must run the same Godot version, and the RPC configuration getter was renamed in 4.5; read it when peers fail to talk after an engine upgrade or when code reads RPC configuration at runtime.
+Adds two engine-version facts for high-level multiplayer: every peer must run the same Godot version, and the RPC configuration getter was renamed in 4.5; read it when peers fail to talk after an engine upgrade or when code reads RPC configuration at runtime.
 
 # Engine version notes for multiplayer
 
 > ← Back to [SKILL.md](../SKILL.md)
 
-Source: checked by the fleet's GW10 unit against the Godot 4.7.2 `--doctool`
-dump and the godot-docs 4.7 branch (revision `9adca4c`).
+Checked on Godot 4.7.2 (its `--doctool` class reference dump) and the
+godot-docs 4.7 branch. The skill's examples target 4.3 or later. Before you
+rely on a fact below, check it on the project's own engine: `godot --version`
+gives the version, and the class reference of that version (the editor's
+help, or the docs page for that branch) gives the method names.
 
 ## All peers run the same Godot version
 
@@ -37,7 +40,7 @@ static func current() -> String:
 `Node.rpc_config(method, config)` sets the RPC configuration of a method
 from code. The getter for the whole node's RPC configuration is
 `Node.get_node_rpc_config()` since Godot 4.5 (GH-106848). Code or answers
-that use the older name `get_rpc_config` fail on 4.7.
+that use the older name `get_rpc_config` fail from 4.5 on (seen on 4.7.2).
 
 ```gdscript
 # rpc_config_example.gd

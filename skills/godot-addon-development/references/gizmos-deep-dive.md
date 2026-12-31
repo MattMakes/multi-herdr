@@ -1,12 +1,12 @@
 # Gizmos Deep Dive
 
-Reference for `skills/godot-addon-development/SKILL.md` — `EditorNode3DGizmoPlugin` subclass with `_init`, `_get_gizmo_name`, `_has_gizmo`, `_redraw`, `_get_handle_value`, `_set_handle`, `_commit_handle`. GDScript first; **C# parity added in v1.7.0 Task 19**.
+Reference for `skills/godot-addon-development/SKILL.md` - `EditorNode3DGizmoPlugin` subclass with `_init`, `_get_gizmo_name`, `_has_gizmo`, `_redraw`, `_get_handle_value`, `_set_handle`, `_commit_handle`. GDScript first, then C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
 
-## 7. Gizmos
+## Gizmos
 
 `EditorNode3DGizmoPlugin` adds interactive handles and visual overlays to 3D nodes in the viewport. Register the plugin from your `EditorPlugin`.
 
@@ -37,7 +37,7 @@ func _has_gizmo(node: Node3D) -> bool:
 
 
 # Called whenever the node changes or the viewport is redrawn.
-# Re-add all lines and handles here — do not cache between calls.
+# Re-add all lines and handles here - do not cache between calls.
 func _redraw(gizmo: EditorNode3DGizmo) -> void:
     gizmo.clear()
 
@@ -109,7 +109,9 @@ func _enter_tree() -> void:
     add_node_3d_gizmo_plugin(_gizmo_plugin)
 
 func _exit_tree() -> void:
-    remove_node_3d_gizmo_plugin(_gizmo_plugin)
+    if _gizmo_plugin:
+        remove_node_3d_gizmo_plugin(_gizmo_plugin)
+        _gizmo_plugin = null
 ```
 
 ### C#
@@ -200,14 +202,16 @@ public partial class SpawnerGizmoPlugin : EditorNode3DGizmoPlugin
 // }
 // public override void _ExitTree()
 // {
+//     if (_gizmoPlugin == null) return;
 //     RemoveNode3DGizmoPlugin(_gizmoPlugin);
+//     _gizmoPlugin = null;
 // }
 // #endif
 ```
 
 ### Committing on a Plain Click (Godot 4.7+)
 
-By default, `_commit_handle` only fires when the handle actually moved. Override `_can_commit_handle_on_click()` to define whether the gizmo should commit when the final handle position is the same as the initial one — i.e. a plain click on the handle. Returns `false` if not overridden. Useful for click-to-toggle handles.
+By default, `_commit_handle` only fires when the handle actually moved. Override `_can_commit_handle_on_click()` to define whether the gizmo should commit when the final handle position is the same as the initial one - i.e. a plain click on the handle. Returns `false` if not overridden. Useful for click-to-toggle handles. Use it only when the project is on 4.7 or later, and confirm the method in that version's class reference.
 
 ```gdscript
 func _can_commit_handle_on_click() -> bool:

@@ -327,7 +327,7 @@ impl Tally {
         InvocationRow {
             key,
             count: self.count,
-            share: (total > 0).then(|| self.count as f64 / total as f64),
+            share: (total > 0).then_some(self.count as f64 / total as f64),
             spawned: self.spawned,
             substituted: self.substituted,
             refused: self.refused,

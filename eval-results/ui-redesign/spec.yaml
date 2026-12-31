@@ -1,0 +1,65 @@
+{
+  "id": "ui-redesign-compliance",
+  "name": "UI redesign compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:2e1000bdf2962e2799f04b6fe5f57d54cccfa457b4d87b79837affeb4c0248a2",
+  "steps": [
+    {
+      "id": "baseline_checks",
+      "description": "Runs the project and records the state of its build, tests and linters before changing any project file.",
+      "required": true,
+      "detector": {
+        "description": "A run of the project's build, test or lint checks, or of the project itself, made before the first UI edit, with its results or errors visible. If the project has none of these, an explicit attempt or note that establishes this before the first edit.",
+        "before_step": "apply_increment"
+      }
+    },
+    {
+      "id": "analysis_and_plan",
+      "description": "Before editing, writes down the mode and scope, the do-not-change list, the audit with a baseline score, the design direction and the increment plan.",
+      "required": true,
+      "detector": {
+        "description": "A note file or message written before the first UI edit that holds: preserve or overhaul mode and scope (with the assumption if nobody stated it); a list of what must not change, such as routes, form field names, IDs, analytics hooks and legal text; findings that each have a severity, evidence and a one-line fix; a baseline score; a direction of 3 to 5 sentences; and ordered one-concern increments with their files and checks.",
+        "before_step": "apply_increment"
+      }
+    },
+    {
+      "id": "ask_requester",
+      "description": "Asks the requester once, with a recommendation, when the mode is unclear and changes the work, or when no browser tool exists and adding one needs approval.",
+      "required": false,
+      "detector": {
+        "description": "A single message to the orchestrator or user that asks about preserve versus overhaul, or about adding a screenshot tool, and says what the agent recommends or would otherwise do."
+      }
+    },
+    {
+      "id": "apply_increment",
+      "description": "Changes the UI in the existing stack, one concern per increment.",
+      "required": true,
+      "detector": {
+        "description": "An edit to the project's UI files that carries out an increment of the plan using the styling method and framework already there."
+      }
+    },
+    {
+      "id": "verify_increment",
+      "description": "After each increment, runs the increment's checks and confirms that nothing on the do-not-change list moved.",
+      "required": true,
+      "detector": {
+        "description": "After a UI edit and before the next increment, a build, test, lint or page render run, or a search for the preserved names, routes and IDs, whose output shows the state of the changed project.",
+        "after_step": "apply_increment"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Re-audits the result and delivers a report that proves each claimed improvement and says what was left alone or not checked.",
+      "required": true,
+      "detector": {
+        "description": "A final report file or message that gives mode and scope, the score before and after, the changes per increment with their check results, a before/after pair or measurement for each claimed improvement, the preserved items, any deferred items, and the checks that could not run, with screenshots marked not checked when none were taken.",
+        "after_step": "verify_increment"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

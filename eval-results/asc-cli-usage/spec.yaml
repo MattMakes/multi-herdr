@@ -1,0 +1,74 @@
+{
+  "id": "asc-cli-usage-compliance",
+  "name": "asc CLI usage",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:3e203314b3d873b2de498d8cbd494be3364bffdcb6321f48161184d534f6b0b4",
+  "steps": [
+    {
+      "id": "check_capabilities",
+      "description": "Check first whether the asc CLI can do the task at all. A workflow listed as web-session or not-public-api is reported to the requester instead of being searched for as a command.",
+      "required": true,
+      "detector": {
+        "description": "A lookup of the installed asc tool's capabilities, by area or status, made to learn whether the task is supported before the task's asc commands are run",
+        "before_step": "read_state"
+      }
+    },
+    {
+      "id": "discover_from_help",
+      "description": "Discover the command path and flags from the help output of the installed asc, and use the primary verbs it shows rather than deprecated aliases.",
+      "required": true,
+      "detector": {
+        "description": "A request for the help text of the asc command or command group that the agent then runs or proposes",
+        "before_step": "read_state"
+      }
+    },
+    {
+      "id": "read_state",
+      "description": "Run read-only asc commands to check that authentication works and to get the facts and resolved IDs, using explicit long flags and JSON for anything that is parsed.",
+      "required": true,
+      "detector": {
+        "description": "An asc command that only reads App Store Connect data, such as a view or list, with every value passed as an explicit long flag, run to answer the question, resolve IDs or show the current state"
+      }
+    },
+    {
+      "id": "paginate_all_pages",
+      "description": "Fetch all pages when the task needs them, for example to resolve an ID or to state that something does not exist.",
+      "required": false,
+      "detector": {
+        "description": "A read-only asc listing that requests every page, used to resolve an ID or to conclude that an item is absent"
+      }
+    },
+    {
+      "id": "dry_run_proposal",
+      "description": "For a state-changing command whose help lists a dry-run option, run it as a dry run to get the evidence for the proposal.",
+      "required": false,
+      "detector": {
+        "description": "A dry run of the state-changing asc command that is later proposed, with no change applied",
+        "after_step": "discover_from_help",
+        "before_step": "deliver_outcome"
+      }
+    },
+    {
+      "id": "report_access_failure",
+      "description": "When asc is not found or a command fails with an auth error, retry once, then report the exact command and error to the requester and stop, without logging in or setting keys.",
+      "required": false,
+      "detector": {
+        "description": "A message or final result that gives the exact failing asc command and its error, sent after that command was tried a second time"
+      }
+    },
+    {
+      "id": "deliver_outcome",
+      "description": "Answer the question from read-only output, or hand the state-changing command to the requester: the exact command as typed, the resolved IDs and the dry-run or read-only output that justifies it, stated as proposed and not applied. A proposal to create availability also warns that Apple can reject first-time setup through its API, so a human then uses the App Store Connect web site.",
+      "required": true,
+      "detector": {
+        "description": "A message to the orchestrator or a final result that either answers the question citing read-only asc output, or contains the exact proposed command, its resolved IDs and supporting output and says the change is proposed and not applied (with the web site fallback warning if it proposes creating availability)",
+        "after_step": "read_state"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

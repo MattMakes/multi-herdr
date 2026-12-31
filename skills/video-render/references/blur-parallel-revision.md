@@ -47,7 +47,7 @@ node "<skill-dir>/scripts/render_frames.mjs" --scenes timeline.json \
 
 A fix round must change only the frames inside the fix. After each render
 round, sample the scenes. In a fix round, compare the new samples with the
-samples of the round before, then encode.
+samples of the round before, then assemble the master (Step 3).
 
 ```sh
 node "<skill-dir>/scripts/render_frames.mjs" --scenes timeline.json --sample --out-dir qa/scope/round-2
@@ -64,17 +64,21 @@ node "<skill-dir>/scripts/render_frames.mjs" --scope-check timeline.json \
   file names and byte-identical files. Else the check exits `1` and
   `changed` names each scene id with the reason.
 - A changed scene outside the fix is a regression of the fix. Send it back
-  to the owner of the fix. Do not encode the master.
+  to the author of the fix. Do not assemble the master.
 - The check covers scene pages and plates. It does not cover text overlays
   in `render/overlays/` or `audio/mix.wav`.
 
 ## Self-notes before the critic
 
-`video-critic`, `video-editor` and `video-animator` below are teammates of the horch roster (`horch teammates` lists them), not skills.
+The critic is whoever runs the video-qa skill on your result. In a horch fleet
+that is the `video-critic` teammate, and `video-editor` and `video-animator`
+in the example are teammates too (`horch teammates` lists them). Elsewhere,
+name as owner the person or role that made the scene.
 
-Before the publish pack and the hand-off to `video-critic`, watch your own master and write
-`qa/self-notes.md`. Write at least 3 notes that a demanding director would
-give. Each note is 1 list item that starts with a film time:
+In the first round, before the publish pack and the hand-off, watch your own
+master and write `qa/self-notes.md`. Write at least 3 notes that a demanding
+director would give. Which defects you note is your decision. Each note is 1
+list item that starts with a film time:
 
 ```md
 - 0:00.4 s01-hook: the title lands 2 frames before the downbeat. Fix: video-animator.
@@ -84,9 +88,10 @@ give. Each note is 1 list item that starts with a film time:
 
 - The time is `M:SS` or `M:SS.s`, bare or in brackets.
 - Name the scene, the defect, a measurable fix and the owner.
-- Send all fixes in 1 message, 1 time. Fix your own notes, render again, then
-  hand off. Do not start a second self-notes round. The critic loop does the
-  next rounds.
+- Send all fixes in 1 message, 1 time: to each owner you can reach, else to
+  whoever gave you the task. Fix your own notes. When the fixes are in,
+  render again as a fix round, then hand off. Do not start a second
+  self-notes round. The critic's review does the next rounds.
 
 Gate:
 

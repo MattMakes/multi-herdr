@@ -12,8 +12,8 @@ All code targets Godot 4.7. Measured on 4.7.2 headless.
 
 On 4.7.2, a headless run whose script calls `push_error()` still exits 0. A
 runtime script error in a function also does not change the exit code. Only
-`get_tree().quit(<code>)` sets it. A CI step or a fleet `DONE:` that trusts
-the exit code alone misses errors.
+`get_tree().quit(<code>)` sets it. A CI step or a completion report that
+trusts the exit code alone misses errors.
 
 Two fixes, best used together:
 
@@ -21,7 +21,7 @@ Two fixes, best used together:
 - Install a `Logger` that counts errors, and quit with 1 when the count is
   not zero.
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is the headless Godot wrapper of **godot-build-verify**; SKILL.md section 8 says what to run without it.
 
 ```gdscript
 extends SceneTree

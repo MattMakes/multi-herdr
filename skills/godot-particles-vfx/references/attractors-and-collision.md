@@ -5,7 +5,7 @@ Reference for `skills/godot-particles-vfx/SKILL.md` — `GPUParticlesAttractor*3
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Attractors & Collision (3D only)
+## Attractors & Collision (3D only)
 
 ### Attractors
 
@@ -70,7 +70,7 @@ mat.CollisionFriction = 0.5f;
 
 ---
 
-## 8. Turbulence
+## Turbulence
 
 Noise-based movement that adds organic variation. Enable on ParticleProcessMaterial.
 

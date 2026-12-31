@@ -48,7 +48,7 @@ error. Values in backticks are literal.
 - `Persona`: the primary is required. The fallback is optional. `Parallel` defaults to `yes`. The 2
   can be the same teammate only when `Runs on` makes the 2 starts differ in harness, model or effort.
 - `Runs on`: what each teammate of `Persona` runs on for this ticket
-  ([ADR 0301](../adr/0301-a-ticket-says-what-its-teammates-run-on.md)). An absent part is the value
+  ([ADR 0312](../adr/0312-a-ticket-says-what-its-teammates-run-on.md)). An absent part is the value
   of the teammate file.
   - Each start of the worker obeys it: automatic, by hand, retry, replacement and fallback. A resume
     keeps what it ran with. horch never replaces the choice with a fallback of the teammate file.

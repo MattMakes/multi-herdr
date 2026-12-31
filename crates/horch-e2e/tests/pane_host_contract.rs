@@ -668,6 +668,7 @@ fn hcb_14_contract_on_a_real_hc_core() {
     let wrapper_hc = bin_dir.join("hc");
     let hc_script = format!(
         "#!/bin/sh\n\
+         if [ \"$1\" = \"__warm__\" ]; then exit 0; fi\n\
          unset HC_TERMINAL_ID HC_TERMINAL_SOCKET HC_SCOPE\n\
          export HC_SESSION='{session}'\n\
          export XDG_STATE_HOME='{state}'\n\
@@ -682,6 +683,9 @@ fn hcb_14_contract_on_a_real_hc_core() {
     );
     std::fs::write(&wrapper_hc, hc_script).unwrap();
     std::fs::set_permissions(&wrapper_hc, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let warmed = horch_e2e::harness::warm(Command::new(&wrapper_hc).arg("__warm__"))
+        .expect("warming the hc wrapper");
+    assert!(warmed.status.success());
 
     let wrapper_app = write_warm_herdr_app_stub(&bin_dir);
 

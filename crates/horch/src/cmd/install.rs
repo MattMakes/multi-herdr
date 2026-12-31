@@ -1,9 +1,12 @@
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use horch_core::runtime::{process, RuntimeContext};
 use horch_core::taskledger::step_back;
 use horch_core::workspace::paneshell::{shell_word, PaneShell};
+
+use super::versions;
 
 pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     if cfg!(windows) {
@@ -17,7 +20,7 @@ pub fn default_dir(ctx: &RuntimeContext) -> PathBuf {
     }
 }
 
-pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
+pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<ExitCode> {
     let dir = dir.map(PathBuf::from).unwrap_or_else(|| default_dir(ctx));
     let source = ctx
         .bins
@@ -29,8 +32,13 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .context("the running binary has no file name")?;
     let target = dir.join(file_name);
 
+    let kept = keep_version(ctx, &source)?;
     if let Some(refusal) = step_back::update_refusal(&ctx.paths.ledger_db)? {
-        bail!(refusal);
+        eprintln!(
+            "horch: {refusal}\nhorch: this build is kept in {}",
+            kept.display()
+        );
+        return Ok(ExitCode::from(horch::exit::REFUSED));
     }
     place_horch(&source, &dir, &target)?;
     let herdr = horch_core::workspace::PaneHost::of(ctx);
@@ -56,8 +64,26 @@ pub fn install(ctx: &RuntimeContext, dir: Option<&str>) -> Result<()> {
         .is_some_and(|path| process::on_path_in(path, &dir));
     println!("{}", path_help(&dir, on_path));
 
+    versions::record_bin_dir(&kept, &dir)?;
+    for old in versions::prune(ctx, &kept) {
+        println!("removed the unused {}", old.display());
+    }
     println!("\nInstalled version: {}", installed_version(&target)?);
-    Ok(())
+    Ok(ExitCode::SUCCESS)
+}
+
+fn keep_version(ctx: &RuntimeContext, source: &Path) -> Result<PathBuf> {
+    let kept = versions::dir_for(ctx, source)?;
+    for &bin in &horch::RELEASE_BINARIES {
+        let from = sibling(source, bin);
+        let to = kept.join(exe_name(bin));
+        if from.is_file() && !same_file(&from, &to) {
+            place_binary(&from, &to)?;
+        }
+    }
+    super::analyser::install(source, &kept)?;
+    println!("kept this build in {}", kept.display());
+    Ok(kept)
 }
 
 fn place_horch(source: &Path, dir: &Path, target: &Path) -> Result<()> {

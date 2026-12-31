@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-camera-system
-source_digest: "sha256:308f5816cbd8c771be3b110d0fb665a6a22782f30250e1540f557e264ab72057"
+source_digest: "sha256:afd1af5c0b9e1069de42b1eca3635019d1208942ffacde113c563fe3d40c4d50"
 kind: reference
 category: godot
 intent: >-
@@ -131,7 +131,7 @@ topics:
   - id: transitions
     title: "Camera transitions"
     triggers: ["CameraTransitionManager", "make_current", "await ToSignal"]
-    summary: "Tween the next camera from the current camera's position and zoom or FOV, await the tween, then call make_current(); works in 2D and 3D."
+    summary: "Tween the current camera to the next camera's position and zoom or FOV, await the tween, then call make_current() on the next camera; works in 2D and 3D."
     source: {file: references/transitions.md, section: Camera Transitions}
   - id: split-screen
     title: "Split screen"
@@ -141,7 +141,7 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["camera review", "camera done"]
-    summary: "9 checks: limits match bounds, follow in _process, shake resets, trauma clamp, zone layers, SpringArm mask, transition await, viewport resize, one audio listener."
+    summary: "Done when the run check passes (play the scene, compare a low and a high frame rate cap) and each item for a built feature is true: limits, smoothing in _process and rays in _physics_process, exponential weights, shake reset and clamp, zone layers, occlusion, look_at guard, transition await, viewport resize, one audio listener, bob and shake setting, throttled minimap. When blocked: report, fall back to the built-in option, ask the requester once."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
   - id: frame-rate-smoothing
     title: "Frame-rate independent smoothing and zoom"
@@ -166,7 +166,7 @@ topics:
   - id: ray-occlusion
     title: "Ray-based 3D occlusion"
     triggers: ["intersect_ray camera", "occluded camera", "camera collision without spring arm"]
-    summary: "SpringArm3D is the first choice; for a rail or fixed offset rig, cast a ray from the pivot to the ideal position and place the camera in front of the hit with padding."
+    summary: "SpringArm3D is the first choice; for a rail or fixed offset rig, cast a ray from the pivot to the ideal position in _physics_process and place the camera in front of the hit with padding, smoothing in _process."
     source: {file: references/occlusion-bob-and-minimap.md, section: Occlusion with a ray}
   - id: look-at-safety
     title: "look_at up-vector safety"

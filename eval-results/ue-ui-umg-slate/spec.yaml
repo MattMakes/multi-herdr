@@ -1,0 +1,69 @@
+{
+  "id": "ue-ui-umg-slate-compliance",
+  "name": "UE UI: UMG, Slate and Common UI compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:89c570496527cfaa78e13b22b6a4dc20b1f9198d0c4c2613f28c9f6c20f97848",
+  "steps": [
+    {
+      "id": "follow_project_ui_stack",
+      "description": "The UI follows what the project already uses. With CommonUI enabled, each screen is a UCommonActivatableWidget shown on a stack. Without it, the screen is plain UMG, and plugins or the viewport client class change only if the request asks. MVVM appears only where the project already has view models or the request names it.",
+      "required": true,
+      "detector": {
+        "description": "The changed files show a widget base class and screen management that match the project's enabled plugins and existing conventions, or a plugin or MVVM adoption that the request explicitly asked for."
+      }
+    },
+    {
+      "id": "safe_delegate_binding",
+      "description": "Delegates are bound so that re-adding or re-activating a widget cannot bind them twice. They are bound once in NativeOnInitialized, or each bind in NativeConstruct or NativeOnActivated has a matching unbind in NativeDestruct or NativeOnDeactivated. AddDynamic handlers are UFUNCTIONs. UCommonButtonBase OnClicked() uses AddUObject with RemoveAll(this). Overridden lifecycle and activation functions call Super.",
+      "required": true,
+      "detector": {
+        "description": "The widget code holds a once-per-instance bind or a paired bind and unbind, with the binding form that fits the button type, and Super calls in the overridden lifecycle or activation functions."
+      }
+    },
+    {
+      "id": "designer_contract",
+      "description": "Designer widgets are wired with protected TObjectPtr BindWidget members that have no Category, with names matching any existing Widget Blueprint. BindWidgetOptional members are null-checked, and animation bindings are Transient with BindWidgetAnim. If the Widget Blueprint cannot be edited, the result ends with a list for the person who does it.",
+      "required": true,
+      "detector": {
+        "description": "The header declares the bound members in this form, and the final message lists the parent class, each required widget name and type, and any animation and view model names for the Blueprint author."
+      }
+    },
+    {
+      "id": "widget_creation_and_layering",
+      "description": "Player widgets are created with the owning PlayerController and added at an explicit layer. Without Common UI, the Z-order comes from named constants in one header. With Common UI, screens go on the layer stacks. A widget is closed by removing it, deactivating it or collapsing it rather than hiding it, and a widget to be re-added is held in a UPROPERTY.",
+      "required": true,
+      "detector": {
+        "description": "The changed code shows creation with a PlayerController owner, a named Z-order constant or a stack push, and a close path that removes, deactivates or collapses the widget."
+      }
+    },
+    {
+      "id": "input_mode_and_focus",
+      "description": "Input and focus are handled the way the project's UI stack requires. Under Common UI, the screen returns an FUIInputConfig and a desired focus target instead of calling SetInputMode. In plain UMG, the code that adds the widget (not NativeConstruct) sets the input mode, focus and cursor, and restores gameplay input on close.",
+      "required": true,
+      "detector": {
+        "description": "The changed code holds GetDesiredInputConfig and NativeGetDesiredFocusTarget overrides, or an input mode, focus and cursor setup in the HUD, PlayerController or GameMode with a matching restore on close."
+      }
+    },
+    {
+      "id": "current_engine_api",
+      "description": "The code uses APIs that match the project's engine version and are not deprecated, for example RemoveFromParent instead of RemoveFromViewport, FWidgetAnimationHandle from PlayAnimation, and setters instead of direct access to deprecated fields.",
+      "required": true,
+      "detector": {
+        "description": "The UI calls in the changed files are the current forms that the skill or the project's engine headers name, such as setters, RemoveFromParent or an animation handle."
+      }
+    },
+    {
+      "id": "honest_verification_report",
+      "description": "The result reports the verification: build errors and automation test counts where they could be run, and the PIE, mouse and gamepad checks. Each step that was not run is reported as not tested, with the reason and its check for a person to run.",
+      "required": true,
+      "detector": {
+        "description": "The final message states what was built and tested with its outcome, and marks each unrun check as 'not tested' with a reason and the check to run."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

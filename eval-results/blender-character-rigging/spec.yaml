@@ -1,0 +1,75 @@
+{
+  "id": "blender-character-rigging-compliance",
+  "name": "Blender character rigging pipeline",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:0b91ccbabd3576dfd86f18ec71276acc763703b1a8c36cf4ca6f1868836ffdb5",
+  "steps": [
+    {
+      "id": "place_joints",
+      "description": "When a Rigify rig is being built, fit the metarig, move its joints to the rotation pivots of the mesh on one side, symmetrize, and check the placement before generating the control rig. Does not apply to Roblox R15 or to tasks on an existing rig.",
+      "required": false,
+      "detector": {
+        "description": "An edit or script run that moves the metarig joints against mesh landmarks and mirrors them to the other side, made before the control rig is generated",
+        "before_step": "skin_mesh"
+      }
+    },
+    {
+      "id": "skin_mesh",
+      "description": "Bind the meshes to the armature with the skill's binding approach (heat weights with proxy fallback, or another stated method), then read the unweighted vertex count of each mesh and bring it to zero.",
+      "required": true,
+      "detector": {
+        "description": "A binding run on the character armature and meshes whose output shows the method used and the unweighted vertex count per mesh"
+      }
+    },
+    {
+      "id": "stress_test",
+      "description": "Apply the stress poses to the skinned armature, look at the posed frames for collapsing joints or creases, check which joint roles were not found, and fix weights and re-test if defects show.",
+      "required": true,
+      "detector": {
+        "description": "A stress pose run on the armature after binding, with its missing roles result, followed by viewing or rendering the posed frames",
+        "after_step": "skin_mesh"
+      }
+    },
+    {
+      "id": "engine_skeleton",
+      "description": "When the task targets a game engine other than Roblox, generate the deform-only game skeleton with a root bone from the control rig, with the meshes re-targeted to it.",
+      "required": false,
+      "detector": {
+        "description": "A run that creates the engine game skeleton from the control rig",
+        "after_step": "skin_mesh"
+      }
+    },
+    {
+      "id": "clear_and_save",
+      "description": "After the deformation review, remove the temporary stress pose action and save the blend file.",
+      "required": true,
+      "detector": {
+        "description": "A run that clears the QA stress action, with the resulting blend file saved",
+        "after_step": "stress_test"
+      }
+    },
+    {
+      "id": "validate_rig",
+      "description": "Validate the final armature and skin with the rig check, using the target engine profile when there is one, and fix and re-run until it passes with no errors.",
+      "required": true,
+      "detector": {
+        "description": "A rig check run on the final armature whose output shows that it passes with an empty error list, not merely that the script ran",
+        "after_step": "skin_mesh"
+      }
+    },
+    {
+      "id": "report_leftovers",
+      "description": "In the final report, name each remaining warning with its reason, explain any untested joint roles, and report any surviving defect with its frame number.",
+      "required": false,
+      "detector": {
+        "description": "A final message that states the remaining warnings with reasons, missing roles or surviving defects, when any of these exist",
+        "after_step": "validate_rig"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,6 +1,5 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -12,11 +11,14 @@ use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::Store;
 use serde_json::{json, Value};
 
+use crate::warm::write_warmed;
+
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 const MERGE_COMMIT: &str = "00000000000000000000000000000000000merge";
 const WORKSPACE: &str = "w1";
 
 const FAKE_GH: &str = r#"#!/bin/sh
+[ "$1" = warm ] && exit 0
 dir=$(dirname "$0")
 echo "$*" >> "$dir/gh.args"
 case "$*" in
@@ -49,8 +51,7 @@ impl World {
         world.git(&["init", "-q", "--bare", origin.to_str().unwrap()]);
         world.git(&["remote", "add", "origin", origin.to_str().unwrap()]);
         let gh = world.root.join("bin/gh");
-        std::fs::write(&gh, FAKE_GH).unwrap();
-        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(write_warmed(&gh, FAKE_GH, &["warm"]).status.success());
         let after = json!({"state": "MERGED", "mergeCommit": {"oid": MERGE_COMMIT}});
         std::fs::write(world.root.join("bin/after.json"), after.to_string()).unwrap();
         world

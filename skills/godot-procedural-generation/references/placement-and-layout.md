@@ -151,5 +151,30 @@ func by_distance(start_id: int) -> Array[int]:
 
 - **Connect with a spanning tree, then add a few extra edges.** A pure tree has dead ends and one path; 10 to 15 percent extra edges add loops so the player is not forced to backtrack.
 - **Place content by graph distance.** The farthest room is the exit; keys go on the path to the locked door, never behind it. A lock-and-key check is a path search with the locked edge disabled (`AStar2D.set_point_disabled()` on the door room, or remove the edge), then re-enabled.
-- `AStar2D.get_id_path()` returns an empty array when no path exists. Since 4.6 it also returns an empty path when the start point is disabled (GH-113988, verified by unit GW10), so do not disable the start room during a check.
+- `AStar2D.get_id_path()` returns an empty array when no path exists. Since 4.6 it also returns an empty path when the start point is disabled (GH-113988), so do not disable the start room during a check. To check your version: disable the start point, call `get_id_path()` and print the result.
 - For hundreds of rooms, replace the per-room path search in `all_reachable()` with one flood fill over `get_point_connections()`. The `AStar2D` form is shown because the same object then answers distance questions.
+
+## Flood fill (reachable cells)
+
+SKILL.md "Validate and retry" uses this to prove that the spawn reaches every key point. It works on the floor-cell set that `DrunkardWalk.carve()` returns, or on one you build from any grid.
+
+```gdscript
+# flood_fill.gd
+class_name FloodFill
+extends RefCounted
+
+
+## Floor cells reachable from `start` in 4 directions. `floor_cells` is a set: cell -> true.
+static func reachable(floor_cells: Dictionary, start: Vector2i) -> Dictionary:
+    var seen := {}
+    seen[start] = true
+    var stack: Array[Vector2i] = [start]
+    while not stack.is_empty():
+        var cell: Vector2i = stack.pop_back()
+        for dir in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+            var next: Vector2i = cell + dir
+            if floor_cells.has(next) and not seen.has(next):
+                seen[next] = true
+                stack.append(next)
+    return seen
+```

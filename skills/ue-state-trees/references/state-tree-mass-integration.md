@@ -1,6 +1,6 @@
 # State Tree Mass Entity Integration
 
-Target engine: **UE 5.8**. Running State Trees over thousands of Mass entities. For Mass architecture itself — entity manager, archetypes, processors, traits — see `ue-mass-entity`.
+Target engine: **UE 5.8**; on another version the project's own headers are the authority (SKILL.md, top). Running State Trees over thousands of Mass entities. For Mass architecture itself - entity manager, archetypes, processors, traits - see `ue-mass-entity`.
 
 The behaviour code lives in `MassAIBehavior` (plugin `MassAI`, Experimental in 5.8). `MassEntity` and `MassCore` are core engine modules under `Source/Runtime`, and Mass Signals moved to `Source/Runtime/Mass/MassSignals`.
 
@@ -169,7 +169,7 @@ const bool bValid = MassStateTreeSubsystem->IsValidHandle(Handle);
 MassStateTreeSubsystem->FreeInstanceData(Handle);
 ```
 
-The trait lifecycle does this for you; call it directly only from a custom processor. To substitute your own processor class, set `UMassBehaviorSettings::DynamicStateTreeProcessorClass` (Project Settings > Mass Behavior, `MassBehaviorSettings.h:29`); the subsystem copies it into its protected `DynamicProcessorClass` (`MassStateTreeSubsystem.h:131`).
+The trait lifecycle does this for you; call it directly only from a custom processor. To substitute your own processor class, set `UMassBehaviorSettings::DynamicStateTreeProcessorClass` (Project Settings > Mass Behavior, `MassBehaviorSettings.h`); the subsystem copies it into its protected `DynamicProcessorClass` (`MassStateTreeSubsystem.h`).
 
 ---
 

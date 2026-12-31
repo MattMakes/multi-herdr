@@ -914,7 +914,7 @@ Returns `200 OK`: `{"rows": [...]}`, 1 row per row of `snapshot.live` that has a
 
 - `revision` is the digest of the file. A save or a delete with another revision answers `409` and changes nothing.
 - `400`: a body of another shape, an id of a wrong form, a name that is taken, or a graph that breaks a limit or has a cycle. The error names the reason, and `problems` lists each fault of the graph. `403`: the delete of a built-in workflow. `404`: no such workflow. `413`: a body over 64 KiB, or for save, import/check and import a body over 2 times the limit of a workflow file. `500`: a file, the skills or the roster cannot be read.
-- An import refuses an unknown key, so a file cannot bring a check, a hook or a command. It also refuses control characters and characters that a person cannot see ([ADR 0300](../adr/0300-a-copy-of-a-workflow-names-the-phases-of-its-original.md)).
+- An import refuses an unknown key, so a file cannot bring a check, a hook or a command. It also refuses control characters and characters that a person cannot see ([ADR 0311](../adr/0311-a-copy-of-a-workflow-names-the-phases-of-its-original.md)).
 - All `POST` routes have the write protection of section 6.2.
 - The names and the texts of a graph are data in the JSON answer. The page escapes them.
 - The skill links and the search index load 1 time per collector, so a new skill or teammate file shows in `/api/workflow-parts*` after a restart of the collector.

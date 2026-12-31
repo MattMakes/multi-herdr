@@ -1,4 +1,4 @@
-# Niagara Parameter Types — C++ to Niagara Type Mapping
+# Niagara Parameter Types - C++ to Niagara Type Mapping
 
 Maps Niagara editor parameter types to their `UNiagaraComponent` setters and the native C++ types.
 A parameter must live in the `User.` namespace in the Niagara editor to be settable from C++.
@@ -140,37 +140,18 @@ overloads to skip the conversion:
 
 ## Deprecated FString Setters
 
-Every `const FString&` variant on `UNiagaraComponent` carries
+Every `const FString&` `SetNiagaraVariable*` setter on `UNiagaraComponent` carries
 `UE_DEPRECATED(5.3, "This method will be removed in a future release.  Please update to use the FName variant")`.
-They are scheduled for removal, not merely slower. Do not emit them; use the `FName` setter in the
-right-hand column.
-
-| Do not emit | Use instead |
-|---|---|
-| `SetNiagaraVariableFloat(const FString&, float)` | `SetVariableFloat(FName, float)` |
-| `SetNiagaraVariableInt(const FString&, int32)` | `SetVariableInt(FName, int32)` |
-| `SetNiagaraVariableBool(const FString&, bool)` | `SetVariableBool(FName, bool)` |
-| `SetNiagaraVariableVec2(const FString&, FVector2D)` | `SetVariableVec2(FName, FVector2D)` |
-| `SetNiagaraVariableVec3(const FString&, FVector)` | `SetVariableVec3(FName, FVector)` |
-| `SetNiagaraVariableVec4(const FString&, FVector4)` | `SetVariableVec4(FName, const FVector4&)` |
-| `SetNiagaraVariableLinearColor(const FString&, FLinearColor)` | `SetVariableLinearColor(FName, const FLinearColor&)` |
-| `SetNiagaraVariableQuat(const FString&, FQuat)` | `SetVariableQuat(FName, const FQuat&)` |
-| `SetNiagaraVariableMatrix(const FString&, FMatrix)` | `SetVariableMatrix(FName, const FMatrix&)` |
-| `SetNiagaraVariableObject(const FString&, UObject*)` | `SetVariableObject(FName, UObject*)` |
-| `SetNiagaraVariableActor(const FString&, AActor*)` | `SetVariableActor(FName, AActor*)` |
-| `SetNiagaraVariablePosition(const FString&, FVector)` | `SetVariablePosition(FName, FVector)` |
+They are scheduled for removal, not merely slower. Do not emit them: use the `SetVariable*` setter
+of the same type, which takes an `FName` (the type tables above list each one). The rule is 1 row of
+the Deprecated table in `SKILL.md`.
 
 ---
 
 ## Parameter Namespace Rules
 
-Niagara parameters are `Namespace.VariableName`:
-
-- `User.MyParam` — authored as User Exposed; the only namespace overridable from C++.
-- `System.Age`, `System.DeltaTime`, `System.ExecutionState` — engine-owned, read-only.
-- `Emitter.MyEmitterVar` — per-emitter simulation state; not reachable from C++.
-- `Particle.Position`, `Particle.Velocity` — per-particle; not reachable from C++.
-- `Module.MyModuleVar` — private to a module stack node; not reachable from C++.
+Niagara parameters are `Namespace.VariableName`. Which namespace C++ can override is stated once,
+in "System and Component Model" of `SKILL.md`.
 
 Names are case-sensitive and must include the namespace prefix. `UNiagaraFunctionLibrary::GetAllUserParameters`
 returns the authored `User.` parameters of a system as `FNiagaraUserParameterInfo` (`ParameterName`,

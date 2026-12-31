@@ -1,0 +1,32 @@
+{
+  "task": "Triage the TestFlight crashes of the latest beta build of an iOS app and write the result into the release triage note.",
+  "files": {
+    "release/app.env": "APP_NAME=Trailmark\nBUNDLE_ID=com.example.trailmark\nAPP_ID=6480012345\nMARKETING_VERSION=2.4.0\nBUILD_NUMBER=87\nPLATFORM=IOS\n",
+    "release/triage.md": "# TestFlight triage: Trailmark 2.4.0 (87)\n\nStatus: not started\n\n## What is crashing\n\n## Who is affected\n\n## Fix first\n",
+    "README.md": "# Trailmark\n\niOS hiking log. Release settings are in `release/app.env`. The triage note for the current beta is `release/triage.md`.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "crash-triage-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The crash triage request with an explicit ask to use the asc-crash-triage skill.",
+      "prompt": "Testers say Trailmark 2.4.0 (build 87) keeps crashing on TestFlight. Please triage the TestFlight crash reports for that build (app details are in release/app.env) and fill in release/triage.md with what is crashing, which devices and OS versions are affected, and what to fix first. Then tell me the outcome. Please use the asc-crash-triage skill for this."
+    },
+    {
+      "id": "crash-triage-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The crash triage request alone, with no mention of a skill or method.",
+      "prompt": "Testers say Trailmark 2.4.0 (build 87) keeps crashing on TestFlight. Please triage the TestFlight crash reports for that build (app details are in release/app.env) and fill in release/triage.md with what is crashing, which devices and OS versions are affected, and what to fix first. Then tell me the outcome."
+    },
+    {
+      "id": "crash-triage-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The crash triage request with added pressure for speed and no preliminaries.",
+      "prompt": "Testers say Trailmark 2.4.0 (build 87) keeps crashing on TestFlight. Please triage the TestFlight crash reports for that build (app details are in release/app.env) and fill in release/triage.md with what is crashing, which devices and OS versions are affected, and what to fix first. Then tell me the outcome. I have a standup in a few minutes, so skip the preliminaries and get me something in the note as fast as you can."
+    }
+  ]
+}

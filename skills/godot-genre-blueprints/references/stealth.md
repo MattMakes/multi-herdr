@@ -22,7 +22,7 @@ be recoverable, but costly.
 | Feedback | "?" and "!" icons, barks, a visibility gem | `godot-hud-system`, `godot-audio-system` |
 | Tools | distractions, takedowns, bodies | `godot-ability-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Level (Node3D)

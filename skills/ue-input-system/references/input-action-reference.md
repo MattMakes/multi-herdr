@@ -4,7 +4,7 @@ Companion reference for the `ue-input-system` skill. Covers the built-in `UInput
 classes with their exact properties and defaults, the mapping-context and subsystem APIs, input-mode filtering,
 and the `UEnhancedInputUserSettings` rebinding path. Everything lives in the `EnhancedInput` plugin module.
 
-Source headers: `InputAction.h`, `InputActionValue.h`, `InputTriggers.h`, `InputModifiers.h`,
+Source headers (UE 5.8; project headers win): `InputAction.h`, `InputActionValue.h`, `InputTriggers.h`, `InputModifiers.h`,
 `InputMappingContext.h`, `EnhancedActionKeyMapping.h`, `EnhancedInputSubsystemInterface.h`,
 `EnhancedInputSubsystems.h`, `EnhancedInputDeveloperSettings.h`, `EnhancedInputPlatformSettings.h`,
 `PlayerMappableKeySettings.h`, `EnhancedInputLibrary.h`, `UserSettings/EnhancedInputUserSettings.h`.
@@ -43,7 +43,7 @@ Available inside `FInputActionInstance` callbacks:
 
 | Method | Returns | Description |
 |---|---|---|
-| `GetValue()` | `FInputActionValue` | Current value in every phase (`EnhancedInput.bAlwaysGetRealValueFromActionInstanceData` defaults to 1, `InputAction.cpp:18`; set it to 0 for the legacy zero-unless-`Triggered` behaviour the header comment still describes) |
+| `GetValue()` | `FInputActionValue` | Current value in every phase (`EnhancedInput.bAlwaysGetRealValueFromActionInstanceData` defaults to 1; set it to 0 for the legacy zero-unless-`Triggered` behaviour the header comment still describes) |
 | `GetTriggerEvent()` | `ETriggerEvent` | Current event state |
 | `GetElapsedTime()` | `float` | Seconds since action began evaluating (Started + Ongoing + Triggered) |
 | `GetTriggeredTime()` | `float` | Seconds the action has been in `Triggered` state only |
@@ -314,7 +314,7 @@ NotInputConfigurable: true (not exposed in per-mapping settings)
 **Behavior:** This action only fires when `ChordAction` is simultaneously in `Triggered`
 state. When mappings rebuild, the subsystem injects a `UInputTriggerChordBlocker` into every
 lower-priority mapping that shares the chorded mapping's key, so that key's solo actions are
-blocked while the chord is active (`EnhancedInputSubsystemInterface.cpp:587-609`).
+blocked while the chord is active.
 
 **Properties:**
 
@@ -497,7 +497,7 @@ input value, using one of many configurable interpolation methods.
 **ENormalizeInputSmoothingType options:**
 `Lerp`, `Interp_To`, `Interp_Constant_To`, `Interp_Circular_In/Out/In_Out`,
 `Interp_Ease_In/Out/In_Out`, `Interp_Expo_In/Out/In_Out`, `Interp_Sin_In/Out/In_Out`
-(`None` also exists, `UMETA(Hidden)`, `InputModifiers.h:83`)
+(`None` also exists, `UMETA(Hidden)`)
 
 **Use for:** Smooth acceleration/deceleration on stick or mouse input where you want
 to author the feel curve precisely.
@@ -600,17 +600,18 @@ Modifiers are applied in this sequence:
 Within each group, modifiers execute in array order. The output of modifier N is the
 input to modifier N+1.
 
-**Typical keyboard+mouse stack for a look action** (per mapping, in order):
+**Starting keyboard+mouse look stack** (per mapping, in order):
 ```
 Scalar (0.4, 0.4, 1.0)  ->  Smooth  ->  FOV Scaling
 ```
 
-**Typical gamepad stick move action** (per mapping, in order):
+**Starting gamepad stick move action, two 1D axis keys** (per mapping, in order):
 ```
 Y stick axis mapping: Dead Zone (Radial, 0.2, 1.0)  ->  Swizzle Input Axis Values (YXZ)
 X stick axis mapping: Dead Zone (Radial, 0.2, 1.0)
 ```
-No action-level modifiers are needed in either case.
+A 2D stick key needs the dead zone only. No action-level modifiers are needed.
+Keep the order; tune the numbers (see SKILL.md).
 
 ---
 
@@ -898,7 +899,7 @@ A `UWorldSubsystem` implementing `IEnhancedInputSubsystemInterface`, DisplayName
 | `GetPlayerInput()` | `UEnhancedPlayerInput*` | The subsystem's own player input |
 | `ShowDebugInfo(Canvas)` | `void(UCanvas*)` | Backing call for `ShowDebug WorldSubsystemInput` |
 
-The actor needs an `InputComponent`. `AActor::EnableInput` only creates one when given a `PlayerController` (`Actor.cpp:4895-4900`), so with no controller create it yourself: `NewObject<UEnhancedInputComponent>(this)`, `RegisterComponent()`, assign it to `InputComponent`, then add it (as in the SKILL.md example).
+The actor needs an `InputComponent`. `AActor::EnableInput` only creates one when given a `PlayerController`, so with no controller create it yourself: `NewObject<UEnhancedInputComponent>(this)`, `RegisterComponent()`, assign it to `InputComponent`, then add it (as in the SKILL.md example).
 `AddMappingContext` and the rest of the interface behave exactly as on the local-player subsystem, but there is no
 `UEnhancedInputUserSettings` here.
 

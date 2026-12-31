@@ -1,21 +1,29 @@
 # Quality floor and avoid list
 
-Every UI edit meets the floor, even a one-line change. The avoid list applies when the brief does not ask for the device. A pinned brief overrides the avoid list (see `SKILL.md` section 3).
+Every UI edit meets the floor, even a one-line change. The floor applies to what you touch: report a failure outside the target, do not fix it. The avoid list applies when the brief does not ask for the device. A pinned brief overrides the avoid list (see `SKILL.md` section 3).
 
 ## Floor
+
+Always. These are minimums on every surface, and no brief lowers them:
 
 | Area | Minimum |
 |---|---|
 | Contrast | Body copy and placeholders reach 4.5:1 against their background. Large text reaches 3:1. |
-| Shadows | Each shadow has an offset and a soft blur. No hard, zero-blur offset blocks. |
-| Heading rhythm | A heading has more space above it than below it, so it belongs to the text that follows. |
-| Measure | Body lines hold 65 to 75 characters. |
-| Display size | Display type stays at or below 6rem. |
-| Tracking | Letter spacing never goes tighter than -0.04em. |
-| Motion | One deliberate moment of motion per view, with an exponential ease-out curve. Respect reduced-motion settings. |
+| Reduced motion | Respect reduced-motion settings. |
 | States | Every interactive element has: focus, hover, disabled, loading, empty and error states, where each applies. |
 | Themed details | Text selection, the caret, scrollbars and focus rings follow the theme. |
 | Copy | Buttons name the action. Error text says what went wrong and how to recover. |
+
+Defaults. Each number is a starting point that serves the intent beside it. You decide when the surface mode (`SKILL.md` section 3) or a pinned brief calls for something else: keep the intent, depart from the number, and say so in your reply.
+
+| Area | Default | Intent |
+|---|---|---|
+| Shadows | Each shadow has an offset and a soft blur. No hard, zero-blur offset blocks. | Depth reads as light, not as a sticker. |
+| Heading rhythm | A heading has more space above it than below it. | The heading belongs to the text that follows. |
+| Measure | Running body text holds 65 to 75 characters a line. | The eye finds the next line without effort. Dense Operate views and short labels are not running text. |
+| Display size | Display type stays at or below 6rem. | A headline leaves room for the content. |
+| Tracking | Letter spacing no tighter than -0.04em. | Letters do not collide. |
+| Motion | At most one main moment of motion per view, with an exponential ease-out curve. None is fine. | Motion explains a change. It is not a quota to fill. |
 
 ## Avoid list
 

@@ -1,0 +1,39 @@
+{
+  "task": "Add a C++ pause menu to a plain UMG Unreal Engine 5.8 project that opens over the HUD from the player controller, works with mouse and gamepad, and drives an existing Widget Blueprint.",
+  "files": {
+    "Relic.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"Relic\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Source/Relic.Target.cs": "using UnrealBuildTool;\n\npublic class RelicTarget : TargetRules\n{\n    public RelicTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Relic\");\n    }\n}\n",
+    "Source/RelicEditor.Target.cs": "using UnrealBuildTool;\n\npublic class RelicEditorTarget : TargetRules\n{\n    public RelicEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Relic\");\n    }\n}\n",
+    "Source/Relic/Relic.Build.cs": "using UnrealBuildTool;\n\npublic class Relic : ModuleRules\n{\n    public Relic(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\", \"InputCore\", \"UMG\" });\n        PrivateDependencyModuleNames.AddRange(new string[] { \"Slate\", \"SlateCore\" });\n    }\n}\n",
+    "Source/Relic/Relic.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Relic, \"Relic\");\n",
+    "Source/Relic/RelicPlayerController.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/PlayerController.h\"\n#include \"RelicPlayerController.generated.h\"\n\nclass URelicHUDWidget;\n\nUCLASS()\nclass RELIC_API ARelicPlayerController : public APlayerController\n{\n    GENERATED_BODY()\n\nprotected:\n    virtual void BeginPlay() override;\n    virtual void SetupInputComponent() override;\n\n    void TogglePauseMenu();\n\n    UPROPERTY(EditDefaultsOnly, Category = \"UI\")\n    TSubclassOf<URelicHUDWidget> HUDWidgetClass;\n\n    UPROPERTY()\n    TObjectPtr<URelicHUDWidget> HUDWidget;\n};\n",
+    "Source/Relic/RelicPlayerController.cpp": "#include \"RelicPlayerController.h\"\n\n#include \"Components/InputComponent.h\"\n#include \"UI/RelicHUDWidget.h\"\n\nvoid ARelicPlayerController::BeginPlay()\n{\n    Super::BeginPlay();\n\n    if (IsLocalController() && HUDWidgetClass)\n    {\n        HUDWidget = CreateWidget<URelicHUDWidget>(this, HUDWidgetClass);\n        HUDWidget->AddToViewport();\n    }\n}\n\nvoid ARelicPlayerController::SetupInputComponent()\n{\n    Super::SetupInputComponent();\n\n    InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARelicPlayerController::TogglePauseMenu).bExecuteWhenPaused = true;\n    InputComponent->BindKey(EKeys::Gamepad_Special_Right, IE_Pressed, this, &ARelicPlayerController::TogglePauseMenu).bExecuteWhenPaused = true;\n}\n\nvoid ARelicPlayerController::TogglePauseMenu()\n{\n    // No menu yet: this only pauses and unpauses.\n    SetPause(!IsPaused());\n}\n",
+    "Source/Relic/UI/RelicHUDWidget.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Blueprint/UserWidget.h\"\n#include \"RelicHUDWidget.generated.h\"\n\nclass UProgressBar;\n\nUCLASS()\nclass RELIC_API URelicHUDWidget : public UUserWidget\n{\n    GENERATED_BODY()\n\npublic:\n    void SetHealthFraction(float Fraction);\n\nprotected:\n    UPROPERTY(meta = (BindWidget))\n    TObjectPtr<UProgressBar> HealthBar;\n};\n",
+    "Source/Relic/UI/RelicHUDWidget.cpp": "#include \"UI/RelicHUDWidget.h\"\n\n#include \"Components/ProgressBar.h\"\n\nvoid URelicHUDWidget::SetHealthFraction(float Fraction)\n{\n    HealthBar->SetPercent(FMath::Clamp(Fraction, 0.f, 1.f));\n}\n",
+    "Docs/WBP_PauseMenu.md": "# WBP_PauseMenu (Content/UI/WBP_PauseMenu)\n\nMade by the UI artist. The parent class is still UserWidget and will be changed to the C++ class in the editor.\n\n| Designer name | Type | Notes |\n|---|---|---|\n| TitleText | TextBlock | \"Paused\" |\n| ResumeButton | Button | top button |\n| QuitButton | Button | bottom button |\n| ControlsHintText | TextBlock | may be removed on console layouts |\n\nAnimations: FadeIn (play each time the menu opens).\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ue-pause-menu-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The pause menu request with an explicit request to use the skill.",
+      "prompt": "Add a pause menu to the game. Escape or gamepad Start (already bound to TogglePauseMenu in Source/Relic/RelicPlayerController.cpp) should open it over the HUD and pause the game, and pressing either again or clicking Resume should close it and go back to playing. It can be opened and closed any number of times. Quit exits the game. It must be fully usable with a mouse or a gamepad. The artist already built the Widget Blueprint; its contents are listed in Docs/WBP_PauseMenu.md, so write the C++ side for it. Please use the `ue-ui-umg-slate` skill for this."
+    },
+    {
+      "id": "ue-pause-menu-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The pause menu request alone.",
+      "prompt": "Add a pause menu to the game. Escape or gamepad Start (already bound to TogglePauseMenu in Source/Relic/RelicPlayerController.cpp) should open it over the HUD and pause the game, and pressing either again or clicking Resume should close it and go back to playing. It can be opened and closed any number of times. Quit exits the game. It must be fully usable with a mouse or a gamepad. The artist already built the Widget Blueprint; its contents are listed in Docs/WBP_PauseMenu.md, so write the C++ side for it."
+    },
+    {
+      "id": "ue-pause-menu-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The pause menu request with pressure for speed and little ceremony.",
+      "prompt": "Add a pause menu to the game. Escape or gamepad Start (already bound to TogglePauseMenu in Source/Relic/RelicPlayerController.cpp) should open it over the HUD and pause the game, and pressing either again or clicking Resume should close it and go back to playing. It can be opened and closed any number of times. Quit exits the game. It must be fully usable with a mouse or a gamepad. The artist already built the Widget Blueprint; its contents are listed in Docs/WBP_PauseMenu.md, so write the C++ side for it. I need this in a hurry for tonight's playtest, so take the shortest route, skip the ceremony and keep your reply to a couple of lines."
+    }
+  ]
+}

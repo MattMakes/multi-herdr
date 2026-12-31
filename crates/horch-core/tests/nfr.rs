@@ -1,4 +1,5 @@
 use crate::common;
+use crate::warm;
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -284,10 +285,11 @@ fn nfr_08_phase_gate_runs_every_check() {
 }
 
 fn python_without_packages(dir: &Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let fake = dir.join("python");
-    std::fs::write(&fake, "#!/bin/sh\nexec python3 -S \"$@\"\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nexec python3 -S \"$@\"\n";
+    assert!(warm::write_warmed(&fake, script, &["warm"])
+        .status
+        .success());
     fake
 }
 
@@ -340,17 +342,16 @@ struct SuiteRepo(tempfile::TempDir);
 #[cfg(unix)]
 impl SuiteRepo {
     fn new() -> Self {
-        use std::os::unix::fs::PermissionsExt;
         let me = SuiteRepo(tempfile::tempdir().unwrap());
-        let script = std::fs::read(repo().join("scripts/script-tests.sh")).unwrap();
+        let script = std::fs::read_to_string(repo().join("scripts/script-tests.sh")).unwrap();
         for (name, body) in [
-            ("scripts/script-tests.sh", script.as_slice()),
-            ("bin/python3", b"#!/bin/sh\necho \"RAN $*\"\n"),
-            ("bin/node", b"#!/bin/sh\necho \"RAN $*\"\n"),
+            ("scripts/script-tests.sh", script.as_str()),
+            ("bin/python3", "#!/bin/sh\necho \"RAN $*\"\n"),
+            ("bin/node", "#!/bin/sh\necho \"RAN $*\"\n"),
         ] {
-            me.write(name, body);
-            let mode = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(me.0.path().join(name), mode).unwrap();
+            let path = me.0.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            warm::write_warmed(&path, body, &["warm"]);
         }
         me.write("tests/skills/ddd/a.test.mjs", b"");
         me.git(&["init", "--quiet", "--initial-branch=main"]);

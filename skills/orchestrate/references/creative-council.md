@@ -5,5 +5,5 @@
 3. Give the letters A, B and C to `fable-creative`, `astra-creative` and `opus-creative` in random order. Queue each seat with `horch ledger task <title> --persona <seat> --file <ticket> --check none`. horch then starts the 3 seats. Keep the letter-to-seat map in your notes only.
 4. If a pool blocks a seat, run with the seats that start, at least 2. Do not put another model in the seat.
 5. When the designs are in, queue a `fable-creative` task with a second ticket: the job `combine`, the design paths by letter, and the output `ai_docs/designs/<slug>/combined.md`.
-6. Read `combined.md` and take its operator choices to the human. Then turn the chosen design into ordinary tickets for builders; the council writes designs, not code.
+6. Read `combined.md` and take its operator choices to the operator. Then turn the chosen design into ordinary tickets for builders; the council writes designs, not code.
 7. Run 1 council at a time. It is the only time the fleet has more than 1 top-tier session.

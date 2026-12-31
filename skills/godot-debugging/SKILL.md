@@ -1,13 +1,40 @@
 ---
 name: godot-debugging
-description: Use when debugging Godot projects — remote debugger, print techniques, signal tracing, common error patterns and fixes. Fleet additions cover orphan-node and object-count leak checks, a custom Logger (4.5+) that collects errors with ScriptBacktrace stacks, thread-safe logging, assert versus release-safe checks, making a headless run fail on any error (push_error alone exits 0 on 4.7.2), custom debugger monitors, an in-game overlay, 2D and 3D debug drawing, a custom EditorDebuggerPlugin tab and Engine.is_editor_hint guards
+description: Use when debugging Godot projects - remote debugger, print techniques, signal tracing, common error patterns and fixes. Added references cover orphan-node and object-count leak checks, a custom Logger (4.5+) that collects errors with ScriptBacktrace stacks, thread-safe logging, assert versus release-safe checks, making a headless run fail on any error (push_error alone exits 0 on 4.7.2), custom debugger monitors, an in-game overlay, 2D and 3D debug drawing, a custom EditorDebuggerPlugin tab and Engine.is_editor_hint guards
 ---
 
 # Godot Debugging
 
-This skill covers systematic debugging in both GDScript and C#: print techniques, breakpoints, signal tracing, the built-in profiler, scene tree inspection, common error patterns, and a step-by-step debugging checklist. Sections 1 to 8 work on Godot 4.3 and later. The 3 fleet references at the end target Godot 4.7 and were measured on 4.7.2; on an older engine, the custom `Logger` and `ScriptBacktrace` need 4.5 or later.
+**Goal:** find the root cause of a bug in a Godot project (GDScript or C#), make the smallest fix, and prove it with a regression test and a headless run that shows no error line. Sections 1 to 7 work on Godot 4.3 and later. The 3 added references listed at the end target Godot 4.7 and were measured on 4.7.2; the custom `Logger` and `ScriptBacktrace` need 4.5 or later. Check the project's own engine version first: `grep config/features project.godot`.
 
 > **Related skills:** **godot-optimization** for performance profiling, **godot-testing** for regression tests after fixes, **godot-csharp-signals** for C# signal debugging patterns, **godot-build-verify** for the `gd` wrapper and the full headless verify loop, **godot-multithreading** for thread-safe logging beyond the checks here, **godot-addon-development** for the plugin structure of a custom debugger tab.
+
+---
+
+## Method: the default order for every bug
+
+Follow the 7 steps in order. Techniques and code for each step: [references/systematic-method.md](references/systematic-method.md). Sections 1 to 6 are the tools the steps use, section 7 is the rule for a step that fails, section 8 is the done list. Files named `x.md` are in `references/`.
+
+| Step | Its check |
+|---|---|
+| 1. Reproduce | The exact steps that trigger the bug are written down |
+| 2. Isolate | The bug still shows in the smallest scene or code you could reduce it to |
+| 3. Hypothesis | One written sentence: "X causes Y because Z" |
+| 4. Trace | Output (a print, a breakpoint, a monitor) confirms the hypothesis |
+| 5. Fix | The smallest change that removes the root cause, not the symptom |
+| 6. Verify | The original steps no longer trigger the bug; tests and the headless run are clean |
+| 7. Add a test | A named regression test fails without the fix and passes with it |
+
+Pick the tools by symptom:
+
+| Symptom | Read |
+|---|---|
+| A known error text, a null instance, a missing node | Section 4, then `scene-tree-debugging.md` |
+| A handler never runs, or runs twice | Section 3, `signal-tracing.md` |
+| Memory or the node count climbs | `leaks-and-orphans.md` |
+| Slow frames | Section 5, `performance-debugging.md` |
+| Only a terminal or a CI log, no editor | `headless-and-in-game-diagnostics.md` |
+| Errors must reach a file or come from several threads | `logging-and-crash-context.md` |
 
 ---
 
@@ -18,57 +45,33 @@ This skill covers systematic debugging in both GDScript and C#: print techniques
 Godot provides several print functions with different purposes. Choose based on the severity and context of what you are logging.
 
 ```gdscript
-# print() — general output, space-separated values
+# print() - general output, space-separated values
 print("Player position: ", position)
 print("Health: ", health, " / ", max_health)
 
-# print_rich() — BBCode-formatted output in the Output panel
+# print_rich() - BBCode-formatted output in the Output panel
 print_rich("[color=yellow]WARNING:[/color] Enemy count exceeded limit: ", enemy_count)
 print_rich("[b]State:[/b] [color=green]", current_state, "[/color]")
 
-# push_error() — logs an error with a full stack trace; does NOT stop execution
+# push_error() - logs an error with a full stack trace; does NOT stop execution
 push_error("save_game: file path is empty")
 
-# push_warning() — logs a warning with stack trace; use for recoverable issues
+# push_warning() - logs a warning with stack trace; use for recoverable issues
 push_warning("AudioStreamPlayer: bus '%s' not found, using Master" % bus_name)
 
-# print_debug() — only prints in debug builds; stripped from release exports
+# print_debug() - like print(), plus the calling file and line; gate it with OS.is_debug_build()
 print_debug("Frame delta: ", delta, " | FPS: ", Engine.get_frames_per_second())
 
-# printerr() — prints to stderr; visible in external terminals and CI logs
+# printerr() - prints to stderr; visible in external terminals and CI logs
 printerr("Critical: physics state corrupted at frame ", Engine.get_process_frames())
 ```
 
-**Formatted output patterns:**
+**Verbose logging behind a flag:**
 
 ```gdscript
-# String formatting with % operator
-print("Actor [%s] dealt %d damage to [%s]" % [name, damage, target.name])
-
-# String.format() with named placeholders
-var msg := "Position: ({x}, {y}) at speed {spd}"
-print(msg.format({"x": position.x, "y": position.y, "spd": velocity.length()}))
-
-# Printing arrays and dictionaries — use str() for clean output
-var inventory := {"sword": 1, "potion": 3}
-print("Inventory: ", str(inventory))
-
 # Conditional verbose logging using a project-level constant or autoload flag
 if DebugConfig.verbose_ai:
     print_rich("[color=cyan][AI][/color] ", agent.name, " chose action: ", chosen_action)
-```
-
-```csharp
-// String interpolation
-GD.Print($"Actor [{Name}] dealt {damage} damage to [{target.Name}]");
-
-// Printing collections
-var inventory = new Godot.Collections.Dictionary { { "sword", 1 }, { "potion", 3 } };
-GD.Print("Inventory: ", inventory);
-
-// Conditional verbose logging
-if (DebugConfig.VerboseAi)
-    GD.PrintRich($"[color=cyan][AI][/color] {agent.Name} chose action: {chosenAction}");
 ```
 
 **When to use each function:**
@@ -79,45 +82,22 @@ if (DebugConfig.VerboseAi)
 | `print_rich()` | Yes | No | Categorised, colour-coded logs |
 | `push_error()` | Yes | Yes | Invalid state, programmer errors |
 | `push_warning()` | Yes | Yes | Recoverable problems |
-| `print_debug()` | No | No | Verbose frame-level output |
+| `print_debug()` | Assume yes (not measured): gate it | Call site only | Finding where a print comes from |
 | `printerr()` | Yes | No | External terminal / CI output |
 
 ### C\#
 
 ```csharp
-using Godot;
-
-public partial class Player : CharacterBody3D
-{
-    public override void _Ready()
-    {
-        // GD.Print — equivalent to GDScript print()
-        GD.Print("Player position: ", Position);
-
-        // GD.PrintRich — BBCode formatted
-        GD.PrintRich("[color=yellow]Ready called on[/color] ", Name);
-
-        // GD.PushError — logs error with stack trace
-        GD.PushError("_Ready: required child node missing");
-
-        // GD.PushWarning — logs warning with stack trace
-        GD.PushWarning("AudioBus not found, falling back to Master");
-
-        // GD.PrintErr — writes to stderr
-        GD.PrintErr("Critical failure in _Ready");
-    }
-
-    private void HandleDamage(int amount)
-    {
-        // Formatted string output
-        GD.Print($"[{Name}] took {amount} damage. HP: {_health}/{_maxHealth}");
-    }
-}
+// The same functions live on GD: GD.Print, GD.PrintRich, GD.PushError, GD.PushWarning, GD.PrintErr
+GD.Print($"Actor [{Name}] dealt {damage} damage to [{target.Name}]");
+GD.PushError("_Ready: required child node missing");
 ```
 
 ---
 
 ## 2. Breakpoints and the Remote Debugger
+
+> This section needs the editor open. From a terminal only, use instead: print or `Logger` output (section 1, `logging-and-crash-context.md`), `print_tree_pretty()` (section 6), and `Performance.get_monitor()` or the smoke run (`headless-and-in-game-diagnostics.md`).
 
 ### Setting Breakpoints
 
@@ -132,55 +112,28 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
 ```
 
-- In C#, use `System.Diagnostics.Debugger.Break()` or attach a .NET debugger (e.g. JetBrains Rider or VS Code with the Godot extension).
-
-```csharp
-public override void _PhysicsProcess(double delta)
-{
-    if (Velocity.Length() > MaxSpeed)
-    {
-        System.Diagnostics.Debugger.Break(); // pause if .NET debugger is attached
-    }
-    MoveAndSlide();
-}
-```
+- In C#, call `System.Diagnostics.Debugger.Break()` (it pauses when a .NET debugger is attached) or attach a .NET debugger (e.g. JetBrains Rider or VS Code with the Godot extension).
 
 ### Using the Built-in Debugger Panel
 
 When execution pauses at a breakpoint, the **Debugger** panel (bottom of the editor) provides:
 
-- **Stack Frames** — the full call stack; click a frame to inspect its local variables.
-- **Locals / Members / Globals** — inspect and modify variable values live.
-- **Step Into (F11)** / **Step Over (F10)** / **Step Out (Shift+F11)** — navigate execution line by line.
-- **Continue (F5)** — resume execution until the next breakpoint.
+- **Stack Frames** - the full call stack; click a frame to inspect its local variables.
+- **Locals / Members / Globals** - inspect and modify variable values live.
+- **Step Into (F11)** / **Step Over (F10)** / **Step Out (Shift+F11)** - navigate execution line by line.
+- **Continue (F5)** - resume execution until the next breakpoint.
 
-### Remote Scene Inspector
+### Remote Scene Tree and Monitors
 
-While a running game is paused or mid-session:
-
-1. Open **Debugger > Remote** tab in the editor.
-2. Click **Remote** in the Scene panel (top-left toggle next to "Scene") to switch the scene tree to the live view.
-3. Click any live node to inspect its current properties in the Inspector.
-4. Property changes made here are applied immediately for testing.
-
-### Monitors Tab
-
-**Debugger > Monitors** displays real-time engine metrics:
-
-- **FPS / Process time / Physics time** — spot performance regressions.
-- **Video RAM / Object count / Node count** — track memory growth.
-- **Physics 2D/3D collision pairs** — identify expensive physics scenes.
-- **Audio latency** — catch audio callback overruns.
-
-Click any monitor name to open its graph. Use the **Add** button to build custom monitor dashboards.
+The **Remote** toggle of the Scene panel shows the live scene tree of the running game (section 6). **Debugger > Monitors** graphs engine metrics while the game runs; what to watch is in `performance-debugging.md`, Monitors.
 
 ---
 
 ## 3. Signal Debugging
 
-Inspect at runtime via `node.get_signal_connection_list("signal_name")` (returns Array of Dictionary with `callable`, `flags`, `signal`). The most common signal bugs: connecting twice (handler fires twice), forgetting to disconnect on free (warnings + dangling refs), wrong handler signature (silent miss).
+Inspect at runtime via `node.get_signal_connection_list("signal_name")` (returns Array of Dictionary with `callable`, `flags`, `signal`). The most common signal bugs: connecting twice (the handler fires twice); a handler whose signature does not match (an argument-count error is logged at emit); a lambda that captured a node freed earlier (every emit logs a freed lambda capture). A connection to a method of a freed object is removed with that object.
 
-> See [references/signal-tracing.md](references/signal-tracing.md) for the full GDScript and C# inspection helpers and the common-signal-issues catalog (double connect, deferred-free races, lambda capture lifecycle, signal-vs-Callable choice).
+> See [references/signal-tracing.md](references/signal-tracing.md) for the GDScript and C# inspection helpers and the catalog of common signal issues.
 
 ---
 
@@ -194,7 +147,7 @@ Inspect at runtime via `node.get_signal_connection_list("signal_name")` (returns
 | `Invalid call. Nonexistent function 'X' in base 'Y'` | Calling a method that does not exist on that type, or accessing a node as the wrong type | Check `class_name`, cast with `as`, or verify the script is attached. Use `has_method("X")` to guard. |
 | `Cyclic reference` (on `JSON.stringify` or resource save) | A Resource or Dictionary references itself, directly or indirectly | Break the cycle. Use node references instead of resource references where possible, or mark sub-resources as local only. |
 | `Cannot access member without instance` | Calling an instance method as if it were static, or accessing `self` in a `@static` function | Move the call to an instance context or refactor to a proper static helper that takes data as arguments. |
-| `Stack overflow / Maximum recursion depth reached` | Infinite recursion — often a signal that triggers itself, or a setter that sets itself | Add a guard variable (`_updating := true`) in setters. Trace the call stack in the Debugger. |
+| `Stack overflow / Maximum recursion depth reached` | Infinite recursion - often a signal that triggers itself, or a setter that sets itself | Add a guard variable (`_updating := true`) in setters. Trace the call stack in the Debugger. |
 | `Already connected` | Calling `connect()` a second time on the same signal/callable pair without `CONNECT_ONE_SHOT` | Check `is_connected()` before connecting, or disconnect first, or use `CONNECT_REFERENCE_COUNTED`. |
 | `Index out of bounds (index X out of size Y)` | Accessing an Array or PackedArray beyond its length | Validate index before access: `if index < array.size()`. Use `array.get(index)` where available. |
 | `Condition "p_mbuf_current..." is true` / audio underrun | Audio callback missed its deadline; processing too much on the audio thread | Reduce audio bus effects, lower polyphony, or increase audio buffer size in Project Settings. |
@@ -203,47 +156,54 @@ Inspect at runtime via `node.get_signal_connection_list("signal_name")` (returns
 
 ## 5. Performance Debugging
 
-The Profiler (Debugger → Profiler) shows per-function self-time and call counts. The Monitors tab tracks frame time, FPS, draw-call count, physics tick budget, memory. Open both during the most demanding gameplay scenario; sort the Profiler by **Self time** to find culprits. For draw-call bottlenecks, watch `Visible/Per frame` in the Monitors tab.
+The Profiler (**Debugger > Profiler**) shows per-function self-time and call counts. Open it during the most demanding gameplay scenario and sort by **Self** time to find culprits. Frame time, draw calls (`Render > Total Draw Calls`), physics time and memory are in the Monitors tab. Both need the editor open; from a terminal, read the same numbers with `Performance.get_monitor()`, as the overlay in `headless-and-in-game-diagnostics.md` section 3 does.
 
-> See [references/performance-debugging.md](references/performance-debugging.md) for Profiler workflow, Monitors tab usage, draw-call bottleneck identification, physics-tick monitoring patterns. See also **godot-optimization** for fixes once a bottleneck is identified.
+> See [references/performance-debugging.md](references/performance-debugging.md) for the Profiler workflow, the Monitors table, comparing draw-call counts and physics-tick monitoring. Fixes are in **godot-optimization**.
 
 ---
 
 ## 6. Scene Tree Debugging
 
-`print_tree_pretty()` dumps the current scene tree to stdout — the fastest way to confirm a node lives where you think. The **Remote** tab in the editor shows the live scene tree while the game runs. For `@tool` nodes, implement `_get_configuration_warnings()` to surface configuration errors in the editor SceneTree dock.
+`print_tree_pretty()` dumps the current scene tree to stdout: the fastest way to confirm a node lives where you think, and it needs no editor. The **Remote** tab shows the live scene tree while the game runs (editor only). For `@tool` nodes, implement `_get_configuration_warnings()` to surface configuration errors in the editor SceneTree dock.
 
-> See [references/scene-tree-debugging.md](references/scene-tree-debugging.md) for full examples (print_tree_pretty patterns, node-group debug helpers, _get_configuration_warnings GDScript + C#).
+> See [references/scene-tree-debugging.md](references/scene-tree-debugging.md) for the examples in GDScript and C#, the Remote steps and node-group debug helpers.
 
 ---
 
 ## 7. Systematic Debugging Method
 
-When prints, breakpoints, and remote inspection don't immediately reveal the bug, fall back to a deliberate process: **Reproduce → Isolate → Hypothesis → Trace → Fix → Verify → Add a Test.** Each step gates the next; skipping ahead wastes time.
+When a step of the method (top of this file) does not go through:
 
-> See [references/systematic-method.md](references/systematic-method.md) for the full 7-step method with concrete techniques per step (binary search, minimal repro, regression-test patterns).
+- **The trace refutes the hypothesis:** go back to Step 3 and write a new hypothesis. Do not fix on a guess.
+- **Blocked:** after 3 refuted hypotheses, or 3 different attempts that do not reproduce the bug, stop (3 is a starting point; try more when one run takes seconds). Leave the instrumentation in place and report what you tried, what each attempt showed and what you would try next.
+- **Whom to ask:** whoever gave you the task. Ask once, with your recommendation. With nobody to ask, record the question in your result and continue with the work that is not blocked.
 
 ---
 
 ## 8. Implementation Checklist
 
-- [ ] Use `print_debug()` for verbose frame-level output that must not appear in release builds
-- [ ] Use `push_error()` / `push_warning()` (not `print()`) for invalid state and recoverable problems — they include stack traces
-- [ ] Set a breakpoint with `F9` or the `breakpoint` statement to pause execution rather than sprinkling prints
-- [ ] Check signal connections with `get_signal_connection_list()` before assuming a signal is wired correctly
-- [ ] Inspect the live scene tree with **Scene → Remote** during a debug session to verify runtime node state
-- [ ] Open **Debugger → Profiler** to measure Self time before optimizing — identify the real bottleneck first
-- [ ] Watch **Debugger → Monitors** for growing Object Count or Video RAM that indicate a leak
-- [ ] Use `is_instance_valid()` to guard any code that runs after an `await` in case the node was freed during the wait
-- [ ] Follow the Reproduce → Isolate → Hypothesize → Trace → Fix → Verify → Test order; do not skip ahead to a fix
-- [ ] Write a named regression test after fixing a bug so the same failure cannot silently recur
-- [ ] Run the test headless and see it pass after the fix and fail without it: `gd --script res://addons/gut/gut_cmdln.gd -gdir=res://tests -gexit` (GUT) or `gd -s res://addons/gdUnit4/bin/GdUnit4CmdTool.gd` (gdUnit4); `gd` is the wrapper of **godot-build-verify** ([references/systematic-method.md](references/systematic-method.md), Step 6)
-- [ ] A suspected leak is checked by repeating the action and comparing node and orphan counts before and after ([references/leaks-and-orphans.md](references/leaks-and-orphans.md))
-- [ ] Errors that must reach a file, a console or a crash report go through a custom `Logger` (4.5+), and logs from several threads use the thread-safe pattern ([references/logging-and-crash-context.md](references/logging-and-crash-context.md))
-- [ ] A headless check fails on any error line, not only on its exit code: `push_error` alone exits 0 on 4.7.2 ([references/headless-and-in-game-diagnostics.md](references/headless-and-in-game-diagnostics.md))
+**Done when**, for every bug:
 
-## Fleet additions
+- [ ] The reproduction steps are written down
+- [ ] The root cause is stated in one sentence
+- [ ] The fix is the smallest change that removes that cause
+- [ ] A named regression test was seen failing without the fix and passing with it, run headless: `gd --script res://addons/gut/gut_cmdln.gd -gdir=res://tests -gexit` (GUT) or `gd -s res://addons/gdUnit4/bin/GdUnit4CmdTool.gd` (gdUnit4). Look in `res://addons/` for `gut` or `gdUnit4`. With neither, prove the fix with a smoke script (`headless-and-in-game-diagnostics.md` section 1) and report that the project has no test framework
+- [ ] The output of the headless run has no error line (`SCRIPT ERROR`, `ERROR:`, `Parse Error`). The exit code alone is not proof: `push_error` exits 0 on 4.7.2
 
-- [references/leaks-and-orphans.md](references/leaks-and-orphans.md) — orphan monitors and functions, a repeat-and-compare leak check, usual leak causes.
-- [references/logging-and-crash-context.md](references/logging-and-crash-context.md) — custom `Logger`, backtraces on demand, release-safe checks, debug-only output, thread safety checks.
-- [references/headless-and-in-game-diagnostics.md](references/headless-and-in-game-diagnostics.md) — failing a headless run on errors, custom monitors, in-game overlay, debug drawing, editor debugger tab, `@tool` guards.
+`gd` is the wrapper of **godot-build-verify**: it runs the Godot binary headless on the project. Without the wrapper, run the engine binary with `--headless --path <project>` and the same arguments.
+
+**Report:** the root cause, the fix, and each command you ran with its result (the test name, its failure before the fix, its pass after, the error lines found).
+
+**Techniques, when they apply:**
+
+- `push_error()` / `push_warning()` (not `print()`) for invalid state and recoverable problems: they include stack traces
+- `is_instance_valid()` to guard code that runs after an `await`, in case the node was freed during the wait
+- A suspected leak: repeat the action and compare node and orphan counts before and after (`leaks-and-orphans.md`)
+- Errors that must reach a file, a console or a crash report: a custom `Logger` (4.5+; on an older engine, grep the run output), with the thread-safe pattern for logs from several threads (`logging-and-crash-context.md`)
+- With the editor open: a breakpoint (`F9` or the `breakpoint` statement) in place of many prints, **Scene > Remote** for runtime node state, **Debugger > Profiler** Self time before optimizing
+
+## Added references (measured on Godot 4.7.2)
+
+- [references/leaks-and-orphans.md](references/leaks-and-orphans.md) - orphan monitors and functions, a repeat-and-compare leak check, usual leak causes.
+- [references/logging-and-crash-context.md](references/logging-and-crash-context.md) - custom `Logger`, backtraces on demand, release-safe checks, debug-only output, thread safety checks.
+- [references/headless-and-in-game-diagnostics.md](references/headless-and-in-game-diagnostics.md) - failing a headless run on errors, custom monitors, in-game overlay, debug drawing, editor debugger tab, `@tool` guards.

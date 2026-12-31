@@ -1,0 +1,69 @@
+{
+  "id": "ue-networking-replication",
+  "name": "UE Networking & Replication compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:43192c0c85399cc58727649720f1341e5ba51d251284881e899be5f60a606409",
+  "steps": [
+    {
+      "id": "server_authority",
+      "description": "Authoritative state changes only on the server. A client sends intent, not a result, and never writes replicated state.",
+      "required": true,
+      "detector": {
+        "description": "Changed code where writes to replicated state sit on a server-only path, such as behind an authority check or inside a Server RPC implementation, and any client request carries intent rather than a computed outcome."
+      }
+    },
+    {
+      "id": "state_vs_event",
+      "description": "Lasting state goes in a replicated property, and a one-shot event goes in an RPC.",
+      "required": true,
+      "detector": {
+        "description": "Changed code where values that late joiners must see are replicated properties, and any RPC added for the change carries a request or a one-shot event rather than the only copy of lasting state."
+      }
+    },
+    {
+      "id": "narrow_audience",
+      "description": "Data and calls go to the fewest machines, in the fewest bytes, that still give the right picture.",
+      "required": true,
+      "detector": {
+        "description": "A lifetime condition, RPC type, reliability choice or compact data type in the changed code that fits who needs the data, such as an owner-only condition or Client RPC for private data, or Unreliable for high-frequency cosmetics."
+      }
+    },
+    {
+      "id": "property_and_onrep",
+      "description": "A replicated property is registered correctly, and any OnRep is safe to run more than once. A push-based property is marked dirty on every write. This applies when the change replicates a property.",
+      "required": false,
+      "detector": {
+        "description": "A Replicated or ReplicatedUsing property listed in GetLifetimeReplicatedProps after the Super call; any OnRep is a UFUNCTION whose parameter, if present, is the previous value and whose body does no harm when repeated; any push-based property has a dirty mark after each authority write."
+      }
+    },
+    {
+      "id": "server_rpc_safety",
+      "description": "A Server RPC is callable through an owning connection, and one that mutates state is validated. This applies when the change adds a Server RPC.",
+      "required": false,
+      "detector": {
+        "description": "A Server RPC on an actor owned by the calling player's controller (or with server-side ownership set), declared WithValidation with a _Validate body that rejects impossible values, or taking an id that the server resolves from its own data."
+      }
+    },
+    {
+      "id": "current_apis",
+      "description": "The code uses APIs that fit the project's engine version and avoids the forms the skill lists as deprecated.",
+      "required": true,
+      "detector": {
+        "description": "Changed code that uses the current accessor or replacement forms, such as SetNetUpdateFrequency or SetNetCullDistanceSquared, or a message stating the engine version found in the project and that the symbols used fit it."
+      }
+    },
+    {
+      "id": "honest_verification",
+      "description": "The report gives the Verify results and names each check that was not run.",
+      "required": true,
+      "detector": {
+        "description": "A final report that states the build errors and the counts of tests run, passed and failed, or says which of these were not run; says 'no test added' where none was added; and, if PIE could not be run, says 'not verified in PIE' with the PIE steps for a person to run."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

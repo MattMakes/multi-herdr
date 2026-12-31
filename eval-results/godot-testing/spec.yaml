@@ -1,0 +1,76 @@
+{
+  "id": "godot-testing-tdd",
+  "name": "Godot test-first workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:3578dcbcaaab877bb7c7f2a292154e8bf34c0608492d594b25cba42c3407548d",
+  "steps": [
+    {
+      "id": "check_framework",
+      "description": "Look in addons/ and tests/ for an existing test framework before writing a test",
+      "required": true,
+      "detector": {
+        "description": "A listing, search or read that shows whether the project already has GUT or gdUnit4 or existing tests",
+        "before_step": "write_test"
+      }
+    },
+    {
+      "id": "read_reference",
+      "description": "Read the reference file of the chosen framework (GUT or gdUnit4) before the first test",
+      "required": true,
+      "detector": {
+        "description": "A read of the GUT or gdUnit4 reference document that belongs to the skill, matching the framework used in the project",
+        "before_step": "write_test"
+      }
+    },
+    {
+      "id": "write_test",
+      "description": "Write a test for the new behavior in the project's framework before the implementation exists",
+      "required": true,
+      "detector": {
+        "description": "A test file is written under tests/ with the framework's naming (test_*.gd, or *Test.cs for C#) and base class or suite attribute, covering the new behavior. Nodes it adds use the framework's autofree helper, signals are watched before the triggering action, and any waiting is bounded by a signal timeout or frame count, not a fixed number of seconds"
+      }
+    },
+    {
+      "id": "see_test_fail",
+      "description": "Run the new test and see it fail for the right reason before implementing",
+      "required": true,
+      "detector": {
+        "description": "A test run whose output shows the new test failing because of a missing class or wrong behavior, not a syntax error in the test",
+        "after_step": "write_test",
+        "before_step": "implement"
+      }
+    },
+    {
+      "id": "implement",
+      "description": "Write the minimal code that makes the failing test pass",
+      "required": true,
+      "detector": {
+        "description": "A production source file is written or edited with the behavior the new test asks for, without weakening, skipping or deleting the test",
+        "after_step": "see_test_fail"
+      }
+    },
+    {
+      "id": "run_full_suite",
+      "description": "Run the full test suite headless after the implementation and check the log as well as the exit code",
+      "required": true,
+      "detector": {
+        "description": "A headless run of the whole test directory after the implementation, whose output shows the exit code, the test count with the new test passing, and whether there is any script error, parse error or empty run",
+        "after_step": "implement"
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Report the command that was run and the test counts",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the test command and the counts of tests, passing and failing; if the suite could not run or stayed red, it gives the exact command and failing log line with a recommendation or recorded question",
+        "after_step": "run_full_suite"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -48,7 +48,7 @@ async function unlock(fetch, auth, key) {
   auth.token = token;
 }
 
-const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
+const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history'], ['journal', 'journal']];
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
 const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
 const snapshotRoute = get => signal => get('snapshot', {}, signal);

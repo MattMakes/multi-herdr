@@ -8,19 +8,21 @@ metadata:
 
 # UE UI: UMG, Slate, and Common UI
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Written against **UE 5.8**. Check the project's engine version first (`.agents/ue-project-context.md` or the `.uproject`). The project's installed engine headers are the authority: every API here names its header, so when the version differs from 5.8, or a symbol does not compile, open that header and follow what it declares. Never emit an API the header marks `UE_DEPRECATED`; use the replacement its message names. "Deprecated - do not use" lists the cases known as of 5.8.
 
 UMG is the runtime UI framework (`UMG` module, `Engine/Source/Runtime/UMG/Public`) built on Slate (`Slate`, `SlateCore`). Common UI (plugin, production in 5.8) adds cross-platform input routing, activation stacks and platform-aware buttons. Model View Viewmodel (plugin, Beta in 5.8) adds declarative data binding on top of `FieldNotification`.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (engine version, module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). The `ue-project-context` skill writes it; if it is missing, read the `.uproject` and the module's `Build.cs` for the same facts and continue.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Follow what the project already uses: check the `.uproject` for the `CommonUI` and `ModelViewViewModel` plugins. Common UI enabled: every screen is a `UCommonActivatableWidget` on a stack. Not enabled: plain UMG; do not enable a plugin or change the viewport client class unless the request asks for it. Use MVVM only where the project already has view models or the request names it.
+
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, take your recommended reading, record the question in your result and continue.
 
 | Request is about… | Go to |
 |---|---|
-| Widget class, overrides, creation, visibility, GC | [Widget Lifecycle](#widget-lifecycle) |
+| Widget class, overrides, creation, visibility, garbage collection (GC) | [Widget Lifecycle](#widget-lifecycle) |
 | Wiring designer widgets into C++ (`meta=(BindWidget)`) | [BindWidget](#bindwidget) |
 | Buttons, text, images, bars, lists | [Widget Interaction](#widget-interaction) |
 | Playing/stopping UMG animations | [Widget Animation](#widget-animation) |
@@ -32,7 +34,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Custom `SWidget`, `SNew`, `SLATE_BEGIN_ARGS` | [Slate](#slate) |
 | Proving a finished UMG or Slate change works | [Verify](#verify) |
 
-Per-widget method tables (setters, delegates, enums) live in [references/widget-types.md](references/widget-types.md). Full Common UI plugin setup lives in [references/common-ui-setup.md](references/common-ui-setup.md). A complete custom Slate widget lives in [references/slate-patterns.md](references/slate-patterns.md).
+References: per-widget method tables (setters, delegates, enums) in [references/widget-types.md](references/widget-types.md), Common UI setup and API in [references/common-ui-setup.md](references/common-ui-setup.md), a complete custom Slate widget in [references/slate-patterns.md](references/slate-patterns.md).
 
 ## Widget Lifecycle
 
@@ -64,7 +66,7 @@ protected:
     void HandlePlayClicked();
 };
 
-// MyWidget.cpp — #include "MyWidget.h" and "Components/Button.h"
+// MyWidget.cpp - #include "MyWidget.h" and "Components/Button.h"
 void UMyWidget::NativeOnInitialized() { Super::NativeOnInitialized(); }
 void UMyWidget::NativePreConstruct() { Super::NativePreConstruct(); }
 void UMyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -88,9 +90,9 @@ void UMyWidget::NativeDestruct()
 | Override (verbatim from `Blueprint/UserWidget.h`) | When it runs |
 |---|---|
 | `virtual void NativeOnInitialized() override;` | Once per instance, after construction of the widget object |
-| `virtual void NativePreConstruct() override;` | After the Slate tree is rebuilt, just before `NativeConstruct` (`UserWidget.cpp:1231`); also runs in the Designer |
-| `virtual void NativeConstruct() override;` | Slate widget added to a parent — bind delegates here |
-| `virtual void NativeDestruct() override;` | Slate widget removed — unbind here |
+| `virtual void NativePreConstruct() override;` | After the Slate tree is rebuilt, just before `NativeConstruct` (`UserWidget.cpp`); also runs in the Designer |
+| `virtual void NativeConstruct() override;` | Slate widget added to a parent - bind delegates here |
+| `virtual void NativeDestruct() override;` | Slate widget removed - unbind here |
 | `virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;` | Per frame while ticking |
 | `virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;` | Custom drawing; return the last used layer id |
 | `virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;` | Pointer press |
@@ -109,7 +111,7 @@ Input handlers return `FReply::Handled()` to consume the event or `FReply::Unhan
 // CreateWidget<T>(Owner, Class, WidgetName = NAME_None). Owner may be a UWidget,
 // UWidgetTree, APlayerController, UGameInstance or UWorld.
 UMyWidget* Widget = CreateWidget<UMyWidget>(GetOwningPlayer(), MyWidgetClass);
-Widget->AddToViewport(0);       // ZOrder: higher draws on top. Roots the widget.
+Widget->AddToViewport(0);       // ZOrder: higher draws on top. Roots the widget (the viewport keeps it alive).
 Widget->AddToPlayerScreen(0);   // Split-screen: one player's viewport region; returns bool
 Widget->RemoveFromParent();     // Un-roots - collectable unless a UPROPERTY holds it
 Widget->SetVisibility(ESlateVisibility::Collapsed);  // Not drawn, takes no space
@@ -118,7 +120,7 @@ Widget->SetVisibility(ESlateVisibility::Visible);    // Drawn, hit-testable
 Widget->SetIsEnabled(false);                         // Greys out, blocks input
 ```
 
-`HitTestInvisible` draws but passes input through for the widget and its children; `SelfHitTestInvisible` passes input through for the widget only. Hold a `UPROPERTY() TObjectPtr<UMyWidget>` if the widget must survive `RemoveFromParent`. `GetOwningPlayer()` returns the owning `APlayerController`; `GetOwningPlayer<AMyPlayerController>()` casts for you.
+`HitTestInvisible` draws but passes input through for the widget and its children; `SelfHitTestInvisible` passes input through for the widget only. `GetOwningPlayer()` returns the owning `APlayerController`; `GetOwningPlayer<AMyPlayerController>()` casts for you.
 
 ## BindWidget
 
@@ -131,7 +133,9 @@ UPROPERTY(Transient, meta=(BindWidgetAnim))  // Transient is required for animat
 TObjectPtr<UWidgetAnimation> IntroAnim;
 ```
 
-Rules: the C++ member name must match the Widget Blueprint's widget name exactly (case-sensitive); the declared type must match or be a base of the designer widget's class; bound members are assigned inside `Initialize()` before `NativeOnInitialized` runs (`UserWidget.cpp:153,175`), so they are valid in `NativeOnInitialized`, `NativePreConstruct` and `NativeConstruct` — bind once-per-instance delegates in `NativeOnInitialized`. Declare them `protected` with no `Category`.
+Rules: the C++ member name must match the Widget Blueprint's widget name exactly (case-sensitive); the declared type must match or be a base of the designer widget's class; bound members are assigned inside `Initialize()` before `NativeOnInitialized` runs (`UserWidget.cpp`), so they are valid in `NativeOnInitialized`, `NativePreConstruct` and `NativeConstruct` - bind once-per-instance delegates in `NativeOnInitialized`. Declare them `protected` with no `Category`.
+
+You write the C++ side only; the Widget Blueprint is made in the editor's designer. If the project already has a Widget Blueprint for the class, match its names instead of inventing new ones. If you cannot edit it, end your result with a list for the person who does: parent class, each required widget name and type, each animation name, each view model name.
 
 ## Widget Interaction
 
@@ -149,11 +153,11 @@ HealthBar->SetPercent(CurrentHealth / MaxHealth);   // 0.0-1.0
 HealthBar->SetFillColorAndOpacity(FLinearColor(0.f, 1.f, 0.f, 1.f));
 ```
 
-Method and enum tables for `UButton`, `UTextBlock`, `UImage`, `UProgressBar`, `UScrollBox`, `UWidgetSwitcher`, `UCheckBox`, `UEditableTextBox`, `USlider`, `UComboBoxString` and the `UWidget` base are in [references/widget-types.md](references/widget-types.md).
+Method and enum tables for each stock widget and the `UWidget` base: [references/widget-types.md](references/widget-types.md).
 
 ### Lists: UListView, UTileView, UTreeView
 
-All three are virtualised — only visible entry widgets exist, and they are recycled. Items are `UObject*`; the entry widget derives from `UUserWidget` and implements `IUserObjectListEntry`, overriding `virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;` (call `IUserObjectListEntry::NativeOnListItemObjectSet` first). The full entry-widget example and the `UListView` method table are in [references/widget-types.md](references/widget-types.md).
+All three are virtualised - only visible entry widgets exist, and they are recycled. Items are `UObject*`; the entry widget derives from `UUserWidget` and implements `IUserObjectListEntry`, overriding `virtual void NativeOnListItemObjectSet(UObject* ListItemObject) override;` (call `IUserObjectListEntry::NativeOnListItemObjectSet` first). The full entry-widget example and the `UListView` method table are in [references/widget-types.md](references/widget-types.md).
 
 ```cpp
 ItemList->ClearListItems();
@@ -166,7 +170,7 @@ for (const FMyItemInfo& Info : Items)
 UMyItemData* Selected = ItemList->GetSelectedItem<UMyItemData>();
 ```
 
-`BP_OnItemClicked` is a Blueprint-only private delegate. From C++, bind the native event `ItemList->OnItemClicked().AddUObject(...)` (`FSimpleListItemEvent`, `Components/ListViewBase.h:48`; also `OnItemSelectionChanged()`), or override `virtual void OnItemClickedInternal(UObject* Item) override;` in a `UListView` subclass. Inside an entry widget, read the item with `GetListItem<UMyItemData>()` and query selection with the interface member `IsListItemSelected()` (`Blueprint/IUserListEntry.h:32`).
+`BP_OnItemClicked` is a Blueprint-only private delegate. From C++, bind the native event `ItemList->OnItemClicked().AddUObject(...)` (`FSimpleListItemEvent`, `Components/ListViewBase.h`; also `OnItemSelectionChanged()`). The `UListView` subclass hooks and the entry-widget accessors (`GetListItem<T>()`, `IsListItemSelected()`) are in [references/widget-types.md](references/widget-types.md).
 
 ## Widget Animation
 
@@ -198,11 +202,11 @@ GetOwningPlayer()->SetInputMode(FInputModeGameOnly());
 GetOwningPlayer()->SetShowMouseCursor(false);
 ```
 
-`FInputModeGameAndUI` also has `SetWidgetToFocus` and `SetLockMouseToViewportBehavior`. Set the input mode from the code that added the widget (HUD, PlayerController, GameMode), not from `NativeConstruct`. When Common UI is enabled, do not call `SetInputMode` at all — return an `FUIInputConfig` instead.
+`FInputModeGameAndUI` also has `SetWidgetToFocus` and `SetLockMouseToViewportBehavior`. Set the input mode from the code that added the widget (HUD, PlayerController, GameMode), not from `NativeConstruct`. When Common UI is enabled, do not call `SetInputMode` at all - return an `FUIInputConfig` instead.
 
 ## Common UI
 
-Enable the `CommonUI` plugin (it ships both the `CommonUI` and `CommonInput` modules), add both modules to Build.cs, and set the viewport client class to `UCommonGameViewportClient` — it reroutes input to the UI action router before the game (`CommonGameViewportClient.h:21`); gamepad/mouse/touch changes are detected by `UCommonInputSubsystem`'s `FCommonInputPreprocessor` and broadcast from that subsystem. Setup details, layer architecture and settings keys are in [references/common-ui-setup.md](references/common-ui-setup.md).
+Activated widgets form a tree (the activation tree); input and focus go to the deepest active one. Setting Common UI up (only when the request asks, see [Context](#context)): follow [Plugin Setup](references/common-ui-setup.md#plugin-setup) for the plugin, the Build.cs modules and the `UCommonGameViewportClient` viewport client class.
 
 ```cpp
 // MyMenuScreen.h
@@ -230,7 +234,7 @@ protected:
     void HandleCloseClicked();
 };
 
-// MyMenuScreen.cpp — #include "MyMenuScreen.h" and "CommonButtonBase.h"
+// MyMenuScreen.cpp - #include "MyMenuScreen.h" and "CommonButtonBase.h"
 void UMyMenuScreen::NativeOnActivated()
 {
     Super::NativeOnActivated();     // Broadcasts OnActivated(), which activates this widget's tree node
@@ -254,20 +258,17 @@ bool UMyMenuScreen::NativeOnHandleBackAction() { DeactivateWidget(); return true
 void UMyMenuScreen::HandleCloseClicked() { DeactivateWidget(); }
 ```
 
-Public API: `ActivateWidget()`, `DeactivateWidget()`, `IsActivated()`, `GetDesiredFocusTarget()`, `ClearFocusRestorationTarget()`, `RequestRefreshFocus()`, plus the non-dynamic `OnActivated()` / `OnDeactivated()` delegates. `BP_GetDesiredFocusTarget` is the `BlueprintImplementableEvent` that `NativeGetDesiredFocusTarget` routes to — override the native one in C++. Editable defaults: `bAutoActivate`, `bIsBackHandler`, `bIsBackActionDisplayedInActionBar`, `bIsModal`, `bAutoRestoreFocus`, `bSetVisibilityOnActivated`/`ActivatedVisibility`, `bSetVisibilityOnDeactivated`/`DeactivatedVisibility`. `ECommonInputMode` is `Menu` (UI only), `Game` (game only) or `All`.
+Override `NativeGetDesiredFocusTarget` in C++, not its Blueprint event `BP_GetDesiredFocusTarget`. `ECommonInputMode` is `Menu` (UI only), `Game` (game only) or `All`. The public API and the editable defaults (`bAutoActivate`, `bIsBackHandler`, `bIsModal`, `bAutoRestoreFocus` and the visibility flags) are listed under [UCommonActivatableWidget](references/common-ui-setup.md#ucommonactivatablewidget).
 
 ### Containers
 
-`UCommonActivatableWidgetContainerBase` (`Widgets/CommonActivatableWidgetContainer.h`) is the base; `UCommonActivatableWidgetStack` shows the topmost widget and re-activates the one beneath when it deactivates; `UCommonActivatableWidgetQueue` shows one at a time and advances when the active one deactivates. `UCommonActivatableWidgetSwitcher` is an index-based switcher, not a stack — do not use it here.
+`UCommonActivatableWidgetStack` (`Widgets/CommonActivatableWidgetContainer.h`) shows the topmost widget and re-activates the one beneath when it deactivates; `UCommonActivatableWidgetQueue` shows one at a time and advances when the active one deactivates. `UCommonActivatableWidgetSwitcher` is an index-based switcher, not a stack - do not use it here.
 
 ```cpp
 UPROPERTY(meta=(BindWidget))
 TObjectPtr<UCommonActivatableWidgetStack> MenuLayer;
 // AddWidget<T> creates (or pools) the instance, adds it, and the container activates it.
 UMyMenuScreen* Screen = MenuLayer->AddWidget<UMyMenuScreen>(UMyMenuScreen::StaticClass());
-// Overload with an init lambda that runs after creation, before the widget is added:
-MenuLayer->AddWidget<UMyMenuScreen>(UMyMenuScreen::StaticClass(),
-    [](UMyMenuScreen& Instance) { Instance.SetIsEnabled(true); });
 
 if (UCommonActivatableWidget* Active = MenuLayer->GetActiveWidget())
 {
@@ -290,19 +291,13 @@ UCommonInputSubsystem* InputSubsystem = UCommonInputSubsystem::Get(GetOwningLoca
 const ECommonInputType InputType = InputSubsystem->GetCurrentInputType();  // MouseAndKeyboard, Gamepad, Touch
 InputSubsystem->OnInputMethodChangedNative.AddUObject(this, &UMyMenuScreen::HandleInputMethodChanged);
 
-// UCommonUIActionRouterBase is the local-player subsystem that routes input through the activation tree.
-if (UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*CloseButton))
-{
-    const ECommonInputMode Mode = Router->GetActiveInputMode();
-}
-
 // On a UCommonUserWidget subclass, with UPROPERTY(EditDefaultsOnly) TObjectPtr<UInputAction> BackInputAction:
 FUIActionBindingHandle BackHandle = RegisterUIActionBinding(
     FBindUIActionArgs(BackInputAction, /*bShouldDisplayInActionBar=*/true,
         FSimpleDelegate::CreateUObject(this, &UMyMenuScreen::HandleCloseClicked)));
 ```
 
-`OnInputMethodChangedNative` is a `DECLARE_EVENT_OneParam`, so `HandleInputMethodChanged(ECommonInputType)` needs no `UFUNCTION()`. Enhanced Input and Common Input are unified in 5.8: with `bEnableEnhancedInputSupport` on (`UCommonInputSettings::IsEnhancedInputSupportEnabled()`), `FBindUIActionArgs` takes a `const UInputAction*` and `UCommonActivatableWidget::InputMapping` / `InputMappingPriority` push a mapping context on activation.
+`OnInputMethodChangedNative` is a `DECLARE_EVENT_OneParam`, so `HandleInputMethodChanged(ECommonInputType)` needs no `UFUNCTION()`. Passing a `UInputAction` to `FBindUIActionArgs` needs `bEnableEnhancedInputSupport` on: see [Enhanced Input Integration](references/common-ui-setup.md#enhanced-input-integration).
 
 ## MVVM
 
@@ -338,7 +333,7 @@ if (UMVVMView* View = UMVVMSubsystem::GetViewFromUserWidget(MyWidget))
 
 `UE_MVVM_SET_PROPERTY_VALUE(MemberName, NewValue)` expands to `SetPropertyValue(MemberName, NewValue, ThisClass::FFieldNotificationClassDescriptor::MemberName)`. Use `UE_MVVM_SET_PROPERTY_VALUE_INLINE` for values that cannot be passed as function arguments (bitfields), and `UE_MVVM_BROADCAST_FIELD_VALUE_CHANGED(MemberName)` when you assigned the member yourself; both end in `BroadcastFieldValueChanged(UE::FieldNotification::FFieldId)` from `INotifyFieldValueChanged`.
 
-UHT generates the descriptor for every `FieldNotify` property and function. Declare fields by hand only under the `UCLASS(CustomFieldNotify)` class specifier (not a meta key; see `Components/Widget.h:215`), with the `UE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BEGIN` / `UE_FIELD_NOTIFICATION_DECLARE_FIELD(Name, API_STRING)` / `UE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD(Name)` / `..._END` family in `FieldNotificationDeclaration.h` (`FieldNotification` module; the old `FieldNotification/` path is deprecated since 5.3), paired with `UE_FIELD_NOTIFICATION_IMPLEMENTATION_BEGIN` and `UE_FIELD_NOTIFICATION_IMPLEMENTATION_END` in the .cpp. `UMVVMView` also exposes `GetViewModel(FName)`, `SetViewModelByClass(...)` and `ExecuteViewModelBindings(FName)`; `UMVVMSubsystem` is a `UEngineSubsystem` and `GetViewFromUserWidget` is static.
+The Unreal Header Tool (UHT) generates the descriptor for every `FieldNotify` property and function. Declare fields by hand only under the `UCLASS(CustomFieldNotify)` class specifier (not a meta key; see `Components/Widget.h`), with the `UE_FIELD_NOTIFICATION_DECLARE_CLASS_DESCRIPTOR_BEGIN` / `UE_FIELD_NOTIFICATION_DECLARE_FIELD(Name, API_STRING)` / `UE_FIELD_NOTIFICATION_DECLARE_ENUM_FIELD(Name)` / `..._END` family in `FieldNotificationDeclaration.h` (`FieldNotification` module; the old `FieldNotification/` path is deprecated since 5.3), paired with `UE_FIELD_NOTIFICATION_IMPLEMENTATION_BEGIN` and `UE_FIELD_NOTIFICATION_IMPLEMENTATION_END` in the .cpp. `UMVVMView` also exposes `GetViewModel(FName)`, `SetViewModelByClass(...)` and `ExecuteViewModelBindings(FName)`; `UMVVMSubsystem` is a `UEngineSubsystem` and `GetViewFromUserWidget` is static.
 
 ## World-Space UI
 
@@ -376,11 +371,11 @@ UMyEntryWidget* Built = WidgetTree->ConstructWidget<UMyEntryWidget>(EntryWidgetC
 
 Use Slate for editor extensions and for runtime widgets UMG does not expose. `SWidget` is the base; `SCompoundWidget` is the usual parent for a custom widget.
 
-A custom widget declares its arguments between `SLATE_BEGIN_ARGS` / `SLATE_END_ARGS` — `SLATE_ATTRIBUTE` for a `TAttribute<T>` that can be bound to a lambda, `SLATE_ARGUMENT` for a plain value, `SLATE_EVENT` for a delegate — and builds its children into `ChildSlot` inside `Construct(const FArguments& InArgs)`. Bind Slate delegates with `CreateSP` so a destroyed widget never gets called. A complete `SCompoundWidget` with all three argument kinds: [references/slate-patterns.md](references/slate-patterns.md).
+A custom widget declares its arguments between `SLATE_BEGIN_ARGS` / `SLATE_END_ARGS` - `SLATE_ATTRIBUTE` for a `TAttribute<T>` that can be bound to a lambda, `SLATE_ARGUMENT` for a plain value, `SLATE_EVENT` for a delegate - and builds its children into `ChildSlot` inside `Construct(const FArguments& InArgs)`. Bind Slate delegates with `CreateSP` so a destroyed widget never gets called. A complete `SCompoundWidget` with all three argument kinds: [references/slate-patterns.md](references/slate-patterns.md).
 
 `SNew(WidgetType)` returns a `TSharedRef<WidgetType>`; `SAssignNew(Var, WidgetType)` does the same and stores it in a `TSharedPtr`. `FOnClicked` is `DECLARE_DELEGATE_RetVal(FReply, FOnClicked)`, so a click handler must return `FReply`. `UWidget::GetCachedWidget()` gives the `TSharedPtr<SWidget>` behind a UMG widget; `UUserWidget::TakeWidget()` builds and returns the `TSharedRef<SWidget>`.
 
-**Public `TAttribute` members on stock Slate widgets are being privatised.** Do not read or write them directly; use the accessors named in the deprecation message — `Set<Name>` to assign, `Get<Name>Attribute()` to read the `TSlateAttributeRef`. In 5.8 this hits `SCheckBox::PaddingOverride` (`SetPaddingOverride` / `GetPaddingOverrideAttribute`), `SCheckBox::ForegroundColorOverride` (`SetForegroundColorOverride` / `GetForegroundColorOverrideAttribute`), `SEditableText::Font` (`SetFont` / `GetFontAttribute`), `SEditableText::ColorAndOpacity` (`SetColorAndOpacity` / `GetColorAndOpacityAttribute`) and `SMenuAnchor::Placement` (`SetMenuPlacement` / `GetPlacementAttribute`).
+**Public `TAttribute` members on stock Slate widgets are being privatised.** Do not read or write them directly; use the accessors named in the deprecation message - `Set<Name>` to assign, `Get<Name>Attribute()` to read the `TSlateAttributeRef`. In 5.8 this hits `SCheckBox::PaddingOverride` (`SetPaddingOverride` / `GetPaddingOverrideAttribute`), `SCheckBox::ForegroundColorOverride` (`SetForegroundColorOverride` / `GetForegroundColorOverrideAttribute`), `SEditableText::Font` (`SetFont` / `GetFontAttribute`), `SEditableText::ColorAndOpacity` (`SetColorAndOpacity` / `GetColorAndOpacityAttribute`) and `SMenuAnchor::Placement` (`SetMenuPlacement` / `GetPlacementAttribute`).
 
 **Slate vs UMG:** Slate for editor tools and maximum control; UMG for game runtime UI, Blueprint extensibility, animations and `BindWidget`.
 
@@ -395,29 +390,26 @@ PrivateDependencyModuleNames.AddRange(new string[] {
     "FieldNotification" }); // Field-notification declaration macros
 ```
 
-## Deprecated — do not use
+## Deprecated - do not use
 
-| Do not emit | Use in 5.8 | Source |
+Cases known as of UE 5.8; Source names the header to check in the project's engine. Common UI rows: [references/common-ui-setup.md](references/common-ui-setup.md#deprecated---do-not-use).
+
+| Do not emit | Use instead | Source |
 |---|---|---|
-| `UUserWidget::RemoveFromViewport()` | `RemoveFromParent()` | `UE_DEPRECATED(5.1)` in `Blueprint/UserWidget.h:356` |
-| `UUMGSequencePlayer*` returned from `PlayAnimation` | `FWidgetAnimationHandle` / `FWidgetAnimationState` | `UE_DEPRECATED(5.6)` in `Animation/UMGSequencePlayer.h:29` |
-| `UUserWidget::ActiveSequencePlayers` / `StoppedSequencePlayers` | `ActiveAnimations` | `UE_DEPRECATED(5.6)` in `Blueprint/UserWidget.h:1491,1499` |
-| `UUserWidget::InitializeInputComponent()` | `bAutomaticallyRegisterInputOnConstruction` | `UE_DEPRECATED(5.7)` in `Blueprint/UserWidget.h:1713` |
-| `FWidgetStateBitfield` enum-state accessors | Binary and named states only | `UE_DEPRECATED(5.5)` in `Binding/States/WidgetStateBitfield.h:35` |
-| `UListView::InitHorizontalEntrySpacing` / `InitVerticalEntrySpacing` | `SetHorizontalEntrySpacing` / `SetVerticalEntrySpacing` | `UE_DEPRECATED(5.6)` in `Components/ListView.h:343,346` |
-| `USlateBlueprintLibrary::TransformScalarAbsoluteToLocal` / `TransformVectorAbsoluteToLocal` | `Scalar_LocalToAbsolute` / `Vector_LocalToAbsolute` | `UE_DEPRECATED(5.6)` in `Blueprint/SlateBlueprintLibrary.h:77,87` |
-| `UGameViewportSubsystem::Get(UWorld*)` | `UGameViewportSubsystem::Get()` | `UE_DEPRECATED(5.8)` in `Blueprint/GameViewportSubsystem.h:64` |
-| `UButton::WidgetStyle` / `ColorAndOpacity` / `ClickMethod` direct field access | `SetStyle` / `SetColorAndOpacity` / `SetClickMethod` | `UE_DEPRECATED(5.2)` in `Components/Button.h:37,42,52` |
-| `UCommonUIActionRouter` | `UCommonUIActionRouterBase` | Class name in `Input/CommonUIActionRouterBase.h:66` |
-| `RegisterLinkedPreprocessor(Widget, Processor, int32 DesiredIndex)` | overload taking `FInputPreprocessorRegistrationKey` | `UE_DEPRECATED(5.5)` in `Input/CommonUIActionRouterBase.h:87` |
-| `FUIActionBinding::TryCreate(Widget, Args)` | `TryCreate(Widget, Args, UserIndex)` | `UE_DEPRECATED(5.6)` in `Input/UIActionBinding.h:35` |
-| `FOnRerouteTouchInputDelegate`, `UCommonGameViewportClient::OnRerouteTouchInput()` | `FTouchRerouteDelegate`, `GetRerouteTouchRegistration()` / `GetRerouteTouchDelegate()` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h:15,47` |
-| `#include "Input/CommonInputMode.h"` (CommonUI) | `#include "CommonInputModeTypes.h"` (CommonInput) | `UE_DEPRECATED_HEADER(5.1)` in `Input/CommonInputMode.h` |
-| `UMVVMViewModelBase::K2_BroadcastFieldValueChanged` | the generated property setter | `UE_DEPRECATED(5.3)` in `MVVMViewModelBase.h:71` |
+| `UUserWidget::RemoveFromViewport()` | `RemoveFromParent()` | `UE_DEPRECATED(5.1)` in `Blueprint/UserWidget.h` |
+| `UUMGSequencePlayer*` returned from `PlayAnimation` | `FWidgetAnimationHandle` / `FWidgetAnimationState` | `UE_DEPRECATED(5.6)` in `Animation/UMGSequencePlayer.h` |
+| `UUserWidget::ActiveSequencePlayers` / `StoppedSequencePlayers` | `ActiveAnimations` | `UE_DEPRECATED(5.6)` in `Blueprint/UserWidget.h` |
+| `UUserWidget::InitializeInputComponent()` | `bAutomaticallyRegisterInputOnConstruction` | `UE_DEPRECATED(5.7)` in `Blueprint/UserWidget.h` |
+| `FWidgetStateBitfield` enum-state accessors | Binary and named states only | `UE_DEPRECATED(5.5)` in `Binding/States/WidgetStateBitfield.h` |
+| `UListView::InitHorizontalEntrySpacing` / `InitVerticalEntrySpacing` | `SetHorizontalEntrySpacing` / `SetVerticalEntrySpacing` | `UE_DEPRECATED(5.6)` in `Components/ListView.h` |
+| `USlateBlueprintLibrary::TransformScalarAbsoluteToLocal` / `TransformVectorAbsoluteToLocal` | `Scalar_LocalToAbsolute` / `Vector_LocalToAbsolute` | `UE_DEPRECATED(5.6)` in `Blueprint/SlateBlueprintLibrary.h` |
+| `UGameViewportSubsystem::Get(UWorld*)` | `UGameViewportSubsystem::Get()` | `UE_DEPRECATED(5.8)` in `Blueprint/GameViewportSubsystem.h` |
+| `UButton::WidgetStyle` / `ColorAndOpacity` / `ClickMethod` direct field access | `SetStyle` / `SetColorAndOpacity` / `SetClickMethod` | `UE_DEPRECATED(5.2)` in `Components/Button.h` |
+| `UMVVMViewModelBase::K2_BroadcastFieldValueChanged` | the generated property setter | `UE_DEPRECATED(5.3)` in `MVVMViewModelBase.h` |
 
 ## Common Mistakes
 
-**Binding in `NativeConstruct` without unbinding:** `NativeConstruct` runs again every time the widget is re-added, so an unpaired `AddDynamic` there binds twice. Bind once in `NativeOnInitialized` (bound widgets are already valid there), or pair `NativeConstruct` with `NativeDestruct` — never bind in `NativeTick`.
+**Binding in `NativeConstruct` without unbinding:** `NativeConstruct` runs again every time the widget is re-added, so an unpaired `AddDynamic` there binds twice. Bind once in `NativeOnInitialized` (bound widgets are already valid there), or pair `NativeConstruct` with `NativeDestruct` - never bind in `NativeTick`.
 
 **Using `SetVisibility(Hidden)` to close a menu:** the widget still occupies layout and stays in the viewport (rooted). Call `RemoveFromParent()`, or `SetVisibility(ESlateVisibility::Collapsed)` if it must stay in the tree.
 
@@ -425,30 +417,38 @@ PrivateDependencyModuleNames.AddRange(new string[] {
 
 **`AddDynamic` on `UCommonButtonBase::OnClicked()`:** it returns `FCommonButtonEvent` (a `DECLARE_EVENT`, not a dynamic delegate). Use `AddUObject` in `NativeOnActivated` and `RemoveAll(this)` in `NativeOnDeactivated`.
 
-**Skipping `Super::NativeOnActivated` / `Super::NativeOnDeactivated`:** the Super calls broadcast `OnActivated()` / `OnDeactivated()`, which the widget's activation-tree node listens to (`UIActionRouterTypes.cpp:1372`), and push/pop `InputMapping`, so focus, back handling and input config stop working without them.
+**Skipping `Super::NativeOnActivated` / `Super::NativeOnDeactivated`:** the Super calls broadcast `OnActivated()` / `OnDeactivated()`, which the widget's activation-tree node listens to (`UIActionRouterTypes.cpp`), and push/pop `InputMapping`, so focus, back handling and input config stop working without them.
 
 **No `UPROPERTY` after `RemoveFromParent`:** the widget is unrooted and collectable. Hold a `UPROPERTY() TObjectPtr<>` if you intend to re-add it.
 
-**Unspecified Z-order:** widgets added at the same Z-order have undefined draw order. Pass an explicit value to `AddToViewport(ZOrder)`. Write the layer plan down once: with Common UI, add 1 root widget at Z-order 0 that holds the game, menu and modal stacks ([UI Layer Architecture Pattern](references/common-ui-setup.md)); without Common UI, declare the reserved ranges as named constants in 1 header (for example HUD 0-9, menus 10-19, popups 20+) and pass only those constants. Slate ticks a widget from its paint pass (`SWidget.cpp:1511`), so `NativeTick` stops while it is `Hidden` or `Collapsed` — do not rely on `NativeTick` to un-hide it.
+**Unspecified Z-order:** widgets added at the same Z-order have undefined draw order. Pass an explicit value to `AddToViewport(ZOrder)`. Write the layer plan down once: with Common UI, add 1 root widget at Z-order 0 that holds the game, menu and modal stacks ([UI Layer Architecture Pattern](references/common-ui-setup.md#ui-layer-architecture-pattern)); without Common UI, declare the reserved ranges as named constants in 1 header (for example HUD 0-9, menus 10-19, popups 20+) and pass only those constants. Slate ticks a widget from its paint pass (`SWidget.cpp`), so `NativeTick` stops while it is `Hidden` or `Collapsed` - do not rely on `NativeTick` to un-hide it.
 
 **Calling `SetInputMode` under Common UI:** it bypasses the activation tree and fights the router. Return an `FUIInputConfig` from `GetDesiredInputConfig()` instead.
 
 ## Verify
 
-1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
-2. Run Play In Editor and open the screen you changed. Check: it appears at the planned Z-order, every `BindWidget` member is valid, and closing it removes it from the viewport.
-3. Test the screen with a mouse and with a gamepad. Check: focus lands on the intended widget, and the input mode or `GetDesiredInputConfig` returns control to the game when the screen closes.
-4. For a new Common UI screen, also complete the [Checklist: Adding a New Screen](references/common-ui-setup.md).
+Goal: prove the changed UI builds, appears and takes input as intended. Done when each step passes its check or is reported as not tested, with the reason.
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors; report how many tests ran, passed and failed.
+2. Run Play In Editor (PIE) and open the screen you changed. Check: it appears at the planned Z-order, every `BindWidget` member is valid, and closing it removes it from the viewport.
+3. Test the screen with a mouse and with a gamepad. Check: focus lands on the intended widget with no click first, and when the screen closes the pawn moves again and the cursor matches gameplay.
+4. For a new Common UI screen, also complete the [Checklist: Adding a New Screen](references/common-ui-setup.md#checklist-adding-a-new-screen).
+
+When blocked:
+
+- The same build error or test failure remains after 2 fix attempts: stop and report the error text and what you tried to whoever gave you the task.
+- You cannot run a step (no editor, no gamepad, `ue-build-verify` unavailable): do the steps you can, and report each other step as "not tested" with its check for a person to run. Never report an unrun step as passed.
 
 ## Related Skills
 
-- `ue-input-system` — Enhanced Input, input mapping contexts, `FInputModeUIOnly` / `FInputModeGameAndUI` / `FInputModeGameOnly`, input priority
-- `ue-gameplay-framework` — where HUD/PlayerController create and own widgets, split-screen ownership
-- `ue-cpp-foundations` — `UPROPERTY`/`UFUNCTION` specifiers, `TObjectPtr`, GC rules, subsystems
-- `ue-editor-tools` — Slate in detail customisations, editor utility widgets, `UToolMenus`
-- `ue-materials-rendering` — UI materials, `UMaterialInstanceDynamic` parameters driven from widgets
-- `ue-data-assets-tables` — data assets and data tables that back list items and icon sets
-- `ue-gameplay-abilities` — attribute change delegates that drive health/resource bars
-- `ue-blueprint-cpp-interop` — exposing C++ to Blueprint: UFUNCTION/UPROPERTY meta keys, latent actions and async nodes
-- `ue-build-verify` — builds the changed target and runs the automation tests in Verify
-- `ue-testing-debugging` — automation tests and debug tools for a UI regression
+- `ue-input-system` - Enhanced Input, input mapping contexts, `FInputModeUIOnly` / `FInputModeGameAndUI` / `FInputModeGameOnly`, input priority
+- `ue-gameplay-framework` - where HUD/PlayerController create and own widgets, split-screen ownership
+- `ue-cpp-foundations` - `UPROPERTY`/`UFUNCTION` specifiers, `TObjectPtr`, GC rules, subsystems
+- `ue-editor-tools` - Slate in detail customisations, editor utility widgets, `UToolMenus`
+- `ue-materials-rendering` - UI materials, `UMaterialInstanceDynamic` parameters driven from widgets
+- `ue-data-assets-tables` - data assets and data tables that back list items and icon sets
+- `ue-gameplay-abilities` - attribute change delegates that drive health/resource bars
+- `ue-blueprint-cpp-interop` - exposing C++ to Blueprint: UFUNCTION/UPROPERTY meta keys, latent actions and async nodes
+- `ue-project-context` - writes `.agents/ue-project-context.md`, read in Context
+- `ue-build-verify` - builds the changed target and runs the automation tests in Verify
+- `ue-testing-debugging` - automation tests and debug tools for a UI regression

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-audio-system
-source_digest: "sha256:f2678ce875bbe29b09a72eadb1a6138cf4155cd099c40fe9e45c44a7c0fe45dc"
+source_digest: "sha256:8bb110857a282324d6cf050edffd6acb58c41611f7f2496d2eb58fb8f354213a"
 kind: reference
 category: unreal
 intent: >-
@@ -9,11 +9,12 @@ intent: >-
   classes and mixes, submixes, buses and sends, submix effects, MetaSounds,
   modulation, Quartz, analysis, subtitles and platform notes. Deep branches
   in the references cover per-instance routing and delegate binding
-  (audio-component-reference.md) and 10 worked systems plus an asset setup
-  checklist (audio-setup-patterns.md): music crossfade, ambience, weapon
+  (audio-component-reference.md) and 10 worked systems, an ordered debugging
+  triage and an asset setup checklist (audio-setup-patterns.md): music crossfade, ambience, weapon
   audio, MetaSound engine audio, volume sliders, beat-reactive visuals,
   Quartz stingers, runtime MetaSound building, tension modulation and
   offline beat maps. A table of deprecated 5.8 APIs lists what not to emit.
+  SKILL.md states when the work is done and what to do when blocked.
 triggers:
   - phrase: "play, mix or debug sound in Unreal Engine"
     when: "the task plays one-shot SFX, loops, music, dialogue or procedural audio in UE C++"
@@ -58,7 +59,7 @@ triggers:
   - phrase: "deprecated audio API in 5.8"
     when: "code uses an old send filter, proxy, subtitle or master volume call"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "bind OnAudioFinished or a playback delegate"
     when: "the code binds an audio component delegate or needs the Native twin"
     depth: 2
@@ -107,6 +108,10 @@ triggers:
     when: "beat or loudness data is baked in the editor and read at runtime"
     depth: 2
     source: {file: references/audio-setup-patterns.md, section: "Pattern 10: Offline Beat Map with Audio Synesthesia NRT"}
+  - phrase: "a sound is silent, too loud, cut off or not spatialized"
+    when: "the task must find why a sound does not play or plays wrong"
+    depth: 2
+    source: {file: references/audio-setup-patterns.md, section: Debugging a Sound}
   - phrase: "asset setup checklist for 3D sounds"
     when: "a sound asset, submix send or MetaSound source needs a review before ship"
     depth: 2
@@ -142,7 +147,26 @@ skill_links:
   - type: composes_with
     target: ue-networking-replication
     reason: "dedicated servers must not play audio, so play calls need net-mode guards."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md is done when the module compiles, and ue-build-verify has the build steps."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "the debugging triage logs the call site and the play state."
+  - type: composes_with
+    target: ue-blueprint-cpp-interop
+    reason: "SKILL.md covers C++ only and sends a Blueprint request there."
 topics:
+  - id: done-when
+    title: "Done when"
+    triggers: ["not verified in engine", "hand-off list"]
+    summary: "The module compiles with only the needed modules, the diff holds no deprecated symbol, no play call runs on a dedicated server, each 3D sound passes the checklist or is handed off, and the result names what was not checked."
+    source: {file: SKILL.md, section: Done When}
+  - id: when-blocked
+    title: "When blocked"
+    triggers: ["Blueprint-only project", "Beta plugin", "missing asset"]
+    summary: "Blueprint request: say the skill covers C++; Beta feature: tell the requester first; plugin off or asset missing: do the code and report the manual step; the same compile error 3 times: stop and report."
+    source: {file: SKILL.md, section: When Blocked}
   - id: sound-assets
     title: "Sound asset types and loading"
     triggers: ["USoundWave", "USoundCue", "UMetaSoundSource", "LoadingBehavior"]
@@ -151,12 +175,12 @@ topics:
   - id: playing-sounds
     title: "Playing sounds from C++"
     triggers: ["PlaySound2D", "PlaySoundAtLocation", "SpawnSoundAttached", "bAutoDestroy"]
-    summary: "UGameplayStatics statics: 2D for UI and music, at-location for world one-shots, spawn for a handle you fade or stop; pass OwningActor for per-owner concurrency; never on a dedicated server."
+    summary: "UGameplayStatics statics: 2D for UI and music, at-location for world one-shots, spawn for a handle you fade or stop; never on a dedicated server."
     source: {file: SKILL.md, section: Playing Sounds}
   - id: audio-component
     title: "UAudioComponent control"
     triggers: ["FadeIn", "FadeOut", "AdjustVolume", "OnAudioFinished"]
-    summary: "Component members control playback, fades, pause, pitch and per-instance sends; each delegate has a dynamic form and a Native twin; unbind with RemoveAll in EndPlay."
+    summary: "Component members control playback, fades, pause, pitch and per-instance sends; each delegate has a dynamic form and a Native twin; the code is in the component reference."
     source: {file: SKILL.md, section: UAudioComponent Control}
   - id: component-routing-delegates
     title: "Per-instance routing and delegate code"
@@ -180,7 +204,7 @@ topics:
     source: {file: SKILL.md, section: Sound Classes and Sound Mixes}
   - id: submixes-buses
     title: "Submixes, buses and sends"
-    triggers: ["SetSubmixOutputVolume", "FSoundSubmixSendInfo", "UAudioBus", "bMuteWhenBackgrounded"]
+    triggers: ["SetSubmixOutputVolume", "FSoundSubmixSendInfo", "UAudioBus"]
     summary: "Submix gain and wet or dry levels, runtime re-parenting, send stage with explicit LPF and HPF cutoffs in 5.8, and audio buses as patch points for sidechain and analysis."
     source: {file: SKILL.md, section: "Submixes, Buses and Sends"}
   - id: submix-effects
@@ -215,14 +239,14 @@ topics:
     source: {file: SKILL.md, section: Subtitles}
   - id: platform-notes
     title: "Platform notes"
-    triggers: ["NM_DedicatedServer", "AudioMixerWasapi", "AudioMixerXAudio2", "SPATIALIZATION_HRTF", "SetTransientPrimaryVolume"]
+    triggers: ["NM_DedicatedServer", "AudioMixerWasapi", "AudioMixerXAudio2", "SPATIALIZATION_HRTF", "SetTransientPrimaryVolume", "bMuteWhenBackgrounded"]
     summary: "Switch the Windows backend per project in WindowsEngine.ini, guard play calls on dedicated servers, trim voices and HRTF on mobile, mute submixes when backgrounded, and use HRTF in VR."
     source: {file: SKILL.md, section: Platform Notes}
   - id: deprecated-apis
     title: "Deprecated 5.8 APIs"
     triggers: ["LPFCutoffFrequency", "UpdateModulators", "QueueSubtitle", "SetTransientMasterVolume", "USubmixEffectEQPreset"]
     summary: "A table of 15 old forms with the 5.8 replacement and the header that marks each one, and a note that USubmixEffectEQPreset is a wrong name for USubmixEffectSubmixEQPreset."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["NewObject UAudioComponent", "PlaySound2D for a world sound", "Preset->Settings at runtime"]
@@ -278,8 +302,13 @@ topics:
     triggers: ["UAudioSynesthesiaNRT bake", "GetNormalizedChannelOnsetsBetweenTimes"]
     summary: "Worked editor-only factory that bakes loudness and onsets, with a runtime reader."
     source: {file: references/audio-setup-patterns.md, section: "Pattern 10: Offline Beat Map with Audio Synesthesia NRT"}
+  - id: debugging-a-sound
+    title: "Debugging a sound"
+    triggers: ["silent sound", "sound not spatialized", "sound cut off"]
+    summary: "9 ordered checks: the call and its asset, net mode, 2D or 3D, distance, concurrency, the handle, the mix, MetaSound inputs and the Windows backend; then report the failed check and whether the result was heard."
+    source: {file: references/audio-setup-patterns.md, section: Debugging a Sound}
   - id: asset-setup-checklist
     title: "Asset setup checklist"
     triggers: ["3D sound review", "submix send review", "MetaSound source review"]
-    summary: "Checklists for 3D sounds (10 items), submix sends (2 items) and MetaSound sources (4 items)."
+    summary: "Checklists for 3D sounds (10 items), submix sends (2 items) and MetaSound sources (4 items); also the hand-off list of assets for the person who works in the editor."
     source: {file: references/audio-setup-patterns.md, section: Asset Setup Checklist}

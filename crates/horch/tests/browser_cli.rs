@@ -2,7 +2,6 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +10,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+use crate::warm::write_warmed;
 
 const WS_PATH: &str = "/devtools/browser/cli-test";
 
@@ -214,8 +215,7 @@ impl World {
 
     fn binary_without_override(&self, npx_body: &str) -> Output {
         let npx = self.root.join("fake-npx");
-        std::fs::write(&npx, format!("#!/bin/sh\n{npx_body}\n")).unwrap();
-        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&npx, npx_body);
         self.command(&["binary"])
             .env_remove("HORCH_BROWSER_CHROME")
             .env("HORCH_BROWSER_MCP_NPX", npx)
@@ -238,9 +238,7 @@ impl World {
     }
 
     fn fake_chrome(&self, body: &str) {
-        let path = self.root.join("fake-chrome");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(&self.root.join("fake-chrome"), body);
     }
 
     fn fake_chrome_for(&self, chrome: &MockChrome) {
@@ -260,8 +258,7 @@ impl World {
             trap = if chrome.stubborn { "trap '' TERM" } else { ":" },
             closed = chrome.closed.display(),
         );
-        std::fs::write(script, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_script(script, &body);
     }
 
     fn runs(&self) -> usize {
@@ -321,6 +318,11 @@ impl Drop for World {
             }
         }
     }
+}
+
+fn write_script(path: &Path, body: &str) {
+    let script = format!("#!/bin/sh\n[ \"$1\" = warm ] && exit 0\n{body}\n");
+    assert!(write_warmed(path, &script, &["warm"]).status.success());
 }
 
 fn read_json_in(dir: &Path, file: &str) -> Option<Value> {

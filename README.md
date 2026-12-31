@@ -242,6 +242,16 @@ update by hand with `horch self-update`. A horch run from a cargo `target/`
 folder gets a notice instead. A `just install` copy is updated like a release
 one, but only when a release is newer than its version.
 
+An update does not disturb a fleet that runs. `horch install` keeps each
+build in its own folder under `~/.local/share/horch/versions/`, and a fleet
+runs every horch command from the folder of the build that started it, so 2
+fleets can run 2 versions side by side. An older horch keeps using the task
+ledger after a newer one changed it, unless the change is one that it cannot
+work with. Such a release is kept but not put in use while a worker, a finish
+run or a watchdog of a fleet runs: the install names them and exits with 3, and the next
+fleet start with no fleet running puts it in use.
+`HORCH_ALLOW_LEDGER_MIGRATE=1` installs it at once.
+
 If you download an archive in a browser on macOS, clear the quarantine flag
 before you run it: `xattr -d com.apple.quarantine horch herdr-install`.
 
@@ -1024,7 +1034,7 @@ files that everything else reads
 machine, `http://127.0.0.1:<port>/` (`docs/specs/telemetry-ui.md`):
 
 ```bash
-horch telemetry                 # the collector, its web server and a 7-line status block in a terminal pane; Ctrl-C stops it
+horch telemetry                 # the collector, its web server and an 8-line status block in a terminal pane; Ctrl-C stops it
                                 # while a collector is live: prints "telemetry collector is live (pid <n>): <url>" and exits 0
 horch telemetry ensure          # start it in its own herdr workspace, never focused, and print the URL (horch fleet does this)
 horch telemetry url             # print the URL of the live page; exit 1 when no collector serves it
@@ -1047,8 +1057,8 @@ a free `opencode-*` teammate. The quota probes use each harness's own client
 (`get_usage`, `account/rateLimits/read`); horch never holds a credential.
 
 `horch fleet` prints `telemetry: http://127.0.0.1:<port>/` when it starts.
-The page has 7 views (Overview, Agents, Pools, Teammates, Sessions,
-Explore, System), a time brush, filters that live in the URL, and live
+The page has 11 views (Overview, Journal, Agents, Runs, Pools,
+Teammates, Sessions, Explore, System, Skill Graph, Workflows), a time brush, filters that live in the URL, and live
 updates. The Agents view lists every live pane under Needs input, Working,
 Idle or Finished. Click the pane id of a row and Herdr focuses that pane;
 then switch to your terminal window, because Herdr cannot raise it. A pane
@@ -1111,6 +1121,75 @@ than 400 days.
 
 To retune the roster from these numbers, use the `tune-fleet` skill
 (`.claude/skills/tune-fleet/SKILL.md`) from a session in this repo.
+
+### Work journal
+
+The work journal shows 1 local day of work on this machine, for every
+project: fleet runs and their tasks, standalone spawned workers, and your
+own operator sessions. It lists the work in flight first.
+
+```bash
+horch journal                          # today, as Markdown on stdout
+horch journal --date 2026-12-19        # another local day
+horch journal --project multi-herdr    # 1 project: its path, or its folder name
+horch journal --json                   # the same JSON as GET /api/journal
+horch journal --watch                  # print the day again every 5 seconds until Ctrl-C
+```
+
+`horch journal` reads the task ledger, the session records and the hook
+events from disk. It needs no running collector and writes no file. Days
+follow your local time zone. Work that runs past midnight shows on each day
+it was active.
+
+The **Journal** view of the telemetry page shows the same day. It has
+Previous, Today, Next and a date picker, follows the Project filter, and
+updates live. Click a task or a session to open its session drawer. The
+`horch telemetry` status block has 1 line `in flight   <n> tasks, <m> operator`.
+
+**Journal hooks.** Live detail (the last tool, the time of the last hook, the last
+prompt) comes from harness hooks. A hook runs `horch hook record`, which appends 1
+line to `<state root>/telemetry/hooks-YYYY-MM.jsonl` and always exits 0.
+
+- A worker that horch spawns on Claude, Codex or pi reports hooks with no
+  opt-in. horch adds the hooks to that launch only.
+- Your own sessions show only after you opt in:
+
+```bash
+horch hooks install                    # every detected harness: claude, codex, antigravity, pi
+horch hooks install --harness codex    # 1 harness, detected or not
+horch hooks status                     # installed or not, for each harness (--json too)
+horch hooks remove                     # remove the horch hooks (--harness to pick 1)
+```
+
+`horch hooks install` keeps every other key of each settings file, and a
+second install adds nothing. `horch hooks remove` gives a file that you did
+not edit its exact old bytes back (a byte-equal round trip). When you edited
+the file after install, remove deletes only the horch hook entries. For pi,
+install writes 1 extension file, `~/.pi/agent/extensions/horch-journal.ts`.
+After install, approve the Codex hooks once with `/hooks` in Codex.
+
+**Gaps.** These harnesses give less detail. The journal then uses the task
+ledger and the session records:
+
+- Antigravity has no per-launch hook flag. A spawned Antigravity worker
+  reports hooks only after `horch hooks install`. Antigravity has no
+  session-end hook, so an operator session closes after a time with no hook.
+- OpenCode and Prime have no hooks. Their entries show no last tool and no
+  last hook time.
+- A Codex worker on Windows gets no hooks.
+
+**No OTel change.** horch never adds, changes or removes an OpenTelemetry
+setting of any harness. Tokens and cost still come from the transcripts.
+
+**Summaries.** A fleet task shows its `horch done` summary. When an operator
+session ends, the collector asks `claude -p --model haiku` for a 1-line
+summary. The call uses your claude.ai subscription login and removes
+`ANTHROPIC_API_KEY` from its environment. Until the summary is there, or
+when the call fails, the entry shows its first prompt.
+
+**Files** under `<state root>/telemetry/`, each mode `0600` and kept 400
+days: `hooks-YYYY-MM.jsonl` (the hook events) and
+`journal-summaries-YYYY-MM.jsonl` (the operator session summaries).
 
 ### Context watch
 

@@ -1,4 +1,3 @@
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Barrier};
@@ -12,6 +11,8 @@ use horch_core::taskledger::tasks::{self, ClaimOutcome, NewTask, Task};
 use horch_core::taskledger::workers::{self, NewWorker};
 use horch_core::taskledger::{group, worktree_ops, Store};
 use serde_json::json;
+
+use crate::warm;
 
 const GROUP: &str = "pair";
 const RUN_BRANCH: &str = "fleet/r1";
@@ -373,12 +374,13 @@ fn workers_that_commit_at_once_all_keep_their_commits() {
 fn git_that_loses_the_race(w: &World, worktree: &Path) -> PathBuf {
     let path = w.dir.path().join("racing-git");
     let script = format!(
-        "#!/bin/sh\ncase \" $* \" in *\" update-ref \"*)\n\
+        "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\ncase \" $* \" in *\" update-ref \"*)\n\
          cd '{}' && git update-ref HEAD \"$(git commit-tree -p HEAD -m sibling 'HEAD^{{tree}}')\";;\nesac\nexec git \"$@\"\n",
         worktree.display()
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(warm::write_warmed(&path, &script, &["warm"])
+        .status
+        .success());
     path
 }
 

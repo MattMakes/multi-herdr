@@ -1,6 +1,6 @@
 # Client-Side Prediction
 
-Reference for `skills/godot-multiplayer-sync/SKILL.md` — predict-and-reconcile pattern: client predicts locally, server is authoritative, reconcile on snapshot diff. Full GDScript + C# implementation.
+Reference for `skills/godot-multiplayer-sync/SKILL.md` - predict-and-reconcile pattern: client predicts locally, server is authoritative, reconcile on snapshot diff. Full GDScript + C# implementation.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -12,7 +12,7 @@ Client-side prediction lets the local player's input feel instant by applying it
 ### Pattern (GDScript)
 
 ```gdscript
-# predicted_player.gd — authority is the server; this runs on the local client
+# predicted_player.gd - authority is the server; this runs on the local client
 extends CharacterBody2D
 
 @export var speed: float = 200.0
@@ -79,7 +79,7 @@ func _send_input_to_server(dir: Vector2, tick: int) -> void:
 ### Pattern (C#)
 
 ```csharp
-// PredictedPlayer.cs — authority is the server; this runs on the local client
+// PredictedPlayer.cs - authority is the server; this runs on the local client
 using Godot;
 using System.Collections.Generic;
 using System.Linq;
@@ -153,9 +153,9 @@ public partial class PredictedPlayer : CharacterBody2D
 ```
 
 **Key points:**
-- Keep `_pending_inputs` bounded — evict entries older than a reasonable window (e.g. 128 ticks).
+- Keep `_pending_inputs` bounded - evict entries older than a reasonable window (e.g. 128 ticks).
 - Only reconcile if the corrected position differs from the predicted position by more than a threshold (e.g. 2 px / 0.05 m) to avoid jitter on micro-corrections.
-- Use `unreliable` channel for position corrections — timeliness matters more than ordering.
+- Use `unreliable` channel for position corrections - timeliness matters more than ordering.
 
 ---
 

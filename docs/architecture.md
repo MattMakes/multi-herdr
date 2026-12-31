@@ -62,7 +62,7 @@ open first.
 | `skills` | skill catalogs, phase selection, activation plans, launch bundles | `crates/horch-core/src/skills/selection.rs`, `crates/horch-core/src/skills/catalog.rs` |
 | `skill_graph` | the skill graph: the `graph/logic.yaml` schema of a skill, teammate-to-skill links from the activation plan and `skill_links`, the validator (`horch skills graph check`), the ranked gap report (`horch skills graph gaps`) and search (`horch skills search`, `horch teammates search`). `search/` holds 1 unit per rule: tokenizing and word folding, the BM25 index, scoring, graph propagation, teammates and eligibility, the `LOAD FIRST` confident match, the findability check (`horch skills graph check`, `not_findable` gaps) and the synonym file `synonyms.yaml`; `params.rs` names every weight | `crates/horch-core/src/skill_graph/mod.rs`, `crates/horch-core/src/skill_graph/validate.rs`, `crates/horch-core/src/skill_graph/search/mod.rs`, `crates/horch-core/src/skill_graph/search/params.rs` |
 | `langrules` | language rules: the user store `<home>/.config/horch/rules/` and the project store `<project root>/.fleet/rules/` (`store.rs`, `rule.rs`: the rule file format with its version key, the settings of `config.yaml`), the `**/` globs (`glob.rs`), the selection for a scope and the text of the prompt channel (`select.rs`, `deliver.rs`), the Claude mirror in `.claude/rules/horch/` (`mirror.rs`), the evidence of each rule and the injection log (`evidence.rs`, `injections.rs`), the pure verdict of a retro (`evaluate.rs`, `candidates.rs`) and the proposals from lessons (`lessons.rs`) (`horch rules`) | `crates/horch-core/src/langrules/store.rs`, `crates/horch-core/src/langrules/select.rs`, `crates/horch-core/src/langrules/deliver.rs`, `crates/horch-core/src/langrules/mirror.rs`, `crates/horch-core/src/langrules/evidence.rs`, `crates/horch-core/src/langrules/evaluate.rs` |
-| `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
+| `harness` | 1 adapter per agent CLI (claude, codex, OpenCode, pi, Prime, Antigravity), capabilities, the launch flow, the `agent-list` inventory; the journal hook entries and their opt-in install, remove and status (`hooks`) | `crates/horch-core/src/harness/mod.rs`, `crates/horch-core/src/harness/launch.rs` |
 | `hooks` | the hook runner: `run_event` merges the 4 levels, applies the off switch and runs each hook with a time limit (`command.rs` a `run` hook, `builtin.rs` the table of the built-ins, 1 file for each). `spec.rs` holds `spec.json` and `task.json`, `task_levels.rs` finds the hooks of a workflow and a phase at the claim, `switch.rs` `hooks.yaml`, and `adapter/` 1 translator for each harness with native hooks | `crates/horch-core/src/hooks/mod.rs`, `crates/horch-core/src/hooks/spec.rs`, `crates/horch-core/src/hooks/builtin.rs`, `crates/horch-core/src/hooks/adapter/mod.rs` |
 | `routing` | quota-aware routing: policy, quota pools, the spawn decision, manual overrides and their merge (`merge_overrides`), the quota history, what a teammate can run on and what it loses there (`runs_on.rs`) | `crates/horch-core/src/routing/decision.rs`, `crates/horch-core/src/routing/runs_on.rs`, `crates/horch-core/src/routing/quota.rs`, `crates/horch-core/src/routing/quota_override.rs`, `crates/horch-core/src/routing/snapshot.rs` |
 | `execution` | executions: model, the session record (`horch sessions`) and its store in the `session_records` table, spawn plan, the spawn service, lifecycle (`done`) | `crates/horch-core/src/execution/service.rs`, `crates/horch-core/src/execution/store.rs` |
@@ -74,7 +74,7 @@ open first.
 | `browser` | the shared headless `chrome-headless-shell` of each fleet: `<state root>/browser/`, `<data root>/browser-bin/`, the `BrowserRuntime` seam, binary install, start and verification, status | `crates/horch-core/src/browser/install.rs`, `crates/horch-core/src/browser/endpoint.rs`, `crates/horch-core/src/browser/mod.rs` |
 | `workspace` | the `PaneHost` handle (`herdr` and `hc` + `herdr-app` clients), bounded CLI command runner, spawn placement, layout, tiling and balancing | `crates/horch-core/src/workspace/host.rs`, `crates/horch-core/src/workspace/herdr.rs`, `crates/horch-core/src/workspace/hc.rs`, `crates/horch-core/src/workspace/exec.rs`, `crates/horch-core/src/workspace/place.rs`, `crates/horch-core/src/workspace/tile.rs` |
 | `yaml` | the YAML values of a file that horch writes back (a rule file, `hooks.yaml`): the key order, the tags and the numbers stay. Every YAML text is read by `horch_marketplace::yaml::from_str`, which sets the limits for aliases and depth | `crates/horch-core/src/yaml.rs` |
-| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
+| `telemetry` | live per-pane token telemetry and the collector; the invocation log (`invocations`); the hook run log (`hook_runs`); the hook event log (`hooks`); the daily work journal, its disk loader and its summary store (`journal`, `journal/`); the background summarizer of ended operator sessions (`summarize`); the pure queries the web page reads (`query`, `query/`) | `crates/horch-core/src/telemetry/collect.rs`, `crates/horch-core/src/telemetry/readers.rs`, `crates/horch-core/src/telemetry/invocations.rs`, `crates/horch-core/src/telemetry/hook_runs.rs`, `crates/horch-core/src/telemetry/query.rs` |
 | `usage` | what a run cost, read back from each harness's own records | `crates/horch-core/src/usage.rs` |
 | `vcs` | typed git and landing | `crates/horch-core/src/vcs/git.rs` |
 | `workflows` | the `workflows/` files that `build.rs` compiles in: the schema (`schema.rs`), the catalog (`catalog.rs`), the validator of rules V1 to V20 (`validate.rs`), the planner (`plan.rs`), the answers of the operator and the `when` condition of a phase (`answers.rs`, `when.rs`) and the programs of the toolchain (`toolchain.rs`). `graph.rs` is the graph file of a named workflow, with its compile to a `Workflow`, its copy of a built-in workflow (`copy.rs`, and `copy/waits.rs` for the approvals and reviews that a changed link takes away) and its hints in `graph/`, and `named.rs` is the store of these files. `share.rs` reads a file of another person, and `library.rs` is the 1 place where the commands and the page read, copy, export, import and save a workflow | `crates/horch-core/src/workflows/schema.rs`, `crates/horch-core/src/workflows/catalog.rs`, `crates/horch-core/src/workflows/validate.rs`, `crates/horch-core/src/workflows/plan.rs` |
@@ -102,8 +102,11 @@ in `harness/capabilities.rs`.
 | `cost/` | the report tables and rendering of `horch cost` |
 | `delivery_probe.rs` | the delivery checks of `horch fleet` and `horch doctor` |
 | `doctor.rs` | `horch doctor` |
+| `hook.rs` | `horch hook record` (a harness hook appends 1 hook event for the journal, writes the no-op stdout of the harness and always exits `0` within 500 ms) |
 | `hookcmd.rs` | `horch hook run` (the native hook command of a pane), `list`, `off` and `on` |
-| `install.rs` | `horch install` (copies `horch`, and deletes a retired `multi-herdr-dataset`) |
+| `install.rs` | `horch install` (keeps the build in its version folder, copies `horch` to the bin folder unless that would lock a running fleet out of the task ledger, and deletes a retired `multi-herdr-dataset`) |
+| `hooks.rs` | `horch hooks install`, `remove` and `status` (opt-in horch hooks in the operator's own Claude, Codex, Antigravity and pi settings; `install` takes each detected harness or `--harness <h>`; an unedited file gets its exact old bytes back on `remove`) |
+| `journal.rs` | `horch journal` (prints 1 local day as Markdown or `--json`, read from disk with no collector; `--watch` prints it again every 5 s; writes no file) |
 | `layoutcmd.rs` | `horch layout` |
 | `sessionscmd.rs` | `horch sessions`, `horch ledger legacy` (the old session-ledger plumbing) |
 | `mail.rs` | `horch mail courier` (hidden; delivers durable worker mail) |
@@ -118,7 +121,7 @@ in `harness/capabilities.rs`.
 | `review/` | `horch review`, `review check`, `review answer`; `server.rs` serves the local review page on `127.0.0.1` (routes, the Host, Origin and token checks, drafts, questions, submit), `assets.rs` embeds `crates/horch/review-ui/` |
 | `route.rs` | `horch route` |
 | `rulescmd.rs` | `horch rules`: `list`, `show`, `check`, `match`, `brief`, `add`, `edit`, `archive`, `restore`, `remove`, `sync`, `import-lessons`, `pending`, `approve`, `decline` and `evaluate` over the language rule stores. The command gathers facts (files, diffs, the run) and `langrules` decides |
-| `selfupdate.rs` | `horch self-update`, and the stale-version warning at boot |
+| `selfupdate.rs` | `horch self-update`, the stale-version warning at boot, and the restart of a fleet start on the kept copy of its build |
 | `skillscmd.rs` | `horch skills` |
 | `smoke.rs` | `horch smoke messaging`, `fleet`, `tile` |
 | `spawn.rs` | `horch spawn` |
@@ -136,6 +139,7 @@ in `harness/capabilities.rs`.
 | `tilecmd.rs` | `horch tile` |
 | `update.rs` | `horch update`, and the update step of `fleet` and `orchestration` |
 | `usagecmd.rs` | `horch usage` |
+| `versions.rs` | the folder of each installed build under `<data root>/versions/`: its name, the kept copy of the running build, the bin folder it was installed to, and the removal of unused folders |
 | `worker.rs` | `horch worker` (hidden; runs inside a spawned pane) |
 | `workflow.rs` | `horch workflow list`, `search`, `show`, `check` and `plan` over the workflows of `workflows/` and the named workflows of the operator, or over the ones of `--dir`. The command gathers facts and `horch_core::workflows` decides |
 | `workflow_share.rs` | `horch workflow fork`, `export`, `import` and `save` over `horch_core::workflows::library` |
@@ -164,6 +168,8 @@ of `horch review` the same way, embedded by `cmd/review/assets.rs`.
 | hook off switch | `~/.config/horch/hooks.yaml` | `hooks/switch.rs` |
 | telemetry: collector lock, snapshot, server address, invocation log, hook run log, quota history, manual overrides | `<state root>/telemetry/` (`server.json`, `invocations-YYYY-MM.jsonl`, `hook-runs-YYYY-MM.jsonl`, `quota-history-YYYY-MM.jsonl`, `quota-overrides.json`) | `telemetry/mod.rs` `dir`, `telemetry/invocations.rs`, `telemetry/hook_runs.rs`, `routing/snapshot.rs` |
 | socket that gives `horch telemetry open` a key for the telemetry page, closed to each sandboxed pane (no file holds the token) | `<state root>-broker/page-key.sock` | `crates/horch/src/cmd/telemetry/server/key_socket.rs` |
+| hook events (prompt previews stay here, never in the token or quota files) | `<state root>/telemetry/hooks-YYYY-MM.jsonl` (UTC month, mode `0600`, kept 400 days) | `telemetry/hooks.rs` |
+| operator-session summaries (1 line each, `status` `ok` or `failed`) | `<state root>/telemetry/journal-summaries-YYYY-MM.jsonl` (UTC month of `generated_at`, mode `0600`, kept 400 days) | `telemetry/journal/summaries.rs`, `telemetry/summarize.rs` |
 | marketplace skills (data root) | `$HORCH_DATA_DIR`, else `${XDG_DATA_HOME:-~/.local/share}/horch/` | `runtime/paths.rs` `data_root` |
 | shared headless Chrome of each fleet | `<state root>/browser/` (layout below) | `browser/mod.rs`, `cmd/browser.rs` |
 | `chrome-headless-shell` binary | `<data root>/browser-bin/` | `browser/install.rs` |
@@ -242,7 +248,7 @@ The `horch browser` commands (`cmd/browser.rs`) act on the fleet of
   stdio, attached to the shared Chrome. The tabs and contexts that the server
   opens close when its connection ends. The Chrome DevTools server connects
   through `browser/tether.rs` for this
-  ([ADR 0297](adr/0297-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md)).
+  ([ADR 0308](adr/0308-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md)).
 
 ## How teammates and skills get into the binary
 

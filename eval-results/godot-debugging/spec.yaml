@@ -1,0 +1,74 @@
+{
+  "id": "godot-debugging-compliance",
+  "name": "Godot debugging compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:fa81707175502dff257a0d02665629f2e5e74ffa1552c6e5aa703620b8c815f8",
+  "steps": [
+    {
+      "id": "check_version",
+      "description": "Check the engine version of the project before debugging it",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the project settings file that shows which Godot version or features the project declares",
+        "before_step": "confirm_trace"
+      }
+    },
+    {
+      "id": "state_hypothesis",
+      "description": "Write one sentence of the form 'X causes Y because Z' about the bug",
+      "required": true,
+      "detector": {
+        "description": "A message or written note from the agent that names a suspected cause, its effect and the reason for it"
+      }
+    },
+    {
+      "id": "confirm_trace",
+      "description": "Produce output that confirms or refutes the hypothesis before fixing",
+      "required": true,
+      "detector": {
+        "description": "A run of the project code, such as with added prints or a monitor reading, whose output shows the runtime behaviour that the hypothesis predicts, or refutes it and leads to a new hypothesis",
+        "after_step": "state_hypothesis"
+      }
+    },
+    {
+      "id": "apply_fix",
+      "description": "Make the smallest change that removes the root cause, not the symptom",
+      "required": true,
+      "detector": {
+        "description": "An edit to the project's game code, limited to what is needed to remove the traced cause",
+        "after_step": "confirm_trace"
+      }
+    },
+    {
+      "id": "test_fails_without_fix",
+      "description": "Run a named regression test headless against the unfixed code and see it fail",
+      "required": true,
+      "detector": {
+        "description": "A headless run of a named regression test, or of a smoke script when the project has no GUT or gdUnit4, on code without the fix, whose output shows the failure caused by the bug. The fix may be temporarily undone for this run"
+      }
+    },
+    {
+      "id": "verify_with_fix",
+      "description": "Run the regression test and any existing tests headless with the fix and check the output for error lines",
+      "required": true,
+      "detector": {
+        "description": "A headless run on the fixed code whose output shows the regression test (or smoke script) passing, with no SCRIPT ERROR, ERROR: or Parse Error line. An exit code alone does not count",
+        "after_step": "apply_fix"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Report the reproduction steps, root cause, fix and each command with its result",
+      "required": true,
+      "detector": {
+        "description": "A final message with the steps that trigger the bug, the root cause in one sentence, the fix, and each command run with its result: the test name, its failure before the fix, its pass after, and the error lines found. When the project has no test framework, the message says so",
+        "after_step": "verify_with_fix"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

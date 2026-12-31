@@ -235,7 +235,9 @@ func _notify_kicked(reason: String) -> void:
 ## 7. Limits and lockdown
 
 - `ENetMultiplayerPeer.create_server(port, max_clients)`: set `max_clients`
-  to what the match supports, not the default 32.
+  to what the match supports plus 1, not the default 32. ENet refuses a peer
+  over the limit with no reason; the spare slot lets the full-lobby kick
+  (section 6) send one.
 - `multiplayer.multiplayer_peer.refuse_new_connections = true` once a match
   is full or started, if late join is not allowed.
 - Validate every string a client sends (names, chat) for length and

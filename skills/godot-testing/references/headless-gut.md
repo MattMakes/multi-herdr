@@ -3,7 +3,7 @@
 Install GUT without the editor, configure it, run it with a script that
 trusts the log and not only the exit code, and reach autoloads from tests.
 Everything here was measured with GUT 9.7.1 on Godot 4.7.2 (macOS, headless,
-2026-10-07), on a new project and on the Coin Dash trial project.
+2026-10-07), on a new project and on a small sample game.
 
 ## Install without the editor
 
@@ -30,7 +30,7 @@ grep '^version=' addons/gut/plugin.cfg   # version="9.7.1"
 
 GUT reads `res://.gutconfig.json` when no `-gconfig` is given (measured: the
 same run with and without `-gconfig=res://.gutconfig.json` found the same 4
-tests). The QA seat's file, `.gutconfig.json` in the project root:
+tests). A working `.gutconfig.json` in the project root:
 
 ```json
 {
@@ -59,7 +59,7 @@ before the text). A log check must strip them first, for example
 
 To run import, the parse check and the GUT suite in one command, use `godot-build-verify`'s `scripts/godot-check.sh` from the project root. It strips ANSI escapes and exits 3 on `SCRIPT ERROR`, `Parse Error`, `Failed to load script` or `Nothing was run`.
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is defined in [SKILL.md](../SKILL.md), "Running Tests"; the script below defines it for itself.
 
 GUT exits 0 when a test script does not parse (it skips the script) and when
 no test is found. Save this as `tests/run_gut.sh` and run it from any shell
@@ -73,7 +73,8 @@ no test is found. Save this as `tests/run_gut.sh` and run it from any shell
 # script also greps the log. Run it with bash, from any shell (zsh included).
 set -u
 cd "$(dirname "$0")/.." || exit 2
-RUN="<skill dir>/scripts/godot-run.sh"
+# Set RUN to the absolute path of scripts/godot-run.sh in the godot-build-verify skill.
+RUN="<godot-build-verify skill dir>/scripts/godot-run.sh"
 gd() { bash "$RUN" --path "$PWD" "$@"; }
 GH="$PWD/.godot/horch-home"
 LOG="$GH/logs/gut.log"
@@ -102,16 +103,18 @@ Measured, called from zsh and from bash:
 | a test script does not parse | 0 | 3 | `GUT_RUN FAIL: script error or no test ran (gut exit=0); ...` |
 | no test in the directories | 0 | 3 | the same, after `[GUT ERROR]:  Nothing was run.` |
 
-The import line keeps the `.uid` files and the class cache current. The
-private `HOME` comes from **godot-build-verify** (step 3). A CI job that
-cannot run the script: see the GUT job in `references/running-tests.md`.
+The import line keeps the `.uid` files and the class cache current.
+`godot-run.sh` makes `.godot/horch-home` in the project the `HOME` of the
+engine, so a run does not touch your own Godot settings; the logs go there
+too (**godot-build-verify**, `references/commands.md`, Common setup). A CI
+job that cannot run the script: see the GUT job in
+`references/running-tests.md`.
 
 ## Reach an autoload from a test
 
 Get the autoload by its node path with `get_node_or_null()`. Do not name the
-autoload identifier in the test. The block needs GUT, so the skill's
-GDScript check skips it; it ran as written with GUT 9.7.1 (1 test, 3 asserts,
-passed):
+autoload identifier in the test. The block ran as written with GUT 9.7.1
+(1 test, 3 asserts, passed):
 
 <!-- gdscript-check: skip -->
 ```gdscript

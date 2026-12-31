@@ -1,4 +1,4 @@
-Adds the work order and checks for porting a desktop game to phones: an inventory of desktop-only input, touch target sizes, finger occlusion, control schemes per genre, the Android back stack and the on-screen keyboard; read it when a PC project gets an Android or iOS build.
+Adds the work order and checks for porting a desktop game to phones: an inventory of desktop-only input, touch target sizes, finger occlusion, control schemes per genre, the Android back stack, the on-screen keyboard and re-layout on rotation; read it when a PC project gets an Android or iOS build.
 
 # Porting a desktop game to mobile
 
@@ -14,14 +14,21 @@ stretch settings are in **godot-responsive-ui**.
 1. **Inventory desktop-only input.** List every use of hover, right click,
    mouse wheel, keyboard shortcuts, mouse position and text entry. Each one
    needs a touch replacement or a cut.
-2. **Choose a control scheme** per the table below.
-3. **Re-layout the UI** for thumbs: target sizes, occlusion, safe area.
+2. **Choose a control scheme.** Start from the table below.
+3. **Re-layout the UI** for thumbs: target sizes, occlusion, safe area,
+   rotation.
 4. **Lifecycle:** save on pause, handle the Android back button.
 5. **Performance:** renderer, texture compression and the frame budget
    (SKILL.md section 6 and [battery-and-background.md](battery-and-background.md)).
 6. **Store layer:** IAP and ads behind a service interface (SKILL.md, IAP reference).
 
 ## Control scheme by genre
+
+The goal: a player can play a full session without looking at their thumbs
+or covering what they need to see. The table is a starting point per
+genre, not the answer. You decide the scheme: design a different one when the game calls for it, say why in
+your report, and prove it on a phone against the checklist at the end. The
+limits in "Touch targets and occlusion" are hard rules, not yours to relax.
 
 | Genre | Scheme |
 |---|---|
@@ -122,11 +129,35 @@ func _process(_delta: float) -> void:
 `virtual_keyboard_get_height()` returns 0 while the keyboard is hidden and
 on platforms without one, so the script does nothing on desktop.
 
+## Re-layout on rotation (Godot 4.7+)
+
+Only if the game allows both orientations. `DisplayServer.orientation_changed(orientation: int)` (Android/iOS) fires when the device orientation changes: `1` portrait, `2` landscape, `0` undefined.
+
+```gdscript
+func _ready() -> void:
+    DisplayServer.orientation_changed.connect(_on_orientation_changed)
+
+func _on_orientation_changed(orientation: int) -> void:
+    _relayout_hud(orientation == 2)  # 1 portrait, 2 landscape, 0 undefined.
+
+func _relayout_hud(_landscape: bool) -> void:
+    pass  # place your HUD for this orientation
+```
+
+```csharp
+public override void _Ready()
+{
+    DisplayServer.Singleton.Connect(DisplayServer.SignalName.OrientationChanged,
+        Callable.From((long orientation) => RelayoutHud(orientation == 2)));
+}
+```
+
 ## Test on devices, not in the editor
 
 The editor cannot show finger size, heat, thermal throttling or the real
-keyboard. Before `DONE:`, a worker names what it could not test on a device
-and lists it for the operator.
+keyboard. Before you report the work as finished, list each check below
+that you could not run on a device (SKILL.md, "When you have no device or
+credentials").
 
 - [ ] Every desktop-only input from the inventory has a touch path or is cut
 - [ ] Targets at least 44 pt / 48 dp on the smallest supported phone

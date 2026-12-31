@@ -1,6 +1,6 @@
 # Brand guidelines template
 
-Copy the template, fill every field, mark unknowns `TODO(owner)`, and save it where the brief says (default `docs/brand-guidelines.md`). Keep values exact; a rule without a value or an example is not a rule.
+Copy the template, fill every field, mark unknowns `TODO(owner)`, and save it at the path of SKILL.md step 6. Keep values exact; a rule without a value or an example is not a rule.
 
 ## Template
 
@@ -72,7 +72,7 @@ Contractions: <yes/no> - Exclamation marks: <rule> - Emoji: <rule>
 - Clear space: <rule, for example "height of the symbol on all sides">
 - Minimum size: <lockup px / symbol px / print mm>
 - Approved backgrounds: <list, with the version to use on each>
-- Misuse: no stretching, rotating, recoloring, effects, outlines, cropping, rearranging, busy backgrounds
+- Misuse: <the misuse list of visual-identity.md, plus any case specific to this mark>
 - Co-branding: <rule>
 
 ## 4. Color
@@ -92,17 +92,17 @@ Contractions: <yes/no> - Exclamation marks: <rule> - Emoji: <rule>
 | Foreground | Background | Ratio | Use allowed |
 |---|---|---|---|
 
-Proportion: neutrals <60-70%>, primary <20-30%>, accent <5-10%>.
+Proportion: neutrals <%>, primary <%>, accent <%>.
 
 ## 5. Typography
 | Role | Family | Weight | Size desktop / mobile | Line height | Tracking |
 |---|---|---|---|---|---|
-| H1 | | 700 | 48 / 32 px | 1.2 | -0.02em |
-| H2 | | 600 | 36 / 28 px | 1.25 | |
-| H3 | | 600 | 28 / 24 px | 1.3 | |
-| Body | | 400 | 16 / 16 px | 1.5-1.6 | 0 |
-| Small | | 400 | 14 / 14 px | 1.5 | 0 |
-| Caption | | 400-500 | 12 / 12 px | 1.4 | |
+| H1 | | | | | |
+| H2 | | | | | |
+| H3 | | | | | |
+| Body | | | | | |
+| Small | | | | | |
+| Caption | | | | | |
 
 Licenses: <family: license, source>. Loading: <self-hosted or service, display=swap>.
 
@@ -125,7 +125,7 @@ Family <name> - style <outline/filled> - stroke <px> - grid <24 px> - radius <px
 ## 9. Token mapping
 | Brand name | Token | Value |
 |---|---|---|
-| <Primary name> | `--color-brand-600` / `--primary` | `#...` |
+| <Primary name> | <the project's token name, or a proposed one> | `#...` |
 
 ## Changelog
 | Version | Date | Change |
@@ -134,7 +134,9 @@ Family <name> - style <outline/filled> - stroke <px> - grid <24 px> - radius <px
 
 ## Asset naming and storage
 
-- Pattern: `<type>_<campaign-or-evergreen>_<description>_<YYYYMMDD>_<variant>.<ext>`, kebab-case parts. Example: `banner_spring-launch_hero_20261003_16x9.png`.
+These are the defaults for a project with no layout of its own; follow the project's existing names and folders when it has them.
+
+- Pattern: `<type>_<campaign-or-evergreen>_<description>_<YYYYMMDD>_<variant>.<ext>`, kebab-case parts. Example: `banner_spring-launch_hero_20261003_16x9.png`. Logo files are the exception: they use the shorter pattern in `visual-identity.md` (Files and placements).
 - Logos live in one folder (`assets/logos/`) with subfolders per variant; never copy logo files into feature folders.
 - Keep source files (SVG, design files) beside exports; record the license of every stock image and font.
 
@@ -143,7 +145,7 @@ Family <name> - style <outline/filled> - stroke <px> - grid <24 px> - radius <px
 ### Visual
 - [ ] Current logo version, correct variant for the space, clear space and minimum size met.
 - [ ] Logo color version matches the background; no effects or modifications.
-- [ ] Only palette colors; proportions roughly 60/30/10; status colors used only for status.
+- [ ] Only palette colors; proportions as the guidelines state; status colors used only for status.
 - [ ] Text contrast at least 4.5:1 (large text 3:1); color never the only signal.
 - [ ] Brand fonts, correct weights, defined hierarchy, readable sizes.
 - [ ] Imagery matches the stated direction; licensed; consistent treatment.
@@ -179,4 +181,4 @@ Severity: High (legal, accessibility, wrong or distorted logo), Medium (off-pale
 - [ ] Technical: correct format, dimensions, file size, naming.
 - [ ] Legal: images, fonts, music licensed; required disclosures present; no misleading claims; no third-party trademark misuse.
 
-Report readiness to the orchestrator with the findings table. Sign-off by people happens outside the worker session.
+Report readiness with the findings table to whoever gave you the task (SKILL.md step 9). Sign-off by people happens outside your session.

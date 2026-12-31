@@ -305,10 +305,10 @@ fn a_session_is_not_taken_while_the_ledger_cannot_say_whose_it_is() {
     assert_eq!(found("r1").unwrap(), None);
 
     let newer = crate::taskledger::schema::VERSION + 1;
-    rusqlite::Connection::open(ledger.db())
-        .unwrap()
-        .pragma_update(None, "user_version", newer)
-        .unwrap();
+    let conn = rusqlite::Connection::open(ledger.db()).unwrap();
+    for header in ["user_version", "application_id"] {
+        conn.pragma_update(None, header, newer).unwrap();
+    }
     assert!(found("r1").is_err());
 }
 

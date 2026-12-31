@@ -1,10 +1,12 @@
 # Patrol Patterns
 
-Reference for `skills/godot-ai-navigation/SKILL.md` — waypoint-chain patrol with wait timers using `NavigationAgent2D`.
+Reference for `skills/godot-ai-navigation/SKILL.md` - waypoint-chain patrol with wait timers using `NavigationAgent2D`.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
+
+Kept simple on purpose: this patrol sets `velocity` itself, so it ignores avoidance. With `avoidance_enabled` on, move as in SKILL.md section 2 (hand the velocity to the agent and move in `velocity_computed`).
 
 ### GDScript
 
@@ -19,13 +21,15 @@ extends CharacterBody2D
 @onready var wait_timer: Timer = $WaitTimer
 
 var _current_index: int = 0
-var _waiting: bool = false
+var _waiting: bool = true  # true until a reachable waypoint is set
 
 
 func _ready() -> void:
 	wait_timer.wait_time = wait_time
 	wait_timer.one_shot = true
 	wait_timer.timeout.connect(_on_wait_timer_timeout)
+	# Wait one physics frame so the navigation map has synced before the first target.
+	await get_tree().physics_frame
 	_go_to_current_waypoint()
 
 
@@ -50,9 +54,17 @@ func _on_wait_timer_timeout() -> void:
 
 
 func _go_to_current_waypoint() -> void:
-	if waypoints.is_empty():
-		return
-	nav_agent.target_position = waypoints[_current_index].global_position
+	# Stand still until a reachable waypoint is found; try each waypoint once.
+	_waiting = true
+	for _i in waypoints.size():
+		nav_agent.target_position = waypoints[_current_index].global_position
+		await get_tree().physics_frame  # the path is built on the next physics frame
+		if nav_agent.is_target_reachable():
+			_waiting = false
+			return
+		_current_index = (_current_index + 1) % waypoints.size()
+	if not waypoints.is_empty():
+		push_warning("No reachable waypoint")
 ```
 
 **Scene setup:** add a `Timer` node named `WaitTimer` as a child. Assign `Marker2D` nodes to the `waypoints` export array in the Inspector.
@@ -72,9 +84,9 @@ public partial class PatrolEnemy : CharacterBody2D
     private NavigationAgent2D _navAgent;
     private Timer _waitTimer;
     private int _currentIndex;
-    private bool _waiting;
+    private bool _waiting = true; // true until a reachable waypoint is set
 
-    public override void _Ready()
+    public override async void _Ready()
     {
         _navAgent   = GetNode<NavigationAgent2D>("NavigationAgent2D");
         _waitTimer  = GetNode<Timer>("WaitTimer");
@@ -83,6 +95,8 @@ public partial class PatrolEnemy : CharacterBody2D
         _waitTimer.OneShot  = true;
         _waitTimer.Timeout += OnWaitTimerTimeout;
 
+        // Wait one physics frame so the navigation map has synced before the first target.
+        await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
         GoToCurrentWaypoint();
     }
 
@@ -109,10 +123,24 @@ public partial class PatrolEnemy : CharacterBody2D
         GoToCurrentWaypoint();
     }
 
-    private void GoToCurrentWaypoint()
+    private async void GoToCurrentWaypoint()
     {
-        if (Waypoints.Count == 0) return;
-        _navAgent.TargetPosition = Waypoints[_currentIndex].GlobalPosition;
+        // Stand still until a reachable waypoint is found; try each waypoint once.
+        _waiting = true;
+        for (int i = 0; i < Waypoints.Count; i++)
+        {
+            _navAgent.TargetPosition = Waypoints[_currentIndex].GlobalPosition;
+            // The path is built on the next physics frame.
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            if (_navAgent.IsTargetReachable())
+            {
+                _waiting = false;
+                return;
+            }
+            _currentIndex = (_currentIndex + 1) % Waypoints.Count;
+        }
+        if (Waypoints.Count > 0)
+            GD.PushWarning("No reachable waypoint");
     }
 }
 ```

@@ -6,7 +6,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 ## 1. Section jobs
 
-Every section does exactly one of these jobs. A section without a job is cut.
+Every section does exactly one of these jobs. A section without a job is cut. A job may repeat (proof sits before each conversion point). When 2 adjacent sections share a job, write in one line what the second adds, or merge them.
 
 | Job | Answers the visitor's question | Typical sections |
 |---|---|---|
@@ -42,6 +42,8 @@ Choose by the primary action and the proof you have. "CTA" is where the primary 
 
 ### Starting pattern by product family
 
+A first suggestion only. The brief read (primary action, proof you have, audience) overrides it.
+
 | Product family | Start with |
 |---|---|
 | B2B SaaS, productivity, dev tools | Hero, features, CTA; or product demo |
@@ -59,6 +61,8 @@ Choose by the primary action and the proof you have. "CTA" is where the primary 
 
 ## 3. Section catalog
 
+The counts and lengths below (3-6 features, 4-8 questions, word limits) are starting points that keep a section easy to scan. Depart from one when the brief or the direction note gives a reason, and name it in the report. Lines about honesty (real logos, quotes, numbers), accessibility and form behavior are not starting points.
+
 ### Nav
 - One line at 1024 px and wider. At most 80 px high (64-72 px default).
 - Logo, 3-5 links, the primary CTA. On mobile, the CTA stays visible outside the menu.
@@ -71,7 +75,7 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 ### Logo wall
 - Directly under the hero. Real logos you are allowed to show, as SVG, in one color that works on the page theme.
 - Logos only: no category labels under them. Brand name goes in `alt`.
-- Invented brand for a demo: a simple generated mark, marked `TODO`.
+- Invented brand for a demo: a simple generated mark, listed in the report as a placeholder (SKILL.md, rule "No invented proof").
 - 4-8 logos. A marquee only when there are more than 8, with a pause control.
 
 ### Features
@@ -120,18 +124,31 @@ See `hero.md`. The hero holds the value proposition and the CTA only.
 
 ## 4. Layout rules (checkable)
 
+A layout family is the basic arrangement of a section: for example single column, image-text split, bento or card grid, table, tabs, sticky visual with scrolling text, full-bleed media, or a strip (logos, stats). 2 sections are in the same family when the wireframe of one could stand in for the other.
+
+### Hard rules
+
+These hold on every page.
+
 | Rule | Check |
 |---|---|
-| Layout variety | At least 4 layout families on a page with 7+ sections; each family at most once (hero excluded). |
-| Split-row cap | At most 2 consecutive image-text split sections. |
-| Eyebrow restraint | Small uppercase labels above section headings: at most 1 per 3 sections. Count them. |
-| No number eyebrows | No "01 /", "002 ·", "Step 1" labels. |
-| Section header | Headline above body, body at most 65ch. No small paragraph floating in the opposite column. |
-| Content shape | Default section: headline at most 8 words, body at most 25 words, one visual or one CTA. |
-| Long lists | More than 5 items: group, use a grid, tabs, or a disclosure. Not a long divided list. |
-| Theme lock | One page theme. Tints within the theme are fine; inverted sections are not, unless the brief asks for one deliberate theme switch. |
-| Cards | Use a card only when elevation shows real hierarchy; otherwise group with space or a single rule. |
-| Shadows | Tinted to the background hue; never pure black on light. |
 | Mobile | Every multi-column section states its below-768 px layout. No horizontal scroll at 320 px. |
+| Theme lock | One page theme. Tints within the theme are fine; inverted sections are not, unless the brief asks for one deliberate theme switch. |
 | Container | One max content width (for example 1200-1280 px) with consistent side padding. |
 | Spacing | One spacing scale (4 or 8 px base). Section vertical padding from the same scale. |
+
+### Defaults that guard against template output
+
+Each one is a starting point with its reason. Break a default when the brief or the direction note gives a reason, and name it in the report. You decide which; the rubric still asks that the page does not look like a template.
+
+| Default | Check | Why |
+|---|---|---|
+| Layout variety | No 2 adjacent sections share a layout family (hero excluded). On a page with 7+ sections: at least 4 families. | Sections that look alike read as one repeated block |
+| Split-row cap | At most 2 consecutive image-text split sections. | A third one in a row is the commonest repeated block |
+| Eyebrow restraint | Small uppercase labels above section headings: about 1 per 3 sections. | A label on every heading stops carrying meaning |
+| No number eyebrows | No "01 /", "002 ·", "Step 1" labels. | Generic labels; name the action instead |
+| Section header | Headline above body, body at most 65ch. No small paragraph floating in the opposite column. | A readable line length and one reading path |
+| Content shape | Default section: headline at most 8 words, body at most 25 words, one visual or one CTA. Longer when the section's job is to explain. | Visitors scan before they read |
+| Long lists | More than 5 items: group, use a grid, tabs, or a disclosure. Not a long divided list. | Same |
+| Cards | Use a card only when elevation shows real hierarchy; otherwise group with space or a single rule. | Boxes around everything flatten the hierarchy |
+| Shadows | Tinted to the background hue; never pure black on light. | Depth stays inside the page's palette |

@@ -1,8 +1,23 @@
-# Optional scene fields
+# Optional fields
+
+## Optional `meta` fields
+
+| Field | Type | Rule |
+|---|---|---|
+| `allow_dark_intro` | boolean | Optional. `true` only when the direction asks for a dark open. Render QA reads it. |
+| `allowed_silences` | list | Optional. Planned silent ranges as `[start_sec, end_sec]` pairs, `0 <= start_sec < end_sec <= duration_sec`. `check_audio.py` does not flag a silence inside one. |
+| `payoff_breakdown_sec` | list | Optional. `[start_sec, end_sec]` of a breakdown before the payoff: the music dips by at most 12 dB and is never silent. It ends at or before `hero_sec` start. Needs `hero_sec`. `check_audio.py` checks the dip. The old `payoff_silence_sec` is rejected. |
+
+## Optional scene fields
 
 Use these fields in a `timeline.json` scene when the shot needs them. All
 times are seconds from the scene start. All rectangles use normalized values
 from `0.0` to `1.0`.
+
+| Field | Type | Rule |
+|---|---|---|
+| `duration_override_reason` | string | Optional. When non-empty, the bounds widen to 1.0 s to 12.0 s. Say why (a beat-matched stinger, a long live run). |
+| `on_screen_text` | list | Optional. Other text shown in the scene (titles, labels, numbers) as non-empty strings. Read holds and terms count it. |
 
 ## `capture_scale` and the zoom plan
 
@@ -43,9 +58,11 @@ required scale is `zoom_need / 1.2`, rounded up to `0.5` steps.
 
 ## `gauge_inset`
 
-`gauge_inset` defines a proof inset. It has `source_rect`, `scale`,
-`event_sec`, `lead_sec`, `tail_sec` and `anchor`. A stat-change caption needs
-a `gauge_inset` from `0.3` s before the event to `1.2` s after the event.
+`gauge_inset` defines a proof inset: a magnified copy of a small part of the
+plate (a counter, a gauge) that proves a number changed. It has `source_rect`,
+`scale`, `event_sec`, `lead_sec`, `tail_sec` and `anchor`. A caption that
+states the change of a number needs a `gauge_inset` from `0.3` s before the
+event to `1.2` s after the event.
 
 ```json
 "gauge_inset": {"source_rect": [0.7, 0.05, 0.2, 0.12], "scale": 2.0, "event_sec": 1.1, "lead_sec": 0.3, "tail_sec": 1.2, "anchor": "top-right"}
@@ -69,8 +86,9 @@ a `gauge_inset` from `0.3` s before the event to `1.2` s after the event.
 
 ## `static_hold`
 
-Set `static_hold` to `true` and give `static_hold_reason` as a string. The
-dead-time check skips this scene.
+`static_hold: true` marks a planned freeze (a held still, a paused terminal).
+It needs a non-empty `static_hold_reason` that says why the frame holds. Render
+QA then does not flag the scene as a frozen frame.
 
 ```json
 "static_hold": true,
@@ -86,9 +104,11 @@ when the storyboard fixes the caption position.
 "caption_box": [0.1, 0.86, 0.8, 0.08]
 ```
 
-`locked_actions_sec` is an optional list of scene-relative seconds. Director
-values come from `key_actions_sec` in the capture sidecar, minus the clip
-in-point.
+`locked_actions_sec` is an optional list of scene-relative seconds: actions in
+the footage that must land on a music beat (gate `sync`). The values come
+from `key_actions_sec` in the capture sidecar, minus the clip in-point. No
+sidecar exists when the plan is first written, so leave the field out then.
+Add it when the capture has written its sidecar, and run the checker again.
 
 ```json
 "locked_actions_sec": [0.5, 1.5]

@@ -114,7 +114,8 @@ impl World {
         self.h.unset("HORCH_BACKEND");
         match self.host {
             Backend::Hc => {
-                self.h.write_bin("herdr", b"#!/bin/sh\nexit 1\n");
+                let refuse = b"#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\nexit 1\n";
+                self.h.write_warmed("herdr", refuse);
             }
             Backend::Herdr => self.h.stop_hc_core(),
         }

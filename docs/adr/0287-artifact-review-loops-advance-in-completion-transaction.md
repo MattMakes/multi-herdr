@@ -22,7 +22,7 @@ open its pull request.
   disagrees with its open findings.
 - The fix task owns the files of all fix phases. For a fan-out phase these are
   the files of its expanded tickets. It also owns each file that the tasks of
-  these phases changed ([ADR 0298](0298-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
+  these phases changed ([ADR 0309](0309-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
 - When the fix waits at that gate, the claim of the next review also shows the
   question and the answer. The operator can accept a result there, and the
   review writes the verdict.

@@ -20,7 +20,7 @@ or a boss) → return to old locks → new areas and shortcuts open.
 | Room camera | limits per room, smooth hand-off at doors | `godot-camera-system`, `godot-phantom-camera` |
 | Combat | contact damage, i-frames, bosses | `godot-combat-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Game (Node)

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-framework
-source_digest: "sha256:2da33affbb7b82a7616e58f1c3d876acb32acc542561be68f090fc7003aab373"
+source_digest: "sha256:ded78eeb53278604517399dfdeee9211d373cb1200c50073322d5fa13567db29"
 kind: reference
 category: unreal
 intent: >-
@@ -190,7 +190,7 @@ topics:
   - id: deprecated-apis
     title: "Deprecated 5.8 APIs"
     triggers: ["DispatchPostLogin", "IsControlled", "GetMovementBase", "NetUpdateFrequency", "InputTouch"]
-    summary: "Table of 13 forms not to emit, each with its 5.8 replacement and header source line."
+    summary: "Table of 13 forms not to emit, each with its 5.8 replacement and the header that marks it."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"
@@ -210,7 +210,7 @@ topics:
   - id: join-and-logout
     title: "Join and logout sequences in detail"
     triggers: ["player join order", "Logout", "inactive PlayerState"]
-    summary: "Server-side join sequence with detail beyond SKILL.md, plus the logout path and inactive PlayerState handling."
+    summary: "What each step of the server-side join sequence does inside, beyond the SKILL.md table, plus the logout path."
     source: {file: references/framework-class-map.md, section: Player Join Sequence (Server Side)}
   - id: seamless-survival
     title: "Seamless travel actor survival"

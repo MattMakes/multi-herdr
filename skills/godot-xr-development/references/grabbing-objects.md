@@ -1,11 +1,8 @@
 # Grabbing Objects
 
-Reference for `skills/godot-xr-development/SKILL.md` — physics-based grabbing pattern (controller area + RigidBody3D capture + release on trigger). GDScript + C#.
+Physics-based grabbing pattern (controller area + RigidBody3D capture + release on grip). GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
-
----
-## 4. Grabbing Objects
 
 ### Physics-Based Grabbing
 

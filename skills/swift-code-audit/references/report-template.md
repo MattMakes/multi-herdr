@@ -1,19 +1,13 @@
 # Audit Report Skeleton
 
-Copy this structure into the report path the orchestrator gave you and fill in.
+Copy this structure into the report path you were given and fill in.
 
-> ## ⚠️ Numbering is mandatory
->
-> Every top-level section MUST render as `## 1. Executive summary`, `## 2. Quick wins`, … `## 12. Verification` — with the number in the heading text. Every finding MUST render as `### N.M <title>` (e.g., `### 5.1 Force-unwrap on Bundle.main.url`).
->
-> The numbers are the report's primary interface — users open issues like "fix §5.4" and the report is unusable without them. **Do not emit headings as `### <title>` or `## Executive summary` without the leading number.** If a section has no findings, keep its numbered heading and write `_No findings._` underneath.
->
-> Numbers are stable: when revising, leave removed findings as `### 5.4 _REMOVED: <reason>_` rather than renumbering survivors.
+The numbering rules, the per-finding fields and the severity guide are in `SKILL.md` (Step 5 and Severity guide). This file only shows the shape.
 
 ```markdown
 # <App Name> Code Audit
 
-Generated <YYYY-MM-DD>. Scope: ~<N> Swift files + <M> Metal/other kernels across <list of targets>. `<excluded dirs>` are excluded by request (intentional archive per the project docs).
+Generated <YYYY-MM-DD>. Scope: ~<N> Swift files (+ <M> shader or kernel files, if any) across <list of targets>. `<excluded dirs>` are excluded by request (intentional archive per the project docs).
 
 Findings cite `path/to/file.swift:LINE` so you can jump straight to them in Xcode. Each item has a recommended action; no code changes were made.
 
@@ -23,16 +17,10 @@ Findings cite `path/to/file.swift:LINE` so you can jump straight to them in Xcod
 
 Top items to address, in priority order:
 
-1. **[Critical] <one-line title>** — `path:line`. <one-sentence consequence>.
-2. **[Critical] <…>** — …
-3. **[Critical/Security] <…>** — …
-4. **[High] <…>** — …
-5. **[High] <…>** — …
-6. **[High] <…>** — …
-7. **[High] <…>** — …
-8. **[High] <…>** — …
-9. **[High] <…>** — …
-10. **[High] <…>** — …
+1. **[Critical] <one-line title>** - §N.M - `path:line`. <one-sentence consequence>.
+2. **[Critical/Security] <…>** - §N.M - …
+3. **[High] <…>** - §N.M - …
+4. <… 5 to 10 items in all>
 
 ---
 
@@ -40,7 +28,7 @@ Top items to address, in priority order:
 
 These deliver outsized value relative to effort and have no architectural ripples.
 
-- **<action>** — `path:line`. <one-line rationale>.
+- **<action>** - §N.M - `path:line`. <one-line rationale>.
 - …
 
 ---
@@ -49,10 +37,7 @@ These deliver outsized value relative to effort and have no architectural ripple
 
 ### 3.1 <Title — usually the root cause, e.g. "ClassFoo should be @MainActor">
 - **Location:** `path:line` (and list of affected call sites if grouped)
-- **What:** <observed>
-- **Why:** <impact>
-- **Action:** <recommendation; no code>
-- **Severity:** Critical | High | Medium | Low
+- <What, Why, Action and Severity: the per-finding template of `SKILL.md` Step 5>
 
 ### 3.2 <next finding — keep the `3.2`, `3.3`, … numbering>
 
@@ -60,7 +45,7 @@ These deliver outsized value relative to effort and have no architectural ripple
 
 ## 4. API modernity
 
-(Deprecations, iOS-target+ replacements available.)
+(Deprecations, replacements available at the deployment target.)
 
 ### 4.1 <title>
 
@@ -94,7 +79,7 @@ These deliver outsized value relative to effort and have no architectural ripple
 
 ## 8. SwiftUI / UI
 
-(If the project uses SwiftUI; otherwise omit or replace with "UIKit / AppKit" — but keep the `## 8.` number.)
+(If the project does not use SwiftUI, put its UIKit / AppKit view findings here. With nothing to report, keep the heading and write `_No findings._`.)
 
 ### 8.1 <title>
 
@@ -107,28 +92,28 @@ These deliver outsized value relative to effort and have no architectural ripple
 ### 9.1 Files to delete outright
 - `path/to/file.swift` — <reason>.
 - …
-- **Severity:** High (clean up; ~<N> LOC removed)
+- **Severity:** <per the guide> (~<N> LOC removed)
 
 ### 9.2 <duplicated helper name>
 - **Locations:** `path1:line`, `path2:line`
 - **Action:** Extract to <shared location>.
-- **Severity:** High | Medium
+- **Severity:** <per the guide>
 
 ### 9.3 <…>
 
-### 9.N Oversized files (>500 LOC)
-- **`path:LOC`** — <split proposal>. Severity: High | Medium.
+### 9.N Files with poor cohesion
+- **`path`** - <the jobs it mixes> - <split proposal>. Severity: <per the guide>.
 - …
 
 ### 9.N+1 Unresolved TODOs / FIXMEs
 - `path:line` — <quoted comment>.
 - …
-- **Severity:** Medium
+- **Severity:** <per the guide>
 
 ### 9.N+2 Magic constants
 - <constant> at `path:line`, `path:line` — name it once.
 - …
-- **Severity:** Low
+- **Severity:** <per the guide>
 
 ---
 
@@ -160,7 +145,7 @@ Patterns worth applying repo-wide rather than one finding at a time:
 
 Spot-check pattern: open Xcode, command-click the `path:line` reference in this report — it should land on the cited line. Each Critical / High finding has an exact line range, not "scattered throughout."
 
-For the Critical items, here are the lines that prove the claim. **Replace each `§N.M` below with the actual subsection number of the finding you're verifying — do not leave the placeholder in the rendered report.**
+For each Critical and High item, here are the lines that prove the claim.
 
 - **§5.1** — open `path`, lines `42-47`. <one-sentence verification — what to look at>.
 - **§3.2** — open `path`, line `118`. <…>.
@@ -171,9 +156,8 @@ If any finding doesn't reproduce when you visit the line, send the specific refe
 
 ## Notes on filling the template
 
-- **Numbering is non-negotiable.** Every `## N. <Title>` heading keeps its number in the rendered report, and every finding is `### N.M <title>`. The numbers are the user's primary reference scheme — a report without them is broken. Do a final pass before delivery: skim the rendered Markdown and confirm no heading is missing its prefix.
-- **Numbered subsections (3.1, 3.2, …) survive edits.** When you delete a finding, leave the number — note "_REMOVED: <reason>_" — so the user's notes/issues that reference "§5.4" don't shift.
-- **Executive summary is curated, not algorithmic.** Pick the 10 highest-impact items across all categories; some Critical items may not appear here if they're already obvious from another finding. Each entry should reference the underlying finding by §N.M.
+- **Every `§N.M` and `9.N` in the skeleton is a placeholder.** Replace each with the real number of the finding.
+- **Executive summary is curated, not algorithmic.** Pick the 5-10 highest-impact items across all categories; some Critical items may not appear here if they're already obvious from another finding.
+- **The bullets under "What was NOT audited" are examples.** Keep only the ones that are true for this audit, and add what you skipped or could not read.
 - **Cross-cutting recommendations** is where you connect dots. If three separate findings all point at "CaptureState should be @MainActor," call that out as one repo-wide change.
-- **The "What was NOT audited" section is mandatory.** It sets the user's expectations and prevents "you missed X" follow-ups.
-- **Verification section is the trust contract.** For each Critical, name the literal lines the reader can open to confirm the claim. If you can't, the finding probably isn't Critical.
+- **Verification section is the trust contract.** For each Critical and High, name the literal lines the reader can open to confirm the claim, taken from `verified.md`. If you can't, the finding is not Critical or High.

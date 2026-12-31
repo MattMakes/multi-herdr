@@ -1,12 +1,12 @@
 # Thread Safety Guide
 
-Rules and patterns for safe cross-thread access in UE 5.8. Header references are relative to `Engine/Source/Runtime`.
+Rules and patterns for safe cross-thread access in UE 5.8. Header references are relative to `Engine/Source/Runtime`. Where a signature here differs from the headers of the project's engine, the headers win.
 
 ---
 
 ## Which Thread Am I On
 
-| Function (`Core/Public/CoreGlobals.h:703-745`) | True when |
+| Function (`Core/Public/CoreGlobals.h`) | True when |
 |---|---|
 | `IsInGameThread()` | Game thread (or the main thread during startup) |
 | `IsInParallelGameThread()` | A parallel-for-game-thread task |
@@ -22,7 +22,7 @@ Assert at the boundary rather than deep inside: `check(IsInGameThread());` at th
 
 ## UObject Access Rules
 
-UObjects are owned by the game thread and collected by the garbage collector. From any other thread, do not: read or write a `UPROPERTY`, call a `UFUNCTION`, call `GetWorld()`, `GetOwner()`, `GetComponentByClass()`, iterate components, spawn or destroy actors, set transforms, bind or broadcast delegates on UObjects, or start timers.
+UObjects are owned by the game thread and collected by the garbage collector. From any other thread, do not: read or write a `UPROPERTY`, call a `UFUNCTION`, call `GetWorld()`, `GetOwner()`, `GetComponentByClass()`, iterate components, spawn or destroy actors, set transforms, bind or broadcast delegates on UObjects, or start timers. The one exception is the guarded read under [FGCScopeGuard](#fgcscopeguard).
 
 Why it "works sometimes": GC runs at specific points in the frame, so a fast worker rarely overlaps it. Under load, in a long GC, or on slower hardware the race fires as a crash that never reproduces on a developer machine.
 
@@ -67,11 +67,11 @@ void AMyActor::StartBackgroundCompute()
 }
 ```
 
-`TWeakObjectPtr<T>` (`Core/Public/UObject/WeakObjectPtrTemplates.h:25`): `Get()`, `IsValid()`, `IsStale()`, `IsExplicitlyNull()`, and `Pin()` returning a `TStrongObjectPtr<T>` (`:151-161`) when you need the object kept alive for a game-thread scope. Delegates offer the same protection: `FTimerDelegate::CreateWeakLambda(this, Lambda)` and `CreateUObject(this, &AMyActor::Method)` stop firing when the object is gone.
+`TWeakObjectPtr<T>` (`Core/Public/UObject/WeakObjectPtrTemplates.h`): `Get()`, `IsValid()`, `IsStale()`, `IsExplicitlyNull()`, and `Pin()` returning a `TStrongObjectPtr<T>` when you need the object kept alive for a game-thread scope. Delegates offer the same protection: `FTimerDelegate::CreateWeakLambda(this, Lambda)` and `CreateUObject(this, &AMyActor::Method)` stop firing when the object is gone.
 
 ### FGCScopeGuard
 
-`FGCScopeGuard` (`CoreUObject/Public/UObject/GarbageCollection.h:117`) prevents GC from starting while it is alive. It is the only sanctioned way to read UObject data from a worker, and it must wrap a short, read-only, non-blocking region:
+`FGCScopeGuard` (`CoreUObject/Public/UObject/GarbageCollection.h`) prevents GC from starting while it is alive. It is the one exception to the rule above (rule 3 of Thread Safety Rules in SKILL.md): use it only when the data cannot be copied on the game thread before the launch. It must wrap a short, read-only, non-blocking region:
 
 ```cpp
 #include "UObject/GarbageCollection.h"
@@ -90,7 +90,7 @@ UE::Tasks::Launch(UE_SOURCE_LOCATION, [WeakThis]()
 });
 ```
 
-Holding the guard while waiting on another task, or from many workers at once, stalls the game thread when GC is requested. `IsGarbageCollecting()` (`GarbageCollection.h:204`) tells you whether a collection is in progress.
+Holding the guard while waiting on another task, or from many workers at once, stalls the game thread when GC is requested. `IsGarbageCollecting()` (`GarbageCollection.h`) tells you whether a collection is in progress.
 
 ---
 
@@ -105,14 +105,14 @@ Game-thread code never touches scene proxies or RHI resources directly; it enque
 FMySceneProxy* SceneProxy = GetMySceneProxy();
 const FLinearColor NewColor = FLinearColor::Red;
 
-// RenderCore/Public/RenderingThread.h:1087
+// RenderCore/Public/RenderingThread.h
 ENQUEUE_RENDER_COMMAND(UpdateMyProxy)([Proxy = SceneProxy, NewColor](FRHICommandListImmediate& RHICmdList)
 {
     check(IsInRenderingThread());
     Proxy->SetColor_RenderThread(NewColor);
 });
 
-FlushRenderingCommands();            // game thread only; blocks until the render thread drains (RenderingThread.h:111)
+FlushRenderingCommands();            // game thread only; blocks until the render thread drains (RenderingThread.h)
 ```
 
 Capture by value: the proxy pointer is owned by the renderer and outlives the command; game-thread UObjects are not. Pass copies of the data you need, never `this`.
@@ -121,7 +121,7 @@ Capture by value: the proxy pointer is owned by the renderer and outlives the co
 
 ## Shared Pointer Modes
 
-`TSharedPtr`, `TSharedRef`, `TWeakPtr`, `TSharedFromThis` and `MakeShared` default to `ESPMode::ThreadSafe` (`Core/Public/Templates/SharedPointerFwd.h:24-27`, `SharedPointer.h:2110`). The reference count is atomic; copying and destroying handles across threads is safe.
+`TSharedPtr`, `TSharedRef`, `TWeakPtr`, `TSharedFromThis` and `MakeShared` default to `ESPMode::ThreadSafe` (`Core/Public/Templates/SharedPointerFwd.h`, `SharedPointer.h`). The reference count is atomic; copying and destroying handles across threads is safe.
 
 ```cpp
 struct FMyComputeBuffer
@@ -143,7 +143,7 @@ TSharedPtr<FMyComputeBuffer, ESPMode::NotThreadSafe> HotPathBuffer;             
 
 ### FCriticalSection + FScopeLock
 
-`FCriticalSection` is `UE::FPlatformRecursiveMutex` (`HAL/CriticalSection.h:53`), so the same thread may re-enter. `FScopeLock` takes a pointer (`Misc/ScopeLock.h:148`).
+`FCriticalSection` is `UE::FPlatformRecursiveMutex` (`HAL/CriticalSection.h`), so the same thread may re-enter. `FScopeLock` takes a pointer (`Misc/ScopeLock.h`).
 
 ```cpp
 #include "HAL/CriticalSection.h"
@@ -172,11 +172,11 @@ private:
 };
 ```
 
-`FScopeUnlock` (`Misc/ScopeLock.h:171`) temporarily releases inside a locked scope; `Lock.Unlock()` on an `FScopeLock` releases early. Do not call `Lock()`/`Unlock()` manually: early returns skip the unlock.
+`FScopeUnlock` (`Misc/ScopeLock.h`) temporarily releases inside a locked scope; `Lock.Unlock()` on an `FScopeLock` releases early. Do not call `Lock()`/`Unlock()` manually: early returns skip the unlock.
 
 ### FRWLock for Read-Heavy Data
 
-`FRWLock` is `UE::FPlatformRWLock` (`HAL/CriticalSection.h:56`): many readers or one writer, not recursive.
+`FRWLock` is `UE::FPlatformRWLock` (`HAL/CriticalSection.h`): many readers or one writer, not recursive.
 
 ```cpp
 #include "Misc/ScopeRWLock.h"
@@ -186,14 +186,14 @@ class FMyPositionCache
 public:
     FVector Lookup(FName Key) const
     {
-        FReadScopeLock ReadLock(RWLock);                       // FReadScopeLock(FRWLock&)  ScopeRWLock.h:92
+        FReadScopeLock ReadLock(RWLock);                       // FReadScopeLock(FRWLock&)  ScopeRWLock.h
         const FVector* Found = Positions.Find(Key);
         return Found ? *Found : FVector::ZeroVector;
     }
 
     void Update(FName Key, const FVector& NewPos)
     {
-        FWriteScopeLock WriteLock(RWLock);                     // FWriteScopeLock(FRWLock&)  ScopeRWLock.h:113
+        FWriteScopeLock WriteLock(RWLock);                     // FWriteScopeLock(FRWLock&)  ScopeRWLock.h
         Positions.Add(Key, NewPos);
     }
 
@@ -203,11 +203,11 @@ private:
 };
 ```
 
-`FRWScopeLock Lock(RWLock, SLT_ReadOnly)` (`ScopeRWLock.h:198`) picks the mode at runtime and can upgrade with `ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()`, which briefly drops the lock, so re-validate after upgrading. Never take a read lock while holding a read lock on the same `FRWLock`, and never take a write lock while holding a read lock.
+`FRWScopeLock Lock(RWLock, SLT_ReadOnly)` (`ScopeRWLock.h`) picks the mode at runtime and can upgrade with `ReleaseReadOnlyLockAndAcquireWriteLock_USE_WITH_CAUTION()`, which briefly drops the lock, so re-validate after upgrading. Never take a read lock while holding a read lock on the same `FRWLock`, and never take a write lock while holding a read lock.
 
 ### UE::FMutex and UE::TUniqueLock
 
-`UE::FMutex` (`Async/Mutex.h:18`) is a one-byte, non-recursive, non-fair mutex: the right default for fine-grained locks inside data structures. `UE::FRecursiveMutex` (`Async/RecursiveMutex.h:19`) when re-entry is unavoidable; `UE::FSharedMutex` (`Async/SharedMutex.h:22`) for a compact readers/writer lock.
+`UE::FMutex` (`Async/Mutex.h`) is a one-byte, non-recursive, non-fair mutex: the right default for fine-grained locks inside data structures. `UE::FRecursiveMutex` (`Async/RecursiveMutex.h`) when re-entry is unavoidable; `UE::FSharedMutex` (`Async/SharedMutex.h`) for a compact readers/writer lock.
 
 ```cpp
 #include "Async/Mutex.h"
@@ -219,13 +219,13 @@ class FMyRegistry
 public:
     void Register(int32 Id)
     {
-        UE::TUniqueLock Lock(Mutex);                           // Async/UniqueLock.h:25 — locks now, unlocks in the destructor
+        UE::TUniqueLock Lock(Mutex);                           // Async/UniqueLock.h - locks now, unlocks in the destructor
         Ids.Add(Id);
     }
 
     bool TryRegister(int32 Id)
     {
-        if (!Mutex.TryLock())                                  // Async/Mutex.h:38
+        if (!Mutex.TryLock())                                  // Async/Mutex.h
         {
             return false;
         }
@@ -236,7 +236,7 @@ public:
 
     void RegisterLater(int32 Id, bool bLockNow)
     {
-        UE::TDynamicUniqueLock<UE::FMutex> Lock(Mutex, UE::DeferLock);   // Async/UniqueLock.h:65, LockTags.h:12 — not locked yet
+        UE::TDynamicUniqueLock<UE::FMutex> Lock(Mutex, UE::DeferLock);   // Async/UniqueLock.h, LockTags.h - not locked yet
         if (bLockNow)
         {
             Lock.Lock();                                       // Lock.OwnsLock() is now true; destructor unlocks
@@ -250,13 +250,13 @@ private:
 };
 ```
 
-`UE::TScopeLock<MutexType>` (`Misc/ScopeLock.h:25`) is the generic RAII guard for any type exposing `Lock()`/`Unlock()`; `UE::TSharedLock` (`Async/SharedLock.h:21`) is the shared-mode guard for `UE::FSharedMutex`.
+`UE::TScopeLock<MutexType>` (`Misc/ScopeLock.h`) is the generic RAII guard for any type exposing `Lock()`/`Unlock()`; `UE::TSharedLock` (`Async/SharedLock.h`) is the shared-mode guard for `UE::FSharedMutex`.
 
 ---
 
 ## Atomics
 
-`std::atomic<T>` is the atomic type in 5.8. `FThreadSafeCounter` (`HAL/ThreadSafeCounter.h:9`), `FThreadSafeBool` (`HAL/ThreadSafeBool.h:9`) and `TAtomic` (`Templates/Atomic.h:13`) carry deprecation comments and are not maintained.
+`std::atomic<T>` is the atomic type in 5.8. `FThreadSafeCounter` (`HAL/ThreadSafeCounter.h`), `FThreadSafeBool` (`HAL/ThreadSafeBool.h`) and `TAtomic` (`Templates/Atomic.h`) carry deprecation comments and are not maintained.
 
 ```cpp
 #include <atomic>
@@ -350,7 +350,7 @@ Prefer: same order everywhere.
 
 ## Long Game-Thread Work: FScopedSlowTask
 
-When work must stay on the game thread (editor tooling, cooking, blocking loads), report progress instead of freezing silently. `FScopedSlowTask` (`Core/Public/Misc/ScopedSlowTask.h:41`, derives from `FSlowTask`) shows a progress dialog in the editor and is a no-op in Shipping.
+When work must stay on the game thread (editor tooling, cooking, blocking loads), report progress instead of freezing silently. `FScopedSlowTask` (`Core/Public/Misc/ScopedSlowTask.h`, derives from `FSlowTask`) shows a progress dialog in the editor and is a no-op in Shipping.
 
 ```cpp
 #include "Misc/ScopedSlowTask.h"
@@ -358,21 +358,21 @@ When work must stay on the game thread (editor tooling, cooking, blocking loads)
 void RebuildAll(const TArray<int32>& Chunks)
 {
     FScopedSlowTask Progress(static_cast<float>(Chunks.Num()), NSLOCTEXT("MyGame", "RebuildChunks", "Rebuilding chunks"));
-    Progress.MakeDialog(/*bShowCancelButton*/ true);          // Misc/SlowTask.h:124
+    Progress.MakeDialog(/*bShowCancelButton*/ true);          // Misc/SlowTask.h
 
     for (int32 Chunk : Chunks)
     {
-        if (Progress.ShouldCancel())                           // Misc/SlowTask.h:152
+        if (Progress.ShouldCancel())                           // Misc/SlowTask.h
         {
             return;
         }
-        Progress.EnterProgressFrame(1.f);                      // Misc/SlowTask.h:131
+        Progress.EnterProgressFrame(1.f);                      // Misc/SlowTask.h
         RebuildChunk(Chunk);
     }
 }
 ```
 
-`MakeDialogDelayed(float Threshold, bool bShowCancelButton = false, bool bAllowInPIE = false)` (`Misc/SlowTask.h:117`) avoids flashing a dialog for fast operations.
+`MakeDialogDelayed(float Threshold, bool bShowCancelButton = false, bool bAllowInPIE = false)` (`Misc/SlowTask.h`) avoids flashing a dialog for fast operations.
 
 ---
 
@@ -384,4 +384,4 @@ Asset streaming is asynchronous by design and belongs to `ue-data-assets-tables`
 
 ## ThreadSanitizer
 
-Clang builds define `USING_THREAD_SANITISER` to 1 when ThreadSanitizer is active (`Core/Public/Clang/ClangPlatformCodeAnalysis.h:110-113`); `TSAN_SAFE` (`:149`) marks a function `no_sanitize("thread")` for known-benign races. Old code that still uses `FThreadSafeCounter` switches to a sanitizer-friendly implementation under that macro (`HAL/ThreadSafeCounter.h:25`), but the class is deprecated (see Atomics): new code uses `std::atomic<int32>`, which ThreadSanitizer checks with no macro. Run ThreadSanitizer builds on Linux or Mac to catch the races described above before they ship.
+Clang builds define `USING_THREAD_SANITISER` to 1 when ThreadSanitizer is active (`Core/Public/Clang/ClangPlatformCodeAnalysis.h`); `TSAN_SAFE` marks a function `no_sanitize("thread")` for known-benign races. Old code that still uses `FThreadSafeCounter` switches to a sanitizer-friendly implementation under that macro (`HAL/ThreadSafeCounter.h`), but the class is deprecated (see Atomics): new code uses `std::atomic<int32>`, which ThreadSanitizer checks with no macro. Run ThreadSanitizer builds on Linux or Mac to catch the races described above before they ship.

@@ -22,7 +22,7 @@ unrelated action scenes teaches badly and plays badly.
 | Reward feedback | XP bar tweens, particles on correct answers | `godot-tween-animation`, `godot-particles-vfx` |
 | Tablets and low-end laptops | battery, touch, export | `godot-mobile-development`, `godot-optimization` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 App (Node)

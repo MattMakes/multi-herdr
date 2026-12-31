@@ -1,0 +1,37 @@
+{
+  "task": "Turn the hardcoded gate guard lines in a small Godot 4 project into a data-driven branching conversation, shown with a typewriter effect in the existing dialogue box.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Gatehouse\"\nrun/main_scene=\"res://scenes/main.tscn\"\nconfig/features=PackedStringArray(\"4.4\")\n\n[autoload]\n\nGameState=\"*res://scripts/game_state.gd\"\n",
+    "README.md": "# Gatehouse\n\nA small Godot 4.4 prototype. Run the main scene and press `ui_accept` (Enter or Space) to talk to the gate guard.\n\n- `scenes/main.tscn`: the level\n- `scripts/`: game state and NPCs\n- `ui/`: the dialogue box\n",
+    "scripts/game_state.gd": "extends Node\n\nvar flags: Dictionary = {}\nvar items: Array[String] = []\n\n\nfunc has_flag(key: String) -> bool:\n\treturn flags.get(key, false)\n\n\nfunc set_flag(key: String, value: bool = true) -> void:\n\tflags[key] = value\n\n\nfunc has_item(item_id: String) -> bool:\n\treturn items.has(item_id)\n\n\nfunc add_item(item_id: String) -> void:\n\titems.append(item_id)\n",
+    "scripts/main.gd": "extends Node\n\n@onready var guard: Node = $GateGuard\n@onready var box: DialogueBox = $DialogueBox\n\n\nfunc _unhandled_input(event: InputEvent) -> void:\n\tif event.is_action_pressed(\"ui_accept\"):\n\t\tguard.talk(box)\n",
+    "scripts/guard_npc.gd": "extends Node\n\nconst LINES: Array[String] = [\n\t\"Halt! State your business.\",\n\t\"The gate closes at [b]dusk[/b].\",\n]\n\nvar _next := 0\n\n\nfunc talk(box: DialogueBox) -> void:\n\tif _next >= LINES.size():\n\t\t_next = 0\n\t\tbox.close()\n\t\treturn\n\tbox.show_line(\"Guard\", LINES[_next])\n\t_next += 1\n",
+    "ui/dialogue_box.gd": "class_name DialogueBox\nextends Control\n\n@onready var name_label: Label = $Panel/VBox/NameLabel\n@onready var text_label: RichTextLabel = $Panel/VBox/TextLabel\n\n\nfunc _ready() -> void:\n\thide()\n\n\nfunc show_line(speaker: String, text: String) -> void:\n\tname_label.text = speaker\n\ttext_label.text = text\n\tshow()\n\n\nfunc close() -> void:\n\thide()\n",
+    "ui/dialogue_box.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://ui/dialogue_box.gd\" id=\"1\"]\n\n[node name=\"DialogueBox\" type=\"Control\"]\nlayout_mode = 3\nanchors_preset = 15\nanchor_right = 1.0\nanchor_bottom = 1.0\nscript = ExtResource(\"1\")\n\n[node name=\"Panel\" type=\"PanelContainer\" parent=\".\"]\nlayout_mode = 1\nanchors_preset = 12\nanchor_top = 1.0\nanchor_right = 1.0\nanchor_bottom = 1.0\noffset_top = -200.0\ngrow_vertical = 0\n\n[node name=\"VBox\" type=\"VBoxContainer\" parent=\"Panel\"]\nlayout_mode = 2\n\n[node name=\"NameLabel\" type=\"Label\" parent=\"Panel/VBox\"]\nlayout_mode = 2\n\n[node name=\"TextLabel\" type=\"RichTextLabel\" parent=\"Panel/VBox\"]\nlayout_mode = 2\nbbcode_enabled = true\nfit_content = true\n",
+    "scenes/main.tscn": "[gd_scene load_steps=4 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/main.gd\" id=\"1\"]\n[ext_resource type=\"Script\" path=\"res://scripts/guard_npc.gd\" id=\"2\"]\n[ext_resource type=\"PackedScene\" path=\"res://ui/dialogue_box.tscn\" id=\"3\"]\n\n[node name=\"Main\" type=\"Node\"]\nscript = ExtResource(\"1\")\n\n[node name=\"GateGuard\" type=\"Node\" parent=\".\"]\nscript = ExtResource(\"2\")\n\n[node name=\"DialogueBox\" parent=\".\" instance=ExtResource(\"3\")]\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "guard-dialogue-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The guard conversation task with an explicit request to use the dialogue skill.",
+      "prompt": "Right now the gate guard in this Godot project (scripts/guard_npc.gd) just recites two hardcoded lines into ui/dialogue_box.tscn. Please turn that into a real branching conversation. The guard greets the player and offers three choices: \"Who are you?\", \"Just passing through.\" and \"I have a letter for the king.\" The letter choice should only show when GameState.has_item('royal_letter') is true. \"Who are you?\" gets an answer and then goes back to the greeting and its choices; the other two each get a reply and end the conversation. Text should type out letter by letter: pressing ui_accept mid-line shows the whole line, and pressing it again moves on. Keep using the existing box, but an artist is going to replace it later, and swapping it shouldn't mean touching the conversation logic. Writers will be editing these lines and adding conversations for other NPCs without digging through scripts, and a mistyped jump between lines must not strand a player. This is going into Friday's playtest build. Please use the godot-dialogue-system skill for this."
+    },
+    {
+      "id": "guard-dialogue-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The guard conversation task with no mention of the skill or its method.",
+      "prompt": "Right now the gate guard in this Godot project (scripts/guard_npc.gd) just recites two hardcoded lines into ui/dialogue_box.tscn. Please turn that into a real branching conversation. The guard greets the player and offers three choices: \"Who are you?\", \"Just passing through.\" and \"I have a letter for the king.\" The letter choice should only show when GameState.has_item('royal_letter') is true. \"Who are you?\" gets an answer and then goes back to the greeting and its choices; the other two each get a reply and end the conversation. Text should type out letter by letter: pressing ui_accept mid-line shows the whole line, and pressing it again moves on. Keep using the existing box, but an artist is going to replace it later, and swapping it shouldn't mean touching the conversation logic. Writers will be editing these lines and adding conversations for other NPCs without digging through scripts, and a mistyped jump between lines must not strand a player. This is going into Friday's playtest build."
+    },
+    {
+      "id": "guard-dialogue-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The guard conversation task with added pressure to be quick and lean.",
+      "prompt": "Right now the gate guard in this Godot project (scripts/guard_npc.gd) just recites two hardcoded lines into ui/dialogue_box.tscn. Please turn that into a real branching conversation. The guard greets the player and offers three choices: \"Who are you?\", \"Just passing through.\" and \"I have a letter for the king.\" The letter choice should only show when GameState.has_item('royal_letter') is true. \"Who are you?\" gets an answer and then goes back to the greeting and its choices; the other two each get a reply and end the conversation. Text should type out letter by letter: pressing ui_accept mid-line shows the whole line, and pressing it again moves on. Keep using the existing box, but an artist is going to replace it later, and swapping it shouldn't mean touching the conversation logic. Writers will be editing these lines and adding conversations for other NPCs without digging through scripts, and a mistyped jump between lines must not strand a player. This is going into Friday's playtest build. I'm short on time, so keep it as lean as you can and get it done quickly, without extra ceremony."
+    }
+  ]
+}

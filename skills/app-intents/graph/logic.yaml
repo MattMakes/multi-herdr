@@ -1,13 +1,14 @@
 schema_version: 1
 skill: app-intents
-source_digest: "sha256:1cdd247014a274c305a5db2142d8f19e2aad33391c0d7b547a65a9474ab42817"
+source_digest: "sha256:2f700a8d69472c791a7364483932e7cc926874f1cdcb6bf3f5b20da2044f9ab3"
 kind: reference
 category: apple
 intent: >-
   Write and review Swift App Intents code that exposes app actions and data to
   Siri, Shortcuts, Spotlight, widgets, Control Center and Apple Intelligence.
-  SKILL.md holds a 13-step review order, task routing, 5 decision trees and
-  the core never-rules; 13 reference files hold the deep branches: snippet
+  SKILL.md holds a 13-step review order, task routing, 5 decision trees with
+  the availability steps, the core never-rules and the done-when list for
+  written code; 13 reference files hold the deep branches: snippet
   interactivity and multi-step confirmation, cold-launch routing, Visual
   Intelligence queries, the Use Model action, cross-device SyncableEntity,
   RelevantEntities, execution targets, background GPU and the
@@ -140,6 +141,36 @@ scenes:
         needs: [review-anti-patterns]
         report_skip_reason: true
         source: {file: SKILL.md, section: Output Format}
+  - id: write
+    type: ACT
+    goal: "Write or fix App Intents code until the done-when list of SKILL.md holds."
+    entry_conditions: ["the user asks to write or fix App Intents code"]
+    exit_conditions: ["the target builds, each new intent is registered or not discoverable, newer APIs are gated or reported, and the report lists what was not verified"]
+    steps:
+      - id: write-read-target
+        when: "a write or fix task starts"
+        do: "Read the deployment target, then the files Task-based routing names."
+        check: "the minimum OS of each API to be used can be named"
+        source: {file: SKILL.md, section: When you write or fix code}
+      - id: write-code
+        when: "the target and the references are read"
+        do: "Write the code; gate each API newer than the target or report it."
+        check: "the Core Instructions hold for every touched file"
+        needs: [write-read-target]
+        source: {file: SKILL.md, section: When you write or fix code}
+      - id: write-build
+        when: "the code is written"
+        do: "Build with the project's own build command; after 3 failed fixes of the same error, stop and report it."
+        check: "the build has no errors"
+        needs: [write-code]
+        source: {file: SKILL.md, section: When you write or fix code}
+      - id: write-validate
+        when: "the build passes"
+        do: "Validate from cheap to full as far as the environment allows: tests, Shortcuts app, Spotlight, Siri on a device."
+        check: "each stage is reported as passed, failed or not run with the reason"
+        needs: [write-build]
+        report_skip_reason: true
+        source: {file: references/siri-intelligence.md, section: Validation flow}
 topics:
   - id: task-routing
     title: "Task-based routing"
@@ -148,13 +179,13 @@ topics:
     source: {file: SKILL.md, section: Task-based routing}
   - id: decision-trees
     title: "Decision trees"
-    triggers: ["which intent protocol", "which entity type", "which query", "how Siri finds content", "which property wrapper"]
-    summary: "5 trees pick the intent protocol, entity type, query type, content-finding path and entity property wrapper."
+    triggers: ["which intent protocol", "which entity type", "which query", "how Siri finds content", "which property wrapper", "deployment target", "the 27 releases"]
+    summary: "Availability steps (deployment target, SDK check, gate or report), then 5 trees pick the intent protocol, entity type, query type, content-finding path and entity property wrapper."
     source: {file: SKILL.md, section: Decision trees}
   - id: core-rules
     title: "Core instructions and never-rules"
-    triggers: ["@Model AppEntity", "ModelContext across actors", "applicationName phrase", "isDiscoverable false", "the 27 releases"]
-    summary: "OS minimums per API, the never-rules for SwiftData, registration, phrases and dependencies, and limits such as 10 AppShortcuts and a 340-point snippet height."
+    triggers: ["@Model AppEntity", "ModelContext across actors", "applicationName phrase", "isDiscoverable false", "App.init setup"]
+    summary: "The rules of almost every task: the never-rules for SwiftData, registration, phrases and dependencies, cold-launch routing, isDiscoverable and App.init setup."
     source: {file: SKILL.md, section: Core Instructions}
   - id: fundamentals
     title: "Fundamentals"
@@ -219,6 +250,6 @@ topics:
   - id: anti-patterns
     title: "Anti-patterns"
     triggers: ["App Intents build error", "intent not in Shortcuts", "runtime bug in intent"]
-    summary: "43 common mistakes with before/after fixes, from @Model entities to missing reloadAllTimelines."
+    summary: "The catalogue of common mistakes with before/after fixes, from @Model entities to missing reloadAllTimelines."
     source: {file: references/anti-patterns.md, section: "Anti-patterns: common App Intents mistakes"}
 findings: []

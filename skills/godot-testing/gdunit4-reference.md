@@ -352,5 +352,6 @@ The current commands, flags and exit codes are in
 [references/running-tests.md](references/running-tests.md), section
 "gdUnit4 CLI". They were measured with gdUnit4 6.2.1 on Godot 4.7.2: the
 runner is `addons/gdUnit4/bin/GdUnitCmdTool.gd`, and a failed test exits 100,
-not 1. The same section covers C# suites, which run through the gdUnit4Net
-`dotnet test` adapter and a `.runsettings` file.
+not 1. The section "gdUnit4Net for C# suites" of the same file covers C#
+suites, which run through the gdUnit4Net `dotnet test` adapter and a
+`.runsettings` file.

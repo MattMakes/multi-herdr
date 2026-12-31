@@ -170,7 +170,9 @@ public override void _ExitTree()
     }
 }
 
-// Guard lambda captures with IsInstanceValid
+// The GDScript rule above (a lambda's connection is removed with the object that
+// created it) was not checked for C#. Keep the IsInstanceValid guard, and guard
+// any node the lambda captures the same way.
 someNode.Connect(SomeNode.SignalName.SomeSignal,
     Callable.From(() =>
     {

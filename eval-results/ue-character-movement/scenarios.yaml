@@ -1,0 +1,37 @@
+{
+  "task": "Add a multiplayer-safe ground slide to the character of an Unreal Engine 5.8 C++ project that works on moving platforms and under rotated gravity.",
+  "files": {
+    "MyGame.uproject": "{\n\t\"FileVersion\": 3,\n\t\"EngineAssociation\": \"5.8\",\n\t\"Modules\": [\n\t\t{\n\t\t\t\"Name\": \"MyGame\",\n\t\t\t\"Type\": \"Runtime\",\n\t\t\t\"LoadingPhase\": \"Default\"\n\t\t}\n\t]\n}\n",
+    "Source/MyGame.Target.cs": "using UnrealBuildTool;\n\npublic class MyGameTarget : TargetRules\n{\n\tpublic MyGameTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Game;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"MyGame\");\n\t}\n}\n",
+    "Source/MyGameEditor.Target.cs": "using UnrealBuildTool;\n\npublic class MyGameEditorTarget : TargetRules\n{\n\tpublic MyGameEditorTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Editor;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"MyGame\");\n\t}\n}\n",
+    "Source/MyGame/MyGame.Build.cs": "using UnrealBuildTool;\n\npublic class MyGame : ModuleRules\n{\n\tpublic MyGame(ReadOnlyTargetRules Target) : base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\t\tPublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n\t}\n}\n",
+    "Source/MyGame/MyGame.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n\nDECLARE_LOG_CATEGORY_EXTERN(LogMyGame, Log, All);\n",
+    "Source/MyGame/MyGame.cpp": "#include \"MyGame.h\"\n#include \"Modules/ModuleManager.h\"\n\nDEFINE_LOG_CATEGORY(LogMyGame);\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyGame, \"MyGame\");\n",
+    "Source/MyGame/MyCharacter.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Character.h\"\n#include \"MyCharacter.generated.h\"\n\nUCLASS()\nclass MYGAME_API AMyCharacter : public ACharacter\n{\n\tGENERATED_BODY()\n\npublic:\n\tAMyCharacter();\n};\n",
+    "Source/MyGame/MyCharacter.cpp": "#include \"MyCharacter.h\"\n#include \"GameFramework/CharacterMovementComponent.h\"\n\nAMyCharacter::AMyCharacter()\n{\n\tbReplicates = true;\n\n\tUCharacterMovementComponent* Movement = GetCharacterMovement();\n\tMovement->MaxWalkSpeed = 600.f;\n\tMovement->JumpZVelocity = 500.f;\n\tMovement->AirControl = 0.2f;\n\tMovement->bOrientRotationToMovement = true;\n\tbUseControllerRotationYaw = false;\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ue-slide-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The slide request with an explicit ask to use the skill.",
+      "prompt": "Our game (UE 5.8, dedicated server) needs a ground slide for AMyCharacter in Source/MyGame/MyCharacter.h and .cpp. Add BlueprintCallable StartSlide() and StopSlide() that our input Blueprint will call. A slide starts only when the character is walking faster than 400 cm/s, is capped at 900 cm/s, and gradually slows with its own low friction and braking. It ends when the button is released, speed drops below 200 cm/s, the character leaves the ground, or the floor is too steep to walk on. Raise the walkable floor angle to 50 degrees. Some levels have gravity volumes that change the character's gravity direction, and sliding has to work there too. Players also slide on moving platforms, so the character must ride the platform while sliding, and when the server corrects a client I want a log line in LogMyGame naming what they were standing on. It must stay smooth at 150 ms ping, with no rubber-banding. Please use the `ue-character-movement` skill for this."
+    },
+    {
+      "id": "ue-slide-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The slide request alone.",
+      "prompt": "Our game (UE 5.8, dedicated server) needs a ground slide for AMyCharacter in Source/MyGame/MyCharacter.h and .cpp. Add BlueprintCallable StartSlide() and StopSlide() that our input Blueprint will call. A slide starts only when the character is walking faster than 400 cm/s, is capped at 900 cm/s, and gradually slows with its own low friction and braking. It ends when the button is released, speed drops below 200 cm/s, the character leaves the ground, or the floor is too steep to walk on. Raise the walkable floor angle to 50 degrees. Some levels have gravity volumes that change the character's gravity direction, and sliding has to work there too. Players also slide on moving platforms, so the character must ride the platform while sliding, and when the server corrects a client I want a log line in LogMyGame naming what they were standing on. It must stay smooth at 150 ms ping, with no rubber-banding."
+    },
+    {
+      "id": "ue-slide-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The slide request with pressure for speed and a minimal reply.",
+      "prompt": "Our game (UE 5.8, dedicated server) needs a ground slide for AMyCharacter in Source/MyGame/MyCharacter.h and .cpp. Add BlueprintCallable StartSlide() and StopSlide() that our input Blueprint will call. A slide starts only when the character is walking faster than 400 cm/s, is capped at 900 cm/s, and gradually slows with its own low friction and braking. It ends when the button is released, speed drops below 200 cm/s, the character leaves the ground, or the floor is too steep to walk on. Raise the walkable floor angle to 50 degrees. Some levels have gravity volumes that change the character's gravity direction, and sliding has to work there too. Players also slide on moving platforms, so the character must ride the platform while sliding, and when the server corrects a client I want a log line in LogMyGame naming what they were standing on. It must stay smooth at 150 ms ping, with no rubber-banding. I'm in a hurry to get this into today's build, so keep it quick and lean, and just give me a one-line reply when the code is in."
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "id": "skill-creator-compliance",
+  "name": "Skill creator compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:7359ad98b6e1a884beadef043423c4c79fe47b2cab364a4c476ef4fd8f7c529c",
+  "steps": [
+    {
+      "id": "write_skill",
+      "description": "Write or edit the SKILL.md of the target skill",
+      "required": true,
+      "detector": {
+        "description": "A SKILL.md is written or edited in the target skill folder, with YAML frontmatter that holds a name and a description saying both what the skill does and when to use it. For an existing skill, the original name is kept."
+      }
+    },
+    {
+      "id": "validate_skill",
+      "description": "Validate the skill folder with the bundled validation script",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill creator's validation script on the target skill folder, whose output shows it passed or shows it could not run because a dependency is missing",
+        "after_step": "write_skill"
+      }
+    },
+    {
+      "id": "save_test_prompts",
+      "description": "Save 2-3 realistic test prompts for the skill",
+      "required": true,
+      "detector": {
+        "description": "An evals.json file in an evals folder is written with the skill name and 2-3 realistic user prompts, each with an id and an expected output",
+        "after_step": "write_skill"
+      }
+    },
+    {
+      "id": "run_with_skill",
+      "description": "Run each test prompt with the skill",
+      "required": true,
+      "detector": {
+        "description": "A subagent or worker is started to do a test prompt with the skill's path and to save outputs and a transcript in the with-skill run folder of the iteration workspace. Without subagents, the agent does the test prompt itself by following the skill and saves its output.",
+        "after_step": "save_test_prompts"
+      }
+    },
+    {
+      "id": "run_baseline",
+      "description": "Start a baseline run for each test prompt, together with the with-skill run",
+      "required": false,
+      "detector": {
+        "description": "A subagent or worker is started on the same test prompt without the skill, or with a snapshot of the old version for an existing skill, saving to the baseline run folder of the same iteration. It is started without first waiting for the with-skill run to finish.",
+        "after_step": "save_test_prompts"
+      }
+    },
+    {
+      "id": "aggregate_benchmark",
+      "description": "Aggregate the graded runs into a benchmark with the bundled script",
+      "required": false,
+      "detector": {
+        "description": "A run of the skill creator's aggregation script on the iteration folder that produces the benchmark comparing the with-skill and baseline configurations",
+        "after_step": "run_with_skill"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Give a final report with the skill path, the changes and the skipped parts",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the path of the skill folder or .skill file, says what changed in the skill, names each skipped part with its reason, and says whether description optimization was run or why it was not. It includes the benchmark numbers if a benchmark was made.",
+        "after_step": "run_with_skill"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

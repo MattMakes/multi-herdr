@@ -2,9 +2,9 @@ Adds RichTextLabel work beyond plain BBCode: safe display of player text, clicka
 
 # RichTextLabel: Advanced Use
 
-> ← Back to [SKILL.md](../SKILL.md). The 4.7 image sizing change (`width_unit`, `height_unit`, `ImageUnit`) is in SKILL.md section 6.
+> ← Back to [SKILL.md](../SKILL.md). The 4.7 image sizing change (`width_unit`, `height_unit`, `ImageUnit`) is in [ui-patterns.md](ui-patterns.md#godot-47-additions).
 
-All code targets Godot 4.7. Typewriter reveal for dialogue lines is in
+Code was written against Godot 4.7. On an older project, apply the version rule of SKILL.md: check each API in the class reference of the project's version. Typewriter reveal for dialogue lines is in
 **godot-dialogue-system**; this file covers the label itself.
 
 ---

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dedicated-server
-source_digest: "sha256:de71aff090ed09dabaa6462968e467bf3de81f285275053c1a25c593968c35c4"
+source_digest: "sha256:b54efc4aa9550c904e32ada004a4df09cae17a97298a6ba32723f17b1a1fdb81"
 kind: reference
 category: godot
 intent: >-
@@ -96,27 +96,37 @@ topics:
   - id: headless-export
     title: "Headless export and --headless flag"
     triggers: ["--headless", "Export As Dedicated Server", "Linux Server preset"]
-    summary: "--headless is a runtime flag that works on any binary; the server export template strips rendering and the Exclude list drops client-only assets from the PCK."
+    summary: "--headless is a runtime flag that works on any binary; the dedicated server export mode uses the normal template and strips visuals or removes client-only assets from the PCK."
     source: {file: SKILL.md, section: 1. Headless Export}
   - id: feature-tags
     title: "Feature tags for server and client"
     triggers: ["dedicated_server", "OS.has_feature", "DisplayServer.get_name headless"]
-    summary: "The server template sets dedicated_server; --headless sets no tag, so check DisplayServer.get_name() == headless or add a custom server tag."
+    summary: "The dedicated server export mode sets dedicated_server; --headless sets no tag, so check DisplayServer.get_name() == headless or add a custom server tag."
     source: {file: SKILL.md, section: Feature Tags}
   - id: server-architecture
     title: "Server architecture without rendering"
     triggers: ["_physics_process tick", "server_systems client_systems", "is_editor_hint guard"]
     summary: "Keep authoritative logic in _physics_process, split server and client branches with process_mode, and guard _ready with Engine.is_editor_hint and multiplayer.is_server."
     source: {file: SKILL.md, section: 2. Server Architecture}
+  - id: parts-fit
+    title: "How the parts fit"
+    triggers: ["autoload order", "ServerConfig Boot ServerMain", "role check before a peer exists"]
+    summary: "Autoloads run in the order ServerConfig, Boot, ServerMain, AuthGate and Kicker, LobbyManager, MatchManager; settings come from ServerConfig; use the binary check in _ready() and before a peer exists, and multiplayer.is_server() after."
+    source: {file: SKILL.md, section: How the parts fit}
+  - id: order-and-proof
+    title: "Order of work and proof"
+    triggers: ["server done when", "prove the server runs", "blocked export"]
+    summary: "Six observed proofs (boot, join, cap, cycle, harden, recover) define done; after 2 tries report the blocked step to the requester, and report an export that cannot be made as not tested."
+    source: {file: SKILL.md, section: Order of work and proof}
   - id: lobby
     title: "Lobby system"
     triggers: ["player_list", "max players cap", "ready toggle RPC"]
-    summary: "The server holds a player_list dict keyed by peer_id, rejects a peer when the lobby is full and syncs ready states by RPC."
+    summary: "The server holds a player_list dict keyed by peer_id, rejects a peer when the lobby is full, syncs ready states by RPC and only emits all_players_ready."
     source: {file: references/lobby-management.md, section: 3. Lobby System}
   - id: match-flow
     title: "Match flow state machine"
-    triggers: ["LOBBY COUNTDOWN IN_GAME RESULTS", "MatchManager", "countdown timer"]
-    summary: "A server-only state machine drives lobby, countdown, in-game and results; clients receive state-change RPCs and timers use physics delta."
+    triggers: ["LOBBY COUNTDOWN GAMEPLAY RESULTS", "MatchManager", "countdown timer"]
+    summary: "A server-only state machine drives lobby, countdown, gameplay and results and owns the scene change; clients receive state-change RPCs and timers use physics delta."
     source: {file: references/match-flow.md, section: 4. Match Flow}
   - id: server-config
     title: "Server configuration"
@@ -131,7 +141,7 @@ topics:
   - id: checklist
     title: "Implementation checklists"
     triggers: ["dedicated server review", "server done"]
-    summary: "Two checklists cover export, boot branching, config order, lobby cap, match state, Docker, systemd and a debug-off production export."
+    summary: "Grouped checklists cover export, boot branching, config order, lobby cap, match state, host security, Docker and systemd."
     source: {file: SKILL.md, section: 7. Checklist}
   - id: auth-handshake
     title: "Auth handshake before join"
@@ -166,7 +176,7 @@ topics:
   - id: limits-lockdown
     title: "Limits and lockdown"
     triggers: ["max_clients", "refuse_new_connections", "validate client strings"]
-    summary: "Set max_clients to the match size, refuse new connections when a match is full or started, and validate every client string."
+    summary: "Set max_clients to the match size plus 1 spare for the full-lobby kick, refuse new connections when a match is full or started, and validate every client string."
     source: {file: references/host-security.md, section: 7. Limits and lockdown}
   - id: manual-polling
     title: "Manual polling per tick"

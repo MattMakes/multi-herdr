@@ -27,7 +27,7 @@ var bbcode_result   := bbcode_template.format({"item_name": acquired_item.name})
 dialogue_text.text  = bbcode_result  # RichTextLabel renders both BBCode and substituted value.
 ```
 
-Define a central `_interpolate()` helper in `DialogueUI` (or `DialogueManager`) so all text passes through the same substitution table:
+Define one `_interpolate()` helper in `DialogueUI` (or `DialogueManager`) so all text passes through the same substitution table. This is its only definition; the UI sample calls it. In a translated game, `DialogueText.render` (localization-voice-portraits.md) takes its place, because the text must be translated before the placeholders are filled.
 
 ```gdscript
 func _interpolate(raw: String) -> String:

@@ -6,9 +6,12 @@ use std::process::Command;
 use horch_core::taskledger::Store;
 use sha2::{Digest, Sha256};
 
+use crate::warm::write_warmed;
+
 const PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
 const DEAD_PID: u32 = 999_999_999;
 const HERDR: &str = "#!/bin/sh\n\
+    [ \"$1\" = warm ] && exit 0\n\
     case \"$1 $2\" in\n\
     'pane get') echo '{\"result\":{\"pane\":{\"pane_id\":\"w1:p2\",\"workspace_id\":\"w1\"}}}' ;;\n\
     'workspace list') echo '{\"result\":{\"workspaces\":[{\"workspace_id\":\"w1\"}]}}' ;;\n\
@@ -36,9 +39,7 @@ impl World {
         w.git(&["add", ".gitignore"]);
         w.git(&["commit", "-q", "-m", "init"]);
         let herdr = w.path("herdr");
-        let written = w.path("herdr.sh");
-        std::fs::write(&written, HERDR).unwrap();
-        w.install_and_run_once(&written, &herdr);
+        assert!(write_warmed(&herdr, HERDR, &["warm"]).status.success());
         w
     }
 
@@ -65,20 +66,6 @@ impl World {
             .env("GIT_COMMITTER_NAME", "n")
             .env("GIT_COMMITTER_EMAIL", "a@b");
         cmd
-    }
-
-    fn install_and_run_once(&self, script: &Path, program: &Path) {
-        let mut install = self.command("install");
-        let status = install
-            .args(["-m", "755"])
-            .args([script, program])
-            .status()
-            .unwrap();
-        assert!(status.success(), "install {}", program.display());
-        self.command(program.to_str().unwrap())
-            .args(["workspace", "list"])
-            .output()
-            .unwrap();
     }
 
     fn git(&self, args: &[&str]) {

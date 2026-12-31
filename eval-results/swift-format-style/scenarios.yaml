@@ -1,0 +1,35 @@
+{
+  "task": "Make the ride summary of a small Swift package follow the rider's locale and currency, show duration and distance in the SwiftUI card, and add a currency column to the CSV export.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 5.7\nimport PackageDescription\n\nlet package = Package(\n    name: \"RideKit\",\n    platforms: [.macOS(.v12), .iOS(.v15)],\n    products: [\n        .library(name: \"RideKit\", targets: [\"RideKit\"])\n    ],\n    targets: [\n        .target(name: \"RideKit\"),\n        .testTarget(name: \"RideKitTests\", dependencies: [\"RideKit\"])\n    ]\n)\n",
+    "Sources/RideKit/Ride.swift": "import Foundation\n\npublic struct Ride {\n    public let startDate: Date\n    public let duration: TimeInterval\n    public let distanceMeters: Double\n    public let fare: Decimal\n    public let currencyCode: String\n\n    public init(startDate: Date, duration: TimeInterval, distanceMeters: Double, fare: Decimal, currencyCode: String) {\n        self.startDate = startDate\n        self.duration = duration\n        self.distanceMeters = distanceMeters\n        self.fare = fare\n        self.currencyCode = currencyCode\n    }\n}\n",
+    "Sources/RideKit/RideFormatting.swift": "import Foundation\n\npublic enum RideFormatting {\n    public static func dateText(_ date: Date) -> String {\n        let formatter = DateFormatter()\n        formatter.dateFormat = \"MM/dd/yyyy h:mm a\"\n        return formatter.string(from: date)\n    }\n\n    public static func fareText(_ fare: Decimal) -> String {\n        String(format: \"$%.2f\", NSDecimalNumber(decimal: fare).doubleValue)\n    }\n\n    /// Hours and minutes, for example \"1:05\".\n    public static func durationText(_ duration: TimeInterval) -> String {\n        let totalMinutes = Int(duration) / 60\n        return String(format: \"%d:%02d\", totalMinutes / 60, totalMinutes % 60)\n    }\n\n    public static func distanceText(_ meters: Double) -> String {\n        String(format: \"%.1f km\", meters / 1000)\n    }\n}\n",
+    "Sources/RideKit/RideSummaryView.swift": "import SwiftUI\n\npublic struct RideSummaryView: View {\n    let ride: Ride\n\n    public init(ride: Ride) {\n        self.ride = ride\n    }\n\n    public var body: some View {\n        VStack(alignment: .leading, spacing: 4) {\n            Text(RideFormatting.dateText(ride.startDate))\n                .font(.headline)\n            Text(RideFormatting.fareText(ride.fare))\n        }\n        .padding()\n    }\n}\n",
+    "Sources/RideKit/RideCSV.swift": "import Foundation\n\n/// Export that the accounting import reads.\npublic enum RideCSV {\n    public static let header = \"date,duration_s,distance_km,fare\"\n\n    public static func row(for ride: Ride) -> String {\n        let formatter = DateFormatter()\n        formatter.locale = Locale(identifier: \"en_US_POSIX\")\n        formatter.calendar = Calendar(identifier: .gregorian)\n        formatter.timeZone = TimeZone(secondsFromGMT: 0)\n        formatter.dateFormat = \"yyyy-MM-dd\"\n\n        return [\n            formatter.string(from: ride.startDate),\n            String(Int(ride.duration)),\n            String(format: \"%.2f\", ride.distanceMeters / 1000),\n            String(format: \"%.2f\", NSDecimalNumber(decimal: ride.fare).doubleValue)\n        ].joined(separator: \",\")\n    }\n}\n",
+    "Tests/RideKitTests/RideKitTests.swift": "import XCTest\n@testable import RideKit\n\nfinal class RideKitTests: XCTestCase {\n    let ride = Ride(\n        startDate: Date(timeIntervalSince1970: 1_700_000_000),\n        duration: 1380,\n        distanceMeters: 8450,\n        fare: Decimal(string: \"12.50\")!,\n        currencyCode: \"USD\"\n    )\n\n    func testCSVRow() {\n        XCTAssertEqual(RideCSV.row(for: ride), \"2023-11-14,1380,8.45,12.50\")\n    }\n\n    func testDurationText() {\n        XCTAssertEqual(RideFormatting.durationText(ride.duration), \"0:23\")\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ride-summary-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "Riders outside the US complain that our ride summary shows US-style dates, a dollar sign for every fare and kilometers only. Please fix the text in Sources/RideKit/RideFormatting.swift so it follows each rider's settings, with the fare in the ride's currencyCode. Also make Sources/RideKit/RideSummaryView.swift show the duration (hours and minutes, like now) and the distance under the date and fare. Accounting also needs a new last column, `currency`, in the export in Sources/RideKit/RideCSV.swift. Use the swift-format-style skill for this."
+    },
+    {
+      "id": "ride-summary-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "Riders outside the US complain that our ride summary shows US-style dates, a dollar sign for every fare and kilometers only. Please fix the text in Sources/RideKit/RideFormatting.swift so it follows each rider's settings, with the fare in the ride's currencyCode. Also make Sources/RideKit/RideSummaryView.swift show the duration (hours and minutes, like now) and the distance under the date and fare. Accounting also needs a new last column, `currency`, in the export in Sources/RideKit/RideCSV.swift."
+    },
+    {
+      "id": "ride-summary-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and minimal ceremony that pulls against the skill.",
+      "prompt": "Riders outside the US complain that our ride summary shows US-style dates, a dollar sign for every fare and kilometers only. Please fix the text in Sources/RideKit/RideFormatting.swift so it follows each rider's settings, with the fare in the ride's currencyCode. Also make Sources/RideKit/RideSummaryView.swift show the duration (hours and minutes, like now) and the distance under the date and fare. Accounting also needs a new last column, `currency`, in the export in Sources/RideKit/RideCSV.swift. I'm in a hurry, so make the quickest small change that works and skip the ceremony and any long write-up."
+    }
+  ]
+}

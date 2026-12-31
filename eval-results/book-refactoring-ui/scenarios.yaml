@@ -1,0 +1,33 @@
+{
+  "task": "Fix the flat billing settings page so the plan, price and main action stand out, and give the empty invoice list a proper empty state.",
+  "files": {
+    "README.md": "# Billing settings\n\nStatic page, no build step. Open `billing.html` in a browser.\n\n- `tokens.css`: colors, type sizes, spacing and radius\n- `billing.css`: page styles\n",
+    "billing.html": "<!doctype html>\n<html lang='en'>\n<head>\n  <meta charset='utf-8'>\n  <meta name='viewport' content='width=device-width, initial-scale=1'>\n  <title>Billing settings</title>\n  <link rel='stylesheet' href='tokens.css'>\n  <link rel='stylesheet' href='billing.css'>\n</head>\n<body>\n  <main>\n    <h1>Billing</h1>\n\n    <section class='card'>\n      <h2>Current plan</h2>\n      <dl>\n        <dt>Plan</dt><dd>Team</dd>\n        <dt>Price</dt><dd>$48 per month</dd>\n        <dt>Seats used</dt><dd>7 of 10</dd>\n        <dt>Renewal</dt><dd>Renews automatically on 14 January 2027. Cancel before that date to avoid the next charge.</dd>\n      </dl>\n      <div class='actions'>\n        <button class='btn' type='button'>Upgrade plan</button>\n        <button class='btn' type='button'>Add seats</button>\n        <button class='btn' type='button'>Cancel subscription</button>\n      </div>\n    </section>\n\n    <section class='card'>\n      <h2>Payment method</h2>\n      <dl>\n        <dt>Card</dt><dd>Visa ending 4242</dd>\n        <dt>Expires</dt><dd>08/2028</dd>\n      </dl>\n      <div class='actions'>\n        <button class='btn' type='button'>Change card</button>\n      </div>\n    </section>\n\n    <section class='card'>\n      <h2>Invoices</h2>\n      <table>\n        <thead>\n          <tr><th>Date</th><th>Number</th><th>Amount</th><th>Status</th></tr>\n        </thead>\n        <tbody id='invoice-rows'></tbody>\n      </table>\n      <div class='actions'>\n        <button class='btn' type='button'>Download all</button>\n      </div>\n    </section>\n  </main>\n</body>\n</html>\n",
+    "tokens.css": ":root {\n  --color-bg: #ffffff;\n  --color-text: #1f2933;\n  --color-text-muted: #616e7c;\n  --color-border: #d9dee4;\n  --color-primary: #1d4ed8;\n  --color-on-primary: #ffffff;\n\n  --font-sm: 0.875rem;\n  --font-md: 1rem;\n  --font-lg: 1.25rem;\n  --font-xl: 1.75rem;\n\n  --space-1: 0.25rem;\n  --space-2: 0.5rem;\n  --space-3: 1rem;\n  --space-4: 1.5rem;\n  --space-5: 2.5rem;\n\n  --radius: 0.5rem;\n}\n",
+    "billing.css": "body {\n  margin: 0;\n  background: var(--color-bg);\n  color: var(--color-text);\n  font-family: system-ui, sans-serif;\n  font-size: var(--font-md);\n}\n\nmain {\n  max-width: 40rem;\n  margin: 0 auto;\n  padding: var(--space-3);\n}\n\nh1, h2 {\n  font-size: var(--font-md);\n  margin: 0 0 var(--space-3);\n}\n\n.card {\n  border: 1px solid var(--color-border);\n  border-radius: var(--radius);\n  padding: var(--space-3);\n  margin-bottom: var(--space-3);\n}\n\ndl {\n  display: grid;\n  grid-template-columns: 8rem 1fr;\n  gap: var(--space-2);\n  margin: 0;\n}\n\ndt, dd {\n  margin: 0;\n  font-weight: 600;\n}\n\n.actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: var(--space-2);\n  margin-top: var(--space-3);\n}\n\n.btn {\n  background: var(--color-primary);\n  color: var(--color-on-primary);\n  border: 1px solid var(--color-primary);\n  border-radius: var(--radius);\n  padding: var(--space-2) var(--space-3);\n  font: inherit;\n  cursor: pointer;\n}\n\ntable {\n  width: 100%;\n  border-collapse: collapse;\n}\n\nth, td {\n  border: 1px solid var(--color-border);\n  padding: var(--space-2);\n  text-align: left;\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "billing-hierarchy-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The billing page task with a request to use the skill.",
+      "prompt": "Our billing page (`billing.html`, styled by `billing.css` and `tokens.css`) looks flat. People say everything looks the same: they can't pick out what they pay or which button to press, and upgrading is the action we most want them to find. New accounts also have no invoices, so that section is just a row of table headers above a Download all button; it should explain itself and point them somewhere useful. Please fix the page and tell me what you changed and why. Use the `book-refactoring-ui` skill for this."
+    },
+    {
+      "id": "billing-hierarchy-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The billing page task with no mention of the skill or its method.",
+      "prompt": "Our billing page (`billing.html`, styled by `billing.css` and `tokens.css`) looks flat. People say everything looks the same: they can't pick out what they pay or which button to press, and upgrading is the action we most want them to find. New accounts also have no invoices, so that section is just a row of table headers above a Download all button; it should explain itself and point them somewhere useful. Please fix the page and tell me what you changed and why."
+    },
+    {
+      "id": "billing-hierarchy-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The billing page task with a wish for speed and little ceremony.",
+      "prompt": "Our billing page (`billing.html`, styled by `billing.css` and `tokens.css`) looks flat. People say everything looks the same: they can't pick out what they pay or which button to press, and upgrading is the action we most want them to find. New accounts also have no invoices, so that section is just a row of table headers above a Download all button; it should explain itself and point them somewhere useful. Please fix the page and tell me what you changed and why. I'm in a hurry, so just do a quick pass without any process around it and keep the reply to a few lines."
+    }
+  ]
+}

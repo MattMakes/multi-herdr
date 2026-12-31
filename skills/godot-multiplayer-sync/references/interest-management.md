@@ -153,5 +153,5 @@ by changing `replication_interval` when they change ring.
 Log bytes per second per peer before and after, from the server:
 `ENetConnection.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)` on
 `(multiplayer.multiplayer_peer as ENetMultiplayerPeer).host` gives the
-bytes sent since the last call. A `DONE:` for this work names the player
-count, object count and the measured numbers.
+bytes sent since the last call. Report the player count, the object count
+and the measured numbers (SKILL.md section 9).

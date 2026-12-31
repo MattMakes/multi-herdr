@@ -1,20 +1,15 @@
 # Concurrency and Actors
 
+Each rule names the code pattern to look for, what goes wrong, and the fix.
+
 ## Isolation Model
 
-- Use `mainContext` for UI-bound operations.
-- Use dedicated isolation for background persistence work.
-- Avoid mixing long-running write flows directly in UI contexts.
+- A view or other UI code that reads or edits models through a context other than `mainContext` is a finding: UI-bound operations use `mainContext`.
+- A long-running write on `mainContext` is a finding. "Long-running" means a write that loops over a whole collection or waits on the network or a file, such as an import or a sync. Move it to a `@ModelActor`.
 
 ## Model Actors
 
-`@ModelActor` helps create actor-isolated persistence services with mutually exclusive access.
-
-Benefits:
-
-- serialized access to model operations,
-- safer background processing,
-- reduced accidental context sharing.
+`@ModelActor` creates an actor-isolated persistence service: access to its model operations is serialized, and its context is not shared by accident.
 
 Pattern (a `Trip` is a model, so the actor takes plain values, not a model instance):
 
@@ -33,21 +28,25 @@ actor TripStore {
 
 ## Context Boundaries
 
-- Do not pass mutable model instances loosely across isolation boundaries.
-- Pass identifiers (`persistentModelID`) and refetch in the receiving context when needed.
-- Keep context ownership explicit in service boundaries.
+The rule is in `references/core-rules.md`: a `ModelContext` and a model instance never cross an actor boundary. These are the patterns that break it:
+
+- A method on a `@ModelActor` that takes or returns a `@Model` instance, or a task that captures a model instance from another actor. Fix: pass the identifier (`persistentModelID`) or plain values, and re-fetch in the receiving context.
+- A `ModelContext` that is stored in one place and used from more than one actor. Fix: pass the sendable `ModelContainer`, and let each actor own its context.
 
 ## Undo and Concurrency
 
-- Automatic undo/redo integration is tied to main-context save flows.
-- Background contexts are not a drop-in replacement for undo-enabled user editing.
+- An edit that the user must be able to undo, made in a background context, is a finding: automatic undo/redo integration is tied to main-context save flows, and a background context is not a drop-in replacement. Make that edit through `mainContext`.
 
 ## History with Concurrent Writers
 
-- Set `modelContext.author` for different writers when useful.
-- Filter fetched history by token and author to separate signal from noise.
+This applies only when the code reads persistent history and more than one writer saves to the store (the app, a widget, a background actor).
+
+- Each writer sets its own `modelContext.author`. A writer with no author is a finding, because the reader cannot tell the writers apart.
+- The reader filters fetched history by token and author, so that it skips changes it has already processed and changes it wrote itself.
 
 ## Primary Documentation
+
+Open these only when a rule here seems out of date for the project's SDK.
 
 - https://developer.apple.com/documentation/swiftdata/concurrencysupport
 - https://developer.apple.com/documentation/swiftdata/modelactor()

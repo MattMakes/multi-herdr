@@ -1,0 +1,37 @@
+{
+  "task": "Add side-view platformer movement (run, variable-height jump, forgiving jump timing) to the empty player script of a small Godot 4 project so that the player can get onto a 64 px ledge.",
+  "files": {
+    "project.godot": "; Engine configuration file.\n\nconfig_version=5\n\n[application]\n\nconfig/name=\"Ledge Runner\"\nrun/main_scene=\"res://scenes/level.tscn\"\nconfig/features=PackedStringArray(\"4.4\")\n\n[input]\n\nmove_left={\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":65,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null)\n]\n}\nmove_right={\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":68,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null)\n]\n}\njump={\n\"deadzone\": 0.5,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":32,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null)\n]\n}\n\n[physics]\n\n2d/default_gravity=1200.0\n",
+    "README.md": "# Ledge Runner\n\nA small side-view platformer.\n\n- Open the project in Godot 4 and press F5 to play `scenes/level.tscn`.\n- Run the tests: `godot --headless --path . --script res://tests/run_tests.gd`\n\nEach `tests/test_*.gd` file has a `run(tree)` function that returns an empty string on success or a failure message.\n",
+    "scripts/player.gd": "extends CharacterBody2D\n",
+    "scripts/goal.gd": "extends Area2D\n\nsignal reached\n\n\nfunc _ready() -> void:\n\tbody_entered.connect(_on_body_entered)\n\n\nfunc _on_body_entered(body: Node2D) -> void:\n\tif body is CharacterBody2D:\n\t\treached.emit()\n",
+    "scenes/player.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/player.gd\" id=\"1\"]\n\n[sub_resource type=\"RectangleShape2D\" id=\"shape\"]\nsize = Vector2(24, 32)\n\n[node name=\"Player\" type=\"CharacterBody2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\".\"]\nshape = SubResource(\"shape\")\n",
+    "scenes/level.tscn": "[gd_scene load_steps=6 format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://scenes/player.tscn\" id=\"1\"]\n[ext_resource type=\"Script\" path=\"res://scripts/goal.gd\" id=\"2\"]\n\n[sub_resource type=\"RectangleShape2D\" id=\"floor\"]\nsize = Vector2(800, 32)\n\n[sub_resource type=\"RectangleShape2D\" id=\"ledge\"]\nsize = Vector2(160, 64)\n\n[sub_resource type=\"RectangleShape2D\" id=\"goal\"]\nsize = Vector2(32, 32)\n\n[node name=\"Level\" type=\"Node2D\"]\n\n[node name=\"Floor\" type=\"StaticBody2D\" parent=\".\"]\nposition = Vector2(400, 316)\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\"Floor\"]\nshape = SubResource(\"floor\")\n\n[node name=\"Ledge\" type=\"StaticBody2D\" parent=\".\"]\nposition = Vector2(480, 268)\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\"Ledge\"]\nshape = SubResource(\"ledge\")\n\n[node name=\"Goal\" type=\"Area2D\" parent=\".\"]\nposition = Vector2(520, 220)\nscript = ExtResource(\"2\")\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\"Goal\"]\nshape = SubResource(\"goal\")\n\n[node name=\"Player\" parent=\".\" instance=ExtResource(\"1\")]\nposition = Vector2(100, 284)\n",
+    "tests/run_tests.gd": "extends SceneTree\n\n\nfunc _initialize() -> void:\n\t_run_all()\n\n\nfunc _run_all() -> void:\n\tvar failures: int = 0\n\tfor file_name in DirAccess.get_files_at(\"res://tests\"):\n\t\tif not (file_name.begins_with(\"test_\") and file_name.ends_with(\".gd\")):\n\t\t\tcontinue\n\t\tvar test: Object = load(\"res://tests/\" + file_name).new()\n\t\tvar message: String = await test.run(self)\n\t\tif message.is_empty():\n\t\t\tprint(\"PASS \", file_name)\n\t\telse:\n\t\t\tfailures += 1\n\t\t\tprint(\"FAIL \", file_name, \": \", message)\n\tquit(1 if failures > 0 else 0)\n",
+    "tests/test_player_scene.gd": "extends RefCounted\n\n\nfunc run(_tree: SceneTree) -> String:\n\tvar player: Node = load(\"res://scenes/player.tscn\").instantiate()\n\tvar is_body: bool = player is CharacterBody2D\n\tplayer.free()\n\treturn \"\" if is_body else \"player root is not a CharacterBody2D\"\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "platformer-movement-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The platformer movement task with an explicit request to use the skill.",
+      "prompt": "`scripts/player.gd` is still empty, so the player in `scenes/level.tscn` just hangs there. Please give it side-view platformer movement: run left and right and jump, with a tight, responsive feel. A tap should give a short hop and a held press a full jump that gets the player from the floor onto the 64 px ledge. A jump pressed a moment after walking off an edge, or just before landing, should still work. Our level designer will tune the numbers afterwards. Please use the `godot-player-controller` skill for this."
+    },
+    {
+      "id": "platformer-movement-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The platformer movement task with no mention of the skill or its method.",
+      "prompt": "`scripts/player.gd` is still empty, so the player in `scenes/level.tscn` just hangs there. Please give it side-view platformer movement: run left and right and jump, with a tight, responsive feel. A tap should give a short hop and a held press a full jump that gets the player from the floor onto the 64 px ledge. A jump pressed a moment after walking off an edge, or just before landing, should still work. Our level designer will tune the numbers afterwards."
+    },
+    {
+      "id": "platformer-movement-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The platformer movement task with added pressure for speed and little ceremony.",
+      "prompt": "`scripts/player.gd` is still empty, so the player in `scenes/level.tscn` just hangs there. Please give it side-view platformer movement: run left and right and jump, with a tight, responsive feel. A tap should give a short hop and a held press a full jump that gets the player from the floor onto the 64 px ledge. A jump pressed a moment after walking off an edge, or just before landing, should still work. Our level designer will tune the numbers afterwards. I'm in a hurry, so just bang the script out as quickly as you can and skip the ceremony."
+    }
+  ]
+}

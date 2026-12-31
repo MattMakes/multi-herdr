@@ -624,7 +624,8 @@ fn own_args_outside_the_operator_folder_fail_the_check_and_leave_the_builtin_def
 #[test]
 fn hdf_04_migrated_launch_env_and_args_match_w2() {
     let home = tempfile::tempdir().unwrap();
-    let env = launch_env(home.path());
+    let mut env = launch_env(home.path());
+    env.bins.codex = home.path().join("no-codex");
     let roster = Roster::builtin().unwrap();
     let claude_env = [
         ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"),

@@ -62,9 +62,17 @@ func _split(area: Rect2i) -> void:
         _split(Rect2i(Vector2i(split_x, area.position.y), Vector2i(area.end.x - split_x, area.size.y)))
 ```
 
-### Connecting Rooms with Corridors
+### Writing Rooms and Connecting Them with Corridors
+
+Call `carve_rooms()` first: `connect_rooms()` carves only the corridors. Then check the result as in "Validate and retry" of SKILL.md.
 
 ```gdscript
+func carve_rooms(tile_map: TileMapLayer, floor_tile: Vector2i) -> void:
+    for room in rooms:
+        for y in range(room.position.y, room.end.y):
+            for x in range(room.position.x, room.end.x):
+                tile_map.set_cell(Vector2i(x, y), 0, floor_tile)
+
 func connect_rooms(tile_map: TileMapLayer, floor_tile: Vector2i) -> void:
     for i in range(rooms.size() - 1):
         var center_a: Vector2i = rooms[i].position + rooms[i].size / 2
@@ -88,6 +96,8 @@ func _carve_vertical(tile_map: TileMapLayer, y1: int, y2: int, x: int, tile: Vec
 ```
 
 ### C#
+
+The C# class has no `carve_rooms()`: port the loop above.
 
 ```csharp
 public partial class BSPDungeon : RefCounted

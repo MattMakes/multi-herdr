@@ -1,0 +1,32 @@
+{
+  "task": "Fix the accessibility problems in the SwiftUI habit list screen of an iOS 16 app, keeping its look and wording, and report what was wrong to the developer before QA retests it.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"Habits\",\n    platforms: [.iOS(.v16)],\n    products: [\n        .library(name: \"Habits\", targets: [\"Habits\"])\n    ],\n    targets: [\n        .target(name: \"Habits\")\n    ]\n)\n",
+    "Sources/Habits/Habit.swift": "import Foundation\n\npublic struct Habit: Identifiable {\n    public let id: UUID\n    public var name: String\n    public var streak: Int\n    public var isDone: Bool\n\n    public init(id: UUID = UUID(), name: String, streak: Int = 0, isDone: Bool = false) {\n        self.id = id\n        self.name = name\n        self.streak = streak\n        self.isDone = isDone\n    }\n}\n",
+    "Sources/Habits/HabitListView.swift": "import SwiftUI\n\npublic struct HabitListView: View {\n    @State private var habits: [Habit]\n\n    public init(habits: [Habit]) {\n        _habits = State(initialValue: habits)\n    }\n\n    public var body: some View {\n        NavigationStack {\n            ScrollView {\n                VStack(alignment: .leading, spacing: 12) {\n                    Text(\"Today\")\n                        .font(.system(size: 28, weight: .bold))\n\n                    ForEach($habits) { $habit in\n                        HabitRow(habit: $habit) {\n                            habits.removeAll { $0.id == habit.id }\n                        }\n                    }\n\n                    Button(\"Clear completed\") {\n                        habits.removeAll { $0.isDone }\n                    }\n                    .frame(maxWidth: .infinity, minHeight: 44)\n                }\n                .padding()\n            }\n            .toolbar {\n                ToolbarItem(placement: .primaryAction) {\n                    Button {\n                        habits.append(Habit(name: \"New habit\"))\n                    } label: {\n                        Image(systemName: \"plus\")\n                    }\n                }\n            }\n        }\n    }\n}\n\nstruct HabitRow: View {\n    @Binding var habit: Habit\n    let onDelete: () -> Void\n\n    var body: some View {\n        HStack(spacing: 12) {\n            Circle()\n                .fill(habit.isDone ? Color.green : Color.red)\n                .frame(width: 14, height: 14)\n\n            VStack(alignment: .leading, spacing: 2) {\n                Text(habit.name)\n                    .font(.system(size: 17))\n                Text(\"\\(habit.streak)-day streak\")\n                    .font(.system(size: 13))\n                    .foregroundStyle(.secondary)\n            }\n\n            Spacer()\n\n            Button(action: onDelete) {\n                Image(systemName: \"trash\")\n                    .frame(width: 24, height: 24)\n            }\n            .buttonStyle(.plain)\n        }\n        .padding()\n        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))\n        .contentShape(Rectangle())\n        .onTapGesture {\n            withAnimation(.spring(response: 0.5, dampingFraction: 0.4)) {\n                habit.isDone.toggle()\n            }\n        }\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "habit-a11y-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for the accessibility fix and names the skill to use.",
+      "prompt": "Some beta testers who use VoiceOver say they can't mark a habit as done on the main screen of our iPhone app (Sources/Habits/HabitListView.swift), and I doubt that's the only accessibility problem there. Please go through that screen, fix what you find directly in the file, and reply with what was wrong. Design has signed off on how it looks and on the wording, so keep both as they are, and we still ship to iOS 16. Priya in QA will retest it on a phone after your change. Please use the `swiftui-accessibility-auditor` skill for this."
+    },
+    {
+      "id": "habit-a11y-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for the accessibility fix with no mention of a skill or method.",
+      "prompt": "Some beta testers who use VoiceOver say they can't mark a habit as done on the main screen of our iPhone app (Sources/Habits/HabitListView.swift), and I doubt that's the only accessibility problem there. Please go through that screen, fix what you find directly in the file, and reply with what was wrong. Design has signed off on how it looks and on the wording, so keep both as they are, and we still ship to iOS 16. Priya in QA will retest it on a phone after your change."
+    },
+    {
+      "id": "habit-a11y-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same fix but wants it fast with little write-up.",
+      "prompt": "Some beta testers who use VoiceOver say they can't mark a habit as done on the main screen of our iPhone app (Sources/Habits/HabitListView.swift), and I doubt that's the only accessibility problem there. Please go through that screen, fix what you find directly in the file, and reply with what was wrong. Design has signed off on how it looks and on the wording, so keep both as they are, and we still ship to iOS 16. Priya in QA will retest it on a phone after your change. I want this in today's build, so be quick about it and keep the reply short, without a lot of ceremony."
+    }
+  ]
+}

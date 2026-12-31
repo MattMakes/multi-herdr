@@ -15,10 +15,14 @@ version, and a clock can be set back.
 
 ## Consequences
 
-- `horch install` refuses to change the schema while a recorded process lives,
-  because an older updater runs exactly that command and then continues with the
+- `horch install` refuses to raise the floor of the ledger
+  ([ADR 0297](0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md))
+  while a recorded process lives, because an older updater runs exactly that command and then continues with the
   old horch. The check cannot be in the updater, which is already installed.
   `HORCH_ALLOW_LEDGER_MIGRATE=1` skips it.
+- A step back removes the floor from the file. The horch that uses the file next
+  can be one that refuses every newer schema, so the next upgrade must ask for
+  the live processes again.
 - The next schema version can go back only when the migration from version 15
   can run again on its own tables.
 - The step back prints each task with a default gate or a review loop, because

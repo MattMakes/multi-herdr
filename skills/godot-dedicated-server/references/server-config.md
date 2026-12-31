@@ -1,6 +1,6 @@
 # Server Configuration
 
-Reference for `skills/godot-dedicated-server/SKILL.md` — command-line argument parsing for headless server (port, max-players, tick-rate, log-level), GDScript and C#.
+Reference for `skills/godot-dedicated-server/SKILL.md` - the `ServerConfig` autoload: config file, environment variables and command-line arguments for a headless server (port, max-players, tick-rate, log-level), GDScript and C#. The order of the sources is stated once, in SKILL.md section 5.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -12,7 +12,7 @@ Reference for `skills/godot-dedicated-server/SKILL.md` — command-line argument
 ### GDScript
 
 ```gdscript
-# server_config.gd — autoload named ServerConfig, parsed before any other autoload logic
+# server_config.gd - autoload named ServerConfig, first in the autoload list
 extends Node
 
 var port: int        = 7777
@@ -22,9 +22,10 @@ var log_level: int   = 1   # 0 = quiet, 1 = info, 2 = verbose
 
 
 func _ready() -> void:
-    _parse_args()
+    # Order from SKILL.md section 5: the last source wins, so CLI flags come last.
     _load_config_file("user://server.cfg")
     _apply_env_vars()
+    _parse_args()
 
     if OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless":
         print("[Config] port=%d  max_players=%d  tick_rate=%d" % [port, max_players, tick_rate])
@@ -58,7 +59,7 @@ func _load_config_file(path: String) -> void:
     var cfg := ConfigFile.new()
     var err := cfg.load(path)
     if err != OK:
-        return  # No config file — defaults remain in effect
+        return  # No config file - defaults remain in effect
 
     port        = cfg.get_value("server", "port",        port)
     max_players = cfg.get_value("server", "max_players", max_players)
@@ -68,7 +69,7 @@ func _load_config_file(path: String) -> void:
 
 
 func _apply_env_vars() -> void:
-    # Environment variables override the config file but are overridden by CLI args.
+    # No variable for log_level in this sample.
     var env_port := OS.get_environment("SERVER_PORT")
     if env_port != "":
         port = int(env_port)
@@ -101,7 +102,7 @@ log_level=1
 ### C#
 
 ```csharp
-// ServerConfig.cs — autoload named ServerConfig
+// ServerConfig.cs - autoload named ServerConfig
 using Godot;
 
 public partial class ServerConfig : Node
@@ -113,9 +114,9 @@ public partial class ServerConfig : Node
 
     public override void _Ready()
     {
-        ParseArgs();
         LoadConfigFile("user://server.cfg");
         ApplyEnvVars();
+        ParseArgs();
 
         if (OS.HasFeature("dedicated_server") || DisplayServer.GetName() == "headless")
             GD.Print($"[Config] port={Port}  max_players={MaxPlayers}  tick_rate={TickRate}");

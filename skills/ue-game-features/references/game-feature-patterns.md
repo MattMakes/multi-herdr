@@ -1,16 +1,16 @@
 # Game Feature Patterns Reference
 
 Complete templates for Game Feature plugin setup, custom actions, component injection, init-state
-components and project policies. All API is verified against UE 5.8 headers in
+components and project policies. All API was checked against UE 5.8 headers in
 `Engine/Plugins/Runtime/GameFeatures` and `Engine/Plugins/Runtime/ModularGameplay` (both Beta in
-5.8). Example types use the `AMy*` / `UMy*` / `FMy*` convention and the `MYGAME_API` export macro.
+5.8); on another engine version, check the installed header before you copy a signature. Example types use the `AMy*` / `UMy*` / `FMy*` convention and the `MYGAME_API` export macro.
 
 ---
 
 ## GameFeature .uplugin template
 
-The plugin must live under `<Project>/Plugins/GameFeatures/<Name>/`. There is no plugin-level
-`"Type"` key; the folder plus `"ExplicitlyLoaded": true` is what makes it a Game Feature.
+The descriptor with the common optional keys. The rules for the folder and for the plugin-level keys are
+in SKILL.md, "Plugin Layout and Descriptor".
 
 ```json
 {
@@ -43,11 +43,9 @@ The plugin must live under `<Project>/Plugins/GameFeatures/<Name>/`. There is no
 }
 ```
 
-`BuiltInInitialFeatureState` accepts `"Installed"`, `"Registered"`, `"Loaded"` or `"Active"`; any
-other value logs an error and falls back to `Active`. `Modules[].Type` takes a `ModuleHostType`
-name (`Runtime`, `RuntimeNoCommandlet`, `Editor`, `Developer`, `Program`, …) and
-`Modules[].LoadingPhase` a `ModuleLoadingPhase` name (`Default`, `PreDefault`, `PostConfigInit`,
-`PostEngineInit`, …). Omit `Modules` entirely for a content-only feature.
+`Modules[].Type` takes a `ModuleHostType` name (`Runtime`, `RuntimeNoCommandlet`, `Editor`,
+`Developer`, `Program`, …) and `Modules[].LoadingPhase` a `ModuleLoadingPhase` name (`Default`,
+`PreDefault`, `PostConfigInit`, `PostEngineInit`, …).
 
 The runtime module's `Build.cs` needs `GameFeatures` (which publicly re-exports `ModularGameplay`
 and `DataRegistry`):
@@ -184,27 +182,10 @@ void UMyGameFeatureAction_SpawnManagers::HandleGameInstanceStart(UGameInstance* 
 
 ## Actor receiver setup
 
-```cpp
-// MyModularCharacter.cpp
-#include "MyModularCharacter.h"
-#include "Components/GameFrameworkComponentManager.h"
-
-void AMyModularCharacter::BeginPlay()
-{
-    Super::BeginPlay();
-    UGameFrameworkComponentManager::AddGameFrameworkComponentReceiver(this);
-}
-
-void AMyModularCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
-{
-    UGameFrameworkComponentManager::RemoveGameFrameworkComponentReceiver(this);
-    Super::EndPlay(EndPlayReason);
-}
-```
-
-Call `RemoveGameFrameworkComponentReceiver` before `Super::EndPlay` so cleanup happens while the
-actor is still fully valid. The static helpers forward to `AddReceiver(AActor* Receiver, bool
-bAddOnlyInGameWorlds = true)` and `RemoveReceiver(AActor* Receiver)` on the manager for that actor.
+The `BeginPlay`/`EndPlay` pair is in SKILL.md, "Receivers"; it needs
+`#include "Components/GameFrameworkComponentManager.h"`. Call
+`RemoveGameFrameworkComponentReceiver` before `Super::EndPlay` so cleanup happens while the actor
+is still fully valid.
 
 ---
 
@@ -270,15 +251,15 @@ void UMyGameFeatureAction_Inject::HandleActorExtension(AActor* Actor, FName Even
 {
     if (EventName == UGameFrameworkComponentManager::NAME_ReceiverAdded)
     {
-        // Actor just registered — set up initial state
+        // Actor just registered - set up initial state
     }
     else if (EventName == UGameFrameworkComponentManager::NAME_GameActorReady)
     {
-        // Default initialization finished — every injected component exists
+        // Default initialization finished - every injected component exists
     }
     else if (EventName == UGameFrameworkComponentManager::NAME_ReceiverRemoved)
     {
-        // Actor unregistering — drop references to it
+        // Actor unregistering - drop references to it
     }
 }
 
@@ -291,9 +272,8 @@ void UMyGameFeatureAction_Inject::OnGameFeatureDeactivating(
 }
 ```
 
-The five event names are `NAME_ReceiverAdded`, `NAME_ReceiverRemoved`, `NAME_ExtensionAdded`,
-`NAME_ExtensionRemoved` and `NAME_GameActorReady`. Send custom ones with
-`CompMgr->SendExtensionEvent(Receiver, EventName, bOnlyInGameWorlds)`.
+The full list of event names, and how to send your own, is in SKILL.md, "Requests and extension
+handlers".
 
 ---
 
@@ -562,14 +542,8 @@ void UMyGameFeaturesProjectPolicies::GetGameFeatureLoadingMode(bool& bLoadClient
 }
 ```
 
-Select the class in Project Settings → Game Features, which writes:
-
-```ini
-[/Script/GameFeatures.GameFeaturesSubsystemSettings]
-GameFeaturesManagerClassName=/Script/MyGame.MyGameFeaturesProjectPolicies
-```
-
-The value is an `FSoftClassPath`, so it uses the class name without the `U` prefix.
+Select the class in Project Settings → Game Features; the ini line that this writes is in SKILL.md,
+"Project Policies and Observers". The value is an `FSoftClassPath`, so it uses the class name without the `U` prefix.
 `UDefaultGameFeaturesProjectPolicies` is the engine's fallback implementation; derive from it
 unless the project replaces the startup behaviour entirely, in which case derive from
 `UGameFeaturesProjectPolicies` and implement `InitGameFeatureManager()` yourself.

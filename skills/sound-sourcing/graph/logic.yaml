@@ -1,6 +1,6 @@
 schema_version: 1
 skill: sound-sourcing
-source_digest: "sha256:2a5b26739b3e87eea22a88278a6d147f4acc4eb99cb70e07f8ce2e130491b014"
+source_digest: "sha256:2824cab3d90f9099aae8738ba4d9f7eb6cd0432936cedcde519850c01d4e132e"
 kind: workflow
 category: audio
 intent: >-
@@ -74,13 +74,13 @@ scenes:
   - id: prepare
     type: PREPARE
     goal: "Fix the cue list and the brief before any sourcing."
-    entry_conditions: ["the film picture code exists"]
+    entry_conditions: ["the film picture code or a finished video exists"]
     exit_conditions: ["out/cues.json and audio/SOUND_BRIEF.md exist and every cue names a need or nothing"]
     steps:
       - id: write-cues
-        when: "the film has picture code"
-        do: "Tie each sound to a frame the picture code computes and write out/cues.json with stable ids act:thing:n."
-        check: "out/cues.json exists and each frame comes from the picture code"
+        when: "the film has picture code, or a video to measure frames from"
+        do: "Tie each sound to a frame the picture code computes and write out/cues.json with stable ids act:thing:n; with no picture code, ask for the event frames or measure them from the video and mark them as measured."
+        check: "out/cues.json exists and each frame comes from the picture code or is marked as measured"
         source: {file: SKILL.md, section: The process}
       - id: write-brief
         when: "the cue list exists"
@@ -117,7 +117,7 @@ scenes:
         source: {file: references/role-rights-audit.md, section: Steps}
       - id: ask-user-pixabay
         when: "a Pixabay item is the best candidate"
-        do: "Give the user the page link and ask them to save the file into the assets folder, then audit it like any other file."
+        do: "Give the user the page link and ask them to save the file into the assets folder, then audit it like any other file; when nobody answers, take the next ranked candidate and report the skipped item."
         check: "the file exists in the assets folder and has a rights entry"
         needs: [audit-rights]
         optional: true

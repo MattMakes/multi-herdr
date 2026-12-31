@@ -2,9 +2,9 @@ Adds measurement discipline: which build to measure, V-Sync and frame caps, the 
 
 # Measuring Performance Correctly
 
-> ← Back to [SKILL.md](../SKILL.md). Reading the CPU profiler is in SKILL.md section 1; custom monitors and an in-game overlay are in **godot-debugging** [headless-and-in-game-diagnostics.md](../../godot-debugging/references/headless-and-in-game-diagnostics.md).
+> ← Back to [SKILL.md](../SKILL.md), whose Workflow says when to measure and what to report. Reading the CPU profiler is in SKILL.md section 1; custom monitors and an in-game overlay are in **godot-debugging** [headless-and-in-game-diagnostics.md](../../godot-debugging/references/headless-and-in-game-diagnostics.md).
 
-All code targets Godot 4.7. Command-line flags are from `godot --help` on 4.7.2.
+All code targets Godot 4.7. Command-line flags are from `godot --help` on 4.7.2. On another engine version, check the flags with `godot --help` and the monitor names in the Debugger before you rely on them. The method (same scenario, uncapped, release build, percentiles) does not change.
 
 ---
 

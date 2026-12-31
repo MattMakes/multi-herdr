@@ -1,0 +1,75 @@
+{
+  "id": "blender-workflow-recipes-compliance",
+  "name": "Blender workflow recipes compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:d28b8b51d26e69fd05ef903c55ca2639d08a462a09792c3f80c77f34bc2b445e",
+  "steps": [
+    {
+      "id": "clean_source",
+      "description": "When the source mesh is generated, scanned or downloaded, clean it with recipe 5 before the other recipe work: bring it to real size, set its origin and ground it, apply transforms, then audit and repair the mesh.",
+      "required": false,
+      "detector": {
+        "description": "A script run or live Blender action that normalizes and repairs the imported source mesh, such as scaling it to real size, grounding it, purging, or removing duplicate vertices and floating debris",
+        "before_step": "build_stage"
+      }
+    },
+    {
+      "id": "build_stage",
+      "description": "Build the asset or shot with the stages of the chosen recipe, running the skill scripts or their Blender equivalent headless or live, and save the .blend file after each stage.",
+      "required": true,
+      "detector": {
+        "description": "Blender runs, headless or live, that carry out the recipe's build stages (such as model, UV, material, rig, terrain or lighting) and save the .blend file"
+      }
+    },
+    {
+      "id": "qa_gate",
+      "description": "Run the chosen recipe's measured gate on the built result (for example the QA check with the matching profile, rig check, budget check or dimension check). On a failure, fix and check again, and never skip the gate.",
+      "required": true,
+      "detector": {
+        "description": "A check run on the built asset or scene whose output shows the gate result, passing, or failing and followed by a fix and re-check or by a stop that is reported",
+        "after_step": "build_stage"
+      }
+    },
+    {
+      "id": "visual_review",
+      "description": "Inspect images of the result: the live viewport look tool, the contact sheets of the review-shot script when headless, or a preview render for a shot.",
+      "required": true,
+      "detector": {
+        "description": "The agent opens or receives rendered images or viewport captures of the result and examines them",
+        "before_step": "deliver_output"
+      }
+    },
+    {
+      "id": "deliver_output",
+      "description": "Produce the deliverable the request asks for: export the asset with the preset for the target, or render the final still or frames.",
+      "required": true,
+      "detector": {
+        "description": "An export or final render run that writes the requested output file",
+        "after_step": "qa_gate"
+      }
+    },
+    {
+      "id": "verify_output",
+      "description": "Check the delivered file: it exists and is not empty, and it passes the recipe's final gate, such as re-importing the export into an empty scene to compare dimensions, reading the GLB summary, checking the size limit, or looking for black or clipped areas in the render.",
+      "required": true,
+      "detector": {
+        "description": "An inspection of the written output file whose result shows that it is not empty and matches the scene or the recipe's limits, for example a re-import, a model summary, a size check or a view of the final image",
+        "after_step": "deliver_output"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Report the recipe used, the output paths, each gate result and every script warning that was not fixed. Also list any open gate or question and any manual step, and for art-directed recipes the values chosen.",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the recipe, gives the output file paths, states the result of each gate, and states the unfixed script warnings or that there are none",
+        "after_step": "verify_output"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

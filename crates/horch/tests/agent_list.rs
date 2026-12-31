@@ -1,23 +1,11 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 
-fn warm(path: &Path) {
-    for _ in 0..100 {
-        match Command::new(path).arg("warm").status() {
-            Ok(status) => return assert!(status.success()),
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            Err(e) => panic!("warm {}: {e}", path.display()),
-        }
-    }
-    panic!("{} stayed busy", path.display());
-}
+use crate::warm::write_warmed;
 
 struct World {
     _tmp: tempfile::TempDir,
@@ -51,9 +39,7 @@ impl World {
             "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\necho \"{name} $*\" >> '{}'\necho '{version}'\n",
             self.log().display()
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        warm(&path);
+        assert!(write_warmed(&path, &script, &["warm"]).status.success());
         path
     }
 
@@ -191,15 +177,10 @@ fn agent_list_text_table_shows_a_row_per_harness() {
 fn agent_list_reports_a_crashing_harness_as_broken() {
     let w = World::new();
     let pi = w.root.join("bin/pi");
-    std::fs::write(
-        &pi,
-        "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\necho 'node:internal/modules/cjs/loader:1669' >&2\n\
+    let script = "#!/bin/sh\nif [ \"$1\" = warm ]; then exit 0; fi\necho 'node:internal/modules/cjs/loader:1669' >&2\n\
          echo 'Error [ERR_REQUIRE_ESM]: require() of ES Module cli.js not supported.' >&2\n\
-         exit 1\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o755)).unwrap();
-    warm(&pi);
+         exit 1\n";
+    assert!(write_warmed(&pi, script, &["warm"]).status.success());
     let mut envs = w.envs();
     envs.retain(|(k, _)| *k != "HORCH_PI_BIN");
     envs.push(("HORCH_PI_BIN", pi));

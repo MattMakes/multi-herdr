@@ -5,11 +5,20 @@ description: Use when building in-game HUDs — health bars, score displays, min
 
 # HUD Systems in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, then C#.
+**Goal:** build the HUD pieces the task names, and only those, so that they stay fixed on screen, update from game signals, read at a glance and never block game clicks. Done when the checklist items of your pieces hold and their run checks pass (section 8).
 
-> **Related skills:** **godot-ui** for Control node layout and themes, **godot-component-system** for HealthComponent integration, **godot-event-bus** for score/notification signals, **godot-inventory-system** for inventory UI patterns, **godot-2d-essentials** for CanvasLayer setup and draw order, **godot-ability-system** for cooldown bar and resource bar binding patterns.
+**Scope:** Godot 4.3+, 2D world. Check an API name against the class reference of the project's engine version before you rely on it. GDScript comes first, then C#: use the project's language, skip the other blocks. In 3D the wiring holds, but a world point becomes a screen point with `Camera3D.unproject_position()`, not the canvas transform.
 
----
+**Fixed:** the wiring ("Every HUD" in the checklist): the HUD only listens and never owns game state. **Yours to tune:** the feel, which is durations, easing, sizes, colours, layout and extra effects. Numbers in the examples are starting values. Aim: the player reads a change at a glance and it never hides the action. A look the task specifies stays; report what you tuned and why.
+
+**The HUD needs from the game** (example names: bind to the project's own if it has them):
+- `HealthComponent` with `max_health`, `current_health`, `health_changed(current: int, maximum: int)` (**godot-component-system**)
+- `EventBus` autoload (**godot-event-bus**) with `score_changed(new_score: int)`, `damage_dealt(position: Vector2, amount: int, is_critical: bool)`, `notification_requested(message: String)`
+- the player body in group `player`, the prompt `Label` in group `interaction_prompt`
+
+If one is missing and adding it is outside your task, ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
+
+> **Related skills:** **godot-ui** (Control layout, themes), **godot-inventory-system** (inventory UI), **godot-2d-essentials** (CanvasLayer setup, draw order), **godot-ability-system** (cooldown and resource bars).
 
 ## 1. HUD Architecture
 
@@ -20,90 +29,69 @@ A `CanvasLayer` renders its children in a fixed screen-space layer that is compl
 ### Scene Tree
 
 ```
-World (Node2D / Node3D)
-├── TileMapLayer          ← game world
+World (Node2D)
+├── TileMapLayer
 ├── Player (CharacterBody2D)
 │   ├── Camera2D
 │   ├── HealthComponent
 │   └── HurtboxComponent
 ├── Enemies
-└── HUD (CanvasLayer — layer: 1)
-    ├── MarginContainer (anchor: Full Rect — provides edge padding)
+└── HUD (CanvasLayer - layer: 1)
+    ├── MarginContainer (anchor: Full Rect, edge padding)
     │   ├── TopBar (HBoxContainer)
     │   │   ├── HealthBarPanel (PanelContainer)
     │   │   │   └── HealthBar (TextureProgressBar or ProgressBar)
     │   │   └── ScoreLabel (Label)
     │   └── BottomBar (HBoxContainer)
-    │       └── InteractionPrompt (Label — hidden by default)
-    ├── DamageNumbersLayer (Node2D — world-space spawning point)
+    │       └── InteractionPrompt (Label - hidden by default)
+    ├── DamageNumbersLayer (Node2D - screen-space parent of damage labels)
     ├── MinimapContainer (SubViewportContainer)
-    │   └── MinimapViewport (SubViewport)
-    │       ├── MinimapCamera (Camera2D)
-    │       └── MinimapWorld (mirrors or references world nodes)
-    └── NotificationStack (VBoxContainer — anchored top-right)
+    │   └── MinimapViewport (SubViewport - shares the main `world_2d`)
+    │       └── MinimapCamera (Camera2D)
+    └── NotificationStack (VBoxContainer - anchored top-right)
 ```
 
 **Key rules:**
 - Keep all HUD scenes under a single `CanvasLayer`. Do not mix HUD nodes into the game world tree.
 - Use `layer = 1` for the main HUD. Use higher values (e.g. `10`) for overlays or pause menus that must appear above the HUD.
 - Set `mouse_filter = MOUSE_FILTER_IGNORE` (Inspector: **Mouse > Filter = Ignore**) on every HUD `Control` that takes no input: the root container, bars, labels and the `NotificationStack`. Keep `STOP` only on clickable controls. A full-rect container left at `STOP` swallows every game click under it.
-- Damage numbers are an exception — they can live in a `Node2D` child of the `CanvasLayer` and use `get_viewport().get_canvas_transform()` to convert world positions to screen positions.
-
----
+- Damage labels and the interaction prompt sit at a world point: they live under the `CanvasLayer` and convert it to a screen point with `get_viewport().get_canvas_transform() * world_position`.
 
 ## 2. Health Bar
 
-### ProgressBar vs TextureProgressBar
-
-| Node | When to use |
-|---|---|
-| `ProgressBar` | Prototyping, plain-colour bars |
-| `TextureProgressBar` | Pixel-art or stylised bars using sprite sheets |
-
-Both expose `min_value`, `max_value`, and `value`. Set `step = 0` so tweening produces a smooth animation rather than snapping to integer steps.
-
-### GDScript
+Use `ProgressBar` for prototypes and plain-colour bars, `TextureProgressBar` for pixel-art or stylised bars (bar texture in `texture_progress`, `fill_mode = FILL_LEFT_TO_RIGHT`). Both expose `min_value`, `max_value` and `value`. Set `step = 0` so the tween is smooth and does not snap to integer steps.
 
 ```gdscript
-## health_bar.gd — attach to a ProgressBar or TextureProgressBar
+## health_bar.gd - for ProgressBar, or extend TextureProgressBar
 class_name HealthBar
 extends ProgressBar
 
-## Reference to the HealthComponent this bar tracks.
-## Assign in the Inspector or connect programmatically from the HUD root.
 @export var health_component: HealthComponent
 
-## Duration (seconds) for the smooth tween on health change.
 @export var tween_duration: float = 0.25
 
 var _tween: Tween
 
-
 func _ready() -> void:
-    step = 0.0  # allow fractional values for smooth animation
+    step = 0.0
     if health_component:
         _connect_component(health_component)
 
-
-## Call this if the HealthComponent is not available at _ready time
-## (e.g. the player spawns after the HUD).
+## For a player that spawns after the HUD.
 func bind(component: HealthComponent) -> void:
     if health_component:
         health_component.health_changed.disconnect(_on_health_changed)
     health_component = component
     _connect_component(component)
 
-
 func _connect_component(component: HealthComponent) -> void:
     max_value = component.max_health
     value     = component.current_health
     component.health_changed.connect(_on_health_changed)
 
-
 func _on_health_changed(current: int, maximum: int) -> void:
     max_value = maximum
     _animate_to(current)
-
 
 func _animate_to(target_value: float) -> void:
     if _tween:
@@ -114,10 +102,8 @@ func _animate_to(target_value: float) -> void:
     _tween.tween_property(self, "value", target_value, tween_duration)
 ```
 
-### C#
-
 ```csharp
-// HealthBar.cs — attach to a ProgressBar or TextureProgressBar
+// HealthBar.cs
 using Godot;
 
 public partial class HealthBar : ProgressBar
@@ -134,7 +120,6 @@ public partial class HealthBar : ProgressBar
             ConnectComponent(HealthComponent);
     }
 
-    /// <summary>Call this when the HealthComponent is not available at _Ready time.</summary>
     public void Bind(HealthComponent component)
     {
         if (HealthComponent != null)
@@ -167,34 +152,24 @@ public partial class HealthBar : ProgressBar
 }
 ```
 
-**Tip:** If you use `TextureProgressBar`, set `fill_mode` to `FILL_LEFT_TO_RIGHT` and assign your bar texture to `texture_progress`. The `value` / `max_value` ratio drives how much of the texture is revealed.
-
----
-
 ## 3. Score / Label Display
 
-### GDScript
-
 ```gdscript
-## score_display.gd — attach to a Label
+## score_display.gd - attach to a Label
 class_name ScoreDisplay
 extends Label
 
-## Duration (seconds) to count from old to new score value.
 @export var count_duration: float = 0.4
 
 var _displayed_score: int = 0
 var _tween: Tween
 
-
 func _ready() -> void:
     EventBus.score_changed.connect(_on_score_changed)
     text = "0"
 
-
 func _on_score_changed(new_score: int) -> void:
     _animate_counter(_displayed_score, new_score)
-
 
 func _animate_counter(from: int, to: int) -> void:
     if _tween:
@@ -203,19 +178,15 @@ func _animate_counter(from: int, to: int) -> void:
     _tween = create_tween()
     _tween.set_ease(Tween.EASE_OUT)
     _tween.set_trans(Tween.TRANS_QUAD)
-    # Tween an intermediate float; update the label text each step.
     _tween.tween_method(_set_counter_value, float(from), float(to), count_duration)
-
 
 func _set_counter_value(value: float) -> void:
     _displayed_score = int(value)
     text = str(_displayed_score)
 ```
 
-### C#
-
 ```csharp
-// ScoreDisplay.cs — attach to a Label
+// ScoreDisplay.cs
 using Godot;
 
 public partial class ScoreDisplay : Label
@@ -231,10 +202,7 @@ public partial class ScoreDisplay : Label
         Text = "0";
     }
 
-    private void OnScoreChanged(int newScore)
-    {
-        AnimateCounter(_displayedScore, newScore);
-    }
+    private void OnScoreChanged(int newScore) => AnimateCounter(_displayedScore, newScore);
 
     private void AnimateCounter(int from, int to)
     {
@@ -242,12 +210,7 @@ public partial class ScoreDisplay : Label
         _tween = CreateTween();
         _tween.SetEase(Tween.EaseType.Out);
         _tween.SetTrans(Tween.TransitionType.Quad);
-        _tween.TweenMethod(
-            Callable.From<double>(SetCounterValue),
-            (double)from,
-            (double)to,
-            CountDuration
-        );
+        _tween.TweenMethod(Callable.From<double>(SetCounterValue), (double)from, (double)to, CountDuration);
     }
 
     private void SetCounterValue(double value)
@@ -258,87 +221,75 @@ public partial class ScoreDisplay : Label
 }
 ```
 
-**EventBus signals needed:**
-
-```gdscript
-# autoloads/event_bus.gd
-signal score_changed(new_score: int)
-```
-
-```csharp
-// EventBus.cs (partial — score signal)
-[Signal] public delegate void ScoreChangedEventHandler(int newScore);
-```
-
-Emit from wherever points are awarded:
-
-```gdscript
-# Inside a collectible or enemy death handler
-EventBus.score_changed.emit(GameState.score)
-```
-
-```csharp
-// Inside a collectible or enemy death handler
-EventBus.Instance.EmitSignal(EventBus.SignalName.ScoreChanged, GameState.Score);
-```
-
----
+The game emits `EventBus.score_changed` with the new total wherever points are awarded.
 
 ## 4. Damage Numbers
 
-Floating "−25" labels that rise and fade above the hit point. Pooled in a HUD-side spawner; world position converted to screen via `get_viewport().get_canvas_transform()`. Optional crit colorization before spawn.
+Floating labels ("25", crit "!25") that rise and fade at the hit point. A HUD-side spawner pools them: a pooled label is never freed, it hides when its tween ends.
 
-> See [references/damage-numbers.md](references/damage-numbers.md) for the full GDScript and C# DamageNumber scene + pooled spawner.
-
----
+> Scene and pooled spawner: [references/damage-numbers.md](references/damage-numbers.md)
 
 ## 5. Notification System
 
-Toast / notification stack — a `VBoxContainer` anchored top-right with `max_visible` clamping and queue-driven dismissal. New toasts wait for an old one to expire before showing.
+Toast stack: a `VBoxContainer` anchored top-right. When `max_visible` toasts show, new messages wait in a queue and show as old ones expire.
 
-> See [references/notifications.md](references/notifications.md) for the full GDScript and C# stack with auto-dismiss timers.
-
----
+> Stack with auto-dismiss timers: [references/notifications.md](references/notifications.md)
 
 ## 6. Minimap Concept
 
-Render a top-down view via a dedicated `SubViewport` + `Camera2D` that follows the player. Display the SubViewport texture in a `TextureRect` inside the HUD. Optional circular mask via `ColorRect` shader. Set `render_target_update_mode = UPDATE_ALWAYS`.
+The minimap viewport draws the same 2D world as the main view, and each view draws only its chosen layers: a `SubViewport` in a `SubViewportContainer` shares the main `world_2d`, and its `Camera2D` follows the player. Optional circular mask shader on the container.
 
-> See [references/minimap.md](references/minimap.md) for the SubViewport setup, MinimapCamera GDScript + C#, and circular-mask shader.
-
----
+> The 4 setup steps, MinimapCamera and mask shader: [references/minimap.md](references/minimap.md)
 
 ## 7. Interaction Prompts
 
-Screen-space "Press [E] to interact" prompt — a `Label` inside the HUD that follows an interactable's screen position each frame. Driven by `body_entered` / `body_exited` on the interactable's `Area2D`. Use `InputMap.action_get_events(name)` to display the correct key for the player's current binding.
+"Press [E] to interact": a HUD `Label` that follows an interactable's screen position each frame, shown and hidden by `body_entered` / `body_exited` of its `Area2D`. `InputMap.action_get_events(name)` gives the currently bound key.
 
-> See [references/interaction-prompts.md](references/interaction-prompts.md) for the full GDScript and C# prompt + Interactable Area2D pair.
-
----
+> Prompt and Interactable `Area2D`: [references/interaction-prompts.md](references/interaction-prompts.md)
 
 ## 8. Checklist
 
-- [ ] All HUD nodes are children of a `CanvasLayer` with `layer >= 1` so they are unaffected by camera transforms
-- [ ] `ProgressBar.step` is set to `0.0` for smooth tween animation rather than integer snapping
-- [ ] Health bar binds to `HealthComponent.health_changed` signal — does not poll in `_process`
-- [ ] Tween is killed (`_tween.kill()`) before starting a new one so rapid damage does not stack animations
-- [ ] Score counter uses `tween_method` to interpolate the displayed integer — not a jump cut
-- [ ] Damage number positions are converted from world space to screen space using `get_viewport().get_canvas_transform()`
-- [ ] Damage number pool size is large enough that labels are not recycled before their tween completes
-- [ ] Notification stack enforces `max_visible` and re-checks the queue after each dismissal
-- [ ] Toast auto-dismiss uses a `Timer` node — not `await get_tree().create_timer()`
-- [ ] `SubViewport` for minimap has `render_target_update_mode = UPDATE_ALWAYS`
-- [ ] Minimap `Camera2D` zoom and cull mask are configured so only the intended layers are visible
-- [ ] Interaction prompt converts the interactable's world position each frame — not cached at spawn time
-- [ ] `InputMap.action_get_events()` is used to display the correct key for the player's current binding
-- [ ] HUD nodes that do not need input set `mouse_filter = MOUSE_FILTER_IGNORE` to avoid blocking game clicks
+Apply the items of the pieces you built.
+
+**Every HUD**
+- [ ] All HUD nodes are children of one `CanvasLayer` with `layer >= 1`
+- [ ] Every update is driven by a signal: nothing polls game state in `_process`
+- [ ] A running tween is killed before a new one starts
+- [ ] Controls that take no input set `mouse_filter = MOUSE_FILTER_IGNORE`
+- [ ] A world point is converted to a screen point with the canvas transform
+
+**Health bar**
+- [ ] `step` is `0.0`
+
+**Score**
+- [ ] The counter interpolates with `tween_method`: no jump cut
+
+**Damage numbers**
+- [ ] A pooled label hides when its tween ends and is never freed
+- [ ] The pool is large enough that no label is reused mid-tween
+
+**Notifications**
+- [ ] The stack enforces `max_visible` and re-checks the queue after each dismissal
+- [ ] Auto-dismiss uses a `Timer` child of the toast, freed with it; a pending `await get_tree().create_timer()` is not
+
+**Minimap**
+- [ ] The `SubViewport` shares the main `world_2d` and has `render_target_update_mode = UPDATE_ALWAYS`
+- [ ] Each view's cull mask shows only its intended layers
+
+**Interaction prompt**
+- [ ] The interactable's position is converted every frame, not cached
+- [ ] The key text comes from `InputMap.action_get_events()`
 
 ### Verify in the running game
 
-Run the scene (F6):
+Run the scene (F6); do the checks of your pieces:
 
 1. Move and zoom the camera. HUD elements keep their screen position and size.
-2. Take damage quickly. The bar animates to each value; damage numbers appear at the hit point.
+2. Take damage quickly. The bar animates to each value; damage numbers appear at the hit point, also after more hits than the pool size.
 3. Click the world through a HUD area. The game gets the click.
+4. Score: award points. The counter counts up to the new total.
+5. Notifications: push `max_visible + 3` messages. At most `max_visible` show; the rest follow in order.
+6. Minimap: the player dot shows on the minimap and not in the main view, and the map follows the player.
+7. Prompt: enter the area, the prompt shows the bound key; rebind and re-enter, the text changes; leave, it hides.
 
-A failure means a node outside the `CanvasLayer`, a bad world-to-screen step, or a `Control` at `STOP`.
+A failure of 1-3 means a node outside the `CanvasLayer`, a bad world-to-screen step, or a `Control` at `STOP`. If a check still fails after 2 fix attempts, stop and report the check, what you tried and what you saw to whoever gave you the task.

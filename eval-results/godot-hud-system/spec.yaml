@@ -1,0 +1,69 @@
+{
+  "id": "godot-hud-system-compliance",
+  "name": "Godot HUD system",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:5ea173998a64a77bff396e4994ba17a6c022a7ef70a58b3a5f5671b485fc1edb",
+  "steps": [
+    {
+      "id": "only_named_pieces",
+      "description": "Builds the HUD pieces the task names, and only those, in the project's language (GDScript or C#). A look that the task specifies is kept.",
+      "required": true,
+      "detector": {
+        "description": "The changed files hold a HUD piece for each one the task names, each added scene node and script serves one of those pieces, the scripts are in the project's language, and any look the task specifies appears as specified."
+      }
+    },
+    {
+      "id": "canvas_layer",
+      "description": "All HUD nodes are children of one CanvasLayer with layer 1 or higher, so they stay fixed on screen when the camera moves or zooms.",
+      "required": true,
+      "detector": {
+        "description": "A changed scene or script places every HUD node under a single CanvasLayer whose layer is 1 or higher (set explicitly or left at the default of 1), apart from the game world nodes."
+      }
+    },
+    {
+      "id": "signal_driven_listener",
+      "description": "The HUD only listens: each update of game values is driven by a signal, and the HUD never owns game state or polls it in _process. If a needed signal, component or group is missing, it is added when that is in the task's scope; otherwise the question is recorded in the result with a recommendation.",
+      "required": true,
+      "detector": {
+        "description": "HUD scripts connect to signals of game components or the EventBus (the project's own names where they exist) and set their display from the signal values. Where a needed dependency was missing, the changes add it, or a message states the question and a recommendation."
+      }
+    },
+    {
+      "id": "mouse_filter_ignore",
+      "description": "Every HUD Control that takes no input, including the root container, bars, labels and notification stack, ignores the mouse. Only clickable controls keep STOP.",
+      "required": true,
+      "detector": {
+        "description": "The changed scenes or scripts set mouse_filter to Ignore on each non-interactive HUD Control, so no container or display control is left at STOP."
+      }
+    },
+    {
+      "id": "animation_and_piece_rules",
+      "description": "Each built piece follows its checklist items. A running tween is killed before a new one starts. Health bar: step is 0. Score: counts with tween_method. Damage numbers: a pooled label hides and is never freed, and the pool is large enough that no label is reused mid-tween. Notifications: max_visible is enforced, the queue is re-checked after each dismissal, and auto-dismiss uses a Timer child of the toast. Minimap: the SubViewport shares the main world_2d, uses UPDATE_ALWAYS, and each view's cull mask shows only its intended layers. Prompt: the position is converted every frame and the key text comes from InputMap.action_get_events().",
+      "required": true,
+      "detector": {
+        "description": "For each piece that was built, the changed code or scene contains the items listed for that piece, including a kill of the old tween wherever a tween can be restarted."
+      }
+    },
+    {
+      "id": "world_to_screen",
+      "description": "A HUD element placed at a world point (damage number, interaction prompt) lives under the CanvasLayer and converts the world position with the canvas transform (in 3D, with Camera3D.unproject_position).",
+      "required": false,
+      "detector": {
+        "description": "Code for a world-anchored HUD element computes its screen position from get_viewport().get_canvas_transform() times the world position (GetCanvasTransform in C#), or uses unproject_position in a 3D project."
+      }
+    },
+    {
+      "id": "report_results",
+      "description": "Reports what was tuned and why. Also reports the run checks for the built pieces; a check still failing after 2 fix attempts is reported with what was tried and what was seen.",
+      "required": true,
+      "detector": {
+        "description": "The final message names the feel values the agent tuned (such as durations, sizes, colours or layout) with reasons, and states the outcome of the running-game checks for the built pieces, or says which could not be run."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

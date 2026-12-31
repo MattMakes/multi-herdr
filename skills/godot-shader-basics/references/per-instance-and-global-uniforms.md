@@ -2,7 +2,7 @@ Adds ways to vary a shader per object or per world without new materials: instan
 
 # Per-Instance and Global Shader Data
 
-> proof: not run (needs a GPU renderer). Headless Godot uses a dummy renderer and compiles no shader, so the shader blocks here are not compiled.
+> proof: not run (needs a GPU renderer). Headless Godot uses a dummy renderer and compiles no shader, so the shader blocks here are not compiled. Treat them as unverified: compile each one you use (SKILL.md section 13).
 
 > ← Back to [SKILL.md](../SKILL.md). Basic uniforms and `set_shader_parameter()` are in SKILL.md section 2.
 
@@ -62,6 +62,8 @@ func set_team_color(color: Color) -> void:
 
 Limits:
 
+- Below Godot 4.4 it works only in `spatial` shaders and not in the
+  Compatibility renderer. There, give each node its own material copy.
 - An instance uniform cannot be a texture (`sampler2D` and other samplers).
   To pick a texture per object, see section 4.
 - A shader can have at most 16 instance uniforms.

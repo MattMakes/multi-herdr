@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftui-pro
-source_digest: "sha256:c50aac0ec96bc686e9d6f9d5ac9f1a0b35e4092c179623b37a3afb4f339f8dc9"
+source_digest: "sha256:aa2cc9544d7c5735fd132990982c7d7783c1bc76aac37afa43e352c324ae8b40"
 kind: workflow
 category: apple
 intent: >-
@@ -131,7 +131,7 @@ scenes:
     steps:
       - id: choose-scope
         when: "the review starts"
-        do: "Decide whether the review is full or partial; for a partial review load only the relevant reference files, and in a full review skip each pass whose constructs the code lacks and name it in the Summary. Note the deployment target, the Swift version and whether the project uses Main Actor default isolation."
+        do: "Decide whether the review is full or partial; for a partial review load only the relevant reference files (an accessibility review loads design.md and accessibility.md), and in a full review skip each pass whose constructs the code lacks and name it in the Summary. Read the deployment target, the Swift version and whether the project uses Main Actor default isolation; apply a rule only when the API it recommends is available at that target. For a write task, apply the references while writing, then review your own diff and fix what it finds."
         check: "the notes list the reference files to load and the deployment target"
         source: {file: SKILL.md, section: Review process}
   - id: acquire
@@ -186,7 +186,7 @@ scenes:
         source: {file: references/navigation.md}
       - id: check-design
         when: "the code sets fonts, frames, spacing or system styling"
-        do: "Check Human Interface Guidelines fit, tap area of 44x44 points, ContentUnavailableView, Label and shared design constants with references/design.md."
+        do: "Check layout, sizing and system styling for Human Interface Guidelines fit: tap area of 44x44 points, ContentUnavailableView, Label and shared design constants with references/design.md."
         check: "each finding names the rule from references/design.md"
         needs: [load-references]
         optional: true
@@ -244,14 +244,14 @@ scenes:
     steps:
       - id: write-report
         when: "the findings are confirmed"
-        do: "Group findings by file and skip files with no issues; for each issue give the line, the violated rule and a brief before and after fix; end with a prioritized summary of the most impactful changes."
+        do: "Group findings by file and skip files with no issues; for each issue give the line, the violated rule and a brief before and after fix; end with a prioritized summary of the most impactful changes, each ranked high, medium or low."
         check: "the report has 1 section per file with issues and 1 final summary"
         needs: [confirm-genuine]
         source: {file: SKILL.md, section: Output Format}
       - id: ask-orchestrator
         when: "a third-party framework seems necessary or new string keys need translation"
-        do: "Do not introduce a third-party framework unless the task allows it. Send the orchestrator a message that names the framework and the reason, or the new keys; wait for the answer on a framework; translate keys only if the task asks."
-        check: "the message was sent before any framework or translation work"
+        do: "Do not introduce a third-party framework unless the task allows it. Ask whoever gave the task once, naming the framework, the reason and a recommendation, and wait for the answer; with nobody to ask, record the question in the result and continue without the framework. Name new string keys that need translation in the result; translate keys only if the task asks."
+        check: "the question or the note was written before any framework or translation work"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: Core Instructions}

@@ -905,8 +905,7 @@
         "references/match-flow.md",
         "references/server-config.md"
       ],
-      "verbatim": false,
-      "budget_exempt": "copied base SKILL.md (renamed) plus own references; the copied base keeps its upstream length so a refresh stays a re-copy"
+      "verbatim": false
     },
     {
       "name": "godot-dependency-injection",

@@ -23,7 +23,7 @@ advantage → neutral again. A round ends on a knockout or the timer.
 | Move data | one Resource per move: frames, damage, cancels | `godot-resource-pattern` |
 | Hit feel | hitstop, shake, sparks | `godot-camera-system`, `godot-particles-vfx` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Match (Node2D)

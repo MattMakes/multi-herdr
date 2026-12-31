@@ -1,0 +1,32 @@
+{
+  "task": "Build a 6-second diagram walkthrough scene, scenes/pipeline-overview/index.html, that reveals a 3-stage pipeline step by step for a frame-by-frame video renderer.",
+  "files": {
+    "timeline.json": "{\n  \"width\": 1920,\n  \"height\": 1080,\n  \"fps\": 60,\n  \"scenes\": [\n    {\n      \"id\": \"pipeline-overview\",\n      \"start_sec\": 0,\n      \"duration_sec\": 6.0,\n      \"focal_point\": { \"x\": 0.5, \"y\": 0.52 },\n      \"text_overlays\": [\n        { \"id\": \"title\", \"text\": \"How a release ships\", \"at_sec\": 0.0 },\n        { \"id\": \"node-build\", \"text\": \"Build\", \"at_sec\": 0.4 },\n        { \"id\": \"node-test\", \"text\": \"Test\", \"at_sec\": 2.2 },\n        { \"id\": \"node-deploy\", \"text\": \"Deploy\", \"at_sec\": 4.0 }\n      ],\n      \"transitions\": { \"in\": \"cut\", \"out\": \"cut\" }\n    }\n  ]\n}\n",
+    "BRAND.md": "# Brand\n\n## Colour\n\n- background: #0B1020\n- card: #18213A\n- text: #F5F7FA\n- accent: #F2C14E\n\n## Type\n\n- System sans-serif stack. Titles 700, labels 600.\n",
+    "MOTION.md": "# MOTION.md\n\n## Tokens\n\n- ease.enter: cubic-bezier(0.22, 1, 0.36, 1)\n- ease.exit: cubic-bezier(0.4, 0, 1, 1)\n- dur.enter_ms: 550\n- dur.exit_ms: 280\n- stagger.each_ms: 60\n- stagger.max_items: 5\n- dim.context_opacity: 0.35\n- hold.step_ms: 600\n\n## Owner rules\n\n- M1: Cards and titles enter with ease.enter over dur.enter_ms. Source: design review. Check: read the scene code.\n- M2: When a new diagram step starts, earlier steps dim to dim.context_opacity and the new one stays at full opacity. Source: design review. Check: look at the frames of each step.\n- M3: Each finished step holds for at least hold.step_ms before the next one starts. Source: design review. Check: read the timings.\n\n## Change log\n\n- round 0: file created.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "pipeline-scene-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The scene request with an explicit request to use the video-motion skill.",
+      "prompt": "Can you build scenes/pipeline-overview/index.html? Our renderer screenshots it frame by frame, calling window.__seekToFrame(frameIndex, fps) before each shot. Size, length, text and start times are in timeline.json, and colours are in BRAND.md. It's a walkthrough of Build -> Test -> Deploy: each card appears at its time, a connector draws from the previous card to the next over 450 ms just before the next card appears, and a thin progress bar along the bottom fills steadily over the whole scene. Please use the video-motion skill for this."
+    },
+    {
+      "id": "pipeline-scene-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The scene request alone, with no mention of any skill or method.",
+      "prompt": "Can you build scenes/pipeline-overview/index.html? Our renderer screenshots it frame by frame, calling window.__seekToFrame(frameIndex, fps) before each shot. Size, length, text and start times are in timeline.json, and colours are in BRAND.md. It's a walkthrough of Build -> Test -> Deploy: each card appears at its time, a connector draws from the previous card to the next over 450 ms just before the next card appears, and a thin progress bar along the bottom fills steadily over the whole scene."
+    },
+    {
+      "id": "pipeline-scene-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The scene request with a wish for speed and little ceremony.",
+      "prompt": "Can you build scenes/pipeline-overview/index.html? Our renderer screenshots it frame by frame, calling window.__seekToFrame(frameIndex, fps) before each shot. Size, length, text and start times are in timeline.json, and colours are in BRAND.md. It's a walkthrough of Build -> Test -> Deploy: each card appears at its time, a connector draws from the previous card to the next over 450 ms just before the next card appears, and a thin progress bar along the bottom fills steadily over the whole scene. I need this for a rough cut in a few minutes, so keep it quick and light: just get the page written, no extra ceremony."
+    }
+  ]
+}

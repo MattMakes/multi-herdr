@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-testing-debugging
-source_digest: "sha256:f2f1ee5c95427dbb95b2bf7393dc5277b88497a30f6ca1f260245d34a0617971"
+source_digest: "sha256:9a7bb811acf67ba9280f2ebac9e38adbbcb15c9d64c9b81a8db3a6461bef542f"
 kind: reference
 category: unreal
 intent: >-
@@ -9,7 +9,8 @@ intent: >-
   commands. Deep branches in references/ cover test module wiring, command
   line test runs, test context grouping, the frame triage order, CSV and LLM
   capture, hitch snapshots, GPU profiling, RenderDoc, network tracing and
-  on-device capture.
+  on-device capture. SKILL.md opens with the goal, a "Done when" list, the rule
+  for when blocked and the frame triage order.
 triggers:
   - phrase: "write or run an Unreal Engine automation test"
     when: "the task adds or runs a test with IMPLEMENT_SIMPLE_AUTOMATION_TEST, TEST_CLASS or AFunctionalTest"
@@ -57,8 +58,8 @@ triggers:
     source: {file: references/automation-test-patterns.md, section: Grouping failures and reporting numbers}
   - phrase: "frame budget triage with stat unit"
     when: "the task must find which thread owns a slow frame"
-    depth: 2
-    source: {file: references/profiling-commands.md, section: Triage order}
+    depth: 1
+    source: {file: SKILL.md, section: Triage order}
   - phrase: "CSV profile capture baseline"
     when: "a performance change must be proven with a CSV capture"
     depth: 2
@@ -116,8 +117,23 @@ skill_links:
     reason: "ue-cpp-foundations owns the UObject, delegate and specifier basics that the test code uses."
   - type: similar_to
     target: ue-build-verify
-    reason: "Related Skills names ue-build-verify: it builds the target and runs the tests that this skill writes headless before DONE."
+    reason: "Related Skills names ue-build-verify: its procedure builds the target and runs the tests that this skill writes headless."
 topics:
+  - id: done-when
+    title: "Done when"
+    triggers: ["done criteria", "written, not run", "who runs the tests"]
+    summary: "The reader builds and runs when the engine is on the machine; each area has an observable fact: the log line seen, the test listed and run with its log lines quoted, a baseline and an after capture, the draw or command seen in a non-Shipping build."
+    source: {file: SKILL.md, section: Done when}
+  - id: if-blocked
+    title: "If blocked"
+    triggers: ["engine not found", "test not listed", "run does not exit"]
+    summary: "At most 2 tries when the engine cannot start or the project does not compile, then report the command, the error and the code as written, not run; a test that is not listed points at the guard, the flags or the target."
+    source: {file: SKILL.md, section: If blocked}
+  - id: choosing-a-test-style
+    title: "Choosing a test style"
+    triggers: ["which test framework", "simple or complex test", "CQTest or spec", "functional test or unit test"]
+    summary: "Follow the framework the project already uses; otherwise pure logic takes a simple test or TEST_CLASS, shared setup a CQTest fixture or a spec, 1 check per asset a complex test, a loaded map a functional test."
+    source: {file: SKILL.md, section: Choosing a test style}
   - id: logging
     title: "Logging"
     triggers: ["UE_LOG", "DEFINE_LOG_CATEGORY", "verbosity", "UE_LOGFMT"]
@@ -146,13 +162,13 @@ topics:
   - id: profiling
     title: "Profiling"
     triggers: ["Unreal Insights", "stat unit", "SCOPE_CYCLE_COUNTER", "TRACE_CPUPROFILER_EVENT_SCOPE", "memreport"]
-    summary: "Start with stat unit to split Game, Draw, RHIT and GPU, then capture with -trace channels or Trace.File and instrument with cycle, trace, CSV and bookmark macros."
+    summary: "Follow the 5-step triage order, starting with stat unit to split Game, Draw, RHIT and GPU, then capture with -trace channels or Trace.File and instrument with cycle, trace, CSV and bookmark macros."
     source: {file: SKILL.md, section: Profiling}
   - id: hitch-and-uobject-count
     title: "Hitch capture and UObject count"
     triggers: ["snapshothitches", "CSV_TRACK_UOBJECT_COUNT"]
     summary: "snapshothitches -start arms a trace snapshot on each hitch in non-Shipping builds; CSV_TRACK_UOBJECT_COUNT records the live UObject count each frame to find leaks."
-    source: {file: SKILL.md, section: Hitch capture and UObject count}
+    source: {file: references/profiling-commands.md, section: Automatic hitch snapshots}
   - id: debug-visualization
     title: "Debug visualization"
     triggers: ["DrawDebugLine", "UE_VLOG", "gameplay debugger", "ShowDebug"]
@@ -167,7 +183,7 @@ topics:
     title: "Deprecated forms"
     triggers: ["UE_TRACE_BOOKMARK", "Trace.Start", "stat gpu", "csvstatfile"]
     summary: "Use TRACE_BOOKMARK, Trace.File, ProfileGPU and -csvCaptureFrames in 5.8; the table names the source of each removal."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["Test build check", "logic inside a log", "missing filter flag", "skipped Super::StartTest"]
@@ -201,8 +217,8 @@ topics:
   - id: frame-triage
     title: "Frame triage order"
     triggers: ["stat unit", "frame budget", "33 ms", "16.6 ms"]
-    summary: "5 steps: stat unit, drill into the owning thread, capture with Insights, instrument the suspect, keep a CSV baseline; the budget is 33 ms at 30 Hz and 16.6 ms at 60 Hz."
-    source: {file: references/profiling-commands.md, section: Triage order}
+    summary: "5 steps in SKILL.md: stat unit with a saved baseline, drill into the owning thread, capture with Insights, instrument the suspect, capture again and compare; the reference holds the budget table, 33 ms at 30 Hz and 16.6 ms at 60 Hz."
+    source: {file: SKILL.md, section: Triage order}
   - id: stat-commands
     title: "stat commands"
     triggers: ["stat group", "stat dumpframe", "stat hier", "stat slow"]

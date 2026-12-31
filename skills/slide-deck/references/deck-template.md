@@ -9,9 +9,10 @@ Copy the HTML block below into the deck file. Then:
    script counts the slides at load time, so the counter total is always the
    real number of slides.
 
-Do not add a `<link>`, a `<script src>`, an `@import` or any `http` address.
-The deck must work with the network off. Charts are drawn by the inline
-script from `data-` attributes (see `charts.md`).
+The deck must work with the network off: add nothing that is loaded from
+the network (the exact rule is the offline check in step 5 of `SKILL.md`).
+Charts are drawn by the inline script from `data-` attributes (see
+`charts.md`).
 
 ```html
 <!DOCTYPE html>

@@ -30,7 +30,7 @@ refinement. Rank issues by improvement per minute of work. Every number comes fr
 - `{{HARK}} critique {{RENDER}}/soundtrack.wav --video {{VIDEO}}`: the launch-film scorecard.
 - QA loudness: integrated, LRA, the loudest momentary value and where it falls, medians per act, head and tail.
   Compare the short-term curve with the beats of the picture map; plot it in your folder when that helps.
-- A walk through the picture map 1 beat at a time: what the transcript hears, effect and music levels, and whether
+- A walk through the picture map 1 beat at a time: what the `hark timeline` transcript hears, effect and music levels, and whether
   each sound improves the picture or only fills it.
 - The weakest 3 seconds, with the reason.
 

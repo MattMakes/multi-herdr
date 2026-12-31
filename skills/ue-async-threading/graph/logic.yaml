@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-async-threading
-source_digest: "sha256:007f834fd2da75823ba1f0ea5c2f198fa91f8f16b0106fc67e75d80eb12956fb"
+source_digest: "sha256:a4502b441a0fbd94a9c7cec56226051d6037510aceb3c9d82e043ac8c79792bf"
 kind: reference
 category: unreal
 intent: >-
@@ -42,7 +42,7 @@ triggers:
   - phrase: "check which deprecated threading API the code uses"
     when: "the code uses FThreadSafeCounter, FThreadSafeBool, TAtomic, FTicker or AsyncPool with a pointer"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Do Not Write in New Code}
   - phrase: "crash from a UObject touched on a worker thread"
     when: "a lambda captures this or a raw UObject pointer in deferred work"
     depth: 1
@@ -99,6 +99,9 @@ skill_links:
   - type: composes_with
     target: ue-blueprint-cpp-interop
     reason: "ue-blueprint-cpp-interop covers latent actions and async nodes that expose this work to Blueprint."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "SKILL.md Before You Report builds the target with ue-build-verify, if available."
 topics:
   - id: threading-model
     title: "Threading model and golden rule"
@@ -108,8 +111,23 @@ topics:
   - id: pattern-selection
     title: "Pattern selection"
     triggers: ["which async API", "Launch vs Async vs FAsyncTask"]
-    summary: "Map each need to 1 API: Launch for tasks, AsyncTask for game-thread lambdas, Async for futures, FPipe for FIFO, ParallelFor for loops, FRunnable for long threads."
+    summary: "Map each need to 1 API, with Launch as the starting point for plain background work: AsyncTask for game-thread lambdas, Async for futures, FPipe for FIFO, ParallelFor for loops, FRunnable for long threads."
     source: {file: SKILL.md, section: Pattern Selection}
+  - id: thread-safety-rules
+    title: "Thread safety rules"
+    triggers: ["TWeakObjectPtr capture", "FGCScopeGuard", "ENQUEUE_RENDER_COMMAND"]
+    summary: "6 rules: UObjects on the game thread, weak captures, copy data before launch with a GC guard read as the one exception, render commands, own lock for shared data, lock-free hand-off."
+    source: {file: SKILL.md, section: Thread Safety Rules}
+  - id: common-mistakes
+    title: "Common mistakes"
+    triggers: ["UObject touched on worker", "nested FRWLock", "blocking in Stop", "raw-delegate timer"]
+    summary: "8 mistakes with the fix for each, such as weak captures, public task results, atomic totals and weak-lambda timers."
+    source: {file: SKILL.md, section: Common Mistakes}
+  - id: before-you-report
+    title: "Before you report"
+    triggers: ["done criteria for threading code", "start and stop pairs", "what to report"]
+    summary: "Done when the module builds, every capture and destructor passes the rules, and each start has a stop; 4 ordered steps with a check each, and stop after 2 failed builds on the same error."
+    source: {file: SKILL.md, section: Before You Report}
   - id: ue-tasks
     title: "UE::Tasks"
     triggers: ["UE::Tasks::Launch", "Prerequisites", "FTaskEvent", "FCancellationToken", "Wait"]
@@ -150,21 +168,11 @@ topics:
     triggers: ["FTSTicker", "FTimerManager::SetTimer", "CreateWeakLambda", "ClearAllTimersForObject"]
     summary: "Both run on the game thread; FTSTicker is engine-wide, FTimerManager is per world; use weak delegates on actors."
     source: {file: SKILL.md, section: Tickers and Timers}
-  - id: thread-safety-rules
-    title: "Thread safety rules"
-    triggers: ["TWeakObjectPtr capture", "FGCScopeGuard", "ENQUEUE_RENDER_COMMAND"]
-    summary: "6 rules: UObjects on the game thread, weak captures, GC guard, render commands, own lock for shared data, lock-free hand-off."
-    source: {file: SKILL.md, section: Thread Safety Rules}
   - id: deprecated-apis
     title: "Deprecated APIs"
     triggers: ["FThreadSafeCounter", "FTicker", "TAtomic", "AsyncPool pointer"]
-    summary: "A table of 11 old forms with the 5.8 replacement and the header that proves it."
-    source: {file: SKILL.md, section: Deprecated — do not use}
-  - id: common-mistakes
-    title: "Common mistakes"
-    triggers: ["UObject touched on worker", "nested FRWLock", "blocking in Stop", "raw-delegate timer"]
-    summary: "8 mistakes with the fix for each, such as weak captures, public task results, atomic totals and weak-lambda timers."
-    source: {file: SKILL.md, section: Common Mistakes}
+    summary: "A table of 12 old forms with the replacement, a status (removed, deprecated, planned for deprecation, will not compile, wrong belief, preference) and the header to check."
+    source: {file: SKILL.md, section: Do Not Write in New Code}
   - id: thread-identity
     title: "Which thread am I on"
     triggers: ["IsInParallelGameThread", "IsInActualRenderingThread", "IsInAudioThread"]
@@ -228,7 +236,7 @@ topics:
   - id: tgraphtask-template
     title: "TGraphTask template"
     triggers: ["TGraphTask", "FGraphEventRef", "legacy TaskGraph"]
-    summary: "A legacy class-based task that still compiles and can be a prerequisite of UE::Tasks::Launch; prefer UE::Tasks for new code."
+    summary: "A legacy class-based task that still compiles and can be a prerequisite of UE::Tasks::Launch; use it only to read, keep or extend existing TaskGraph code."
     source: {file: references/threading-patterns.md, section: TGraphTask Template with Prerequisites}
   - id: tasks-chain-template
     title: "UE::Tasks chain template"

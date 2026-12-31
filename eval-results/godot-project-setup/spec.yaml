@@ -1,0 +1,71 @@
+{
+  "id": "godot-project-setup-compliance",
+  "name": "Godot project setup",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:9fd2bdb631d7bd8614ee08c54841f76b304a13283da6582f6260f46ed6393b18",
+  "steps": [
+    {
+      "id": "create_layout",
+      "description": "Create the folders of the chosen layout (split unless the task names another or the project already has one) and name the layout in 1 line in the project README",
+      "required": true,
+      "detector": {
+        "description": "Creation of the layout's directory tree (for the split layout: assets, scenes, scripts, resources and addons with their subfolders), or a README write that names the chosen layout in 1 line. In an existing project, only the missing parts are added, following its layout."
+      }
+    },
+    {
+      "id": "write_git_files",
+      "description": "Write .gitignore and .gitattributes in the project root",
+      "required": true,
+      "detector": {
+        "description": "Writing a root .gitignore that ignores .godot/, .mono/, bin/ and obj/, or a root .gitattributes that normalizes line endings to LF and marks binary assets as binary"
+      }
+    },
+    {
+      "id": "write_project_settings",
+      "description": "Write project.godot with the display settings, the input actions, the typed-code warning, the autoload registrations and the main scene",
+      "required": true,
+      "detector": {
+        "description": "A write or edit of project.godot that holds: under [display] the viewport width and height, resizable, stretch mode and stretch aspect; under [input] 1 action per player input; under [debug] gdscript/warnings/untyped_declaration=1; under [autoload] GameManager and EventBus with a leading * and paths matching the layout; and run/main_scene under [application]"
+      }
+    },
+    {
+      "id": "write_autoloads",
+      "description": "Write the GameManager and EventBus autoload scripts in the autoload folder of the layout",
+      "required": true,
+      "detector": {
+        "description": "Writing the GameManager or EventBus script (GDScript, or C# when the task names C#) at the path registered in project.godot, or finding it already there in an existing project"
+      }
+    },
+    {
+      "id": "create_main_scene",
+      "description": "Create a minimal main scene at the path that run/main_scene names",
+      "required": true,
+      "detector": {
+        "description": "Writing a .tscn scene file with a root node at the res:// path set as the main scene, or finding that scene already there in an existing project"
+      }
+    },
+    {
+      "id": "run_load_check",
+      "description": "Run the headless load check (import, then start the main scene) and fix any ERROR lines; if no Godot binary is available, report the check as not run",
+      "required": true,
+      "detector": {
+        "description": "A headless Godot import and run of the project whose output is inspected for ERROR: lines, or, when no Godot binary is on PATH or named by the task, a message stating that the load check was not run",
+        "after_step": "write_project_settings"
+      }
+    },
+    {
+      "id": "initial_commit",
+      "description": "Commit the scaffold as the initial commit on main, before game content; skip and say so if the task forbids commits",
+      "required": false,
+      "detector": {
+        "description": "A git commit of the scaffold files on the main branch",
+        "after_step": "run_load_check"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

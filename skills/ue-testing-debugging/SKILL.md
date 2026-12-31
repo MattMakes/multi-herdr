@@ -8,31 +8,52 @@ metadata:
 
 # UE Testing, Logging & Profiling
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: add logging, assertions, tests, debug visualization, console commands or profiling to the Unreal Engine C++ project you are working in, with code that uses the current macros and behaves as intended in every build configuration.
 
-This skill owns logging, assertions, automation/functional testing, console commands and performance profiling for the repo. Logging, assertions, stats, trace and CVars live in `Core` (`Logging/`, `Misc/AssertionMacros.h`, `Stats/Stats.h`, `ProfilingDebugging/`, `HAL/IConsoleManager.h`). Debug drawing, the Visual Logger and `AHUD::ShowDebug` live in `Engine`. Test frameworks are the developer modules `AutomationController`, `CQTest`, `FunctionalTesting` and `AutomationDriver`; the Gameplay Debugger is the runtime module `GameplayDebugger`.
+Target engine: **UE 5.8**. The APIs below are as of the 5.8 headers; older forms are listed under "Deprecated - do not use". If the project's engine differs, treat the macro names here as a starting point and confirm each one in that engine's header (the file is named next to the fact). Three rules outlast any version: know which build configurations compile each facility out, never put a side effect inside a log or an assert, and guard test and debug code so that it cannot ship.
+
+Logging, assertions, stats, trace and CVars live in `Core` (`Logging/`, `Misc/AssertionMacros.h`, `Stats/Stats.h`, `ProfilingDebugging/`, `HAL/IConsoleManager.h`). Debug drawing, the Visual Logger and `AHUD::ShowDebug` live in `Engine`. Test frameworks are the developer modules `AutomationController`, `CQTest`, `FunctionalTesting` and `AutomationDriver`; the Gameplay Debugger is the runtime module `GameplayDebugger`.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing. Identify the area from the request and the codebase; ask only when two plausible readings would produce different code.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System and networking setup). Do not stop if it is missing. Identify the area from the request and the codebase; ask only when two plausible readings would produce different code. In that case ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question in your result and continue with the more likely reading.
 
 | Request is about… | Go to |
 |---|---|
 | `UE_LOG`, categories, verbosity, structured logging | [Logging](#logging) |
 | `check`, `ensure`, `verify`, crash on bad state | [Assertions](#assertions) |
 | Unit tests, `IMPLEMENT_SIMPLE_AUTOMATION_TEST`, specs, latent commands | [Automation Tests](#automation-tests) |
+| Tests with no style named | [Choosing a test style](#choosing-a-test-style) |
 | `TEST_CLASS`, `ASSERT_THAT`, fixture-style tests | [CQTest](#cqtest) |
 | Tests placed in a map, `AFunctionalTest` | [Functional Tests](#functional-tests) |
 | Insights, `stat`, cycle counters, CSV, memory, hitches | [Profiling](#profiling) |
 | `DrawDebug*`, `UE_VLOG`, Gameplay Debugger, `ShowDebug` | [Debug Visualization](#debug-visualization) |
 | `Exec` functions, `FAutoConsoleCommand`, CVars | [Console Commands and CVars](#console-commands-and-cvars) |
 
+## Done when
+
+You write the code and, when the project's engine is on the machine, you build and run it. When `ue-build-verify` is part of your task, use its build-and-run procedure.
+
+- **Every change**: the module compiles in the configuration that the task targets, and your result names the configurations that strip the new code (table under [Assertions](#assertions)).
+- **Logging**: the line was seen at the intended verbosity, on the console or in the log file.
+- **Tests**: `Automation List` names the test, it has run, and your result quotes the log lines that show its outcome. Unless the task sets the scope, cover the happy path, 1 failure path and, where the code logs, the expected log line.
+- **Profiling**: your result quotes the number before and after the change, from the same kind of capture.
+- **Debug visualization, console commands**: seen working in a non-Shipping build.
+
+Report what you could not run as "written, not run", with the reason.
+
+## If blocked
+
+- **The engine cannot be found or started, or the project fails to compile outside your change**: try at most 2 times, then report the command and the error to whoever gave you the task.
+- **The test is not in `Automation List`**: check the `#if WITH_DEV_AUTOMATION_TESTS` guard, the flags (1 filter, at least 1 context) and that the test module is in the target (`ue-module-build-system`).
+- **A run does not exit**: check that the command line has `-testexit`, `-unattended` and `-nopause`.
+
 ## Logging
 
 ### Declaring categories
 ```cpp
 #include "Logging/LogMacros.h"
-// MyGameLogging.h — DECLARE_LOG_CATEGORY_EXTERN(Name, DefaultVerbosity, CompileTimeVerbosity)
+// MyGameLogging.h - DECLARE_LOG_CATEGORY_EXTERN(Name, DefaultVerbosity, CompileTimeVerbosity)
 DECLARE_LOG_CATEGORY_EXTERN(LogMyGame, Log, All);
 
 DEFINE_LOG_CATEGORY(LogMyGame);   // MyGameLogging.cpp
@@ -55,7 +76,7 @@ DEFINE_LOG_CATEGORY(LogMyGame);   // MyGameLogging.cpp
 | `Error` | yes | yes | collected by commandlets and the editor; fails a commandlet |
 | `Warning` | yes | yes | can be promoted to an error |
 | `Display` | yes | yes | use this when the user must see the line |
-| `Log` | **no** | yes | file only — the default for development messages |
+| `Log` | **no** | yes | file only - the default for development messages |
 | `Verbose` | no | yes | only once the category is raised to `Verbose` |
 | `VeryVerbose` | no | yes | only once the category is raised to `VeryVerbose` |
 
@@ -89,11 +110,11 @@ UE_LOGFMT(LogMyGame, Display, "Spawned {Count} actors in {Seconds}s", SpawnCount
 UE_CLOGFMT(bFailed, LogMyGame, Error, "Retry {Attempt} failed", ("Attempt", Attempt));
 ```
 
-Field names must match `[A-Za-z0-9_]+` and be unique per event; values serialize through `SerializeForLog` or `operator<<(FCbWriter&, T)`. `UE_LOGFMT` takes at most 16 fields — use `UE_LOGFMT_EX` with `UE_LOGFMT_FIELD` / `UE_LOGFMT_VALUE` beyond that.
+Field names must match `[A-Za-z0-9_]+` and be unique per event; values serialize through `SerializeForLog` or `operator<<(FCbWriter&, T)`. `UE_LOGFMT` takes at most 16 fields - use `UE_LOGFMT_EX` with `UE_LOGFMT_FIELD` / `UE_LOGFMT_VALUE` beyond that.
 
 ### Shipping and Test builds
 
-`NO_LOGGING` is `!USE_LOGGING_IN_SHIPPING` in **both** `Test` and `Shipping`, and `0` in `Debug` and `Development`. Under `NO_LOGGING`, `UE_LOG`/`UE_CLOG`/`UE_LOGFMT` collapse to a `Fatal`-only path: every non-fatal call disappears, arguments included. Set `bUseLoggingInShipping = true;` in `MyGame.Target.cs` to define `USE_LOGGING_IN_SHIPPING=1` and get logging back.
+`NO_LOGGING` is on by default in **both** `Test` and `Shipping` (table under [Assertions](#assertions)). Under `NO_LOGGING`, `UE_LOG`/`UE_CLOG`/`UE_LOGFMT` collapse to a `Fatal`-only path: every non-fatal call disappears, arguments included. Set `bUseLoggingInShipping = true;` in `MyGame.Target.cs` to define `USE_LOGGING_IN_SHIPPING=1` and get logging back.
 
 ### Controlling verbosity at runtime
 
@@ -138,9 +159,20 @@ ensureAlways(bInitialized);                 // reports every failure, not just t
 
 ## Automation Tests
 
-Test sources live in a `Private/Tests` folder of the module under test, or in a dedicated test module. Wrap each test file in `#if WITH_DEV_AUTOMATION_TESTS` (or `WITH_AUTOMATION_TESTS` = `WITH_DEV_AUTOMATION_TESTS || WITH_PERF_AUTOMATION_TESTS`) — the `IMPLEMENT_*` macros alone still compile the class, they only skip registration when `WITH_AUTOMATION_WORKER` is 0 (`Misc/AutomationTest.h:4366`); UBT turns both on for every configuration except Test and Shipping, overridable with `bForceCompileDevelopmentAutomationTests`, `bForceCompilePerformanceAutomationTests` and `bForceDisableAutomationTests` (`UEBuildTarget.cs:6309-6325`). Module and target wiring, the full pattern library and the command lines for running tests are in [references/automation-test-patterns.md](references/automation-test-patterns.md).
+### Choosing a test style
+
+Follow the framework that the project already uses (look in its `Private/Tests` folders and test modules). Choose from this table only when there is none:
+
+| The thing under test | Style |
+|---|---|
+| Pure logic or 1 `UObject` | simple automation test, or a CQTest `TEST_CLASS` |
+| Many cases with shared setup | CQTest fixture, or a spec |
+| 1 check per asset or per entry | complex automation test |
+| Behavior that needs a loaded map and ticking actors | [functional test](#functional-tests) |
+
+Test sources live in a `Private/Tests` folder of the module under test, or in a dedicated test module. Wrap each test file in `#if WITH_DEV_AUTOMATION_TESTS` (or `WITH_AUTOMATION_TESTS`): without the guard the `IMPLEMENT_*` macros still compile the class (why: "Where test code lives" in the reference). UBT turns both on for every configuration except Test and Shipping, overridable with `bForceCompileDevelopmentAutomationTests`, `bForceCompilePerformanceAutomationTests` and `bForceDisableAutomationTests` (`UEBuildTarget.cs`). Module and target wiring, the full pattern library and the command lines for running tests are in [references/automation-test-patterns.md](references/automation-test-patterns.md).
 ```cpp
-// Source/MyGame/Private/Tests/MyInventoryTest.cpp — whole file inside #if WITH_DEV_AUTOMATION_TESTS
+// Source/MyGame/Private/Tests/MyInventoryTest.cpp - whole file inside #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "MyInventoryComponent.h"
 
@@ -170,7 +202,7 @@ bool FMyInventoryAddTest::RunTest(const FString& Parameters)
 | Context (≥1 required) | `EditorContext`, `ClientContext`, `ServerContext`, `CommandletContext`, `ProgramContext` |
 | Filter (exactly 1) | `SmokeFilter`, `EngineFilter`, `ProductFilter`, `PerfFilter`, `StressFilter`, `NegativeFilter` |
 | Priority | `CriticalPriority`, `HighPriority`, `MediumPriority`, `LowPriority` |
-| Other | `NonNullRHI`, `RequiresUser`, `Disabled`, `SupportsAutoRTFM` |
+| Other | `NonNullRHI`, `RequiresUser`, `Disabled`, `SupportsAutoRTFM` (read its comment in `Misc/AutomationTest.h` before use) |
 
 `EAutomationTestFlags_ApplicationContextMask` covers every context flag in one token.
 
@@ -192,7 +224,7 @@ AddExpectedMessage(TEXT("Inventory is full"), ELogVerbosity::Warning,
                    EAutomationExpectedMessageFlags::Contains);
 ```
 
-The pattern is a regex unless you use the `…Plain` variants (`AddExpectedMessagePlain`, `AddExpectedErrorPlain`). `AddExpectedError(Pattern, MatchType, Occurrences, bIsRegex)` is the shorthand that matches warnings and errors (it forwards `ELogVerbosity::Warning`, which is inclusive); the `AddExpectedMessage` overload without a verbosity matches every severity.
+The pattern is a regex unless you use the `…Plain` variants (`AddExpectedMessagePlain`, `AddExpectedErrorPlain`). The signatures, and which severities each form matches, are in the reference.
 
 ### Latent commands
 
@@ -207,11 +239,11 @@ bool FMyWaitSecondsCommand::Update()
 ADD_LATENT_AUTOMATION_COMMAND(FMyWaitSecondsCommand(2.0f));   // inside RunTest, before `return true;`
 ```
 
-`DEFINE_LATENT_AUTOMATION_COMMAND` through `..._FIVE_PARAMETER` exist. To assert *after* the wait, derive from `IAutomationLatentCommand` and capture the `FAutomationTestBase*`.
+To assert *after* the wait, derive from `IAutomationLatentCommand` and capture the `FAutomationTestBase*`.
 
 ### Specs
 
-`BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags)` / member declarations / `END_DEFINE_SPEC(TClass)` declares a BDD-style test whose body is `void TClass::Define()`. Inside `Define()` use `Describe`, `It`, `LatentIt`, `BeforeEach`, `LatentBeforeEach`, `AfterEach` (and `xIt`/`xDescribe` to disable a block). `DEFINE_SPEC(TClass, PrettyName, TFlags)` replaces the pair when the spec needs no members. Worked example in [references/automation-test-patterns.md](references/automation-test-patterns.md).
+`BEGIN_DEFINE_SPEC(TClass, PrettyName, TFlags)` / member declarations / `END_DEFINE_SPEC(TClass)` declares a BDD-style test whose body is `void TClass::Define()`. Inside `Define()` use `Describe`, `It`, `BeforeEach` and `AfterEach`. `DEFINE_SPEC(TClass, PrettyName, TFlags)` replaces the pair when the spec needs no members. The latent and disabled forms and a worked example are in [references/automation-test-patterns.md](references/automation-test-patterns.md).
 
 ## CQTest
 
@@ -239,9 +271,7 @@ TEST_CLASS(FMyInventoryTests, "MyGame.Inventory")
 };
 ```
 
-`TEST_CLASS(ClassName, TestDir)` uses `FNoDiscardAsserter` and `DefaultFlags` (`EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter`). Variants: `TEST_CLASS_WITH_FLAGS(ClassName, TestDir, Flags)`, `TEST_CLASS_WITH_TAGS`, `TEST_CLASS_WITH_BASE`, `TEST_CLASS_WITH_ASSERTS`. Lifecycle macros are `BEFORE_ALL()`/`AFTER_ALL()` (static, once per fixture) and `BEFORE_EACH()`/`AFTER_EACH()` (override `Setup()`/`TearDown()`). Asserter helpers: `IsTrue`, `IsFalse`, `IsNull`, `IsNotNull`, `AreEqual`, `AreNotEqual`, `AreEqualIgnoreCase`, `AreNotEqualIgnoreCase`, `IsNear(Expected, Actual, Epsilon)` — each also takes a trailing failure message.
-
-World, actor and async helpers (`TestCommandBuilder`, `FSpawnHelper`, `FActorTestSpawner`, `FMapTestSpawner`, `TObjectBuilder`, `UTestGameInstance`) are covered in [references/automation-test-patterns.md](references/automation-test-patterns.md).
+`TEST_CLASS(ClassName, TestDir)` uses `FNoDiscardAsserter` and `DefaultFlags` (`EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter`). Lifecycle macros are `BEFORE_ALL()`/`AFTER_ALL()` (static, once per fixture) and `BEFORE_EACH()`/`AFTER_EACH()`. The `TEST_CLASS_WITH_*` variants, the asserter helpers, and the world, actor and async helpers (`TestCommandBuilder`, `FSpawnHelper`, `FActorTestSpawner`, `FMapTestSpawner`, `TObjectBuilder`, `UTestGameInstance`) are in [references/automation-test-patterns.md](references/automation-test-patterns.md).
 
 ## Functional Tests
 
@@ -271,58 +301,59 @@ private:
 };
 ```
 
-Each override calls `Super::` first. `FinishTest(EFunctionalTestResult TestResult, const FString& Message)` ends the run; `EFunctionalTestResult` is `Default`, `Invalid`, `Error`, `Running`, `Failed`, `Succeeded`, and `Default` lets the recorded assertions decide. Assertions are `AssertTrue`/`AssertFalse` (`bool Condition, const FString& Message, const UObject* ContextObject = nullptr`), `AssertIsValid(UObject*, const FString&, const UObject* = nullptr)`, `AssertEqual_Int/Float/Bool/Name/Object/Vector/Rotator/Transform/Quat` and `AssertValue_Int/Float/Double/DateTime` (with an `EComparisonMethod`). Also `TimeLimit`, `PreparationTimeLimit`, `SetTimeLimit(float, EFunctionalTestResult)`, `LogMessage(const FString&)` and `StartStep`/`FinishStep`. Full `.cpp` in [references/automation-test-patterns.md](references/automation-test-patterns.md).
+Each override calls `Super::` first. `FinishTest(EFunctionalTestResult TestResult, const FString& Message)` ends the run; `EFunctionalTestResult` is `Default`, `Invalid`, `Error`, `Running`, `Failed`, `Succeeded`, and `Default` lets the recorded assertions decide. The `Assert*` list, the time limits, the steps and the full `.cpp` are in [references/automation-test-patterns.md](references/automation-test-patterns.md).
 
-Run every functional test in the current world with the Blueprint node `UFunctionalTestingManager::RunAllFunctionalTests(WorldContextObject, bNewLog, bRunLooped, FailedTestsReproString)` (the class is `MinimalAPI` and the function is not `FUNCTIONALTESTING_API`, so calling it from another module's C++ does not link), or from the command line:
+Run every functional test in the current world with the Blueprint node `UFunctionalTestingManager::RunAllFunctionalTests` (Blueprint only, see the reference), or from the command line:
 ```
 UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation RunTests MyGame.Functional" -unattended -nopause -testexit="Automation Test Queue Empty" -log
 ```
 
-`Automation` also accepts `List`, `RunTests <Filter>` (alias `RunTest`), `RunFilter <Filter>`, `RunAll`, `SetFilter`, `SetPriority`, `SetMinimumPriority`, `Quit` and `SoftQuit`; chain them with `;`.
+Run the editor command-line binary of the engine that the `.uproject` is associated with. `UnrealEditor-Cmd.exe` is its Windows name; on macOS and Linux the name and the path differ, so find it in that engine's `Binaries` folder. The other `Automation` subcommands and the separator rule are under "Running tests" in the reference.
 
 ## Profiling
 
-Full command tables, the CSV and LLM workflows and the bottleneck-triage procedure are in [references/profiling-commands.md](references/profiling-commands.md).
+Full command tables, the frame budgets and the CSV and LLM (Low Level Memory Tracker) workflows are in [references/profiling-commands.md](references/profiling-commands.md).
+
+### Triage order
+
+For "why is my frame time bad", work in this order.
+
+1. `stat unit`: which of Game, Draw, RHIT (the RHI thread) or GPU owns the frame? Save a baseline first (`-csvCaptureFrames=600`).
+2. Drill into that thread with the matching `stat <group>` ([stat commands](#stat-commands)).
+3. Capture with Insights (`-trace=cpu,frame` or `Trace.File`) and read the flame chart.
+4. Add `SCOPE_CYCLE_COUNTER` / `TRACE_CPUPROFILER_EVENT_SCOPE` around the suspect and measure again.
+5. After the fix, capture the same way and compare with the baseline.
 
 ### Unreal Insights
 ```
-# Capture at launch
-UnrealEditor.exe MyGame.uproject -trace=cpu,frame,bookmark,counters,gpu,loadtime,log -tracehost=127.0.0.1
-UnrealEditor.exe MyGame.uproject -trace=cpu,frame -tracefile=MyCapture.utrace
+# Capture at launch, to a file (or -tracehost=127.0.0.1 to stream to a recorder)
+UnrealEditor.exe MyGame.uproject -trace=cpu,frame,bookmark -tracefile=MyCapture.utrace
 
 # Or from the console, mid-session
-Trace.File D:/Captures/Run1.utrace cpu,frame,bookmark    # or Trace.Send 127.0.0.1 cpu,frame
-Trace.Enable counters
+Trace.File D:/Captures/Run1.utrace cpu,frame,bookmark
 Trace.Bookmark WaveStarted
-Trace.Stop                    # also Trace.Pause, Trace.Resume, Trace.Status
+Trace.Stop
 ```
 
-Channel names drop the `Channel` suffix and lowercase: `cpu`, `gpu`, `frame`, `bookmark`, `counters`, `log`, `loadtime`, `task`, `memalloc`, `callstack`, `module`, `metadata`, `net`, `rhicommands`, `rendercommands`, `slate`, `assetmetadata`, `iostore`, `animation`, `region`, `screenshot`.
+Channel names drop the `Channel` suffix and lowercase; the channel list and the other `Trace.*` commands are under "Unreal Insights" in the reference.
 
 ### Instrumenting code
 
 ```cpp
 #include "Stats/Stats.h"                              // DECLARE_*_STAT, SCOPE_CYCLE_COUNTER
-#include "HAL/PlatformMisc.h"                         // SCOPED_NAMED_EVENT
 #include "ProfilingDebugging/CpuProfilerTrace.h"      // TRACE_CPUPROFILER_EVENT_SCOPE
 #include "ProfilingDebugging/MiscTrace.h"             // TRACE_BOOKMARK
-#include "ProfilingDebugging/CountersTrace.h"         // TRACE_*_COUNTER, TRACE_INT_VALUE
 #include "ProfilingDebugging/CsvProfiler.h"           // CSV_*
-#include "ProfilingDebugging/ScopedTimers.h"          // FScopedDurationTimer
 
 DECLARE_STATS_GROUP(TEXT("MyGame"), STATGROUP_MyGame, STATCAT_Advanced);
 DECLARE_CYCLE_STAT(TEXT("MyGame Tick"), STAT_MyGameTick, STATGROUP_MyGame);
 CSV_DEFINE_CATEGORY(MyGame, true);
-TRACE_DECLARE_INT_COUNTER(MyGameActiveEnemies, TEXT("MyGame/ActiveEnemies"));
 
 void UMySubsystem::Tick(float DeltaTime)
 {
     SCOPE_CYCLE_COUNTER(STAT_MyGameTick);              // stat system + Insights
     TRACE_CPUPROFILER_EVENT_SCOPE(UMySubsystem::Tick); // Insights only, very cheap
     CSV_SCOPED_TIMING_STAT(MyGame, SubsystemTick);     // one CSV column
-    SCOPED_NAMED_EVENT(MyGame_Tick, FColor::Orange);   // also visible to PIX/Razor
-
-    TRACE_COUNTER_SET(MyGameActiveEnemies, ActiveEnemyCount);
     CSV_CUSTOM_STAT(MyGame, Enemies, ActiveEnemyCount, ECsvCustomStatOp::Set);
 }
 
@@ -330,22 +361,14 @@ void UMySubsystem::BeginWave(int32 WaveNumber)
 {
     TRACE_BOOKMARK(TEXT("WaveStarted_%d"), WaveNumber);  // vertical marker in Insights
     CSV_EVENT(MyGame, TEXT("WaveStarted"));
-
-    double LoadSeconds = 0.0;
-    {
-        FScopedDurationTimer Timer(LoadSeconds);        // accumulates into LoadSeconds
-        LoadWaveAssets(WaveNumber);
-    }
-    UE_LOGFMT(LogMyGame, Display, "Wave {Wave} loaded in {Seconds}s",
-        ("Wave", WaveNumber), ("Seconds", LoadSeconds));
 }
 ```
 
-`QUICK_SCOPE_CYCLE_COUNTER(STAT_MyAdHocScope)` declares a stat inline for a one-off measurement; `TRACE_INT_VALUE(TEXT("MyGame/Spawned"), Count)` and `TRACE_FLOAT_VALUE` emit a counter with no declaration; `SCOPED_NAMED_EVENT_TEXT("Name", FColor::Yellow)` takes a literal and `SCOPED_NAMED_EVENT_F` formats one.
+Named events (`SCOPED_NAMED_EVENT`), counters (`TRACE_COUNTER_SET`, `TRACE_INT_VALUE`), `QUICK_SCOPE_CYCLE_COUNTER` and the scoped timers (`FScopedDurationTimer`) are under "Code instrumentation" in the reference.
 
 ### stat commands
 
-`stat unit` first: it splits frame time into Game, Draw, RHIT and GPU. Then drill into the dominant thread with `stat game`, `stat scenerendering`, `stat initviews`, `stat slate`, `stat threading`, `stat streaming`, `stat net`, or `stat MyGame` for your own group. `stat unitgraph` plots the same numbers over time, `stat fps` shows frame rate, `stat hitches` flags spikes, `stat namedevents` emits stat names as profiler events for external tools.
+After `stat unit`, drill into the dominant thread with `stat game`, `stat scenerendering`, `stat initviews`, `stat slate`, `stat threading`, `stat streaming`, `stat net`, or `stat MyGame` for your own group. More overlays (`stat unitgraph`, `stat hitches`) are in the reference.
 
 ### Memory
 
@@ -355,19 +378,13 @@ memreport -full                      # dump to Saved/Profiling/MemReports
 obj list class=Texture2D             # loaded objects of a class, with sizes
 ```
 
-Launch with `-LLM` and `-trace=memalloc,callstack,module` for Memory Insights; scope allocations with `LLM_SCOPE(ELLMTag::EngineMisc)` or a custom tag declared via `LLM_DEFINE_TAG`/`LLM_DECLARE_TAG` and entered with `LLM_SCOPE_BYTAG`. On Windows, non-editor builds default to `MallocBinned3`; override with `-binnedmalloc2`, `-binnedmalloc`, `-ansimalloc` or `-stompmalloc`.
-
-### Hitch capture and UObject count
-
-`snapshothitches -start` arms an automatic trace snapshot whenever the stats system detects a hitch; `snapshothitches -stop` disarms it. It needs `STATS` and a non-Shipping build, and disables the `Screenshot` channel while armed so a stale screenshot cannot land in the snapshot tail.
-
-Compiling with `CSV_TRACK_UOBJECT_COUNT=1` (with CSV profiling enabled) records the live `UObject` count every frame as CSV stat `Total` in category `ObjectCount`, read from `UObjectStats::GetUObjectCount()`. Use it to catch object leaks over a long session without a full memory capture.
+Launch with `-LLM` (the Low Level Memory Tracker) and `-trace=memalloc,callstack,module` for Memory Insights; scope allocations with `LLM_SCOPE(ELLMTag::EngineMisc)` or a custom tag declared via `LLM_DEFINE_TAG`/`LLM_DECLARE_TAG` and entered with `LLM_SCOPE_BYTAG`. Allocator flags, automatic hitch snapshots (`snapshothitches`) and the per-frame `UObject` count for leak hunting are under "Memory" in the reference.
 
 ## Debug Visualization
 
 ### Debug drawing
 
-Everything in `DrawDebugHelpers.h` sits behind `ENABLE_DRAW_DEBUG`, which is `UE_ENABLE_DEBUG_DRAWING` = `(!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)`. In Test or Shipping game builds they become empty inline stubs (`DrawDebugHelpers.h:180-185`; defining `SHIPPING_DRAW_DEBUG_ERROR=1` removes them so stray calls fail to compile), but arguments are still evaluated — wrap expensive call sites in `#if ENABLE_DRAW_DEBUG`.
+Everything in `DrawDebugHelpers.h` sits behind `ENABLE_DRAW_DEBUG`, which is `UE_ENABLE_DEBUG_DRAWING` = `(!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)`. In Test or Shipping game builds they become empty inline stubs (defining `SHIPPING_DRAW_DEBUG_ERROR=1` removes them so stray calls fail to compile), but arguments are still evaluated - wrap expensive call sites in `#if ENABLE_DRAW_DEBUG`.
 ```cpp
 #include "DrawDebugHelpers.h"
 
@@ -384,7 +401,7 @@ DrawDebugString(World, Location, TEXT("Label"), nullptr, FColor::White, 2.0f, tr
 FlushPersistentDebugLines(World);   // and FlushDebugStrings(World)
 ```
 
-The Blueprint-facing `UKismetSystemLibrary::DrawDebugLine/Arrow/Sphere/Capsule/String` gate themselves, take `FLinearColor` and an `EDrawDebugSceneDepthPriorityGroup`, and are joined by `PrintString(WorldContextObject, InString, bPrintToScreen, bPrintToLog, TextColor, Duration, Key)`.
+The Blueprint-facing `UKismetSystemLibrary::DrawDebugLine/Arrow/Sphere/Capsule/String` gate themselves, take `FLinearColor` and an `EDrawDebugSceneDepthPriorityGroup`, and are joined by `PrintString`.
 
 ### Visual Logger
 
@@ -407,7 +424,7 @@ Every macro early-outs on `FVisualLogger::IsRecording()`, so the arguments cost 
 
 ### Gameplay Debugger and ShowDebug
 
-Press `'` in PIE. Register a category from your module's `StartupModule` (add `"GameplayDebugger"` to `PrivateDependencyModuleNames`; wrap the registration and the category class in `#if WITH_GAMEPLAY_DEBUGGER`, which is 0 in Test/Shipping game builds by default — `GameplayDebuggerCategory.h:10-11`, `TargetRules.cs:1125`):
+Press `'` in PIE (Play In Editor). Register a category from your module's `StartupModule` (add `"GameplayDebugger"` to `PrivateDependencyModuleNames`; wrap the registration and the category class in `#if WITH_GAMEPLAY_DEBUGGER`, which is 0 in Test/Shipping game builds by default - see `GameplayDebuggerCategory.h` and `TargetRules.cs`):
 ```cpp
 #include "GameplayDebugger.h"   // in FMyGameModule::StartupModule()
 if (IGameplayDebugger::IsAvailable())
@@ -434,7 +451,7 @@ void ToggleGodMode();
 ```
 
 ```cpp
-// MyGameDebug.cpp — console objects register at static init
+// MyGameDebug.cpp - console objects register at static init
 #include "HAL/IConsoleManager.h"
 
 static FAutoConsoleCommand GMyDumpStatsCmd(
@@ -457,11 +474,11 @@ static FAutoConsoleVariableRef CVarMyDrawDistance(
 
 Read a CVar with `GetValueOnGameThread()`, `GetValueOnRenderThread()` or `GetValueOnAnyThread()`. Common flags: `ECVF_Default`, `ECVF_Cheat` (disabled on shipping targets), `ECVF_ReadOnly`, `ECVF_Scalability`, `ECVF_RenderThreadSafe`. When a command's lifetime is tied to an object, register at runtime with `IConsoleManager::Get().RegisterConsoleCommand(Name, Help, Delegate)` and release the returned `IConsoleCommand*` with `IConsoleManager::Get().UnregisterConsoleObject(Cmd)`.
 
-## Deprecated — do not use
+## Deprecated - do not use
 
 | Do not emit | Use in 5.8 | Source |
 |---|---|---|
-| `UE_TRACE_BOOKMARK(...)` | `TRACE_BOOKMARK(Format, ...)` | `ProfilingDebugging/MiscTrace.h` — no `UE_TRACE_BOOKMARK` exists |
+| `UE_TRACE_BOOKMARK(...)` | `TRACE_BOOKMARK(Format, ...)` | `ProfilingDebugging/MiscTrace.h` - no `UE_TRACE_BOOKMARK` exists |
 | `Trace.Start [Channels]` | `Trace.File [Path] [Channels]` | "'Trace.Start' is being deprecated in favor of 'Trace.File'" in `TraceAuxiliary.cpp` |
 | `stat startfile` / `stat stopfile` / `stat startfileraw` (`.uestats`) | `Trace.File` + `UnrealInsights.exe` | gated behind `UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8` (default `0`) in `Stats/StatsFile.h` |
 | `stat gpu` | `ProfileGPU`, `DumpGPU`, or the per-queue group `stat GPU0_Graphics0` | GPU groups are built as `STATGROUP_%s` from `GPU%d_%s%d` in `RHI/Private/GPUProfiler.cpp` |
@@ -472,28 +489,28 @@ Read a CVar with `GetValueOnGameThread()`, `GetValueOnRenderThread()` or `GetVal
 
 ## Common Mistakes
 
-**Assuming Test builds keep `check`/`ensure`:** `DO_CHECK` and `DO_ENSURE` are `USE_CHECKS_IN_SHIPPING` / `USE_ENSURES_IN_SHIPPING` in **both** Test and Shipping, and both default to `0`. Use `verify()` when the expression must always run, or set `bUseChecksInShipping`.
+**Assuming Test builds keep `check`/`ensure`:** they do not by default (table under [Assertions](#assertions)). Use `verify()` when the expression must always run, or set `bUseChecksInShipping`.
 
 **Logic inside a log or assert:** `UE_LOG(LogMyGame, Log, TEXT("%d"), AdvanceCounter());` stops advancing once `NO_LOGGING` is on, and `check(Init())` stops initializing once `DO_CHECK` is 0. Compute into a local first, then log or assert on it.
 
 **Using `Log` and expecting console output:** `Display` prints to the console; `Log` only reaches the log file. "My log line never appears" is almost always a `Log`-verbosity message.
 
-**Missing filter flag:** every `IMPLEMENT_*_AUTOMATION_TEST`, `DEFINE_SPEC` and `BEGIN_DEFINE_SPEC` needs exactly one of `SmokeFilter`/`EngineFilter`/`ProductFilter`/`PerfFilter`/`StressFilter`/`NegativeFilter` plus at least one context flag, or the `static_assert` fails to compile.
+**Missing filter flag:** every `IMPLEMENT_*_AUTOMATION_TEST`, `DEFINE_SPEC` and `BEGIN_DEFINE_SPEC` needs exactly one filter flag plus at least one context flag ([Flags](#flags)), or the `static_assert` fails to compile.
 
 **Dropping a CQTest assertion result:** the asserter methods are `[[nodiscard]]`, so `Assert.IsTrue(x);` warns and keeps running after a failure. Always write `ASSERT_THAT(IsTrue(x));`.
 
-**`DrawDebug*` in a Shipping or Test game build:** the calls become no-op stubs but their arguments (traces, string formatting) still run. Wrap the whole block in `#if ENABLE_DRAW_DEBUG`.
+**`DrawDebug*` in a Shipping or Test game build:** the arguments (traces, string formatting) still run ([Debug drawing](#debug-drawing)). Wrap the whole block in `#if ENABLE_DRAW_DEBUG`.
 
 **Skipping `Super::StartTest()`:** `AFunctionalTest::StartTest` fires the Blueprint `ReceiveStartTest` event, so omitting `Super::` silently disables every Blueprint-authored step in the same test actor.
 
 ## Related Skills
 
-- `ue-cpp-foundations` — UObject basics, delegates, containers, the UFUNCTION/UPROPERTY specifier tables
-- `ue-module-build-system` — Build.cs and Target.cs wiring, `bBuildDeveloperTools`, test module setup, plugin layout
-- `ue-build-verify` — builds the changed target, runs the automation tests that this skill writes headless, and reports the counts before `DONE:`
-- `ue-editor-tools` — editor utilities, commandlets and Slate tooling that host test and debug UI
-- `ue-physics-collision` — trace and sweep queries whose results you visualize with `DrawDebug*`
-- `ue-ai-navigation` — behaviour trees, EQS and the AI-side Gameplay Debugger categories
-- `ue-async-threading` — task graph and async work that latent commands and the `task` trace channel observe
-- `ue-gameplay-framework` — GameMode, PlayerController, HUD and CheatManager, the hosts for `Exec` functions
-- `ue-materials-rendering` — material instances, parameter collections, render targets and post process
+- `ue-cpp-foundations` - UObject basics, delegates, containers, the UFUNCTION/UPROPERTY specifier tables
+- `ue-module-build-system` - Build.cs and Target.cs wiring, `bBuildDeveloperTools`, test module setup, plugin layout
+- `ue-build-verify` - the procedure that builds the changed target, runs the automation tests that this skill writes headless, and reports the counts
+- `ue-editor-tools` - editor utilities, commandlets and Slate tooling that host test and debug UI
+- `ue-physics-collision` - trace and sweep queries whose results you visualize with `DrawDebug*`
+- `ue-ai-navigation` - behaviour trees, EQS and the AI-side Gameplay Debugger categories
+- `ue-async-threading` - task graph and async work that latent commands and the `task` trace channel observe
+- `ue-gameplay-framework` - GameMode, PlayerController, HUD and CheatManager, the hosts for `Exec` functions
+- `ue-materials-rendering` - the materials and post process passes that a GPU profile points at

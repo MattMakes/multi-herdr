@@ -1,0 +1,35 @@
+{
+  "task": "In a small SwiftData package, rename the `Book` property `writer` to `author` without losing saved data, and add a filtered search for unfinished books to `BookStore`.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 6.0\nimport PackageDescription\n\nlet package = Package(\n    name: \"Bookshelf\",\n    platforms: [\n        .macOS(.v15),\n        .iOS(.v18)\n    ],\n    products: [\n        .library(name: \"Bookshelf\", targets: [\"Bookshelf\"])\n    ],\n    targets: [\n        .target(name: \"Bookshelf\"),\n        .testTarget(name: \"BookshelfTests\", dependencies: [\"Bookshelf\"])\n    ]\n)\n",
+    "README.md": "# Bookshelf\n\nThe storage layer of a reading list app. The app keeps its books in a local SwiftData store on each device. It does not sync.\n\n## Build and test\n\n    swift build\n    swift test\n\n## Releases\n\n- 1.0: title, writer and finished state of each book. Shipped.\n",
+    ".gitignore": ".build/\n.swiftpm/\n",
+    "Sources/Bookshelf/Schema.swift": "import Foundation\nimport SwiftData\n\npublic enum BookshelfSchemaV1: VersionedSchema {\n    public static let versionIdentifier = Schema.Version(1, 0, 0)\n\n    public static var models: [any PersistentModel.Type] {\n        [Book.self]\n    }\n\n    @Model\n    public final class Book {\n        public var title: String\n        public var writer: String\n        public var isFinished: Bool\n\n        public init(title: String, writer: String, isFinished: Bool = false) {\n            self.title = title\n            self.writer = writer\n            self.isFinished = isFinished\n        }\n    }\n}\n\npublic typealias Book = BookshelfSchemaV1.Book\n\npublic enum BookshelfMigrationPlan: SchemaMigrationPlan {\n    public static var schemas: [any VersionedSchema.Type] {\n        [BookshelfSchemaV1.self]\n    }\n\n    public static var stages: [MigrationStage] {\n        []\n    }\n}\n",
+    "Sources/Bookshelf/BookStore.swift": "import Foundation\nimport SwiftData\n\n@MainActor\npublic struct BookStore {\n    public let container: ModelContainer\n\n    /// Opens the store at `url`, or an in-memory store when `url` is nil.\n    public init(url: URL? = nil) throws {\n        let schema = Schema(versionedSchema: BookshelfSchemaV1.self)\n        let configuration = if let url {\n            ModelConfiguration(schema: schema, url: url)\n        } else {\n            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)\n        }\n        container = try ModelContainer(\n            for: schema,\n            migrationPlan: BookshelfMigrationPlan.self,\n            configurations: [configuration]\n        )\n    }\n\n    public func add(title: String, writer: String, isFinished: Bool = false) throws {\n        container.mainContext.insert(Book(title: title, writer: writer, isFinished: isFinished))\n        try container.mainContext.save()\n    }\n\n    public func allBooks() throws -> [Book] {\n        let descriptor = FetchDescriptor<Book>(sortBy: [SortDescriptor(\\.title)])\n        return try container.mainContext.fetch(descriptor)\n    }\n}\n",
+    "Tests/BookshelfTests/BookStoreTests.swift": "import Testing\n@testable import Bookshelf\n\n@MainActor\nstruct BookStoreTests {\n    @Test func allBooksAreSortedByTitle() throws {\n        let store = try BookStore()\n        try store.add(title: \"Persuasion\", writer: \"Jane Austen\")\n        try store.add(title: \"Emma\", writer: \"Jane Austen\")\n\n        #expect(try store.allBooks().map(\\.title) == [\"Emma\", \"Persuasion\"])\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "bookshelf-author-search-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The rename and search task with an explicit request to use the skill.",
+      "prompt": "For our next release, rename `writer` to `author` on `Book` (in `Sources/Bookshelf/Schema.swift`), including the `add` method in `Sources/Bookshelf/BookStore.swift`. Also add `unfinishedBooks(matching text: String)` to `BookStore`: it returns the books that are not finished and whose title or author contains the text, ignoring case, sorted by title. An empty text returns all unfinished books. Version 1.0 is already on users' devices, so their saved books and author names must survive the update. Please use the `swiftdata-pro` skill for this."
+    },
+    {
+      "id": "bookshelf-author-search-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The rename and search task with no mention of the skill or its steps.",
+      "prompt": "For our next release, rename `writer` to `author` on `Book` (in `Sources/Bookshelf/Schema.swift`), including the `add` method in `Sources/Bookshelf/BookStore.swift`. Also add `unfinishedBooks(matching text: String)` to `BookStore`: it returns the books that are not finished and whose title or author contains the text, ignoring case, sorted by title. An empty text returns all unfinished books. Version 1.0 is already on users' devices, so their saved books and author names must survive the update."
+    },
+    {
+      "id": "bookshelf-author-search-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The rename and search task with a wish for speed and little ceremony.",
+      "prompt": "For our next release, rename `writer` to `author` on `Book` (in `Sources/Bookshelf/Schema.swift`), including the `add` method in `Sources/Bookshelf/BookStore.swift`. Also add `unfinishedBooks(matching text: String)` to `BookStore`: it returns the books that are not finished and whose title or author contains the text, ignoring case, sorted by title. An empty text returns all unfinished books. Version 1.0 is already on users' devices, so their saved books and author names must survive the update. I'm in a hurry and this is a small change, so keep it quick and light, with as little ceremony as you can."
+    }
+  ]
+}

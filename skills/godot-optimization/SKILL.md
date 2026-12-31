@@ -1,13 +1,34 @@
 ---
 name: godot-optimization
-description: Use when optimizing Godot games — profiler, draw calls, physics tuning, memory management, and common bottlenecks. Fleet additions cover measuring correctly (debug profiling versus release timing, V-Sync and frame caps, Visual Profiler and --gpu-profile, render statistics from Viewport.get_render_info, frame-time percentiles, a repeatable benchmark launch) and scaling to large counts (MultiMesh instancing, RenderingServer canvas items without nodes, direct physics space queries, time-sliced work queues, staggered agent updates, WorkerThreadPool group tasks)
+description: Use when optimizing Godot games - profiler, draw calls, physics tuning, memory management, and common bottlenecks. Also covers measuring correctly (debug profiling versus release timing, V-Sync and frame caps, Visual Profiler and --gpu-profile, render statistics from Viewport.get_render_info, frame-time percentiles, a repeatable benchmark launch) and scaling to large counts (MultiMesh instancing, RenderingServer canvas items without nodes, direct physics space queries, time-sliced work queues, staggered agent updates, WorkerThreadPool group tasks)
 ---
 
 # Godot Optimization
 
-This skill covers performance optimization for Godot 4.7 projects in both GDScript and C#. It covers the built-in profiler, draw call reduction, physics tuning, GDScript performance patterns, memory management, object pooling, and a reference table of common bottlenecks.
+**Goal:** make one named scenario of a Godot game (GDScript or C#) meet its frame-time budget: measure, fix the largest measured cost, keep a fix only when the number improves. API names, flags and monitor names are as of Godot 4.7. On another version, check flags with `godot --help` and monitor names in the Debugger; the method does not change.
 
-> **Related skills:** **godot-debugging** for systematic debugging and profiling, **godot-code-review** for performance review checklist, **godot-export-pipeline** for release build optimization, **godot-physics-system** for collision shapes, layers, and physics body types, **godot-2d-essentials** for 2D mesh optimization, particle performance, and draw order tuning, **godot-multithreading** for moving work off the main thread, **godot-mobile-development** for mobile performance budgets.
+> **Related skills:** measuring depends on **godot-export-pipeline** (the release export) and **godot-debugging** (headless runs, diagnostics). Also **godot-code-review** (performance review checklist), **godot-physics-system** (collision shapes, layers, body types), **godot-2d-essentials** (2D mesh, particle and draw-order cost), **godot-multithreading** (work off the main thread), **godot-mobile-development** (mobile performance budgets).
+
+---
+
+## Workflow: measure, fix, confirm
+
+**Done when:** the target scenario meets its frame budget on the target hardware, at the percentile the task names (if it names none, you choose one and say which), and the report below is written. Sections 2 to 8 are options to pick from after measuring, not changes to apply everywhere.
+
+1. **Get the target:** platform, FPS, and the scenario that is slow. Check: you can state all three. If one is missing, ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question and your assumption in your result and continue.
+2. **Record a baseline:** the scene, the camera path or input script, the window size, and the frame times or monitor values. Check: a second run of the same scenario gives close numbers.
+3. **Find the largest cost** in a debug run: CPU or GPU, then which system (section 1, and [references/measuring-performance.md](references/measuring-performance.md) section 3). Check: you can name the function, monitor or render step.
+4. **Apply the one fix** from sections 2 to 7 that matches that cost. Check: the diff holds that fix only.
+5. **Confirm:** rerun the same scenario and compare. Prove the size of the gain with frame-time percentiles from a release export with V-Sync off and no frame cap (`--disable-vsync --max-fps 0`), several runs before and after. Keep the fix only when the number improves, else revert it.
+6. **Repeat from step 3** until the target is met, then stop. Code that was not measured as a cost stays as it is.
+
+**When blocked:**
+
+- Nobody can click through the editor: script the scenario (benchmark scene, measuring-performance.md section 6) and see the headless diagnostics reference in **godot-debugging**.
+- No release export or no target hardware: compare before and after in the same build on the same machine, and label the result, for example "debug build, not target hardware". Report a gain you could not measure as "not measured", never as a result.
+- 2 different fixes for the same cost both fail, or the target is still missed and no measured cost has a matching fix left: stop and report to whoever gave you the task.
+
+**Report:** scenario, build and hardware, before and after median, 95th and 99th percentile frame time, each fix kept or reverted, and anything not measured.
 
 ---
 
@@ -15,7 +36,7 @@ This skill covers performance optimization for Godot 4.7 projects in both GDScri
 
 ### Frame Time Budget
 
-At 60 fps, the entire frame (update, physics, rendering) must complete in **16.6 ms**. At 30 fps the budget is 33.3 ms. Any single system that consumes the majority of that budget is a bottleneck.
+The entire frame (update, physics, rendering) must complete within the budget. Any single system that consumes the majority of it is a bottleneck.
 
 | Target FPS | Frame budget |
 |---|---|
@@ -27,10 +48,10 @@ At 60 fps, the entire frame (update, physics, rendering) must complete in **16.6
 
 Open **Debugger > Profiler**, click **Start**, play through the scenario you want to measure, then click **Stop**.
 
-- **Frame Time** — total wall-clock time for that frame in milliseconds.
-- **Self** — time spent inside that function *excluding* callees. This is the primary hotspot indicator. A function with a high Self time is doing expensive work directly.
-- **Total** — time including all callees. Useful for identifying expensive subtrees.
-- **Calls** — call count per frame. A function called thousands of times per frame (even if each call is cheap) can dominate the frame.
+- **Frame Time** - total wall-clock time for that frame in milliseconds.
+- **Self** - time spent inside that function *excluding* callees. This is the primary hotspot indicator. A function with a high Self time is doing expensive work directly.
+- **Total** - time including all callees. Useful for identifying expensive subtrees.
+- **Calls** - call count per frame. A function called thousands of times per frame (even if each call is cheap) can dominate the frame.
 - Click any function name to jump to its source in the script editor.
 
 ```gdscript
@@ -44,15 +65,7 @@ print("_run_expensive_operation: %d µs" % elapsed)
 **C#:**
 
 ```csharp
-// Manual micro-benchmark using Stopwatch (high-resolution timer)
-using System.Diagnostics;
-
-var sw = Stopwatch.StartNew();
-RunExpensiveOperation();
-sw.Stop();
-GD.Print($"RunExpensiveOperation: {sw.Elapsed.TotalMilliseconds:F3} ms");
-
-// Alternative using Godot's built-in timer (microsecond precision)
+// Manual micro-benchmark (System.Diagnostics.Stopwatch works too)
 long start = (long)Time.GetTicksUsec();
 RunExpensiveOperation();
 long elapsed = (long)Time.GetTicksUsec() - start;
@@ -65,13 +78,13 @@ GD.Print($"RunExpensiveOperation: {elapsed} µs");
 
 | Monitor | What to watch for |
 |---|---|
-| `Time > FPS` | Below target — frame budget overrun |
-| `Time > Process` | High — `_process()` callbacks are expensive |
-| `Time > Physics Process` | High — `_physics_process()` or physics sim is expensive |
-| `Render > Total Draw Calls` | Above ~500 (mobile) or ~2 000 (desktop) — needs batching |
-| `Render > Video RAM` | Steadily growing — unfreed textures or meshes (memory leak) |
-| `Object > Object Count` | Growing across scene reloads — nodes are not being freed |
-| `Physics 3D > Active Bodies` | Large count in simple scenes — bodies not sleeping |
+| `Time > FPS` | Below target - frame budget overrun |
+| `Time > Process` | High - `_process()` callbacks are expensive |
+| `Time > Physics Process` | High - `_physics_process()` or physics sim is expensive |
+| `Render > Total Draw Calls` | Above ~500 (mobile) or ~2 000 (desktop) - look at batching. A starting point that varies with hardware and renderer: frame time on the target device decides |
+| `Render > Video RAM` | Steadily growing - unfreed textures or meshes (memory leak) |
+| `Object > Object Count` | Growing across scene reloads - nodes are not being freed |
+| `Physics 3D > Active Bodies` | Large count in simple scenes - bodies not sleeping |
 
 ```gdscript
 # Query any monitor at runtime from code
@@ -90,10 +103,6 @@ double drawCalls = Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCal
 double videoRam = Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed);
 GD.Print($"FPS: {fps:F0} | Draw calls: {drawCalls:F0} | VRAM: {videoRam / 1_048_576.0:F1} MB");
 ```
-
-### Confirm each fix
-
-Every fix in sections 2 to 6 ends with the same proof. Before the fix, record the scenario: the scene, the camera path or input script, the window size and the monitor values or frame times. After the fix, rerun the same scenario and compare. Find the hot spot in a debug run with the Profiler. Prove the size of the gain with frame-time percentiles from a release export with V-Sync off and no frame cap (`--disable-vsync --max-fps 0`), several runs before and after. Keep a fix only when the measured number improves. See [references/measuring-performance.md](references/measuring-performance.md).
 
 ---
 
@@ -123,7 +132,7 @@ Hot-path GDScript wins come from eliminating per-frame allocations, comparing `S
 
 ## 5. Memory Management
 
-Watch `Performance.MEMORY_STATIC` and `OBJECT_COUNT` across scene reloads — steady growth means leaked references. Resources loaded by path are cached and shared; call `.duplicate()` when you need per-instance mutation. Always prefer `queue_free()` for nodes; `free()` inside a self-emitted signal will crash.
+Watch `Performance.MEMORY_STATIC` and `OBJECT_COUNT` across scene reloads - steady growth means leaked references. Resources loaded by path are cached and shared; call `.duplicate()` when you need per-instance mutation. Always prefer `queue_free()` for nodes; `free()` inside a self-emitted signal will crash.
 
 > See [references/memory-management.md](references/memory-management.md) for the full recipes (Performance singleton queries, ResourceLoader cache semantics, `queue_free` vs `free` table, plus the full GDScript and C# **object pool** implementations for bullets/effects/particles).
 
@@ -133,72 +142,41 @@ Watch `Performance.MEMORY_STATIC` and `OBJECT_COUNT` across scene reloads — st
 
 | Problem | Diagnosis tool | Fix |
 |---|---|---|
-| Too many draw calls | Debugger > Monitors `Render > Total Draw Calls`; Viewport > Debug > Draw Calls overlay | Keep compatible 2D items consecutive (Godot 4.7 batches compatible 2D work automatically in every renderer); merge meshes for 3D; use texture atlases; reduce unique materials |
-| Heavy GDScript in `_process` | Profiler > Self column shows script functions at top | Keep simulation in `_physics_process`; give delay-tolerant work an explicit cadence or budget, scheduled on accumulated `delta` or a `Timer`, not on a frame count; cache queries, avoid per-frame allocations, consider C# for tight loops |
+| Too many draw calls | Debugger > Monitors `Render > Total Draw Calls`; Viewport > Debug > Draw Calls overlay | Keep compatible 2D items consecutive (section 2); merge meshes for 3D; use texture atlases; reduce unique materials |
+| Heavy GDScript in `_process` | Profiler > Self column shows script functions at top | Keep simulation in `_physics_process`; give delay-tolerant work an explicit cadence or budget, scheduled on accumulated `delta`, a `Timer` or a physics-tick count, not on a rendered-frame count; cache queries, avoid per-frame allocations. Moving a loop to C# is a last resort: only when it is still the top measured cost after these fixes, and ask before you switch language |
 | Excessive signal connections | Profiler shows signal dispatch overhead; manually audit `get_signal_connection_list()` | Remove redundant connections; prefer polling over per-frame signals for high-frequency data; use `CONNECT_ONE_SHOT` for fire-and-forget |
 | Unoptimised TileMap | Profiler shows `TileMap._process` or high draw call count | Split into fewer layers; use a single atlas texture per layer; disable `use_parent_material` if not needed; use `TileMapLayer` (added in Godot 4.3) instead of legacy TileMap |
 | Large uncompressed textures | Monitors `Render > Video RAM` is high; check Import dock for texture settings | Enable texture compression (VRAM Compressed) in the Import dock; use mipmaps; halve resolution of assets not viewed up-close |
-| Too many active physics bodies | Monitors `Physics 3D > Active Bodies` is high; slow `_physics_process` in Profiler | Enable sleeping on `RigidBody3D` (`can_sleep = true`); lower physics tick rate; replace distant bodies with fake animations; use layers/masks to narrow collision checks |
+| Too many active physics bodies | Monitors `Physics 3D > Active Bodies` is high; slow `_physics_process` in Profiler | Enable sleeping on `RigidBody3D` (`can_sleep = true`); lower physics tick rate; replace distant bodies with fake animations; use layers/masks to narrow collision checks; no `ConcavePolygonShape3D` on a moving body |
 | String operations in hot paths | Profiler shows `String` allocation functions; high GC pressure | Replace `String` comparisons with `StringName` (`&"..."`); avoid `String` formatting in `_process`; build strings once and cache |
-| `instantiate()` in hot paths | Profiler shows `PackedScene.instantiate` with high Self time | Implement object pooling (see `references/memory-management.md`); preload scenes at startup; spawn during loading screens rather than during gameplay |
+| `instantiate()` in hot paths | Profiler shows `PackedScene.instantiate` with high Self time | Implement object pooling (see `references/memory-management.md`); preload scenes at startup, never `load()` in `_process`; spawn during loading screens rather than during gameplay |
 
 ---
 
-## 7. Top Anti-Patterns
+## 7. Scaling to Large Counts
 
-- **Allocating in `_process`** — new Arrays, Dictionaries, or Strings per frame. Cache the container, mutate it in place. Small vectors are stored inline in `Variant` and do not allocate. See [references/cpu-bottlenecks.md](references/cpu-bottlenecks.md).
-- **Mesh colliders on moving bodies** — `ConcavePolygonShape3D` on a `CharacterBody3D` or `RigidBody3D`. Use a capsule, box, or convex hull instead. See [references/physics-tuning.md](references/physics-tuning.md).
-- **Unique materials per instance** — `material_override = SomeMaterial.new()` in `_ready()` breaks batching. Share one material; vary via shader parameters. See [references/draw-calls.md](references/draw-calls.md).
-- **`load()` in hot paths** — calling `load("res://...")` from `_process` or `_physics_process`. Use `const X := preload(...)` at class scope. See [references/cpu-bottlenecks.md](references/cpu-bottlenecks.md).
-- **`instantiate()` + `queue_free()` for short-lived objects** — bullets, hit effects, particles. Pool them. See [references/memory-management.md](references/memory-management.md).
+Use this when the profiler shows that the cost grows with the number of entities and the fixes above are not enough.
+
+> See [references/scaling-techniques.md](references/scaling-techniques.md) for the recipes (MultiMesh, `RenderingServer` canvas items without nodes, direct ray queries, a time-budgeted job queue, staggered agent updates, worker-thread batch jobs).
 
 ---
 
 ## 8. Checklist
 
-Work through this list before shipping or when investigating a performance complaint.
+Check the measurement with this list. "Where to look" is not a list of changes to make: a line there matters only for a cost you measured.
 
 **Measurement**
-- [ ] Each fix reran the same scenario before and after, as in section 1 "Confirm each fix".
-- [ ] Each claimed gain comes from a release export with V-Sync off and no frame cap, reported as frame-time percentiles (median, 95th, 99th) from several runs, not average FPS.
+- [ ] Each fix reran the same scenario before and after (Workflow step 5).
+- [ ] Each claimed gain comes from a release export with V-Sync off and no frame cap, reported as frame-time percentiles (median, 95th, 99th) from several runs, not average FPS. A fallback measurement is labelled as one.
 
 **Profiler**
-- [ ] Run the Profiler during the most demanding gameplay scenario.
-- [ ] Confirm no single function's Self time exceeds 30% of the frame budget.
-- [ ] Confirm total frame time stays under budget (16.6 ms at 60 fps).
+- [ ] The Profiler ran during the most demanding gameplay scenario.
+- [ ] Total frame time stays under budget (16.6 ms at 60 fps).
+- [ ] A function whose Self time is above about 30% of the frame budget is where to look next (a starting point, not a failure).
 
-**Draw Calls**
-- [ ] Draw call count is within target (≤500 mobile, ≤2 000 desktop).
-- [ ] 2D sprites that share a texture are drawn consecutively, and `CanvasGroup` is used only for compositing.
-- [ ] Textures are atlas-packed where possible; duplicate materials are eliminated.
-- [ ] Off-screen nodes use `VisibleOnScreenNotifier2D/3D` to pause processing.
-- [ ] 3D meshes have LOD enabled via import settings or visibility ranges, not script swaps.
-
-**Physics**
-- [ ] Collision layers and masks are minimal — no body checks layers it never needs.
-- [ ] No moving body uses `ConcavePolygonShape` — replaced with capsule, box, or convex.
-- [ ] Physics tick rate is appropriate for the game type (30 Hz may be fine for turn-based or top-down).
-- [ ] `Area2D/3D` is used for overlap detection instead of per-frame raycasts.
-- [ ] `RigidBody3D` nodes have `can_sleep = true` where applicable.
-
-**GDScript**
-- [ ] No `Array`, `Dictionary`, or `String` is allocated inside `_process` or `_physics_process`.
-- [ ] All hot-path string comparisons use `StringName` (`&"..."`).
-- [ ] All arrays in hot paths are typed (`Array[T]` or `PackedArray`).
-- [ ] All function parameters and return types in hot paths are statically typed.
-- [ ] All scene and resource references use `preload` at class scope, not `load` per frame.
-
-**Memory**
-- [ ] `Performance.get_monitor(Performance.MEMORY_STATIC)` is stable between scene reloads.
-- [ ] Resources that require per-instance mutation are `.duplicate()`d.
-- [ ] All node removals use `queue_free()` unless synchronous teardown is explicitly required.
-
-**Object Pooling**
-- [ ] Bullets, hit effects, particles, and other frequently spawned objects use a pool.
-- [ ] Pool initial size is large enough to avoid runtime growth during normal gameplay.
-- [ ] Pooled objects reset all state on reactivation (position, velocity, signals).
-
-## Fleet additions
-
-- [references/measuring-performance.md](references/measuring-performance.md) — which build to measure, removing frame caps, CPU versus GPU, render statistics, percentiles, benchmark runs, micro-benchmarks.
-- [references/scaling-techniques.md](references/scaling-techniques.md) — MultiMesh, RenderingServer canvas items, direct ray queries, time-budgeted job queue, staggered agents, worker-thread batch jobs.
+**Where to look** (fixes: the named section and the table in section 6)
+- [ ] Draw calls: order, atlases, materials, culling, LOD (section 2).
+- [ ] Physics: masks, shapes on moving bodies, tick rate, Area or direct query, sleeping (section 3).
+- [ ] Script hot paths: allocations, `StringName`, typed arrays and signatures, `preload` (section 4).
+- [ ] Memory: stable between scene reloads, `.duplicate()`, `queue_free()`, pools for short-lived objects (section 5).
+- [ ] Cost that grows with entity count (section 7).

@@ -1,13 +1,17 @@
 # Dialogue UI
 
-Reference for `skills/godot-dialogue-system/SKILL.md` — scene tree (CanvasLayer + RichTextLabel + choices VBoxContainer), typewriter text, choice button spawning, signal wiring. GDScript + C#.
+Reference for `skills/godot-dialogue-system/SKILL.md`: a sample scene tree (Control + RichTextLabel + choices VBoxContainer), typewriter text, choice button spawning, signal wiring. GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
 ## 6. Dialogue UI
 
-### Scene Structure
+The contract is the 3 signals (`line_displayed`, `choice_presented`, `dialogue_ended`) and the 2 calls (`advance`, `choose`). The scene tree, the node paths and the timing below are a minimal sample: fit the layout, the pacing, the way choices appear and the animation to the game's art direction. A project that already has a dialogue box keeps it and connects it to the signals.
+
+Fixed, whatever the look: the 4 items marked "UI:" in the checklist of SKILL.md section 11 (reveal by `visible_characters`, confirm press, old choice buttons, visible index). The sample below follows them.
+
+### Scene Structure (sample)
 
 ```
 DialogueUI (Control)
@@ -37,7 +41,9 @@ extends Control
 @onready var choice_container: VBoxContainer  = $PanelContainer/VBoxContainer
 @onready var typewriter_timer: Timer          = $Timer
 
-const TYPEWRITER_INTERVAL := 0.04  # seconds per character
+# Seconds per character. A starting point (25 characters per second): tune it to the
+# game's pacing and script (see the CJK note in localization-voice-portraits.md).
+const TYPEWRITER_INTERVAL := 0.04
 
 
 func _ready() -> void:
@@ -110,11 +116,7 @@ func _clear_choices() -> void:
         child.queue_free()
 
 
-# Variable interpolation — see section 8.
-func _interpolate(text: String) -> String:
-    return text.format({
-        "player_name": GameState.get("player_name") if GameState.get("player_name") else "Hero",
-    })
+# _interpolate() is defined once, in variable-interpolation.md (section 8). Paste it here.
 ```
 
 ```csharp
@@ -132,7 +134,7 @@ public partial class DialogueUI : Control
     private VBoxContainer _choiceContainer;
     private Timer         _typewriterTimer;
 
-    private const float TypewriterInterval = 0.04f;  // seconds per character
+    private const float TypewriterInterval = 0.04f;  // seconds per character; a starting point, tune it
 
     public override void _Ready()
     {
@@ -226,14 +228,7 @@ public partial class DialogueUI : Control
             child.QueueFree();
     }
 
-    // Variable interpolation — see section 8.
-    private string Interpolate(string text)
-    {
-        var gs = GetNode<GameState>("/root/GameState");
-        var playerName = gs.Get("player_name").AsString();
-        if (string.IsNullOrEmpty(playerName)) playerName = "Hero";
-        return text.Replace("{player_name}", playerName);
-    }
+    // Interpolate() is defined once, in variable-interpolation.md (section 8). Paste it here.
 }
 ```
 

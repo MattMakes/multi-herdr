@@ -8,15 +8,23 @@ metadata:
 
 # UE AI and Navigation
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Outcome: AI code that compiles on the project's engine, avoids the Common Mistakes and passes Verify. The signatures, rule tables and Deprecated table are fixed. You design the tree shape, the senses and the EQS scoring: patterns, recipes and example numbers (`SightRadius = 2000.f`) are starting points that show a property and its unit, so say what you chose. The requester decides what the AI must do.
 
-Classic UE AI runs on a server-only `AAIController` that owns a brain component (`UBehaviorTreeComponent`), a `UBlackboardComponent`, a `UAIPerceptionComponent` and a `UPathFollowingComponent`. Behavior trees, perception and EQS live in the `AIModule`; navmesh generation and queries live in `NavigationSystem`; BT tasks that wrap gameplay tasks need `GameplayTasks`. Smart Objects (`SmartObjectsModule`, plugin `SmartObjects`), ZoneGraph (`ZoneGraph`, Experimental in 5.8), MassAI (Experimental in 5.8) and NavCorridor (Experimental in 5.8) are opt-in plugins. Add what you use to `PublicDependencyModuleNames` in your `.Build.cs`, e.g. `"AIModule", "NavigationSystem", "GameplayTasks"`.
+This file is a **UE 5.8** snapshot; the installed engine headers are the truth:
+
+1. Read the project's engine version first (`EngineAssociation` in the `.uproject`, or the project context file).
+2. If it is not 5.8, or a signature here fails to compile, use what the named header declares.
+3. Never emit a symbol the installed headers mark `UE_DEPRECATED`; the Deprecated table lists the 5.8 ones.
+
+Classic UE AI runs on a server-only `AAIController` that owns a brain component (`UBehaviorTreeComponent`), a `UBlackboardComponent`, a `UAIPerceptionComponent` and a `UPathFollowingComponent`. Behavior trees, perception and EQS live in the `AIModule`; navmesh generation and queries live in `NavigationSystem`; BT tasks that wrap gameplay tasks need `GameplayTasks`. Smart Objects, ZoneGraph, MassAI and NavCorridor are opt-in plugins. Add what you use to `PublicDependencyModuleNames` in your `.Build.cs`, e.g. `"AIModule", "NavigationSystem", "GameplayTasks"`.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
+
+Decide first: behavior tree or State Tree. Behavior trees suit reactive combat with priority-based interrupts; State Trees suit flatter state machines and Smart Object flows.
 
 | Request is about… | Go to |
 |---|---|
@@ -94,19 +102,11 @@ void AMyAIController::OnMoveCompleted(FAIRequestID RequestID, const FPathFollowi
     if (UBlackboardComponent* BB = GetBlackboardComponent()) { BB->SetValueAsBool(TEXT("ReachedGoal"), Result.Code == EPathFollowingResult::Success); }
 }
 
-void AMyAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
-{
-    UBlackboardComponent* BlackboardComp = GetBlackboardComponent();
-    if (BlackboardComp && Stimulus.WasSuccessfullySensed())
-    {
-        BlackboardComp->SetValueAsObject(TEXT("TargetActor"), Actor);
-        BlackboardComp->SetValueAsVector(TEXT("LastKnownLocation"), Stimulus.StimulusLocation);
-    }
-}
+// HandleTargetPerceptionUpdated: body under Pattern 1 in references/behavior-tree-patterns.md
 ```
 
 ```cpp
-// AIController.h — signatures you will call
+// AIController.h - signatures you will call
 EPathFollowingRequestResult::Type MoveToActor(AActor* Goal, float AcceptanceRadius = -1, bool bStopOnOverlap = true,
     bool bUsePathfinding = true, bool bCanStrafe = true,
     TSubclassOf<UNavigationQueryFilter> FilterClass = {}, bool bAllowPartialPath = true);
@@ -128,8 +128,8 @@ virtual void SetGenericTeamId(const FGenericTeamId& NewTeamID) override;   // IG
 
 | Need | Use |
 |---|---|
-| One-liner move with per-call options | `MoveToActor` / `MoveToLocation` — returns `EPathFollowingRequestResult::{Failed, AlreadyAtGoal, RequestSuccessful}` |
-| Full control (goal actor + radius + filter + partial path) and the resulting path | `MoveTo(FAIMoveRequest, FNavPathSharedPtr*)` — returns `FPathFollowingRequestResult` with `MoveId` and `Code` |
+| One-liner move with per-call options | `MoveToActor` / `MoveToLocation` - returns `EPathFollowingRequestResult::{Failed, AlreadyAtGoal, RequestSuccessful}` |
+| Full control (goal actor + radius + filter + partial path) and the resulting path | `MoveTo(FAIMoveRequest, FNavPathSharedPtr*)` - returns `FPathFollowingRequestResult` with `MoveId` and `Code` |
 | Move a controller that has no BT/blackboard, e.g. a click-to-move test | `UAIBlueprintHelperLibrary::SimpleMoveToLocation(AController*, const FVector&)` |
 | React to arrival | Override `OnMoveCompleted`, or bind the dynamic delegate `ReceiveMoveCompleted` (`FAIRequestID`, `EPathFollowingResult::Type`) |
 
@@ -164,13 +164,13 @@ const FDelegateHandle Handle = BlackboardComp->RegisterObserver(KeyID, this,
     FOnBlackboardChangeNotification::CreateUObject(this, &AMyAIController::HandleTargetKeyChanged));
 BlackboardComp->UnregisterObserver(KeyID, Handle);
 
-// Declared in AMyAIController — returning void will not bind:
+// Declared in AMyAIController - returning void will not bind:
 EBlackboardNotificationResult HandleTargetKeyChanged(const UBlackboardComponent& BlackboardComp, FBlackboard::FKey ChangedKeyID);
 ```
 
 Return `EBlackboardNotificationResult::ContinueObserving` to stay registered, `RemoveObserver` to unsubscribe. `UnregisterObserversFrom(this)` drops every observer an object registered.
 
-**In BT nodes, never hard-code key names.** Expose a `FBlackboardKeySelector` `UPROPERTY` and read `SelectedKeyName`; the tree resolves it against the asset through `FBlackboardKeySelector::ResolveSelectedKey(const UBlackboardData&)`, and `GetSelectedKeyID()` gives the cached `FBlackboard::FKey`. Mark a key **Instance Synced** (`FBlackboardEntry::bInstanceSynced` in the `UBlackboardData` asset) to share its value across every AI using that asset — squad-wide alerts without extra plumbing; `UBlackboardData::HasSynchronizedKeys()` reports whether any key is synced. For hot paths, cache the key: `FBBKeyCachedAccessor<UBlackboardKeyType_Bool>` built from `(const UBlackboardComponent&, FBlackboard::FKey)` exposes `Get()` and `SetValue(UBlackboardComponent&, Value)` and skips the per-call name lookup.
+**In BT nodes, never hard-code key names.** Expose a `FBlackboardKeySelector` `UPROPERTY` and read `SelectedKeyName`; the tree resolves it against the asset through `FBlackboardKeySelector::ResolveSelectedKey(const UBlackboardData&)`, and `GetSelectedKeyID()` gives the cached `FBlackboard::FKey`. Mark a key **Instance Synced** (`FBlackboardEntry::bInstanceSynced` in the `UBlackboardData` asset) to share its value across every AI using that asset - squad-wide alerts without extra plumbing; `UBlackboardData::HasSynchronizedKeys()` reports whether any key is synced. For hot paths, cache the key: `FBBKeyCachedAccessor<UBlackboardKeyType_Bool>` built from `(const UBlackboardComponent&, FBlackboard::FKey)` exposes `Get()` and `SetValue(UBlackboardComponent&, Value)` and skips the per-call name lookup.
 
 ## Behavior Tree Nodes
 
@@ -203,17 +203,29 @@ virtual void CleanupMemory(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory,
 
 ### Custom task with node memory
 
-Per-AI runtime state goes in a plain struct (for example `FMyAttackTaskMemory { float ElapsedTime; TWeakObjectPtr<AActor> CachedTarget; }`), never in `UPROPERTY` members of the node. The task returns `sizeof` of that struct from `GetInstanceMemorySize()`. The full `UMyBTTask_Attack` header and `.cpp` (`FBlackboardKeySelector` key, `ExecuteTask` / `TickTask` / `AbortTask`) are in [behavior tree patterns](references/behavior-tree-patterns.md#custom-task-with-node-memory-full-source).
+Per-AI runtime state goes in a plain struct (for example `FMyAttackTaskMemory { float ElapsedTime; TWeakObjectPtr<AActor> CachedTarget; }`), never in `UPROPERTY` members of the node. The task returns `sizeof` of that struct from `GetInstanceMemorySize()`. The full `UMyBTTask_Attack` header and `.cpp` are in [behavior tree patterns](references/behavior-tree-patterns.md#custom-task-with-node-memory-full-source).
 
-**Node memory rules.** `NodeMemory` is a raw byte block sized by `GetInstanceMemorySize()` and laid out per BT instance, so it is the only safe place for per-AI runtime state on a shared node object. Access it with `CastInstanceNodeMemory<T>()`, which asserts `sizeof(T) <= GetInstanceMemorySize()`. For non-trivial members override `InitializeMemory`/`CleanupMemory` and call the helpers `InitializeNodeMemory<T>(NodeMemory, InitType)` / `CleanupNodeMemory<T>(NodeMemory, CleanupType)`; they placement-new and destroy correctly. Tasks that opt into tick intervals get a `FBTTaskMemory` header (`NextTickRemainingTime`, `AccumulatedDeltaTime`) reachable through `GetSpecialNodeMemory<FBTTaskMemory>()`; the engine places it just before `NodeMemory` (`BTNode.h:390`), so it never overlaps your struct.
+**Node memory rules.** `NodeMemory` is a raw byte block laid out per BT instance. Access it with `CastInstanceNodeMemory<T>()`, which asserts `sizeof(T) <= GetInstanceMemorySize()`. For non-trivial members override `InitializeMemory`/`CleanupMemory` and call the helpers `InitializeNodeMemory<T>(NodeMemory, InitType)` / `CleanupNodeMemory<T>(NodeMemory, CleanupType)`; they placement-new and destroy correctly. Tasks that opt into tick intervals get a `FBTTaskMemory` header (`NextTickRemainingTime`, `AccumulatedDeltaTime`) reachable through `GetSpecialNodeMemory<FBTTaskMemory>()`; the engine places it just before `NodeMemory` (`BTNode.h`), so it never overlaps your struct.
 
-Call `INIT_TASK_NODE_NOTIFY_FLAGS()` / `INIT_DECORATOR_NODE_NOTIFY_FLAGS()` / `INIT_SERVICE_NODE_NOTIFY_FLAGS()` in the constructor: they set `bNotifyTick`, `bNotifyTaskFinished`, `bNotifyActivation` and friends from which virtuals you actually overrode. Without them (or setting the `bNotify*` flags by hand) task `TickTask`/`OnTaskFinished` and decorator/service activation and relevance overrides are never called (`BTTaskNode.cpp:12-13`); only `UBTService` defaults `bNotifyTick` and `bNotifyOnSearch` to true (`BTService.cpp:11-12`). Returning `InProgress` means the task is latent — finish it with `FinishLatentTask(OwnerComp, Result)` (or `FinishLatentAbort(OwnerComp)` from an abort). To wait on an external event instead of ticking, call `WaitForMessage(OwnerComp, FName)` and finish inside `OnMessage`; senders use `FAIMessage::Send(Pawn, FAIMessage(TEXT("MontageCompleted"), Sender, true))` or `UAIBlueprintHelperLibrary::SendAIMessage`.
+Call `INIT_TASK_NODE_NOTIFY_FLAGS()` / `INIT_DECORATOR_NODE_NOTIFY_FLAGS()` / `INIT_SERVICE_NODE_NOTIFY_FLAGS()` in the constructor: they set `bNotifyTick`, `bNotifyTaskFinished`, `bNotifyActivation` and friends from which virtuals you actually overrode. Without them, or the `bNotify*` flags set by hand, those overrides are never called (`BTTaskNode.cpp`); only `UBTService` defaults `bNotifyTick` and `bNotifyOnSearch` to true (`BTService.cpp`). Returning `InProgress` means the task is latent - finish it with `FinishLatentTask(OwnerComp, Result)` (or `FinishLatentAbort(OwnerComp)` from an abort). To wait on an external event instead of ticking, call `WaitForMessage(OwnerComp, FName)` and finish inside `OnMessage`; senders use `FAIMessage::Send(Pawn, FAIMessage(TEXT("MontageCompleted"), Sender, true))` or `UAIBlueprintHelperLibrary::SendAIMessage`.
 
-To force a re-evaluation from outside the tree, use `UBehaviorTreeComponent::RequestExecution(const UBTCompositeNode* RequestedOn, int32 InstanceIdx, const UBTNode* RequestedBy, int32 RequestedByChildIndex, EBTNodeResult::Type ContinueWithResult, bool bStoreForDebugger = true)`; from a decorator prefer `ConditionalFlowAbort(OwnerComp, EBTDecoratorAbortRequest::ConditionResultChanged)` and let `FlowAbortMode` decide the scope.
+To force a re-evaluation from outside the tree, call `UBehaviorTreeComponent::RequestBranchEvaluation(EBTNodeResult::Type)`. The six-argument `RequestExecution` (signature under [abort modes](references/behavior-tree-patterns.md#decorator-abort-modes)) is only for naming the composite yourself. From a decorator prefer `ConditionalFlowAbort(OwnerComp, EBTDecoratorAbortRequest::ConditionResultChanged)` and let `FlowAbortMode` decide the scope.
 
-Built-in nodes worth reusing before writing your own: tasks `UBTTask_MoveTo`, `UBTTask_MoveDirectlyToward`, `UBTTask_Wait`, `UBTTask_WaitBlackboardTime`, `UBTTask_RunEQSQuery`, `UBTTask_PlayAnimation`, `UBTTask_PlaySound`, `UBTTask_MakeNoise`, `UBTTask_RotateToFaceBBEntry`, `UBTTask_RunBehavior`, `UBTTask_RunBehaviorDynamic`, `UBTTask_SetKeyValueBool` / `UBTTask_SetKeyValueFloat` / `UBTTask_SetKeyValueObject` (one per key type), `UBTTask_FinishWithResult`; decorators `UBTDecorator_Blackboard`, `UBTDecorator_CompareBBEntries`, `UBTDecorator_Cooldown`, `UBTDecorator_TagCooldown`, `UBTDecorator_Loop`, `UBTDecorator_LoopUntil`, `UBTDecorator_TimeLimit`, `UBTDecorator_DoesPathExist`, `UBTDecorator_IsAtLocation`, `UBTDecorator_ReachedMoveGoal`, `UBTDecorator_CheckGameplayTagsOnActor`, `UBTDecorator_ConeCheck`, `UBTDecorator_ForceSuccess`; services `UBTService_DefaultFocus`, `UBTService_RunEQS`. Composites ship as `UBTComposite_Selector`, `UBTComposite_Sequence` and `UBTComposite_SimpleParallel` only — there is no general-purpose parallel composite.
+Reuse a built-in node before you write your own:
 
-Tree topologies, a full decorator and service, abort modes and message-driven tasks: [behavior tree patterns](references/behavior-tree-patterns.md).
+| Need | Built-in nodes |
+|---|---|
+| Move, reachability | `UBTTask_MoveTo`, `UBTTask_MoveDirectlyToward`, `UBTDecorator_DoesPathExist`, `UBTDecorator_IsAtLocation`, `UBTDecorator_ReachedMoveGoal` |
+| Wait | `UBTTask_Wait`, `UBTTask_WaitBlackboardTime` |
+| Set a key | `UBTTask_SetKeyValueBool` / `UBTTask_SetKeyValueFloat` / `UBTTask_SetKeyValueObject` (one per key type) |
+| Run an EQS query | `UBTTask_RunEQSQuery`, `UBTService_RunEQS` |
+| Cooldown, limit, loop | `UBTDecorator_Cooldown`, `UBTDecorator_TagCooldown`, `UBTDecorator_TimeLimit`, `UBTDecorator_Loop`, `UBTDecorator_LoopUntil` |
+| Condition | `UBTDecorator_Blackboard`, `UBTDecorator_CompareBBEntries`, `UBTDecorator_CheckGameplayTagsOnActor`, `UBTDecorator_ConeCheck` |
+| Face, animate, sound | `UBTTask_RotateToFaceBBEntry`, `UBTService_DefaultFocus`, `UBTTask_PlayAnimation`, `UBTTask_PlaySound`, `UBTTask_MakeNoise` |
+| Run a sub-tree | `UBTTask_RunBehavior`, `UBTTask_RunBehaviorDynamic` |
+| Force a result | `UBTTask_FinishWithResult`, `UBTDecorator_ForceSuccess` |
+
+Tree topologies, a full decorator and service, abort modes, the three composites (no general-purpose parallel one) and message-driven tasks: [behavior tree patterns](references/behavior-tree-patterns.md).
 
 ## AI Perception
 
@@ -245,16 +257,16 @@ Changing sense config at runtime takes effect only after `RequestStimuliListener
 
 | Delegate | Signature | Fires |
 |---|---|---|
-| `OnTargetPerceptionUpdated` | `(AActor* Actor, FAIStimulus Stimulus)` | once per processed stimulus that changed state, i.e. per actor *per sense* (`AIPerceptionComponent.cpp:593`) |
+| `OnTargetPerceptionUpdated` | `(AActor* Actor, FAIStimulus Stimulus)` | once per processed stimulus that changed state, i.e. per actor *per sense* (`AIPerceptionComponent.cpp`) |
 | `OnTargetPerceptionInfoUpdated` | `(const FActorPerceptionUpdateInfo& UpdateInfo)` | same, but carries `TargetId` so it still fires for destroyed/null actors |
-| `OnTargetPerceptionForgotten` | `(AActor* Actor)` | after `ForgetActor` / `ForgetAll`, or when all stimuli expire — age-out only with `UAISystem::bForgetStaleActors` enabled (`AISystem.h:84`) |
+| `OnTargetPerceptionForgotten` | `(AActor* Actor)` | after `ForgetActor` / `ForgetAll`, or when all stimuli expire - age-out only with `UAISystem::bForgetStaleActors` enabled (`AISystem.h`) |
 | `OnPerceptionUpdated` | `(const TArray<AActor*>& UpdatedActors)` | once per stimuli-processing pass that updated anything, batched |
 
 `FAIStimulus` carries `Strength`, `StimulusLocation`, `ReceiverLocation`, `Tag`, `Type` (an `FAISenseID`), plus `WasSuccessfullySensed()`, `IsActive()` and `GetAge()`. Branch per sense with `Stimulus.Type == UAISense::GetSenseID<UAISense_Sight>()`. Queries: `GetCurrentlyPerceivedActors(TSubclassOf<UAISense> SenseToUse, TArray<AActor*>& OutActors)`, `GetPerceivedHostileActors(TArray<AActor*>&)`, `GetPerceivedHostileActorsBySense(TSubclassOf<UAISense>, TArray<AActor*>&)`, `HasActiveStimulus(const AActor&, FAISenseID)`, `ForgetActor(AActor*)`, `ForgetAll()`.
 
-Events are pushed, not polled: `UAISense_Hearing::ReportNoiseEvent(WorldContextObject, NoiseLocation, Loudness, Instigator, MaxRange, Tag)` and `UAISense_Damage::ReportDamageEvent(WorldContextObject, DamagedActor, Instigator, DamageAmount, EventLocation, HitLocation, Tag)`. Sight has no report function — it is trace-driven and only sees registered sources. `UAISense_Prediction::RequestPawnPredictionEvent(APawn* Requestor, AActor* PredictedActor, float PredictionTime)` asks where a target will be.
+Events are pushed, not polled: `UAISense_Hearing::ReportNoiseEvent(WorldContextObject, NoiseLocation, Loudness, Instigator, MaxRange, Tag)` and `UAISense_Damage::ReportDamageEvent(WorldContextObject, DamagedActor, Instigator, DamageAmount, EventLocation, HitLocation, Tag)`. Sight has no report function - it is trace-driven and only sees registered sources. `UAISense_Prediction::RequestPawnPredictionEvent(APawn* Requestor, AActor* PredictedActor, float PredictionTime)` asks where a target will be.
 
-Make an actor perceivable either by adding `UAIPerceptionStimuliSourceComponent` and setting `bAutoRegisterAsSource = true` (or calling `RegisterWithPerceptionSystem()`) plus `RegisterForSense(UAISense_Sight::StaticClass())` per sense, or by calling `UAIPerceptionSystem::GetCurrent(World)->RegisterSource(*Actor)` (all instantiated senses) / `RegisterSourceForSenseClass(UAISense_Sight::StaticClass(), *Actor)` — both take `AActor&` (`Perception/AIPerceptionSystem.h:139-141`).
+Make an actor perceivable either by adding `UAIPerceptionStimuliSourceComponent` and setting `bAutoRegisterAsSource = true` (or calling `RegisterWithPerceptionSystem()`) plus `RegisterForSense(UAISense_Sight::StaticClass())` per sense, or by calling `UAIPerceptionSystem::GetCurrent(World)->RegisterSource(*Actor)` (all instantiated senses) / `RegisterSourceForSenseClass(UAISense_Sight::StaticClass(), *Actor)` - both take `AActor&` (`Perception/AIPerceptionSystem.h`).
 
 Other sense configs: `UAISenseConfig_Touch`, `UAISenseConfig_Team` (propagates awareness between teammates via `IGenericTeamAgentInterface`), `UAISenseConfig_Prediction`.
 
@@ -293,12 +305,12 @@ Async: `FindPathAsync(const FNavAgentProperties&, FPathFindingQuery, const FNavP
 | Situation | Do this |
 |---|---|
 | No navmesh at all | Place an `ANavMeshBoundsVolume`; without one no tiles generate |
-| Procedural / runtime geometry | Set the navmesh Runtime Generation to Dynamic; registering or moving navigation-relevant components dirties and rebuilds only the touched tiles (`AddDirtyArea`, `NavigationSystem.h:973`). `NavSys->Build()` rebuilds all nav data — use it once after bulk generation, not per change |
+| Procedural / runtime geometry | Set the navmesh Runtime Generation to Dynamic; registering or moving navigation-relevant components dirties and rebuilds only the touched tiles (`AddDirtyArea`, `NavigationSystem.h`). `NavSys->Build()` rebuilds all nav data - use it once after bulk generation, not per change |
 | Open world / streamed levels | Add `UNavigationInvokerComponent` to AI pawns and set `TileGenerationRadius` / `TileRemovalRadius` (or `SetGenerationRadii`) |
 | Flying or swimming agents | Set `FNavAgentProperties::bCanFly` / `bCanSwim` on the movement component's `NavAgentProps`; the agent only uses nav data whose flags match |
 | Crowd avoidance between many agents | Use `UCrowdFollowingComponent` and `SetCrowdSimulationState`, `SetCrowdAvoidanceQuality`, `SetCrowdSeparationWeight`, `SetCrowdCollisionQueryRange` |
 
-Agent generation settings live on `ARecastNavMesh` (`Cast<ARecastNavMesh>(NavSys->GetDefaultNavDataInstance())`): `AgentRadius`, `AgentHeight`, `AgentMaxSlope`, `TileSizeUU`, and per-resolution step height through `GetAgentMaxStepHeight(ENavigationDataResolution)` / `SetAgentMaxStepHeight(ENavigationDataResolution, float)`. Tiles are identified by `FNavTileRef`, not raw indices — `GetNavMeshTileBounds(FNavTileRef)` and `GetNavMeshTileXY(FNavTileRef, int32&, int32&, int32&)` are the current overloads.
+Agent generation settings live on `ARecastNavMesh` (`Cast<ARecastNavMesh>(NavSys->GetDefaultNavDataInstance())`): `AgentRadius`, `AgentHeight`, `AgentMaxSlope`, `TileSizeUU`, and per-resolution step height through `GetAgentMaxStepHeight(ENavigationDataResolution)` / `SetAgentMaxStepHeight(ENavigationDataResolution, float)`. Tiles are identified by `FNavTileRef`, not raw indices - `GetNavMeshTileBounds(FNavTileRef)` and `GetNavMeshTileXY(FNavTileRef, int32&, int32&, int32&)` are the current overloads.
 
 ## Nav Areas, Filters and Off-Mesh Links
 
@@ -306,7 +318,7 @@ Subclass `UNavArea` per traversal domain and set `DefaultCost`, `FixedAreaEnteri
 
 **Per-mesh walkable areas.** `UNavCollisionBase` has two mutually exclusive modes: `bIsDynamicObstacle` paints an obstacle modifier after generation, while `bUseSurfaceArea` makes `UNavCollision::AreaClass` flow into rasterization, so the mesh's own triangles become that area. Use the surface mode when a mesh *is* the terrain type (mud, water, rooftop) rather than an obstacle on it.
 
-A query filter is a `UNavigationQueryFilter` subclass — it needs a real class body, not a forward declaration:
+A query filter is a `UNavigationQueryFilter` subclass - it needs a real class body, not a forward declaration:
 
 ```cpp
 // MyNavFilter.h
@@ -339,7 +351,7 @@ UMyNavFilter::UMyNavFilter()
 
 Pass it as the `FilterClass` argument: `MoveToActor(Target, -1.f, true, true, true, UMyNavFilter::StaticClass());`. Each `FNavigationFilterArea` entry can instead override cost with `bOverrideTravelCost` + `TravelCostOverride` or `bOverrideEnteringCost` + `EnteringCostOverride`. `UNavigationQueryFilter::GetQueryFilter(NavData, Querier, FilterClass)` resolves the runtime `FSharedConstNavQueryFilter`; override `InitializeFilter(const ANavigationData&, const UObject*, FNavigationQueryFilter&)` for dynamic rules.
 
-**Off-mesh links.** Drop an `ANavLinkProxy` in the level: its `PointLinks` array holds simple links, `SegmentLinks` holds segment links, and its `UNavLinkCustomComponent` (via `GetSmartLinkComp()`) gives you the smart-link path — `SetLinkData(RelativeStart, RelativeEnd, ENavLinkDirection::Type)`, `SetEnabled(bool)`, `SetEnabledArea(TSubclassOf<UNavArea>)`, and `SetMoveReachedLink(FOnMoveReachedLink const&)` to run code (a jump, a ladder climb) when an agent reaches the link. `ANavLinkProxy::OnSmartLinkReached` is the Blueprint-facing equivalent. Recast can also generate jump links automatically from the `NavLinkJumpConfigs` array of `FNavLinkGenerationJumpConfig` on `ARecastNavMesh`.
+**Off-mesh links.** Drop an `ANavLinkProxy` in the level: its `PointLinks` array holds simple links, `SegmentLinks` holds segment links, and its `UNavLinkCustomComponent` (via `GetSmartLinkComp()`) gives you the smart-link path - `SetLinkData(RelativeStart, RelativeEnd, ENavLinkDirection::Type)`, `SetEnabled(bool)`, `SetEnabledArea(TSubclassOf<UNavArea>)`, and `SetMoveReachedLink(FOnMoveReachedLink const&)` to run code (a jump, a ladder climb) when an agent reaches the link. `ANavLinkProxy::OnSmartLinkReached` is the Blueprint-facing equivalent. Recast can also generate jump links automatically from the `NavLinkJumpConfigs` array of `FNavLinkGenerationJumpConfig` on `ARecastNavMesh`.
 
 ## EQS Environment Query System
 
@@ -353,7 +365,7 @@ void AMyAIController::RunCoverQuery()
 {
     if (!FindCoverQuery) { return; }
 
-    // Querier = pawn; a controller querier puts the Querier context at the controller (EnvQueryContext_Querier.cpp:19-21)
+    // Querier = pawn; a controller querier puts the Querier context at the controller (EnvQueryContext_Querier.cpp)
     FEnvQueryRequest Request(FindCoverQuery, GetPawn());
     Request.SetFloatParam(TEXT("SearchRadius"), 1200.f);
     Request.Execute(EEnvQueryRunMode::SingleResult, this, &AMyAIController::HandleCoverQueryFinished);
@@ -369,17 +381,15 @@ void AMyAIController::HandleCoverQueryFinished(TSharedPtr<FEnvQueryResult> Resul
 }
 ```
 
-`FQueryFinishedSignature` is `DECLARE_DELEGATE_OneParam(FQueryFinishedSignature, TSharedPtr<FEnvQueryResult>)`. Run modes: `SingleResult`, `RandomBest5Pct`, `RandomBest25Pct`, `AllMatching`. Results expose `Items`, `GetItemAsLocation(int32)`, `GetItemAsActor(int32)`, `GetItemScore(int32)`, `IsSuccessful()`, `IsAborted()`. Other entry points: `UEnvQueryManager::GetCurrent(WorldContextObject)->RunQuery(Request, RunMode, FinishDelegate)` returns the query id for cancellation; `RunInstantQuery(Request, RunMode)` blocks and returns the result on the spot (use sparingly); `UEnvQueryManager::RunEQSQuery(WorldContextObject, QueryTemplate, Querier, RunMode, WrapperClass)` is the Blueprint wrapper.
+`FQueryFinishedSignature` is `DECLARE_DELEGATE_OneParam(FQueryFinishedSignature, TSharedPtr<FEnvQueryResult>)`. Run modes: `SingleResult`, `RandomBest5Pct`, `RandomBest25Pct`, `AllMatching`. Results expose `Items`, `GetItemAsLocation(int32)`, `GetItemAsActor(int32)`, `GetItemScore(int32)`, `IsSuccessful()`, `IsAborted()`.
 
-Subclass hooks, all const: `UEnvQueryGenerator::GenerateItems(FEnvQueryInstance&)`, `UEnvQueryTest::RunTest(FEnvQueryInstance&)`, `UEnvQueryContext::ProvideContext(FEnvQueryInstance&, FEnvQueryContextData&)`. Blueprint contexts derive from `UEnvQueryContext_BlueprintBase` and implement `ProvideSingleActor`, `ProvideSingleLocation`, `ProvideActorsSet` or `ProvideLocationsSet`.
+Subclass hooks, all const: `UEnvQueryGenerator::GenerateItems(FEnvQueryInstance&)`, `UEnvQueryTest::RunTest(FEnvQueryInstance&)`, `UEnvQueryContext::ProvideContext(FEnvQueryInstance&, FEnvQueryContextData&)`.
 
-Place an `AEQSTestingPawn` (`EnvironmentQuery/EQSTestingPawn.h`) in the level to preview a query's scored items in-editor without PIE; set its `QueryTemplate` and `QueryConfig`.
-
-Generator and test property tables, a custom C++ context, scoring recipes and ready-made query configurations: [EQS reference](references/eqs-reference.md).
+Generator and test property tables, C++ and Blueprint contexts, scoring recipes, query configurations, the manager entry points (`RunQuery`, `RunInstantQuery`, `RunEQSQuery`) and the `AEQSTestingPawn` preview: [EQS reference](references/eqs-reference.md).
 
 ## State Tree for AI
 
-Behavior trees suit reactive combat with priority-based interrupts; State Trees suit flatter state machines and Smart Object flows. For AI, use `UStateTreeAIComponent` (from `Components/StateTreeAIComponent.h`) rather than the plain `UStateTreeComponent`: it returns `UStateTreeAIComponentSchema`, which guarantees an `AAIController` context value. Build.cs needs `StateTreeModule` **and** `GameplayStateTreeModule`.
+For AI, use `UStateTreeAIComponent` (from `Components/StateTreeAIComponent.h`) rather than the plain `UStateTreeComponent`: it returns `UStateTreeAIComponentSchema`, which guarantees an `AAIController` context value. Build.cs needs `StateTreeModule` **and** `GameplayStateTreeModule`.
 
 Task, condition, evaluator and schema authoring belongs to `ue-state-trees`.
 
@@ -425,20 +435,20 @@ Mass agent authoring, fragments and processors belong to `ue-mass-entity`.
 
 | Do not emit | Use in 5.8 | Source |
 |---|---|---|
-| `EPointOnCircleSpacingMethod` | `EEnvQueryPointSpacingMethod` | `UE_DEPRECATED(5.8)` in `EnvironmentQuery/Generators/EnvQueryGenerator_OnCircle.h:15` |
-| `USmartObjectComponent::SetSmartObjectEnabled` (BlueprintPure) | `K2_SetSmartObjectEnabled` | `UE_DEPRECATED(5.8)` in `SmartObjectComponent.h:101` |
-| `USmartObjectComponent::SetSmartObjectEnabledForReason` (BlueprintPure) | `K2_SetSmartObjectEnabledForReason` | `UE_DEPRECATED(5.8)` in `SmartObjectComponent.h:118` |
-| `FNavLinkGenerationJumpDownConfig` | `FNavLinkGenerationJumpConfig` | `UE_DEPRECATED(5.7)` in `NavMesh/LinkGenerationConfig.h:159` |
-| `UAIPerceptionComponent::RefreshStimulus` | `ConditionallyStoreSuccessfulStimulus(FAIStimulus&, const FAIStimulus&)` | `UE_DEPRECATED(5.6)` in `Perception/AIPerceptionComponent.h:448` |
-| `UPathFollowingComponent::SetMovementComponent(UNavMovementComponent*)` | `SetNavMovementInterface(INavMovementInterface*)` (the deprecation message's `SetNavMoveInterface` does not exist) | `UE_DEPRECATED(5.5)` in `Navigation/PathFollowingComponent.h:282`; replacement at `:286` |
-| `ARecastNavMesh` tile functions taking `int32 TileIndex` | overloads taking `FNavTileRef` | `UE_DEPRECATED(5.5)` in `NavMesh/RecastNavMesh.h:1134,1141,1151,1161` |
-| `ARecastNavMesh::AgentMaxStepHeight` | `GetAgentMaxStepHeight(ENavigationDataResolution)` / `NavMeshResolutionParams` | `UE_DEPRECATED(all)` in `NavMesh/RecastNavMesh.h:718` |
-| `UBehaviorTreeComponent::RequestExecution(const UBTDecorator*)` | `RequestBranchEvaluation` | "replaced by" comment, `BehaviorTree/BehaviorTreeComponent.h:153` |
-| `UNavigationSystemV1::K2_GetRandomPointInNavigableRadius` | `K2_GetRandomLocationInNavigableRadius` | `DeprecatedFunction` in `NavigationSystem.h:1484` |
+| `EPointOnCircleSpacingMethod` | `EEnvQueryPointSpacingMethod` | `UE_DEPRECATED(5.8)` in `EnvironmentQuery/Generators/EnvQueryGenerator_OnCircle.h` |
+| `USmartObjectComponent::SetSmartObjectEnabled` (BlueprintPure) | `K2_SetSmartObjectEnabled` | `UE_DEPRECATED(5.8)` in `SmartObjectComponent.h` |
+| `USmartObjectComponent::SetSmartObjectEnabledForReason` (BlueprintPure) | `K2_SetSmartObjectEnabledForReason` | `UE_DEPRECATED(5.8)` in `SmartObjectComponent.h` |
+| `FNavLinkGenerationJumpDownConfig` | `FNavLinkGenerationJumpConfig` | `UE_DEPRECATED(5.7)` in `NavMesh/LinkGenerationConfig.h` |
+| `UAIPerceptionComponent::RefreshStimulus` | `ConditionallyStoreSuccessfulStimulus(FAIStimulus&, const FAIStimulus&)` | `UE_DEPRECATED(5.6)` in `Perception/AIPerceptionComponent.h` |
+| `UPathFollowingComponent::SetMovementComponent(UNavMovementComponent*)` | `SetNavMovementInterface(INavMovementInterface*)` (the deprecation message's `SetNavMoveInterface` does not exist) | `UE_DEPRECATED(5.5)` in `Navigation/PathFollowingComponent.h` |
+| `ARecastNavMesh` tile functions taking `int32 TileIndex` | overloads taking `FNavTileRef` | `UE_DEPRECATED(5.5)` in `NavMesh/RecastNavMesh.h` |
+| `ARecastNavMesh::AgentMaxStepHeight` | `GetAgentMaxStepHeight(ENavigationDataResolution)` / `NavMeshResolutionParams` | `UE_DEPRECATED(all)` in `NavMesh/RecastNavMesh.h` |
+| `UBehaviorTreeComponent::RequestExecution(const UBTDecorator*)`, `(EBTNodeResult::Type)` | `RequestBranchEvaluation` | "replaced by" comment, `BehaviorTree/BehaviorTreeComponent.h` |
+| `UNavigationSystemV1::K2_GetRandomPointInNavigableRadius` | `K2_GetRandomLocationInNavigableRadius` | `DeprecatedFunction` in `NavigationSystem.h` |
 
 ## Common Mistakes
 
-**Forgetting the notify-flags macro:** a `TickTask` or `OnSearchStart` override never runs unless the constructor calls `INIT_TASK_NODE_NOTIFY_FLAGS()` / `INIT_SERVICE_NODE_NOTIFY_FLAGS()` — the flags, not the override, decide what the tree calls.
+**Forgetting the notify-flags macro:** a `TickTask` or `OnSearchStart` override never runs unless the constructor calls `INIT_TASK_NODE_NOTIFY_FLAGS()` / `INIT_SERVICE_NODE_NOTIFY_FLAGS()` - the flags, not the override, decide what the tree calls.
 
 **Per-instance state as a member:** BT node objects are shared by every AI running the tree, so `float ElapsedTime;` as a `UPROPERTY` is a cross-agent data race. Put it in a struct sized by `GetInstanceMemorySize()` and reach it with `CastInstanceNodeMemory<T>()`.
 
@@ -446,7 +456,7 @@ Mass agent authoring, fragments and processors belong to `ue-mass-entity`.
 
 **Blackboard mistakes:** `FOnBlackboardChangeNotification` returns `EBlackboardNotificationResult`, so a void observer will not bind; and BT nodes should expose a `FBlackboardKeySelector` rather than hard-coding key names, so designers can rebind and `ResolveSelectedKey` can validate against the asset.
 
-**No `ANavMeshBoundsVolume`:** with no bounds volume no tiles generate and every `MoveTo` fails silently. For procedural geometry use Dynamic runtime generation (plus one `NavSys->Build()` after bulk generation), or `UNavigationInvokerComponent`.
+**No `ANavMeshBoundsVolume`:** with no bounds volume no tiles generate and every `MoveTo` fails silently.
 
 **Assuming the AI exists on clients:** `AAIController` is server-only. Replicate results through the pawn's replicated properties; the blackboard and behavior tree are not replicated.
 
@@ -454,20 +464,24 @@ Mass agent authoring, fragments and processors belong to `ue-mass-entity`.
 
 ## Verify
 
-1. Build the target and run the tests that cover the AI module with `ue-build-verify`.
-2. In PIE on the server, possess the pawn and open the Gameplay Debugger (default key `'`). Check the behavior tree, blackboard, perception and navmesh categories: the tree runs the expected branch, keys change as the AI senses targets, and the navmesh covers the area.
+Done (the code builds and the AI behaves as the task asks) when step 1 passes and, where a test is practical, step 5 passes. Steps 2 to 4 need the editor: if you cannot open it, do not claim them, write "not checked in editor" in your result and list what a person should look at.
+
+1. Build the target and run the tests that cover the AI module with `ue-build-verify`. Check: both pass.
+2. Start Play In Editor (PIE), select the AI pawn and open the Gameplay Debugger (default key `'`); in multiplayer, on the server instance. Check the behavior tree, blackboard, perception and navmesh categories: the tree runs the expected branch, keys change as the AI senses targets, and the navmesh covers the area.
 3. Check that each latent task finishes: the tree leaves the task node and does not stay on it.
 4. For an EQS query, check the EQS category scores or preview the query with `AEQSTestingPawn`.
 5. For a repeatable check, write an automation or functional test that spawns the AI and asserts that it reaches the goal or finishes its task (`ue-testing-debugging`).
 
+Blocked: on a build error from a signature in this file, fix it from the installed header and rebuild. After 3 failed tries on one error, or with no engine to build against, stop and report to whoever gave you the task: the error text, what you tried and the steps not verified.
+
 ## Related Skills
 
-- `ue-state-trees` — State Tree tasks, conditions, evaluators, schemas and Mass behaviours
-- `ue-mass-entity` — Mass fragments, processors and crowd simulation for large agent counts
-- `ue-character-movement` — the movement component that executes the paths this skill requests
-- `ue-gameplay-framework` — GameMode spawning, controller/pawn ownership, possession lifecycle
-- `ue-physics-collision` — trace channels and collision responses used by sight and EQS trace tests
-- `ue-gameplay-tags-messaging` — gameplay tags used by `UBTDecorator_CheckGameplayTagsOnActor` and EQS tag tests
-- `ue-actor-component-architecture` — component creation, ownership and replication patterns
-- `ue-mover` — the Mover plugin: movement modes, layered moves and rollback networking
-- `ue-testing-debugging` — automation tests, logging, assertions, profiling and debug drawing
+- `ue-state-trees` - State Tree tasks, conditions, evaluators, schemas and Mass behaviours
+- `ue-mass-entity` - Mass fragments, processors and crowd simulation for large agent counts
+- `ue-character-movement` - the movement component that executes the paths this skill requests
+- `ue-gameplay-framework` - GameMode spawning, controller/pawn ownership, possession lifecycle
+- `ue-physics-collision` - trace channels and collision responses used by sight and EQS trace tests
+- `ue-gameplay-tags-messaging` - gameplay tags used by `UBTDecorator_CheckGameplayTagsOnActor` and EQS tag tests
+- `ue-actor-component-architecture` - component creation, ownership and replication patterns
+- `ue-mover` - the Mover plugin: movement modes, layered moves and rollback networking
+- `ue-testing-debugging` - automation tests, logging, assertions, profiling and debug drawing

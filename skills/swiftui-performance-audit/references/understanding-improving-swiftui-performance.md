@@ -10,6 +10,8 @@ Context: Apple guidance on diagnosing SwiftUI performance with Instruments and a
 
 ## Instruments workflow
 
+These steps and the sections below describe the Instruments window. From the command line, record and export as in `SKILL.md` section 3, and check in the `--toc` output which of this data your trace holds.
+
 1. Profile via Product > Profile.
 2. Choose the SwiftUI template and record.
 3. Exercise the target interaction.
@@ -18,7 +20,7 @@ Context: Apple guidance on diagnosing SwiftUI performance with Instruments and a
 ## SwiftUI timeline lanes
 
 - Update Groups: overview of time SwiftUI spends calculating updates.
-- Long View Body Updates: orange >500us, red >1000us.
+- Long View Body Updates: orange >500us, red >1000us. These are the defaults of the Instruments release that the session shows: check them in yours before you quote them.
 - Long Platform View Updates: AppKit/UIKit hosting in SwiftUI.
 - Other Long Updates: geometry/text/layout and other SwiftUI work.
 - Hitches: frame misses where UI wasn’t ready in time.

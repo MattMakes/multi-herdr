@@ -1,16 +1,17 @@
 schema_version: 1
 skill: video-motion-match
-source_digest: "sha256:7b692aa121aa67b3a86106af38959f7a8b1b0ac6d2c4feb421f5bb90000a9885"
+source_digest: "sha256:7c1be6d7fd6540c85813844923a6abfad03a2b240b2bb9b55137281f3d91ed2a"
 kind: workflow
 category: video
 intent: >-
   Rebuild the movement of a reference clip, GIF or frame folder as a
   deterministic scene. Measure the reference into keyframes, a contact sheet
   and a motion-spec.json, build the scene on the seek contract, then loop
-  scripts/compare_frames.py until mean SSIM and mean box IoU reach 0.85 or 6
-  rounds pass. It also covers the motion-faithful level for a rebuild in the
-  project's own brand: a motion table, easing fit, spring fit, activity curve
-  and pass numbers that compare timing without pixels.
+  render and scripts/compare_frames.py until the gate of the fidelity level
+  passes or 6 rounds pass. Pixel-faithful gates on mean SSIM and mean box IoU
+  of 0.85 plus mismatch limits. Motion-faithful, the default for a rebuild in
+  the project's own brand, gates on pass numbers that compare timing without
+  pixels: a motion table, easing fit, spring fit and activity curve.
 triggers:
   - phrase: "rebuild the movement of a reference clip or GIF"
     when: "the operator gives a reference video, GIF or frame folder and asks for motion like this"
@@ -67,7 +68,7 @@ triggers:
 skill_links:
   - type: depends_on
     target: video-motion
-    reason: "the rebuilt scene follows the seek contract (window.__seekToFrame and a paused GSAP timeline) that video-motion defines."
+    reason: "the rebuilt scene follows the seek contract (window.__seekToFrame, any frame from the frame number alone) that video-motion defines; read it first."
   - type: composes_with
     target: video-character
     when: ["the reference clip shows a character"]
@@ -82,7 +83,7 @@ skill_links:
     reason: "the storyboard beat is one entry trigger; the beat supplies the scene id and the clip."
   - type: composes_with
     target: video-render
-    reason: "step 4.1 renders the candidate at each keyframe tau with the render step of the pipeline."
+    reason: "step 4.1 renders every frame of the candidate into a folder with the render command of video-render."
   - type: similar_to
     target: video-qa
     reason: "both gate a video scene with measured checks; video-qa covers the finished video, this skill covers reference motion."
@@ -130,19 +131,19 @@ scenes:
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: make-contact-sheet
         when: "the keyframes are copied"
-        do: "Write contact-sheet.html with a CSS grid of img tiles and HTML captions (frame, seconds, tau). Capture it with headless Chrome through horch browser run-exclusive. Chrome is CHROME_PATH, else the path horch browser binary prints (it installs chrome-headless-shell on macOS and Linux). On Linux with neither, stop and report the contact sheet as blocked. Do not use ffmpeg drawtext."
+        do: "Make contact-sheet.png, a grid of the keyframes labelled with frame, seconds and tau. Any method is fine except ffmpeg drawtext. The known working way: write contact-sheet.html with a CSS grid of img tiles and HTML captions and capture it with headless Chrome through horch browser run-exclusive. Chrome is CHROME_PATH, else the path horch browser binary prints. With no Chrome to be found, stop this step and report the contact sheet as blocked."
         check: "contact-sheet.png exists and each tile shows frame number, timestamp and tau, or the report names the contact sheet as blocked"
         needs: [find-keyframes]
         source: {file: SKILL.md, section: 1. Decompose the reference}
       - id: write-motion-spec
         when: "the keyframes are measured"
-        do: "Write motion-spec.json with schema_version, source, keyframes (tau, frame, t_sec, foreground_bbox) and layers with tracks of normalized boxes, opacity, transform and easing. Measure boxes on the extracted frames."
+        do: "Write motion-spec.json with schema_version, source, keyframes (tau, frame, t_sec, foreground_bbox) and layers with tracks of normalized boxes, opacity, transform and easing. Measure boxes on the frames of ref/all: the union box from frames[].ref_bbox of a compare_frames.py run of ref/all against itself without --spec, a single layer to the nearest pixel from an image viewer or a crop."
         check: "motion-spec.json lists every keyframe tau in [0, 1] and every box as [x, y, w, h] fractions"
         needs: [find-keyframes]
         source: {file: SKILL.md, section: 2. motion-spec.json}
       - id: write-motion-table
         when: "the fidelity is motion-faithful"
-        do: "Write a table with 1 row per element per property: from and to, start, duration, easing and stagger, from the source animation, a tracked fit or frames read by eye."
+        do: "Write a table into spec.md, under the 3 lines, with 1 row per element per property: from and to, start, duration, easing and stagger, from the source animation, a tracked fit or frames read by eye."
         check: "the table has no cell with a question mark"
         needs: [write-motion-spec]
         optional: true
@@ -178,32 +179,32 @@ scenes:
     steps:
       - id: build-scene
         when: "motion-spec.json is written"
-        do: "Build scenes/<scene-id>/index.html with window.__seekToFrame and a paused GSAP timeline. Place every tween at tau * duration_sec. Use the spec boxes, opacity, transforms and easing, and the project's tokens for colour and type."
-        check: "the scene seeks to any frame and frame 0 matches frame 0 of the reference"
+        do: "Build scenes/<scene-id>/index.html on the seek contract of video-motion: any frame can be shown on demand and gives the same picture each time. Use the animation stack the project already has (the seekable timeline of video-motion, or a paused GSAP timeline where the project ships GSAP) and add no library. Place every tween at tau * duration_sec. Use the motion-spec.json boxes, opacity, transforms and easing, the motion table in spec.md, and the project's tokens for colour and type."
+        check: "frame 0 matches frame 0 of the reference in layout and a frame rendered twice gives the same picture"
         needs: [write-motion-spec]
         source: {file: SKILL.md, section: 3. Rebuild}
   - id: compare
     type: VERIFY
-    goal: "Pass the numeric gate against the reference."
+    goal: "Pass the gate of the fidelity level against the reference."
     entry_conditions: ["the scene is built"]
-    exit_conditions: ["compare_frames.py exits 0 and the report is saved"]
+    exit_conditions: ["the gate of the fidelity level passes and the report is saved"]
     steps:
       - id: render-keyframes
         when: "the scene is built or changed"
-        do: "Render the candidate at each keyframe tau into motion-match/<scene-id>/rendered/ with the render step of the pipeline. The frame index is round(tau * (frame_count - 1))."
-        check: "rendered/ holds 1 frame per keyframe tau"
+        do: "Render every frame of the scene into motion-match/<scene-id>/rendered/ with the render command of video-render and a folder as --out."
+        check: "rendered/ holds 1 PNG per frame of the scene, named by frame index"
         needs: [build-scene]
         source: {file: SKILL.md, section: 4. Compare and iterate}
       - id: run-compare
         when: "the keyframes are rendered"
-        do: "Run python3 <skill-dir>/scripts/compare_frames.py with --ref, --rendered, --spec, --out qa/motion-match-check.json and --diff-strip."
-        check: "exit 0 pass, 1 gate fail, 2 bad input; mean SSIM and mean IoU are both 0.85 or more; a self-test FAIL on a size budget names the skill that is over 12288 bytes"
+        do: "Run python3 <skill-dir>/scripts/compare_frames.py with --ref motion-match/<scene-id>/ref/all, --rendered motion-match/<scene-id>/rendered, --spec, --out qa/motion-match-check.json and --diff-strip. Pass the full frame folders, not ref/keyframes: the script takes file round(tau * (count - 1)) of a folder."
+        check: "frames[].ref and frames[].rendered name the frame each keyframe means; exit 0 pass, 1 fail, 2 bad input; pixel-faithful needs exit 0 (mean SSIM and mean IoU both 0.85 or more) and the mismatch limits of motion-fidelity.md; motion-faithful reads IoU and the diff strip and does not gate on exit 1"
         needs: [render-keyframes]
         source: {file: SKILL.md, section: The script}
       - id: compare-motion
         when: "the fidelity is motion-faithful"
-        do: "Make the activity curve of the reference and of the render with ffmpeg signalstats. Compare the motion window, the peak and the curve shape after a shift of up to 15 frames. Check the pass numbers: timing 0.08 s, stagger 0.04 s, travel 10 percent, stillness."
-        check: "every pass number is within its limit"
+        do: "Fill the motion table again from the rendered frames and compare the 2 tables row by row. Make the activity curve of the reference and of the render with ffmpeg signalstats. Compare the motion window, the peak and the curve shape after a shift of up to 15 frames. Check the pass numbers: timing 0.08 s, stagger 0.04 s, travel 10 percent, stillness."
+        check: "every pass number is within its limit; this is the gate of a motion-faithful rebuild"
         needs: [render-keyframes]
         optional: true
         report_skip_reason: true
@@ -211,13 +212,13 @@ scenes:
   - id: iterate
     type: RECOVER
     goal: "Fix the worst frame, one cause at a time."
-    entry_conditions: ["compare_frames.py exits 1"]
+    entry_conditions: ["the gate of the fidelity level fails"]
     exit_conditions: ["the gate passes, or 6 rounds are used"]
     steps:
       - id: fix-worst-frame
         when: "the gate fails"
         do: "Read qa/motion-match-check.json and fix the frame at worst_tau first. Low IoU is a wrong box or transform. Good IoU with low SSIM is a wrong shape, colour, blur or lagging easing. Read the diff strip. Change 1 cause per round and run the check again."
-        check: "the next run shows a better mean SSIM or mean IoU for the frame at worst_tau; after 6 rounds without a pass the report says FAIL with the last pass value and exit code"
+        check: "the next run shows a better number for the frame at worst_tau; exit 2 is bad input and no round; after 6 rounds without a pass the report says FAIL with the last pass value and exit code and each failed pass number"
         needs: [run-compare]
         optional: true
         report_skip_reason: true
@@ -230,8 +231,8 @@ scenes:
     steps:
       - id: report-result
         when: "the gate passes or the rounds run out"
-        do: "Keep ref/keyframes/, contact-sheet.png, motion-spec.json, scenes/<scene-id>/index.html, qa/motion-match-check.json and qa/motion-match-diff-strip.png. Report the numbers of the last round and any remaining defect. Never loosen a limit quietly."
-        check: "the report holds mean SSIM, mean IoU, mismatch ratios and the remaining defect"
+        do: "Keep spec.md, ref/keyframes/, contact-sheet.png, motion-spec.json, scenes/<scene-id>/index.html, qa/motion-match-check.json and qa/motion-match-diff-strip.png. Report PASS or FAIL for the gate of the fidelity level, the numbers of the last round and any remaining defect. Never loosen a limit quietly."
+        check: "the report holds the pass value and exit code, mean SSIM, mean IoU, mismatch ratios, the table of pass numbers for motion-faithful and the remaining defect"
         needs: [run-compare]
         report_skip_reason: true
         source: {file: SKILL.md, section: Output}

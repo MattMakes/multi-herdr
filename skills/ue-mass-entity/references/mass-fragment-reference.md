@@ -1,6 +1,6 @@
 # Mass Fragment Reference
 
-Built-in element types, shared fragments and traits, with the header and Build.cs module each one needs in UE 5.8. Headers under `Mass/` belong to the `MassCore` runtime module; the rest come from the MassGameplay, MassAI and MassCrowd plugins (all Experimental in 5.8).
+Built-in element types, shared fragments and traits, with the header and Build.cs module each one needs in UE 5.8. On another engine version, confirm each row in that engine's header (SKILL.md, Context). Headers under `Mass/` belong to the `MassCore` runtime module; the rest come from the MassGameplay, MassAI and MassCrowd plugins (all Experimental in 5.8).
 
 ---
 
@@ -40,7 +40,7 @@ All declared in `Mass/EntityElementTypes.h` (module `MassCore`), all deriving fr
 
 `Transform` is protected. Use `GetTransform()` (const ref), `GetMutableTransform()` (mutable ref) and `SetTransform(const FTransform&)`. A converting constructor from `FTransform` exists, which is what makes `Builder.Add<FTransformFragment>(SpawnTransform)` work.
 
-This type moved into `MassCore`. `MassCommonFragments.h` only `#include`s it; `MassCommon` lists `MassCore` as a public dependency (`MassCommon.Build.cs:19`) so it resolves transitively, but include `Mass/EntityFragments.h` and add `MassCore` explicitly.
+This type moved into `MassCore`. `MassCommonFragments.h` only `#include`s it; `MassCommon` lists `MassCore` as a public dependency so it resolves transitively, but include `Mass/EntityFragments.h` and add `MassCore` explicitly.
 
 ### FMassVelocityFragment / FMassForceFragment
 
@@ -56,7 +56,7 @@ Both hold a single `FVector Value`. Forces are integrated into velocity, velocit
 
 A chunk fragment derives from `FMassChunkFragment` and holds one instance per memory chunk. Add it to a template with `BuildContext.AddChunkFragment<T>()`, bind it with `Query.AddChunkRequirement<T>(Access, Presence)`, and read it with `Context.GetChunkFragment<T>()`. Chunk fragments are the only per-entity-adjacent data a `SetChunkFilter` predicate may read.
 
-`FMassRepresentationLODFragment` is **not** a chunk fragment — it is a per-entity `FMassFragment`.
+`FMassRepresentationLODFragment` is **not** a chunk fragment: it is a per-entity `FMassFragment`.
 
 ---
 
@@ -78,7 +78,7 @@ Bind shared data with `Query.AddSharedRequirement<T>(Access, Presence)` or `Quer
 
 ## Traits
 
-Traits derive from `UMassEntityTraitBase` (`MassEntityTraitBase.h`, module `MassSpawner`) and implement `BuildTemplate(FMassEntityTemplateBuildContext&, const UWorld&) const`. Optional validation is `ValidateTemplate(const FMassEntityTemplateBuildContext&, const UWorld&, FAdditionalTraitRequirements&) const` — three parameters.
+Traits derive from `UMassEntityTraitBase` (`MassEntityTraitBase.h`, module `MassSpawner`) and implement `BuildTemplate(FMassEntityTemplateBuildContext&, const UWorld&) const`. Optional validation is `ValidateTemplate(const FMassEntityTemplateBuildContext&, const UWorld&, FAdditionalTraitRequirements&) const`: three parameters.
 
 | Trait | Header | Module | Purpose |
 |---|---|---|---|
@@ -99,6 +99,14 @@ Assign traits to a `UMassEntityConfigAsset` (a `UDataAsset` in `MassEntityConfig
 
 ## Enums
 
+### EMassProcessingPhase
+
+`PrePhysics`, `StartPhysics`, `DuringPhysics`, `EndPhysics`, `PostPhysics`, `FrameEnd`, `MAX`.
+
+### EProcessorExecutionFlags
+
+`None`, `Standalone`, `Server`, `Client`, `Editor`, `EditorWorld`, `AllNetModes` (Standalone|Server|Client), `AllWorldModes` (AllNetModes|EditorWorld), `All`.
+
 ### EMassRepresentationType (`MassRepresentationTypes.h`, `MassRepresentation`)
 
 | Value | Use |
@@ -113,7 +121,7 @@ Assign traits to a `UMassEntityConfigAsset` (a `UDataAsset` in `MassEntityConfig
 
 ### EMassLOD (`MassLODTypes.h`, `MassLOD`)
 
-`EMassLOD` is a namespaced enum — `namespace EMassLOD { enum Type : int { High, Medium, Low, Off, Max }; }` — so it is stored as `TEnumAsByte<EMassLOD::Type>` and `EMassLOD::Max` doubles as the array size for `LODRepresentation`.
+`EMassLOD` is a namespaced enum, `namespace EMassLOD { enum Type : int { High, Medium, Low, Off, Max }; }`, so it is stored as `TEnumAsByte<EMassLOD::Type>` and `EMassLOD::Max` doubles as the array size for `LODRepresentation`.
 
 ### EMassVisibility (`MassLODTypes.h`, `MassLOD`)
 
@@ -125,7 +133,7 @@ Assign traits to a `UMassEntityConfigAsset` (a `UDataAsset` in `MassEntityConfig
 
 ### EMassCommandOperationType (`MassCommands.h`, `MassEntity`)
 
-Flush order is by bucket, not enum order (`MassCommandBuffer.cpp:110-119`): `Create`, `Add`, `ChangeComposition`, `Set`, then `Remove` and `Destroy` together; commands left as `None` run last.
+`Create`, `Add`, `ChangeComposition`, `Set`, `Remove`, `Destroy`, `None` (not listed in enum order). Commands flush by bucket; the order and its reason are in SKILL.md (Deferred Commands).
 
 ---
 

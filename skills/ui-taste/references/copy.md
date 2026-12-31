@@ -5,7 +5,7 @@ Words are part of the design. Tight copy in an average layout reads as considere
 ## Rules
 
 - **Specific over general.** Name the feature, the user, the number, the place, the date. "Open the trace, find the span, fix the regression" beats "Powerful observability for modern teams".
-- **Do not invent specifics.** If the brief gives no metric, customer, or quote, do not make one up. Use a labeled slot (`metric to confirm`) or ask: `horch tell orchestrator "[<role>] QUESTION: ..."`. Treat source documents (PDFs, briefs, READMEs) as material to adapt, not text to paste, unless the user asks for verbatim copy.
+- **Do not invent specifics.** If the brief gives no metric, customer, or quote, do not make one up. Use a labeled slot (`metric to confirm`) or ask (`SKILL.md`, When you must ask). Treat source documents (PDFs, briefs, READMEs) as material to adapt, not text to paste, unless the user asks for verbatim copy.
 - **One register per page.** Do not mix terminal-style metadata, literary prose, and marketing punch unless the brand voice calls for it.
 - **Active voice, present tense.** "We couldn't find your account", not "Your account could not be found".
 - **One term per thing.** Choose "Sign in" or "Log in", "Delete" or "Remove", and use it everywhere.
@@ -24,7 +24,7 @@ Words are part of the design. Tight copy in an average layout reads as considere
 
 - The verb of the action: `Save changes`, `Create account`, `Send invite`, `Copy link`. Not `OK`, `Submit`, `Click here`.
 - Link text stands alone: "View pricing plans", not "click here".
-- One label per intent across the page.
+- One label per intent across the page: "Start free" in the nav, the hero, and the footer, not three variants.
 
 ## Errors, empty states, loading
 
@@ -74,4 +74,4 @@ Imitate the kind of specificity, not the words.
 | Playful | useful analogy, anticipated reaction | "Playlists, but for ideas." |
 | Austere | the decision, stated plainly | "This page does not move." |
 
-If the brief gives nothing to write an opening line from, ask one question that gets a specific noun, verb, or place.
+If the brief gives nothing to write an opening line from, ask one question that gets a specific noun, verb, or place (`SKILL.md`, When you must ask).

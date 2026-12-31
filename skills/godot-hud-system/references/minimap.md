@@ -1,37 +1,48 @@
 # Minimap
 
-Reference for `skills/godot-hud-system/SKILL.md` — minimap via SubViewport + dedicated Camera2D, with circular mask option. GDScript + C#.
+Reference for `skills/godot-hud-system/SKILL.md` - minimap via SubViewport + dedicated Camera2D, with circular mask option. GDScript + C#.
 
-> ← Back to [SKILL.md](../SKILL.md)
+> Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Minimap Concept
+## Minimap Concept
 
-A minimap renders a simplified view of the world using a second `Camera2D` inside a `SubViewport`. The `SubViewportContainer` displays the result as a texture anywhere in the HUD.
+Goal: the minimap viewport draws the same 2D world as the main view, and each view draws only the layers chosen for it. A second `Camera2D` inside a `SubViewport` renders it; the `SubViewportContainer` displays the result anywhere in the HUD.
 
 ### Scene Tree
 
 ```
 HUD (CanvasLayer)
-└── MinimapContainer (SubViewportContainer — custom_minimum_size: 128x128)
-    └── MinimapViewport (SubViewport — size: 256x256, disable_3d: true)
-        ├── MinimapCamera (Camera2D — zoom: Vector2(0.15, 0.15))
-        └── (world nodes are rendered via visibility layers — see below)
+└── MinimapContainer (SubViewportContainer - custom_minimum_size: 128x128)
+    └── MinimapViewport (SubViewport - size: 256x256, disable_3d: true)
+        └── MinimapCamera (Camera2D - zoom: Vector2(0.15, 0.15))
 ```
 
 ### How it Works
 
-The `SubViewport` renders a completely separate view of the world. Rather than duplicating nodes, use Godot's **visibility layers** to control what each camera sees:
+Nothing is duplicated. The property names below are as of Godot 4.3: confirm them in the class reference of the project's engine version (`Viewport`, `CanvasItem`).
 
-1. Assign your world `TileMapLayer`, environment, and entities to a **world layer** (e.g. layer 1).
-2. Assign minimap-specific indicator sprites (player dot, enemy dots) to a **minimap layer** (e.g. layer 2).
-3. Set the main `Camera2D`'s `cull_mask` to show only layer 1.
-4. Set the `MinimapCamera`'s `cull_mask` to show layers 1 + 2, or only layer 2 if you want an abstract minimap.
+1. Share the world, so the `SubViewport` sees the same level as the main view:
 
-### GDScript — MinimapCamera
+   ```gdscript
+   ## minimap_viewport.gd - attach to the SubViewport
+   extends SubViewport
+
+   func _ready() -> void:
+       world_2d = get_tree().root.world_2d
+   ```
+
+   C#: `World2D = GetTree().Root.World2D;` in `_Ready()`. Check: the minimap shows the level.
+2. Put each node on a visibility layer (`CanvasItem.visibility_layer`): the `TileMapLayer`, environment and entities on a **world layer** (e.g. layer 1), the minimap-only indicator sprites (player dot, enemy dots) on a **minimap layer** (e.g. layer 2).
+3. Set the mask of each view on its viewport (`Viewport.canvas_cull_mask`), not on the camera: the main viewport shows only layer 1, the `MinimapViewport` shows layers 1 + 2, or only layer 2 for an abstract minimap.
+4. Check: the player dot shows on the minimap and not in the main view.
+
+The layer numbers, zoom, sizes and follow speed are starting values.
+
+### GDScript - MinimapCamera
 
 ```gdscript
-## minimap_camera.gd — attach to the Camera2D inside the SubViewport
+## minimap_camera.gd - attach to the Camera2D inside the SubViewport
 extends Camera2D
 
 ## The target node the minimap camera tracks (usually the player).
@@ -47,10 +58,10 @@ func _process(delta: float) -> void:
     global_position = global_position.lerp(follow_target.global_position, follow_speed * delta)
 ```
 
-### C# — MinimapCamera
+### C# - MinimapCamera
 
 ```csharp
-// MinimapCamera.cs — attach to the Camera2D inside the SubViewport
+// MinimapCamera.cs - attach to the Camera2D inside the SubViewport
 using Godot;
 
 public partial class MinimapCamera : Camera2D

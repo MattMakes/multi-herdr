@@ -190,13 +190,16 @@ func test_signals() -> void:
 
 Use these inside `async` test functions (functions that `await`).
 
-### Wait a fixed duration
+Wait for an event or a frame count with a bound. Do not wait a fixed number of seconds (`wait_seconds(n)`) and then assert: it fails on a loaded machine (see [references/deterministic-tests.md](references/deterministic-tests.md), "Step frames, never sleep").
+
+### Wait until a condition holds (bounded)
 
 ```gdscript
 func test_animation_finishes() -> void:
     _player.play_death_animation()
-    await wait_seconds(1.0)
-    assert_true(_player.is_dead)
+    # TestFrames is the helper in references/deterministic-tests.md; 120 physics ticks at most
+    var dead: bool = await TestFrames.until(get_tree(), func() -> bool: return _player.is_dead, 120)
+    assert_true(dead)
 ```
 
 ### Wait a number of frames
@@ -251,7 +254,7 @@ func test_emits_ready() -> void:
 
 ## CLI Flags
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is defined in [SKILL.md](SKILL.md), "Running Tests".
 
 ```bash
 gd -s addons/gut/gut_cmdln.gd [flags]
@@ -281,3 +284,5 @@ godot --headless \
   -gexit_on_failure \
   -glog=2
 ```
+
+This exits 0 when a test script does not parse or no test is found. A CI step needs the log check as well: see the GUT job in [references/running-tests.md](references/running-tests.md).

@@ -46,8 +46,8 @@ Opening rules (`long`):
 
 - Start with a cold open in motion. The first frame moves. The cold open
   shows the best moment or the core promise of the title.
-- A studio intro of 5 s or less may follow the cold open. It never comes
-  first.
+- The brand intro may follow the cold open. Its length and the 1 case
+  where it comes first are in `phone-framing.md`, "Use the brand intro".
 - The first 30 s prove the promise of the title and the thumbnail. The
   viewer sees the thing the title names within 30 s.
 - No dark or empty first frame unless `meta.allow_dark_intro` is `true`.
@@ -153,7 +153,7 @@ Best hooks: cold open in motion (see "Opening rules (`long`)").
 | Beat | Share | Kind | Content |
 |---|---|---|---|
 | Cold open | 0% to 5% | `hook` | The best moment or the core promise, in motion. |
-| Promise | 5% to 10% | `callout` or `motion` | The title's promise in 1 caption. A studio intro of 5 s or less may sit here. |
+| Promise | 5% to 10% | `callout` or `motion` | The title's promise in 1 caption. The brand intro may sit here. |
 | Chapters | 10% to 90% | `capture`, `motion`, `diagram` or `character` | 3 chapters or more. Each chapter has a hook, a build and a payoff. The hero chapter comes last. |
 | CTA and end screen | 90% to 100% | `cta` | 1 CTA, then the end screen of 5 s to 20 s. |
 

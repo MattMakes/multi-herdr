@@ -20,7 +20,7 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 
 ## Goal
 
-- Player result (Q2): <demo and full game, with the length of each>
+- Player result (Q2): <demo and full game, with the length of each, in proportion to the content of the game>
 - Must change (Q1): <list>
 - Must stay (Q1): <list>
 - Features the operator named: <list>
@@ -49,8 +49,8 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 
 - 1 run and 1 branch. No phase 2. Do not cut the game back.
 - Each juice idea and each feature serves the primary kind of fun: <"stage 1 decides", then the kind>.
-- Signals during play, not words. Menu text has 1 to 3 short words for each item.
-- No placeholder stays.
+- Feedback during play reads without words. Text that is the game stays. Menu items: 1 to 3 short words as a starting point.
+- No placeholder stays: each line of `review/gaps.md` ends in `state: open` or `state: closed by <ticket>`.
 - Test levers use the game's own rules, duplicate no rule, and are in no export.
 - A balance claim needs a simulation or a bot run.
 
@@ -59,9 +59,9 @@ Copy the block below to the plan folder of the run as `brief.md`. Replace each `
 | Stage | File |
 |---|---|
 | 1 Review | `review/gameplay.md`, `review/gaps.md`, `review/fun.md` |
-| 2 Design | `design/juice.md`, `design/look.md` (when its line above is yes), `design/sound.md` (when its line above is yes), `ai_docs/plans/<slug>/spec.md` |
+| 2 Design | `design/juice.md`, `design/look.md` (when its line above is yes), `design/sound.md` (when its line above is yes), `spec.md` |
 | 3 Balance proof | `balance/report.md` |
-| 4 Tickets | `ai_docs/plans/<slug>/tickets/MAP.md` |
+| 4 Tickets | `tickets/MAP.md` |
 | 5 Build | commits on the run branch |
 | 6 Playtest proof | `playtest/report.md`, `playtest/review.md` |
 

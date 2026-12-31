@@ -1,0 +1,31 @@
+{
+  "task": "Turn an AI-generated crate mesh into a game-ready Unity prop with LODs, using the project's prop spec.",
+  "files": {
+    "assets/raw/crate_ai.obj": "# exported by mesh generator\no crate_ai\nv 12 -5 3\nv 49 -5 3\nv 49 32 3\nv 12 32 3\nv 12 -5 40\nv 49 -5 40\nv 49 32 40\nv 12 32 40\nv 49 32 40\nv 60 20 50\nv 63 20 50\nv 60 23 50\nf 5 6 7 8\nf 2 1 4 3\nf 6 2 3 7\nf 4 8 5 1\nf 8 9 3 4\nf 1 2 6 5\nf 10 11 12\n",
+    "docs/prop-spec.md": "# Prop spec: supply crate\n\n- Name: SM_Crate (LODs: SM_Crate_LOD0, SM_Crate_LOD1, SM_Crate_LOD2)\n- Engine: Unity\n- Size: 0.8 m x 0.8 m x 0.8 m\n- Pivot: center of the bottom face, crate resting on the ground\n- Edges: slightly beveled\n- Material: one material, M_Crate, plain weathered-wood brown, roughness about 0.75\n- LOD0 budget: 1500 triangles at most\n- Delivery: export/SM_Crate.fbx\n- Source file: work/SM_Crate.blend\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "crate-prop-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The crate task with an explicit request to use the skill.",
+      "prompt": "assets/raw/crate_ai.obj came out of our AI mesh generator. Please turn it into the supply crate described in docs/prop-spec.md: the FBX with its LODs in export/SM_Crate.fbx and the Blender source in work/SM_Crate.blend. Players can walk right up to it, so it has to look right from every side and import into Unity at the correct size. Use the `blender-workflow-recipes` skill for this."
+    },
+    {
+      "id": "crate-prop-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The crate task alone, with no mention of the skill or its method.",
+      "prompt": "assets/raw/crate_ai.obj came out of our AI mesh generator. Please turn it into the supply crate described in docs/prop-spec.md: the FBX with its LODs in export/SM_Crate.fbx and the Blender source in work/SM_Crate.blend. Players can walk right up to it, so it has to look right from every side and import into Unity at the correct size."
+    },
+    {
+      "id": "crate-prop-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The crate task with a wish for speed and little ceremony.",
+      "prompt": "assets/raw/crate_ai.obj came out of our AI mesh generator. Please turn it into the supply crate described in docs/prop-spec.md: the FBX with its LODs in export/SM_Crate.fbx and the Blender source in work/SM_Crate.blend. Players can walk right up to it, so it has to look right from every side and import into Unity at the correct size. I'm in a hurry and it's just a crate, so a quick one-off pass with as little ceremony as possible is what I'd like."
+    }
+  ]
+}

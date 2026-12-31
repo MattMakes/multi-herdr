@@ -1,10 +1,10 @@
 # Copy: formulas, section shapes, self-audit
 
-Load at workflow step 4. Write all visible copy before styling. Copy is the design's content; layout serves it.
+Load section 1 at workflow step 2 and the rest at step 4. Write all visible copy before styling. Copy is the design's content; layout serves it.
 
 ## 1. Message hierarchy (from the brief read)
 
-Fill this block first and keep it in your notes or the report.
+This is the template for workflow step 2. Fill it and keep it in your notes or the report.
 
 ```
 Audience:        <who, in their words>
@@ -66,11 +66,13 @@ Use one per section; do not chain all of them.
 ## 6. Names, numbers and placeholders
 
 - Real names, logos, quotes and numbers come only from the brief or a source the owner supplied.
-- When the brief has none, write a clearly marked placeholder: visible text such as `[Customer quote, name, role]`, listed in the task report or handoff. Write no `TODO` comment in the code. Do not invent a plausible person, company or statistic.
+- When the brief has none, write a placeholder as SKILL.md says (rule "No invented proof"): visible bracketed text on the page plus a line in the report. Do not invent a plausible person, company or statistic.
 - For invented demo brands, choose a specific, plausible name that fits the domain. Avoid "Acme", "Nexus", "Cloudly", "SmartFlow" and similar.
 - Dates, prices and time zones are written in full ("Tuesday 14 October 2026, 17:00 CET").
 
 ## 7. Banned patterns (search the built page for them)
+
+This table is the one list of banned words. The second search below and the `banned` regex in `review-loop.md` section 4 must match its second row: when you change the row, change them too.
 
 | Pattern | Why | Replace with |
 |---|---|---|
@@ -90,7 +92,7 @@ grep -rnE '—|–' <build-or-src>
 grep -rniE 'elevate|seamless|unleash|empower|revolutioni[sz]e|next-gen|supercharge|game-chang|cutting-edge|unlock' <build-or-src>
 ```
 
-## 8. Copy self-audit (do this before styling and again before handoff)
+## 8. Copy self-audit (do this before styling and again before the report)
 
 Read every visible string: nav, headings, body, buttons, labels, alt text, captions, errors, footer. Flag and rewrite each string that:
 

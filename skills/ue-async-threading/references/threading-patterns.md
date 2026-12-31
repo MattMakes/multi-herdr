@@ -1,6 +1,6 @@
 # Threading Patterns Reference
 
-Complete templates for UE 5.8 async and threading patterns. Each snippet compiles against the 5.8 headers named in its include list; user types follow the `FMy*`/`AMy*` convention.
+Complete templates for UE 5.8 async and threading patterns. Each snippet was written against the 5.8 headers named in its include list; where the project's engine differs, its headers win; user types follow the `FMy*`/`AMy*` convention.
 
 ---
 
@@ -59,7 +59,7 @@ public:
         WakeEvent->Trigger();
     }
 
-    // --- FRunnable (HAL/Runnable.h:32-61) ---
+    // --- FRunnable (HAL/Runnable.h) ---
     virtual bool Init() override
     {
         return true;                                 // new thread; return false to abort
@@ -97,13 +97,13 @@ private:
     }
 
     FRunnableThread* Thread = nullptr;
-    FEventRef WakeEvent{ EEventMode::AutoReset };    // HAL/Event.h:136 — pooled FEvent, released in the destructor
+    FEventRef WakeEvent{ EEventMode::AutoReset };    // HAL/Event.h - pooled FEvent, released in the destructor
     TMpscQueue<int32> Queue;
     std::atomic<bool> bStopRequested{ false };
 };
 ```
 
-`FRunnableThread::Create(FRunnable*, const TCHAR* ThreadName, uint32 InStackSize = 0, EThreadPriority InThreadPri = TPri_Normal, uint64 InThreadAffinityMask = FPlatformAffinity::GetNoAffinityMask(), EThreadCreateFlags InCreateFlags = EThreadCreateFlags::None)` (`HAL/RunnableThread.h:44`). If the platform reports `FPlatformProcess::SupportsMultithreading() == false`, `GetSingleThreadInterface()` must return an `FSingleThreadRunnable*` that the engine ticks instead, otherwise return `nullptr` and the feature is unavailable there.
+`FRunnableThread::Create(FRunnable*, const TCHAR* ThreadName, uint32 InStackSize = 0, EThreadPriority InThreadPri = TPri_Normal, uint64 InThreadAffinityMask = FPlatformAffinity::GetNoAffinityMask(), EThreadCreateFlags InCreateFlags = EThreadCreateFlags::None)` (`HAL/RunnableThread.h`). `EThreadPriority` (`GenericPlatform/GenericPlatformAffinity.h`): `TPri_Normal, TPri_AboveNormal, TPri_BelowNormal, TPri_Highest, TPri_Lowest, TPri_SlightlyBelowNormal, TPri_TimeCritical`. If the platform reports `FPlatformProcess::SupportsMultithreading() == false`, `GetSingleThreadInterface()` must return an `FSingleThreadRunnable*` that the engine ticks instead, otherwise return `nullptr` and the feature is unavailable there.
 
 ---
 
@@ -165,13 +165,13 @@ if (Task->IsDone())
 (new FAutoDeleteAsyncTask<FMyChunkProcessTask>(MoveTemp(Vertices), 2.0f))->StartBackgroundTask();
 ```
 
-Member signatures (`Async/AsyncWork.h`): `StartBackgroundTask(FQueuedThreadPool* InQueuedPool = GThreadPool, EQueuedWorkPriority InQueuedWorkPriority = EQueuedWorkPriority::Normal, EQueuedWorkFlags InQueuedWorkFlags = EQueuedWorkFlags::None, int64 InRequiredMemory = -1, const TCHAR* InDebugName = nullptr)` (`:423`), `StartSynchronousTask(...)` (`:415`), `EnsureCompletion(bool bDoWorkOnThisThreadIfNotStarted = true, bool bIsLatencySensitive = false)` (`:433`), `bool Cancel()` (`:486`), `bool WaitCompletionWithTimeout(float TimeLimitSeconds)` (`:512`), `bool IsDone()` (`:544`), `bool IsWorkDone() const` (`:558`), `TTask& GetTask()` (`:631`).
+Member signatures (`Async/AsyncWork.h`): `StartBackgroundTask(FQueuedThreadPool* InQueuedPool = GThreadPool, EQueuedWorkPriority InQueuedWorkPriority = EQueuedWorkPriority::Normal, EQueuedWorkFlags InQueuedWorkFlags = EQueuedWorkFlags::None, int64 InRequiredMemory = -1, const TCHAR* InDebugName = nullptr)`, `StartSynchronousTask(...)` runs inline, `EnsureCompletion(bool bDoWorkOnThisThreadIfNotStarted = true, bool bIsLatencySensitive = false)`, `bool Cancel()` returns `true` if the task was still queued, `bool WaitCompletionWithTimeout(float TimeLimitSeconds)`, `bool IsDone()`, `bool IsWorkDone() const` (the cheap non-blocking check), `TTask& GetTask()`.
 
 ---
 
 ## TGraphTask Template with Prerequisites
 
-Legacy TaskGraph class-based task; still compiles and interoperates with `UE::Tasks` (an `FGraphEventRef` is a valid prerequisite for `UE::Tasks::Launch`). Prefer `UE::Tasks` for new code.
+Legacy TaskGraph class-based task. Use this template only to read, keep or extend existing TaskGraph code; new code uses `UE::Tasks`. It still compiles and interoperates with `UE::Tasks` (an `FGraphEventRef` is a valid prerequisite for `UE::Tasks::Launch`).
 
 ```cpp
 #include "Async/TaskGraphInterfaces.h"
@@ -206,14 +206,14 @@ FGraphEventArray StepAPrereq;
 StepAPrereq.Add(StepA);
 FGraphEventRef StepB = TGraphTask<FMySmoothPathTask>::CreateTask(&StepAPrereq).ConstructAndDispatchWhenReady(PathData);
 
-// Lambda form without a class (Async/TaskGraphInterfaces.h:1135)
+// Lambda form without a class (Async/TaskGraphInterfaces.h)
 FGraphEventRef StepC = FFunctionGraphTask::CreateAndDispatchWhenReady(
     [&PathData]() { FinalizePath(PathData); }, TStatId(), &StepAPrereq, ENamedThreads::AnyThread);
 
-// Wait on the game thread (Async/TaskGraphInterfaces.h:414)
+// Wait on the game thread (Async/TaskGraphInterfaces.h)
 FTaskGraphInterface::Get().WaitUntilTaskCompletes(StepC, ENamedThreads::GameThread);
 
-// Or feed the legacy event into UE::Tasks: a single FGraphEventRef is a valid prerequisites argument (Tasks/TaskPrivate.h:266)
+// Or feed the legacy event into UE::Tasks: a single FGraphEventRef is a valid prerequisites argument (Tasks/TaskPrivate.h)
 UE::Tasks::TTask<void> After = UE::Tasks::Launch(UE_SOURCE_LOCATION, []() { PublishPath(); }, StepC);
 ```
 
@@ -286,6 +286,8 @@ for (int32 Index = 0; Index < 32; ++Index)
 Limiter.Wait(FTimespan::FromSeconds(10.0));
 ```
 
+Priorities and flags (`Async/Fundamental/Task.h`, `Tasks/TaskPrivate.h`): `ETaskPriority::High | Normal (= Default) | BackgroundHigh | BackgroundNormal | BackgroundLow | Inherit`. `EExtendedTaskPriority::None | Inline | TaskEvent | GameThreadNormalPri | GameThreadHiPri | GameThreadNormalPriLocalQueue | GameThreadHiPriLocalQueue | RenderThreadNormalPri | RenderThreadHiPri | RHIThreadNormalPri | RHIThreadHiPri` (plus `LocalQueue` variants). `ETaskFlags::None | DoNotRunInsideBusyWait`.
+
 ---
 
 ## ParallelFor Variants
@@ -295,17 +297,17 @@ Limiter.Wait(FTimespan::FromSeconds(10.0));
 
 TArray<UStaticMesh*> Meshes;
 
-// Basic — equal-cost iterations (Async/ParallelFor.h:526)
+// Basic - equal-cost iterations (Async/ParallelFor.h)
 ParallelFor(Meshes.Num(), [&Meshes](int32 Index) { ProcessMesh(Meshes[Index]); });
 
-// Named, with MinBatchSize — avoids task overhead on small ranges (:543)
+// Named, with MinBatchSize - avoids task overhead on small ranges
 ParallelFor(TEXT("MeshProcess"), Meshes.Num(), 128, [&Meshes](int32 Index) { ProcessMesh(Meshes[Index]); });
 
-// Flags — variable-cost iterations at background priority
+// Flags - variable-cost iterations at background priority
 ParallelFor(Meshes.Num(), [&Meshes](int32 Index) { ProcessMesh(Meshes[Index]); },
     EParallelForFlags::Unbalanced | EParallelForFlags::BackgroundPriority);
 
-// Per-task context — one FMyScratch per worker task, Body(ContextType&, int32) (:792)
+// Per-task context - one FMyScratch per worker task, Body(ContextType&, int32)
 struct FMyScratch
 {
     TArray<FVector> TempBuffer;
@@ -317,23 +319,23 @@ ParallelForWithTaskContext(TEXT("GenNormals"), Contexts, Meshes.Num(), 64,
         Scratch.TempBuffer.Reset();
         ComputeNormals(Meshes[Index], Scratch.TempBuffer);
     });
-// After the call, Contexts holds every worker's scratch — reduce here on the calling thread.
+// After the call, Contexts holds every worker's scratch - reduce here on the calling thread.
 
-// Custom context constructor — ContextConstructor(int32 ContextIndex, int32 NumContexts) (:694)
+// Custom context constructor - ContextConstructor(int32 ContextIndex, int32 NumContexts)
 ParallelForWithTaskContext(TEXT("GenNormalsSized"), Contexts, Meshes.Num(),
     [](int32 ContextIndex, int32 NumContexts) { FMyScratch S; S.TempBuffer.Reserve(1024); return S; },
     [&Meshes](FMyScratch& Scratch, int32 Index) { ComputeNormals(Meshes[Index], Scratch.TempBuffer); });
 
-// Reuse contexts you already own (:815)
+// Reuse contexts you already own
 ParallelForWithExistingTaskContext(MakeArrayView(Contexts), Meshes.Num(), 64,
     [&Meshes](FMyScratch& Scratch, int32 Index) { ComputeNormals(Meshes[Index], Scratch.TempBuffer); });
 
-// Do caller-side work first, then help with the loop (:571)
+// Do caller-side work first, then help with the loop
 ParallelForWithPreWork(Meshes.Num(), [&Meshes](int32 Index) { ProcessMesh(Meshes[Index]); },
     []() { PrepareCaches(); });
 ```
 
-CVar `Async.ParallelFor.DisableOversubscription` (backed by `GParallelForDisableOversubscription`, `Async/ParallelFor.h:43`) prevents `ParallelFor` from waking additional workers when the scheduler is already saturated.
+`ParallelForTemplate(...)` takes the body without `TFunctionRef` indirection. The console variable (CVar) `Async.ParallelFor.DisableOversubscription` (backed by `GParallelForDisableOversubscription`, `Async/ParallelFor.h`) prevents `ParallelFor` from waking additional workers when the scheduler is already saturated.
 
 ---
 
@@ -343,13 +345,13 @@ CVar `Async.ParallelFor.DisableOversubscription` (backed by `GParallelForDisable
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"
 
-// ThreadPool — CPU work
+// ThreadPool - CPU work
 TFuture<int32> F1 = Async(EAsyncExecution::ThreadPool, []() { return HeavyCompute(); });
 
-// TaskGraphMainTick — game thread, inside a Tick; safe for UObject code and delegates
+// TaskGraphMainTick - game thread, inside a Tick; safe for UObject code and delegates
 TFuture<void> F2 = Async(EAsyncExecution::TaskGraphMainTick, []() { check(IsInGameThread()); });
 
-// Thread — dedicated thread for blocking I/O (FFileHelper::LoadFileToArray, Misc/FileHelper.h:79)
+// Thread - dedicated thread for blocking I/O (FFileHelper::LoadFileToArray, Misc/FileHelper.h)
 TFuture<TArray<uint8>> F3 = Async(EAsyncExecution::Thread, []()
 {
     TArray<uint8> Bytes;
@@ -357,10 +359,12 @@ TFuture<TArray<uint8>> F3 = Async(EAsyncExecution::Thread, []()
     return Bytes;
 });
 
-// Completion callback — runs on the thread that finished the work
+// Completion callback - runs on the thread that finished the work
 TFuture<float> F4 = Async(EAsyncExecution::TaskGraph, []() { return 1.0f; }, []() { NotifyDone(); });
 
-// Convenience wrappers (Async/Async.h:407, :430) — AsyncPool takes FQueuedThreadPool&
+// Convenience wrappers (Async/Async.h) - AsyncPool takes FQueuedThreadPool&, so pass *GThreadPool:
+//   AsyncPool(FQueuedThreadPool& ThreadPool, CallableType&& Callable, TUniqueFunction<void()> CompletionCallback = nullptr, EQueuedWorkPriority InQueuedWorkPriority = EQueuedWorkPriority::Normal)
+//   AsyncThread(CallableType&& Callable, uint32 StackSize = 0, EThreadPriority ThreadPri = TPri_Normal, TUniqueFunction<void()> CompletionCallback = nullptr)
 TFuture<int32> F5 = AsyncPool(*GThreadPool, []() { return Compute(); }, nullptr, EQueuedWorkPriority::Low);
 TFuture<void> F6 = AsyncThread([]() { BlockingIOWork(); }, 0 /*StackSize*/, TPri_Normal);
 ```
@@ -379,7 +383,7 @@ struct FMyStats
     TArray<float> FrameTimes;
 };
 
-// Producer — move the promise into the work, hand the future to one consumer below
+// Producer - move the promise into the work, hand the future to one consumer below
 TFuture<FMyStats> StartGatherStats()
 {
     TPromise<FMyStats> Promise;
@@ -396,9 +400,9 @@ TFuture<FMyStats> StartGatherStats()
 }
 
 // Consume each future ONE way: Then()/Next() move its state into the continuation and
-// invalidate it ("This invalidate this future", Async/Future.h:669); a second call asserts.
+// invalidate it ("This invalidate this future", Async/Future.h); a second call asserts.
 
-// Consumer A — continuation with the future (Then) or the value (Next); runs where the promise was fulfilled
+// Consumer A - continuation with the future (Then) or the value (Next); runs where the promise was fulfilled
 void ConsumeWithThen(TFuture<FMyStats> Future)
 {
     Future.Then([](TFuture<FMyStats> Completed)
@@ -408,7 +412,7 @@ void ConsumeWithThen(TFuture<FMyStats> Future)
     });
 }
 
-// Consumer B — hop to the game thread before touching UObjects
+// Consumer B - hop to the game thread before touching UObjects
 void ConsumeOnGameThread(TFuture<FMyStats> Future, AMyActor* MyActor)
 {
     Future.Next([Weak = TWeakObjectPtr<AMyActor>(MyActor)](FMyStats Stats)
@@ -420,7 +424,7 @@ void ConsumeOnGameThread(TFuture<FMyStats> Future, AMyActor* MyActor)
     });
 }
 
-// Consumer C — poll from Tick instead of blocking
+// Consumer C - poll from Tick instead of blocking
 void PollFromTick(TFuture<FMyStats>& Future)
 {
     if (Future.IsReady()) { FMyStats Stats = Future.Consume(); }   // Consume() moves out and invalidates
@@ -465,33 +469,33 @@ void AMyActor::BeginPlay()
 {
     Super::BeginPlay();
 
-    // Engine-wide ticker; return true to keep ticking (Containers/Ticker.h:45)
+    // Engine-wide ticker; return true to keep ticking (Containers/Ticker.h)
     PollHandle = FTSTicker::GetCoreTicker().AddTicker(
         FTickerDelegate::CreateUObject(this, &AMyActor::PollNetwork), 0.0f);
 
     FTimerManager& Timers = GetWorldTimerManager();
 
-    // Method pointer: (Handle, Obj, Method, Rate, bLoop = false, FirstDelay = -1)  TimerManager.h:167
+    // Method pointer: (Handle, Obj, Method, Rate, bLoop = false, FirstDelay = -1)  TimerManager.h
     Timers.SetTimer(FireHandle, this, &AMyActor::OnFire, 1.0f, true);
 
-    // Delegate: (Handle, Delegate, Rate, bLoop, FirstDelay = -1)  TimerManager.h:178
+    // Delegate: (Handle, Delegate, Rate, bLoop, FirstDelay = -1)  TimerManager.h
     Timers.SetTimer(OnceHandle, FTimerDelegate::CreateWeakLambda(this, [this]() { OnFire(); }), 3.0f, false);
 
-    // Parameters struct  TimerManager.h:124,211
+    // Parameters struct  TimerManager.h
     FTimerManagerTimerParameters Params;
     Params.bLoop = true;
     Params.bMaxOncePerFrame = true;                            // collapse catch-up ticks after a hitch
     Params.FirstDelay = 0.5f;
     Timers.SetTimer(FireHandle, this, &AMyActor::OnFire, 0.1f, Params);
 
-    // Next tick  TimerManager.h:247
+    // Next tick  TimerManager.h
     Timers.SetTimerForNextTick(this, &AMyActor::OnNextTick);
 }
 
 void AMyActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-    FTSTicker::RemoveTicker(PollHandle);                       // static (Containers/Ticker.h:66)
-    GetWorldTimerManager().ClearAllTimersForObject(this);      // TimerManager.h:291
+    FTSTicker::RemoveTicker(PollHandle);                       // static (Containers/Ticker.h)
+    GetWorldTimerManager().ClearAllTimersForObject(this);      // TimerManager.h
     Super::EndPlay(EndPlayReason);
 }
 
@@ -506,7 +510,7 @@ void AMyActor::ApplyResult(float Value) {}
 void AMyActor::ApplyStats(const FMyStats& Stats) {}
 ```
 
-Queries (`TimerManager.h:304-444`): `PauseTimer(Handle)`, `UnPauseTimer(Handle)`, `IsTimerActive(Handle)`, `IsTimerPaused(Handle)`, `TimerExists(Handle)`, `GetTimerRate(Handle)`, `GetTimerElapsed(Handle)`, `GetTimerRemaining(Handle)`. `FTimerHandle::IsValid()` / `Invalidate()` (`Engine/TimerHandle.h:24,30`). Without an Actor: `GetWorld()->GetTimerManager()` (`Engine/World.h:4289`) or `UGameInstance::GetTimerManager()` (`Engine/GameInstance.h:424`) for timers that must survive level transitions.
+Queries (`TimerManager.h`): `PauseTimer(Handle)`, `UnPauseTimer(Handle)`, `IsTimerActive(Handle)`, `IsTimerPaused(Handle)`, `TimerExists(Handle)`, `GetTimerRate(Handle)`, `GetTimerElapsed(Handle)`, `GetTimerRemaining(Handle)`. `FTimerHandle::IsValid()` / `Invalidate()` (`Engine/TimerHandle.h`). Without an Actor: `GetWorld()->GetTimerManager()` (`Engine/World.h`) or `UGameInstance::GetTimerManager()` (`Engine/GameInstance.h`) for timers that must survive level transitions. Blueprint-facing: `UKismetSystemLibrary::K2_SetTimer(UObject* Object, FString FunctionName, float Time, bool bLooping, bool bMaxOncePerFrame = false, float InitialStartDelay = 0.f, float InitialStartDelayVariance = 0.f)` and `K2_ClearAndInvalidateTimerHandle(const UObject* WorldContextObject, UPARAM(ref) FTimerHandle& Handle)` (`Kismet/KismetSystemLibrary.h`).
 
 ---
 
@@ -523,10 +527,10 @@ struct FMyMessage
 
 TMpscQueue<FMyMessage> Messages;               // many producers, exactly one consumer
 
-// Producers — any thread; Enqueue forwards constructor arguments
+// Producers - any thread; Enqueue forwards constructor arguments
 Messages.Enqueue(FMyMessage{ 7, FVector(1.f, 2.f, 3.f) });
 
-// Consumer — one thread only (game thread Tick)
+// Consumer - one thread only (game thread Tick)
 FMyMessage Msg;
 while (Messages.Dequeue(Msg))
 {

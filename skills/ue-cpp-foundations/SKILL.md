@@ -8,15 +8,23 @@ metadata:
 
 # UE C++ Foundations
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: reflected types the engine can see, no `UObject` pointer the garbage collector (GC) cannot see, no form the project's engine marks deprecated.
 
-This skill covers the C++ layer every Unreal module is built on: reflection macros (`UCLASS`, `UPROPERTY`, `UFUNCTION`, `USTRUCT`, `UENUM`, `UINTERFACE`), containers, delegates, string types, object lifetime and garbage collection, CDO access, and the subsystem family. All of it lives in the `Core`, `CoreUObject` and `Engine` modules (`PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });`). Editor subsystems additionally need `EditorSubsystem` and `UnrealEd` in an editor-only module.
+Done when: the module compiles with no error from UnrealHeaderTool (the pre-compile step that turns header macros into the `.generated.h` files) and no new deprecation warning. If you cannot build, say so in your result and list the Common Mistakes you checked by reading.
+
+Examples and tables target **UE 5.8**; "Deprecated - do not use" says how to check them against the project's engine.
+
+This skill covers the C++ layer every Unreal module is built on: reflection macros (`UCLASS`, `UPROPERTY`, `UFUNCTION`, `USTRUCT`, `UENUM`, `UINTERFACE`), containers, delegates, string types, object lifetime and garbage collection, the CDO (class default object, the one template instance per class), and the subsystem family. All of it lives in the `Core`, `CoreUObject` and `Engine` modules (`PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });`). Editor subsystems additionally need `EditorSubsystem` and `UnrealEd` in an editor-only module.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
+Read `.agents/ue-project-context.md` if it exists (engine version, module names, conventions, enabled plugins, networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+`MYGAME_API`, `LogMyGame` and the `My*` names stand for the project's own API macro, log category and types.
+
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question in your result and continue.
+
+Not covered here or in the references: follow the engine header the section names. Project code that breaks a rule here: keep the rule in new code and report the old code; do not rewrite it unasked.
 
 | Request is about… | Go to |
 |---|---|
@@ -33,7 +41,9 @@ Identify the area from the request and the codebase. Ask only when two plausible
 
 ## Reflection Macros
 
-Every reflected type has `GENERATED_BODY()` as the first line of its body and `#include "TypeName.generated.h"` as the **last** include of its header. Every `UCLASS` in a game module carries the module API macro (`MYGAME_API`). Specifier parsing is case-insensitive (engine headers use both `config=Game` and `Config=Game`). Complete specifier and `meta=` tables: [references/property-specifiers.md](references/property-specifiers.md).
+The engine only knows what is marked: the editor, Blueprint, saving, networking and the GC all read reflection data. Mark a type or member when one of them must see it; leave it plain C++ otherwise.
+
+Every reflected type has `GENERATED_BODY()` as the first line of its body and `#include "TypeName.generated.h"` as the **last** include of its header. Every `UCLASS` in a game module carries the module API macro (`MYGAME_API`). Specifier parsing is case-insensitive. Complete specifier and `meta=` tables: [references/property-specifiers.md](references/property-specifiers.md).
 
 ### UCLASS
 
@@ -98,12 +108,12 @@ public:
 | `BlueprintNativeEvent` | Blueprint may override; the C++ default body is `Name_Implementation` |
 | `BlueprintImplementableEvent` | Blueprint implements; no C++ body at all |
 | `BlueprintAuthorityOnly` / `BlueprintCosmetic` | Blueprint calls run only with network authority / never on a dedicated server (direct C++ calls are not filtered) |
-| `Server`, `Client`, `NetMulticast` with `Reliable` or `Unreliable`, `WithValidation` | RPCs — rules and examples in `ue-networking-replication` |
+| `Server`, `Client`, `NetMulticast` with `Reliable` or `Unreliable`, `WithValidation` | RPCs - rules and examples in `ue-networking-replication` |
 | `Exec` | Console command; the console routes to PlayerInput, PlayerController, Pawn, HUD, GameMode, CheatManager, GameState, PlayerCameraManager and GameInstance |
 | `CallInEditor` | Adds a button to the Details panel |
 
 ```cpp
-// MyCharacter.cpp — the only body a BlueprintNativeEvent gets in C++
+// MyCharacter.cpp - the only body a BlueprintNativeEvent gets in C++
 void AMyCharacter::OnDamageTaken_Implementation(float Amount) { CurrentHealth = FMath::Max(0.f, CurrentHealth - Amount); }
 ```
 
@@ -157,7 +167,6 @@ FString* Ptr = Names.FindByPredicate([](const FString& S) { return S.StartsWith(
 Names.Sort([](const FString& A, const FString& B) { return A.Len() < B.Len(); });
 Names.Remove(TEXT("Alpha"));                       // order-preserving, O(n)
 Names.RemoveAtSwap(0);                             // O(1), reorders
-for (int32 i = Names.Num() - 1; i >= 0; --i) { if (Names[i].IsEmpty()) { Names.RemoveAt(i); } }  // never mutate inside ranged-for
 
 TMap<FName, int32> ItemCounts;
 int32& Count = ItemCounts.FindOrAdd(FName("Sword"));  // inserts default if absent
@@ -176,18 +185,13 @@ float Safe = MaybeHP.Get(0.f);                     // default when unset
 
 ```cpp
 #include "Misc/TVariant.h"
-#include <type_traits>
 
 TVariant<int32, float, FString> Value;             // first type must be default-constructible (or use FEmptyVariantState)
 Value.Set<FString>(TEXT("Hello"));
 if (const FString* Str = Value.TryGet<FString>()) { UE_LOG(LogMyGame, Log, TEXT("%s"), **Str); }
-
-Visit([](auto& Held)                               // one generic lambda; branch with if constexpr
-{
-    using HeldType = std::decay_t<decltype(Held)>;
-    if constexpr (std::is_same_v<HeldType, FString>) { UE_LOG(LogMyGame, Log, TEXT("%s"), *Held); }
-}, Value);
 ```
+
+`Visit` (one generic lambda with `if constexpr`; the engine has no overload-set helper): [reference](references/container-patterns.md#tvariant).
 
 ## Delegates
 
@@ -203,7 +207,7 @@ All declaration macros, binding methods and payload rules: [references/delegate-
 Rules for an event that a component raises and an actor listens to:
 
 - Declare delegate types at file scope, above the `UCLASS`.
-- A dynamic multicast event is a `UPROPERTY(BlueprintAssignable)` member, its macro names every parameter, and every `AddDynamic` target is a `UFUNCTION()`.
+- A dynamic multicast event is a `UPROPERTY(BlueprintAssignable)` member, its macro names every parameter, and every `AddDynamic` target is a `UFUNCTION()` ([why](references/delegate-patterns.md#common-mistakes)).
 - A native multicast event needs no reflection and is cheaper to broadcast. `AddUObject` returns an `FDelegateHandle`; keep it to call `Remove(Handle)`.
 - Bind in `BeginPlay` after `Super::BeginPlay()`. Unbind in `EndPlay` before `Super::EndPlay`, after an `IsValid` check on the source component.
 - The owner raises the event with `Broadcast(...)`.
@@ -218,7 +222,7 @@ Single delegates bind with `BindUObject`, `BindSP`, `BindRaw`, `BindStatic`, `Bi
 |---|---|---|---|
 | `FName` | Identifiers, asset and bone names, tags | O(1) integer, case-insensitive | Interned in a global table; immutable |
 | `FString` | Paths, parsing, runtime-built text | O(n) | Mutable heap string; `*Str` yields `const TCHAR*` |
-| `FText` | Anything a player reads | — | Localizable; build with `LOCTEXT`/`NSLOCTEXT`/`FText::Format` |
+| `FText` | Anything a player reads | - | Localizable; build with `LOCTEXT`/`NSLOCTEXT`/`FText::Format` |
 
 ```cpp
 float Health = 42.f; int32 Current = 3; int32 Max = 5;
@@ -242,7 +246,7 @@ FText Raw   = FText::FromString(S);                 // not localized; runtime-ge
 The garbage collector keeps alive every `UObject` reachable from a root through reflected (`UPROPERTY`) references, `FGCObject` referencers, `TStrongObjectPtr` and rooted objects. A pointer the GC cannot see may dangle.
 
 ```cpp
-// Reflected members: TObjectPtr — GC-tracked, access-tracked in the editor, used like a raw pointer
+// Reflected members: TObjectPtr - GC-tracked, access-tracked in the editor, used like a raw pointer
 UPROPERTY() TObjectPtr<UStaticMeshComponent> MeshComp;
 
 // Legacy APIs that want raw pointers
@@ -254,7 +258,7 @@ FillObjects(MutableView(Objects));                       // temporary TArray<UOb
 TWeakObjectPtr<AMyCharacter> WeakTarget;
 if (AMyCharacter* Target = WeakTarget.Get()) { Target->OnDamageTaken(5.f); }
 
-// Keep-alive from non-reflected code: scoped root instead of AddToRoot()/RemoveFromRoot()
+// Keep-alive from non-reflected code: scoped, cannot leak. AddToRoot() roots until RemoveFromRoot()
 TStrongObjectPtr<UMyDataObject> Pinned(NewObject<UMyDataObject>());
 
 // Plain C++ types only: never wrap a UObject in TSharedPtr/TUniquePtr
@@ -263,7 +267,7 @@ TSharedPtr<FMyData> Data = MakeShared<FMyData>();
 TWeakPtr<FMyData>   WeakData = Data;                     // Pin() returns a TSharedPtr if still alive
 ```
 
-Non-UObject classes that hold UObjects derive from `FGCObject` and report them through `TObjectPtr` members; the raw `UObject*` overloads of `AddReferencedObject(s)` are deprecated and unsafe with incremental GC.
+Non-UObject classes that hold UObjects derive from `FGCObject` and report them through `TObjectPtr` members; the raw `UObject*` overloads of `AddReferencedObject(s)` are unsafe with incremental GC.
 
 ```cpp
 #include "UObject/GCObject.h"
@@ -274,7 +278,7 @@ public:
     virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(ManagedObject); }
     virtual FString GetReferencerName() const override { return TEXT("FMyManager"); }
 private:
-    TObjectPtr<UMyDataObject> ManagedObject;   // TObjectPtr<T>& overload; raw UObject* is deprecated
+    TObjectPtr<UMyDataObject> ManagedObject;   // TObjectPtr<T>& overload
 };
 ```
 
@@ -296,7 +300,7 @@ void RegisterOwner(TNotNull<AActor*> Owner)
 }
 ```
 
-`UClass::ClassDefaultObject` is deprecated for direct access. `TNotNull<T*>` converts implicitly to `T*`; keep `T*` where null is a meaningful value.
+`TNotNull<T*>` converts implicitly to `T*`; keep `T*` where null is a meaningful value.
 
 ## Subsystems
 
@@ -332,7 +336,7 @@ private:
     TMap<FName, int32> Inventory;
 };
 
-// A ticking world subsystem adds these; Initialize/Deinitialize must call Super:: (the base registers the ticker)
+// A ticking world subsystem adds these; Initialize/Deinitialize must call Super::
 UCLASS()
 class MYGAME_API UMyTickableSubsystem : public UTickableWorldSubsystem
 {
@@ -340,7 +344,7 @@ class MYGAME_API UMyTickableSubsystem : public UTickableWorldSubsystem
 public:
     virtual void Tick(float DeltaTime) override;
     virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(UMyTickableSubsystem, STATGROUP_Tickables); }
-    virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;  // e.g. Game and PIE only
+    virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;  // e.g. game and play-in-editor worlds only
 };
 ```
 
@@ -357,7 +361,7 @@ UMyEngineSubsystem*    Eng = GEngine->GetEngineSubsystem<UMyEngineSubsystem>();
 
 ## Replicated Properties
 
-Both the specifier and the `GetLifetimeReplicatedProps` entry are required. Conditions (`COND_*`), RPC rules, push model and Iris: `ue-networking-replication`.
+Both the specifier and the `GetLifetimeReplicatedProps` entry are required. Conditions (`COND_*`), RPC rules and the rest of replication: `ue-networking-replication`.
 
 ```cpp
 // MyReplicatedActor.h
@@ -421,44 +425,42 @@ Verbosities (`Logging/LogVerbosity.h`): `Fatal`, `Error`, `Warning`, `Display`, 
 #endif
 ```
 
-## Deprecated — do not use
+## Deprecated - do not use
 
-| Do not emit | Use in 5.8 | Source |
+The project's engine headers are the authority, not this table. Find the engine version first (`EngineAssociation` in the `.uproject`, or the project context file). Where a header marks a form `UE_DEPRECATED`, use its replacement. The table is a UE 5.8 snapshot, most-written forms first; check a row in the header it names. On an older engine, confirm the replacement exists before use; if not, keep the old form and say so in your result.
+
+| Do not emit | Use instead | `UE_DEPRECATED` since, header |
 |---|---|---|
-| `SomeClass->ClassDefaultObject` | `GetDefault<T>()`, `GetMutableDefault<T>()`, `SomeClass->GetDefaultObject<T>()` | `UE_DEPRECATED(5.6)` in `UObject/Class.h:4045` |
-| `Collector.AddReferencedObject(RawUObjectPtr)` with `UObject*` members | `TObjectPtr<T>` members passed to `AddReferencedObject(s)` | `UE_DEPRECATED(5.3)` via `UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR_DEPRECATED` in `UObject/UObjectGlobals.h:109` |
-| `ToRawPtrArrayUnsafe(Array)`, `ToRawPtrTArrayUnsafe(Array)` on mutable arrays | `MutableView(Array)` or keep `TArray<TObjectPtr<T>>` | `UE_DEPRECATED(5.6)` in `UObject/ObjectPtr.h:1112,1156` |
-| `Visit(<overload-set helper struct>{...}, Variant)` | One generic lambda with `if constexpr (std::is_same_v<...>)` | Helper is Lyra sample code; absent from 5.8 headers (`Misc/TVariant.h`) |
-| `GENERATED_USTRUCT_BODY()`, `GENERATED_UCLASS_BODY()`, `GENERATED_IINTERFACE_BODY()` | `GENERATED_BODY()` | Legacy aliases in `UObject/ObjectMacros.h:802-805` |
-| `Obj->AddToRoot()` / `RemoveFromRoot()` for temporary keep-alive | `TStrongObjectPtr<T>` (`UObject/StrongObjectPtr.h`) | Rooting is permanent until removed; scoped pointer cannot leak |
-| `TMap::TIterator(Map, /*bRequiresRehashOnRemoval*/ true)` (auto-`Relax` after removal) | `Map.CreateIterator()`; call `Compact()`/`Shrink()` yourself if needed | `UE_DEPRECATED(5.8)` in `Containers/Map.h.inl:916`; `TSet::Relax()` itself is not yet marked (`Containers/SparseSet.h.inl:319`) |
-| `TIsConst<T>`, `TIsMemberPointer<T>` | `std::is_const_v<T>`, `std::is_member_pointer_v<T>` | `UE_DEPRECATED(5.7)` `Templates/IsConst.h:15`; `UE_DEPRECATED(5.8)` `Templates/IsMemberPointer.h:14` |
-| `FThreadSafeRefCountedObject`, `FRefCountBase` | `FRefCountedObject` (now thread-safe) | `UE_DEPRECATED(5.8)` in `Templates/RefCounting.h:151-153` |
-| `FCoreDelegates::OnPostEngineInit.AddRaw(...)` | `FCoreDelegates::GetOnPostEngineInit().AddRaw(...)` | `UE_DEPRECATED(5.8)` in `Misc/CoreDelegates.h:240` |
-| `Delegate.ProcessMulticastDelegate<UObject>(Params)` | `Delegate.ProcessDelegate<UObject>(Params)` | `UE_DEPRECATED(5.8)` in `UObject/ScriptDelegates.h:1462` |
-| `meta=(HideAssetPicker)` | `meta=(HidePinAssetPicker)` | `UE_DEPRECATED(5.6)` in `UObject/ObjectMacros.h:1673` |
-| `ObjPtr.IsRemote()` | `ObjPtr.GetResidence()` | `UE_DEPRECATED(5.8)` in `UObject/ObjectPtr.h:206` |
+| `GENERATED_USTRUCT_BODY()`, `GENERATED_UCLASS_BODY()`, `GENERATED_IINTERFACE_BODY()` | `GENERATED_BODY()` | Legacy aliases, `UObject/ObjectMacros.h` |
+| `Collector.AddReferencedObject(RawUObjectPtr)` with `UObject*` members | `TObjectPtr<T>` members passed to `AddReferencedObject(s)` | 5.3 via `UE_REFERENCE_COLLECTOR_REQUIRE_OBJECTPTR_DEPRECATED`, `UObject/UObjectGlobals.h` |
+| `SomeClass->ClassDefaultObject` | `GetDefault<T>()`, `GetMutableDefault<T>()`, `SomeClass->GetDefaultObject<T>()` | 5.6, `UObject/Class.h`; about to become private |
+| `ToRawPtrArrayUnsafe(Array)`, `ToRawPtrTArrayUnsafe(Array)` on mutable arrays | `MutableView(Array)` or keep `TArray<TObjectPtr<T>>` | 5.6, `UObject/ObjectPtr.h` |
+| `TMap::TIterator(Map, /*bRequiresRehashOnRemoval*/ true)` (auto-`Relax` after removal) | `Map.CreateIterator()`; call `Compact()`/`Shrink()` yourself if needed | 5.8, `Containers/Map.h.inl`; `TSet::Relax()` itself is not yet marked (`Containers/SparseSet.h.inl`) |
+| `meta=(HideAssetPicker)` | `meta=(HidePinAssetPicker)` | 5.6, `UObject/ObjectMacros.h` |
+| `FCoreDelegates::OnPostEngineInit.AddRaw(...)` | `FCoreDelegates::GetOnPostEngineInit().AddRaw(...)` | 5.8, `Misc/CoreDelegates.h` |
+| `TIsConst<T>`, `TIsMemberPointer<T>` | `std::is_const_v<T>`, `std::is_member_pointer_v<T>` | 5.7, `Templates/IsConst.h`; 5.8, `Templates/IsMemberPointer.h` |
+| `FThreadSafeRefCountedObject`, `FRefCountBase` | `FRefCountedObject` (now thread-safe) | 5.8, `Templates/RefCounting.h` |
+| `Delegate.ProcessMulticastDelegate<UObject>(Params)` | `Delegate.ProcessDelegate<UObject>(Params)` | 5.8, `UObject/ScriptDelegates.h` |
+| `ObjPtr.IsRemote()` | `ObjPtr.GetResidence()` | 5.8, `UObject/ObjectPtr.h` |
 
 ## Common Mistakes
 
-**Raw `UObject*` member without `UPROPERTY` — dangling after GC:**
+**Raw `UObject*` member without `UPROPERTY` - dangling after GC:**
 ```cpp
 UMyDataObject* Obj;                        // WRONG: invisible to GC
 UPROPERTY() TObjectPtr<UMyDataObject> Obj; // RIGHT
 ```
 
-**Mutating a `TArray` inside ranged-for — iterator invalidation:**
+**Mutating a `TArray` inside ranged-for - iterator invalidation:**
 ```cpp
 TArray<AActor*> Actors;
 for (AActor* A : Actors) { Actors.Remove(A); }                                                      // WRONG
 for (int32 i = Actors.Num() - 1; i >= 0; --i) { if (!IsValid(Actors[i])) { Actors.RemoveAt(i); } }  // RIGHT
 ```
 
-**`TSharedPtr` around a `UObject` — two owners, one crash:** UObjects are owned by the GC; use `TObjectPtr`, `TWeakObjectPtr` or `TStrongObjectPtr`.
+**`TSharedPtr` around a `UObject` - two owners, one crash:** UObjects are owned by the GC; use `TObjectPtr`, `TWeakObjectPtr` or `TStrongObjectPtr`.
 
 **`.generated.h` not the last include, or `MYGAME_API` missing:** UnrealHeaderTool rejects the header; the missing API macro surfaces later as `LNK2019` from other modules.
-
-**`AddDynamic` bound to a non-`UFUNCTION`:** the reflection lookup fails at runtime and the handler never runs; mark it `UFUNCTION()`.
 
 **`UPROPERTY`/`UFUNCTION` written above a `.cpp` definition:** UnrealHeaderTool only parses headers; the macro is silently ignored. Put it on the declaration inside the class body.
 
@@ -466,16 +468,13 @@ for (int32 i = Actors.Num() - 1; i >= 0; --i) { if (!IsValid(Actors[i])) { Actor
 
 **`UTickableWorldSubsystem::Initialize`/`Deinitialize` override without `Super::`:** the tickable registration lives in the base implementation; the subsystem never ticks.
 
-**Reading `ClassDefaultObject` directly:** deprecated and about to become private; use `GetDefault<T>()`.
-
 **`Log` verbosity "not showing up":** `Log` is file-only by design; use `Display` for console output.
 
 ## Related Skills
 
-- `ue-actor-component-architecture` — AActor/UActorComponent lifecycle, spawning, tick groups, component setup
-- `ue-module-build-system` — Build.cs, module dependencies, API export macros, include paths, PCH
-- `ue-testing-debugging` — log categories and verbosity, structured logging, automation tests, profiling
-- `ue-networking-replication` — DOREPLIFETIME conditions, RPC rules, push model, Iris
-- `ue-blueprint-cpp-interop` — UBlueprintFunctionLibrary, latent and async actions, Blueprint-implementable
-- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
-- Also relevant: `ue-data-assets-tables`, `ue-animation-system`, `ue-async-threading`, `ue-audio-system`, `ue-editor-tools`, `ue-gameplay-abilities`, `ue-gameplay-framework`, `ue-gameplay-tags-messaging`, `ue-input-system`, `ue-mass-entity`, `ue-materials-rendering`, `ue-serialization-savegames`, `ue-state-trees`, `ue-ui-umg-slate`, `ue-world-level-streaming`
+- `ue-actor-component-architecture` - AActor/UActorComponent lifecycle, spawning, tick groups, component setup
+- `ue-module-build-system` - Build.cs, module dependencies, API export macros, include paths, PCH
+- `ue-testing-debugging` - log categories and verbosity, structured logging, automation tests, profiling
+- `ue-networking-replication` - DOREPLIFETIME conditions, RPC rules, push model, Iris
+- `ue-blueprint-cpp-interop` - UBlueprintFunctionLibrary, latent and async actions
+- Also: `ue-gameplay-tags-messaging` (messages in place of delegates), `ue-serialization-savegames` (saving reflected data), `ue-async-threading` (delegates across threads)

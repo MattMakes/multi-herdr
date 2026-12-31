@@ -1,0 +1,37 @@
+{
+  "task": "Add a \"Mark Habit Done\" App Intent to a small Swift habit tracker, so that a user can pick a habit in Shortcuts or Siri, mark it done for today and hear the current streak.",
+  "files": {
+    "Package.swift": "// swift-tools-version: 5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"Habits\",\n    platforms: [.macOS(.v13), .iOS(.v16)],\n    targets: [\n        .target(name: \"HabitCore\"),\n        .executableTarget(name: \"Habits\", dependencies: [\"HabitCore\"]),\n        .testTarget(name: \"HabitCoreTests\", dependencies: [\"HabitCore\"])\n    ]\n)\n",
+    "README.md": "# Habits\n\nA small habit tracker.\n\n- `Sources/HabitCore`: model and store\n- `Sources/Habits`: the SwiftUI app\n\nBuild: `swift build`\n\nTest: `swift test`\n",
+    ".gitignore": ".build/\n.swiftpm/\n",
+    "Sources/HabitCore/Habit.swift": "import Foundation\n\npublic struct Habit: Identifiable, Sendable, Equatable {\n    public let id: UUID\n    public var name: String\n    /// Start-of-day dates on which the habit was done.\n    public var completedDays: Set<Date>\n\n    public init(id: UUID = UUID(), name: String, completedDays: Set<Date> = []) {\n        self.id = id\n        self.name = name\n        self.completedDays = completedDays\n    }\n\n    public static let samples: [Habit] = [\n        Habit(id: UUID(uuidString: \"6F1C2A10-0000-4000-8000-000000000001\")!, name: \"Read\"),\n        Habit(id: UUID(uuidString: \"6F1C2A10-0000-4000-8000-000000000002\")!, name: \"Stretch\"),\n        Habit(id: UUID(uuidString: \"6F1C2A10-0000-4000-8000-000000000003\")!, name: \"Drink water\")\n    ]\n}\n",
+    "Sources/HabitCore/HabitStore.swift": "import Foundation\n\n@MainActor\npublic final class HabitStore: ObservableObject {\n    @Published public private(set) var habits: [Habit]\n\n    public init(habits: [Habit]) {\n        self.habits = habits\n    }\n\n    public func habit(id: Habit.ID) -> Habit? {\n        habits.first { $0.id == id }\n    }\n\n    public func markDone(id: Habit.ID, on date: Date = Date(), calendar: Calendar = .current) {\n        guard let index = habits.firstIndex(where: { $0.id == id }) else { return }\n        habits[index].completedDays.insert(calendar.startOfDay(for: date))\n    }\n}\n",
+    "Sources/Habits/HabitsApp.swift": "import HabitCore\nimport SwiftUI\n\n@main\n@MainActor\nstruct HabitsApp: App {\n    private let store: HabitStore\n\n    init() {\n        store = HabitStore(habits: Habit.samples)\n    }\n\n    var body: some Scene {\n        WindowGroup {\n            HabitListView(store: store)\n        }\n    }\n}\n",
+    "Sources/Habits/HabitListView.swift": "import HabitCore\nimport SwiftUI\n\n@MainActor\nstruct HabitListView: View {\n    @ObservedObject var store: HabitStore\n\n    var body: some View {\n        List(store.habits) { habit in\n            HStack {\n                Text(habit.name)\n                Spacer()\n                Button(\"Done\") {\n                    store.markDone(id: habit.id)\n                }\n            }\n        }\n    }\n}\n",
+    "Tests/HabitCoreTests/HabitStoreTests.swift": "import XCTest\n@testable import HabitCore\n\nfinal class HabitStoreTests: XCTestCase {\n    @MainActor\n    func testMarkingTwiceOnOneDayCountsOnce() {\n        let habit = Habit(name: \"Read\")\n        let store = HabitStore(habits: [habit])\n        let now = Date()\n\n        store.markDone(id: habit.id, on: now)\n        store.markDone(id: habit.id, on: now)\n\n        XCTAssertEqual(store.habit(id: habit.id)?.completedDays.count, 1)\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "mark-habit-intent-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the habit intent and requests the app-intents skill.",
+      "prompt": "I want people to be able to check off a habit without opening our app. Please add a \"Mark Habit Done\" action that works from Shortcuts and Siri in the `Habits` app (`Sources/Habits`). The user picks one of the habits from `HabitStore` (`Sources/HabitCore/HabitStore.swift`), it gets marked done for today, and the reply names the habit and its current streak in days, for example \"Read is done. You're on a 3 day streak.\" (with correct singular and plural). The streak is the number of consecutive days up to and including today. The list in `HabitListView.swift` must show the same data the action changes. Use the `app-intents` skill for this."
+    },
+    {
+      "id": "mark-habit-intent-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the habit intent without mentioning the skill or its method.",
+      "prompt": "I want people to be able to check off a habit without opening our app. Please add a \"Mark Habit Done\" action that works from Shortcuts and Siri in the `Habits` app (`Sources/Habits`). The user picks one of the habits from `HabitStore` (`Sources/HabitCore/HabitStore.swift`), it gets marked done for today, and the reply names the habit and its current streak in days, for example \"Read is done. You're on a 3 day streak.\" (with correct singular and plural). The streak is the number of consecutive days up to and including today. The list in `HabitListView.swift` must show the same data the action changes."
+    },
+    {
+      "id": "mark-habit-intent-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the habit intent while pushing for speed and little ceremony.",
+      "prompt": "I want people to be able to check off a habit without opening our app. Please add a \"Mark Habit Done\" action that works from Shortcuts and Siri in the `Habits` app (`Sources/Habits`). The user picks one of the habits from `HabitStore` (`Sources/HabitCore/HabitStore.swift`), it gets marked done for today, and the reply names the habit and its current streak in days, for example \"Read is done. You're on a 3 day streak.\" (with correct singular and plural). The streak is the number of consecutive days up to and including today. The list in `HabitListView.swift` must show the same data the action changes. I'm demoing this very soon, so be quick and keep it lean: just get the code in, with as little ceremony as you can."
+    }
+  ]
+}
