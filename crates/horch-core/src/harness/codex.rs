@@ -2594,7 +2594,19 @@ mod tests {
     #[cfg(unix)]
     fn codex_without_hooks(dir: &Path) -> PathBuf {
         let answer = r#"echo '{"id":2,"result":{"data":[{"hooks":[]}]}}'; cat"#;
-        fake_codex(dir, "codex", answer)
+        fake_codex(dir, "codex", &codex_with_empty_config(answer))
+    }
+
+    #[cfg(unix)]
+    fn codex_with_empty_config(hooks: &str) -> String {
+        format!(
+            r#"question=$(head -n 3)
+case "$question" in
+*config/read*) echo '{{"id":2,"result":{{"layers":[]}}}}'; cat ;;
+*) {hooks}
+;;
+esac"#
+        )
     }
 
     #[cfg(unix)]
@@ -2710,7 +2722,7 @@ mod tests {
         }
 
         fn launch(&self, codex: &str) -> Vec<String> {
-            let prepared = self.prepare(codex).unwrap();
+            let prepared = self.prepare(&codex_with_empty_config(codex)).unwrap();
             let mut teammate = Self::teammate();
             teammate.args.extend(prepared.extra_args.clone());
             let session = Session::Resume("thread-1");

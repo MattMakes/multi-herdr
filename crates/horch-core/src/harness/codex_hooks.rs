@@ -1027,11 +1027,16 @@ mod tests {
     #[test]
     fn a_launch_trusts_a_folder_with_a_config_and_rules_1_time() {
         let p = Project::new();
+        let workdir = p.at("repo");
+        let operator_home = p.at("home/.codex");
+        let before = trust_that_a_launch_gives(&workdir, &operator_home);
         std::fs::create_dir(p.at("repo/.codex/rules")).unwrap();
         std::fs::write(p.at("repo/.codex/config.toml"), "").unwrap();
-        let args = trust_that_a_launch_gives(&p.at("repo"), &p.at("home/.codex"));
-        let repo = toml_string(&p.at("repo").to_string_lossy());
-        let expected = format!("projects={{{repo}={{trust_level=\"trusted\"}}}}");
+        let args = trust_that_a_launch_gives(&workdir, &operator_home);
+        let repo = toml_string(&workdir.to_string_lossy());
+        let ambient = before[1].strip_suffix('}').unwrap();
+        let separator = if ambient.ends_with('{') { "" } else { "," };
+        let expected = format!("{ambient}{separator}{repo}={{trust_level=\"trusted\"}}}}");
         assert_eq!(args, ["-c".to_string(), expected]);
     }
 
