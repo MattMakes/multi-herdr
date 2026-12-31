@@ -861,25 +861,25 @@ mod bal_tables {
         assert!(with("researcher", &["codex-sol"], &none).is_empty());
     }
 
-    #[test]
-    fn bal_03_decision_table() {
-        let r = roster();
-        let opus = t("opus");
+    fn bal_decide(
+        r: &Roster,
+        fixture: &str,
+        req: &Teammate,
+        mode: BalanceMode,
+        flags: GateFlags,
+    ) -> Decision {
+        decide(req, r, &view(fixture), mode, flags)
+    }
+
+    fn check_ok_and_exhausted(r: &Roster, opus: &Teammate, plain: GateFlags, exact: GateFlags) {
         let auto = BalanceMode::Auto;
-        let d = |v: &str, req: &Teammate, mode, flags| decide(req, &r, &view(v), mode, flags);
-        let plain = GateFlags::default();
-        let exact = GateFlags {
-            exact: true,
-            force: false,
-        };
         let force = GateFlags {
             exact: false,
             force: true,
         };
-
         for mode in [BalanceMode::Off, BalanceMode::Advise, auto] {
             assert_eq!(
-                d("all-ok", &opus, mode, plain),
+                bal_decide(r, "all-ok", opus, mode, plain),
                 Decision::Spawn {
                     teammate: "opus".into(),
                     note: None
@@ -887,19 +887,18 @@ mod bal_tables {
             );
         }
         assert_eq!(
-            d("all-exhausted", &opus, BalanceMode::Off, plain),
+            bal_decide(r, "all-exhausted", opus, BalanceMode::Off, plain),
             Decision::Spawn {
                 teammate: "opus".into(),
                 note: None
             }
         );
-        let adv = d("all-exhausted", &opus, BalanceMode::Advise, plain);
+        let adv = bal_decide(r, "all-exhausted", opus, BalanceMode::Advise, plain);
         assert!(
             matches!(&adv, Decision::Spawn { note: Some(n), .. } if n.starts_with("claude pool exhausted")),
             "{adv:?}"
         );
-
-        let sub = d("claude-exhausted-codex-ok", &opus, auto, plain);
+        let sub = bal_decide(r, "claude-exhausted-codex-ok", opus, auto, plain);
         assert!(
             matches!(&sub, Decision::Substitute { via, .. } if via == "codex-sol"),
             "{sub:?}"
@@ -909,70 +908,93 @@ mod bal_tables {
             "SUBSTITUTED: opus runs on codex-sol. Reason: claude 7d 100%, resets 2026-10-02T14:00Z."
         );
         assert!(matches!(
-            d("claude-exhausted-codex-ok", &opus, auto, exact),
+            bal_decide(r, "claude-exhausted-codex-ok", opus, auto, exact),
             Decision::Refuse { .. }
         ));
-        let refused = d("all-exhausted", &opus, auto, plain);
+        let refused = bal_decide(r, "all-exhausted", opus, auto, plain);
         assert!(matches!(refused, Decision::Refuse { .. }));
         let line = refused.line().unwrap();
         assert!(line.starts_with("REFUSED: opus cannot start. claude exhausted (7d 100%, resets Fri 14:00Z). codex exhausted (7d 99%, resets Sat 19:16Z)."), "{line}");
         assert!(line.ends_with("Options: wait, --force, or choose a teammate yourself."));
         assert!(matches!(
-            d("all-exhausted", &opus, auto, force),
+            bal_decide(r, "all-exhausted", opus, auto, force),
             Decision::Spawn { note: Some(_), .. }
         ));
+    }
 
-        let sonnet = t("sonnet");
-        let tight_sub = d("claude-tight-codex-ok", &sonnet, auto, plain);
+    fn check_tight_and_unknown(
+        r: &Roster,
+        opus: &Teammate,
+        sonnet: &Teammate,
+        plain: GateFlags,
+        exact: GateFlags,
+    ) {
+        let auto = BalanceMode::Auto;
+        let tight_sub = bal_decide(r, "claude-tight-codex-ok", sonnet, auto, plain);
         assert!(
             matches!(&tight_sub, Decision::Substitute { via, .. } if via == "codex-terra"),
             "{tight_sub:?}"
         );
-        let close = d("claude-tight-codex-close", &sonnet, auto, plain);
+        let close = bal_decide(r, "claude-tight-codex-close", sonnet, auto, plain);
         assert!(
             matches!(&close, Decision::Spawn { note: Some(n), .. } if n.contains("Fallback codex-terra is ok")),
             "{close:?}"
         );
         assert!(matches!(
-            d("claude-tight-codex-ok", &sonnet, auto, exact),
+            bal_decide(r, "claude-tight-codex-ok", sonnet, auto, exact),
             Decision::Spawn { note: Some(_), .. }
         ));
         assert!(matches!(
-            d("claude-pace-tight", &opus, auto, plain),
+            bal_decide(r, "claude-pace-tight", opus, auto, plain),
             Decision::Substitute { .. } | Decision::Spawn { note: Some(_), .. }
         ));
-
         assert!(matches!(
-            d("claude-unknown-codex-ok", &opus, auto, plain),
+            bal_decide(r, "claude-unknown-codex-ok", opus, auto, plain),
             Decision::Substitute { .. }
         ));
         assert!(matches!(
-            d("claude-unknown-codex-ok", &opus, auto, exact),
+            bal_decide(r, "claude-unknown-codex-ok", opus, auto, exact),
             Decision::Spawn { note: Some(_), .. }
         ));
         let mut lonely = opus.clone();
         lonely.fallbacks.clear();
         assert!(matches!(
-            d("claude-unknown-codex-ok", &lonely, auto, plain),
+            bal_decide(r, "claude-unknown-codex-ok", &lonely, auto, plain),
             Decision::Spawn { note: Some(_), .. }
         ));
         assert!(matches!(
-            d("claude-exhausted-codex-ok", &lonely, auto, plain),
+            bal_decide(r, "claude-exhausted-codex-ok", &lonely, auto, plain),
             Decision::Refuse { .. }
         ));
         assert!(matches!(
-            d("claude-tight-codex-ok", &lonely, auto, plain),
+            bal_decide(r, "claude-tight-codex-ok", &lonely, auto, plain),
             Decision::Spawn { note: Some(_), .. }
         ));
+    }
 
-        let pi = t("pi");
+    #[test]
+    fn bal_03_decision_table() {
+        let r = roster();
+        let opus = t("opus");
+        let sonnet = t("sonnet");
+        let auto = BalanceMode::Auto;
+        let plain = GateFlags::default();
+        let exact = GateFlags {
+            exact: true,
+            force: false,
+        };
+        check_ok_and_exhausted(&r, &opus, plain, exact);
+        check_tight_and_unknown(&r, &opus, &sonnet, plain, exact);
+
+        let mut pi = t("pi");
+        pi.model = Some("ollama/qwen3.8".into());
         assert!(matches!(
-            d("local-broken", &pi, auto, plain),
+            bal_decide(&r, "local-broken", &pi, auto, plain),
             Decision::Refuse { .. }
         ));
         let luna = t("codex-luna");
         assert!(
-            matches!(d("codex-not-allowed", &luna, auto, plain), Decision::Substitute { via, .. } if via == "sonnet")
+            matches!(bal_decide(&r, "codex-not-allowed", &luna, auto, plain), Decision::Substitute { via, .. } if via == "sonnet")
         );
     }
 
@@ -1148,5 +1170,65 @@ mod agy_model_gate {
             line(&d),
             "NOTE: horch has no list from agy models, so it did not check the model gemini-4-neon-medium."
         );
+    }
+
+    #[test]
+    fn rule_5_local_pool_work_never_falls_back_to_a_remote_or_unknown_pi_model() {
+        use crate::harness::pi::PiLocality;
+        use crate::routing::decision::{RoutingMode, RoutingProvenance};
+        use crate::routing::eligible::{eligible_fallbacks, ExclusionReason, Verdict};
+        use crate::routing::quota::{PoolReading, POOL_LOCAL, POOL_REMOTE};
+
+        let mut r = Roster::builtin().unwrap();
+        let mut local_mate = r.require("pi").unwrap().clone();
+        local_mate.name = "local-worker".into();
+        local_mate.model = Some("localbox/m-local".into());
+        local_mate.fallbacks = vec!["remote-pi".into(), "unknown-pi".into()];
+        let mut remote_pi = r.require("pi").unwrap().clone();
+        remote_pi.name = "remote-pi".into();
+        remote_pi.model = Some("cloudbox/m-remote".into());
+        let mut unknown_pi = r.require("pi").unwrap().clone();
+        unknown_pi.name = "unknown-pi".into();
+        unknown_pi.model = Some("mystery/m-unknown".into());
+        r.insert_for_test(local_mate.clone());
+        r.insert_for_test(remote_pi.clone());
+        r.insert_for_test(unknown_pi);
+
+        let mut file = QuotaFile::default();
+        file.pi_models
+            .insert("localbox/m-local".into(), PiLocality::Local);
+        file.pi_models
+            .insert("cloudbox/m-remote".into(), PiLocality::Remote);
+        file.pools.insert(
+            POOL_LOCAL.into(),
+            PoolReading {
+                error: Some("local server down".into()),
+                state: "broken".into(),
+                ..PoolReading::default()
+            },
+        );
+        let qv = QuotaView::new(file, crate::clock::now(), Policy::default(), true);
+
+        let entries = eligible_fallbacks(&local_mate, &r, &qv);
+        for fb in ["remote-pi", "unknown-pi"] {
+            let entry = entries.iter().find(|e| e.teammate.as_str() == fb).unwrap();
+            assert_eq!(entry.verdict, Verdict::Excluded(ExclusionReason::RemoteModel));
+        }
+
+        let d = decide(&local_mate, &r, &qv, BalanceMode::Auto, GateFlags::default());
+        assert!(matches!(d, Decision::Refuse { .. }), "{d:?}");
+
+        let explicit = decide(&remote_pi, &r, &qv, BalanceMode::Auto, GateFlags::default());
+        assert!(matches!(explicit, Decision::Spawn { .. }), "{explicit:?}");
+        let prov = RoutingProvenance::from_decision(
+            &remote_pi,
+            &r,
+            &qv,
+            &explicit,
+            RoutingMode::Auto,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(prov.pool, POOL_REMOTE);
     }
 }

@@ -15,6 +15,7 @@ pub const POOL_CODEX: &str = "codex";
 pub const POOL_ZEN: &str = "opencode-zen";
 pub const POOL_GOOGLE: &str = "google";
 pub(crate) const POOL_LOCAL: &str = "local";
+pub(crate) const POOL_REMOTE: &str = "remote";
 pub(crate) const POOL_UNKNOWN: &str = "unknown";
 
 pub const POOLS: [&str; 5] = [POOL_CLAUDE, POOL_CODEX, POOL_ZEN, POOL_GOOGLE, POOL_LOCAL];
@@ -190,6 +191,8 @@ pub struct QuotaFile {
     pub pools: BTreeMap<String, PoolReading>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub harnesses: BTreeMap<String, HarnessHealth>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pi_models: BTreeMap<String, crate::harness::pi::PiLocality>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +212,7 @@ impl Default for QuotaFile {
             written_at: None,
             pools: BTreeMap::new(),
             harnesses: BTreeMap::new(),
+            pi_models: BTreeMap::new(),
         }
     }
 }
@@ -388,8 +392,20 @@ impl QuotaView {
         }
     }
 
+    pub fn pool_for_model(&self, agent: &str, model: &str) -> &'static str {
+        if agent == "pi" {
+            if let Some(locality) = self.file.pi_models.get(model) {
+                return match locality {
+                    crate::harness::pi::PiLocality::Local => POOL_LOCAL,
+                    crate::harness::pi::PiLocality::Remote => POOL_REMOTE,
+                };
+            }
+        }
+        pool_for(agent, model)
+    }
+
     pub fn assess(&self, agent: &str, model: &str) -> Assessment {
-        let pool = pool_for(agent, model);
+        let pool = self.pool_for_model(agent, model);
         if let Some(e) = self
             .file
             .harnesses
@@ -404,9 +420,33 @@ impl QuotaView {
                 worst: None,
             };
         }
+        if agent == "pi" {
+            if let Some(locality) = self.file.pi_models.get(model) {
+                return self.assess_pi_measured(pool, *locality);
+            }
+        }
         let local_model =
             (pool == POOL_LOCAL).then(|| model.split_once('/').map(|(_, m)| m).unwrap_or(model));
         self.assess_pool(pool, model_family(model), local_model)
+    }
+
+    fn assess_pi_measured(
+        &self,
+        pool: &str,
+        locality: crate::harness::pi::PiLocality,
+    ) -> Assessment {
+        if locality == crate::harness::pi::PiLocality::Remote {
+            return Assessment::new(pool, State::Ok, "remote pi model".into(), None, None);
+        }
+        if let Some(err) = self
+            .file
+            .pools
+            .get(POOL_LOCAL)
+            .and_then(|r| r.error.as_ref())
+        {
+            return Assessment::new(pool, State::Broken, err.clone(), None, None);
+        }
+        Assessment::new(pool, State::Ok, "pi answers (local)".into(), None, None)
     }
 
     pub fn model_check(&self, agent: &str, model: &str) -> Option<ModelCheck> {

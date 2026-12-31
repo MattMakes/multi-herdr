@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context as _, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -122,6 +124,22 @@ impl Harness for Pi {
         true
     }
 
+    fn model_locality(&self, ctx: &RuntimeContext, model: &str) -> Option<&'static str> {
+        (!model.is_empty()).then(|| model_info(ctx, model).locality.as_str())
+    }
+
+    fn model_locality_for_home(&self, home: Option<&Path>, model: &str) -> Option<&'static str> {
+        (!model.is_empty()).then(|| model_info_for_home(home, None, model).locality.as_str())
+    }
+
+    fn default_model_for_home(&self, home: Option<&Path>) -> Option<String> {
+        default_model_in_settings(&agent_dir(home?, None))
+    }
+
+    fn model_costs_money(&self, home: Option<&Path>, model: &str) -> Option<bool> {
+        Some(model_info_for_home(home, None, model).costs_money())
+    }
+
     fn prepare(&self, ctx: &RuntimeContext, req: &PrepareRequest<'_>) -> Result<Prepared> {
         if let Some(why) = missing_key_env_refusal(ctx, req.model) {
             bail!("{why}");
@@ -163,6 +181,181 @@ impl Harness for Pi {
             spec.model_override,
         )
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PiLocality {
+    Local,
+    Remote,
+}
+
+impl PiLocality {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PiLocality::Local => "local",
+            PiLocality::Remote => "remote",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PiPricing {
+    Free,
+    Paid,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PiModelInfo {
+    pub locality: PiLocality,
+    pub pricing: PiPricing,
+}
+
+impl PiModelInfo {
+    pub fn costs_money(self) -> bool {
+        self.locality == PiLocality::Remote && self.pricing != PiPricing::Free
+    }
+}
+
+pub fn model_info(ctx: &RuntimeContext, model: &str) -> PiModelInfo {
+    model_info_for_home(
+        Some(&ctx.paths.home),
+        ctx.inherited.pi_agent_dir.as_deref(),
+        model,
+    )
+}
+
+pub(crate) fn model_info_for_home(
+    home: Option<&Path>,
+    pi_agent_dir: Option<&Path>,
+    model: &str,
+) -> PiModelInfo {
+    let dir = match (home, pi_agent_dir) {
+        (Some(home), override_dir) => Some(agent_dir(home, override_dir)),
+        (None, Some(override_dir)) => Some(override_dir.to_path_buf()),
+        (None, None) => None,
+    };
+    let doc = dir
+        .as_deref()
+        .and_then(|d| read_json(&d.join(MODELS_FILE)).ok().flatten());
+    model_info_in_doc(doc.as_ref(), model)
+}
+
+pub fn list_models_with_locality(ctx: &RuntimeContext) -> BTreeMap<String, PiLocality> {
+    let Ok(models) = list_models(ctx) else {
+        return BTreeMap::new();
+    };
+    models
+        .into_iter()
+        .map(|m| {
+            let locality = model_info(ctx, &m).locality;
+            (m, locality)
+        })
+        .collect()
+}
+
+fn model_info_in_doc(doc: Option<&Value>, model: &str) -> PiModelInfo {
+    let Some((provider_name, id)) = model.split_once('/') else {
+        return PiModelInfo {
+            locality: PiLocality::Remote,
+            pricing: PiPricing::Unknown,
+        };
+    };
+    let provider = doc
+        .and_then(|d| d.get("providers"))
+        .and_then(|p| p.get(provider_name));
+    let base_url = provider.and_then(|p| {
+        find_model_entry(p, id)
+            .and_then(|m| m.get("baseUrl"))
+            .and_then(Value::as_str)
+            .or_else(|| p.get("baseUrl").and_then(Value::as_str))
+    });
+    let locality = match base_url {
+        Some(url) if is_local_url(url) => PiLocality::Local,
+        Some(_) => PiLocality::Remote,
+        None if provider_name.eq_ignore_ascii_case("llama.cpp") => PiLocality::Local,
+        None => PiLocality::Remote,
+    };
+    let pricing = provider
+        .map(|p| model_pricing(p, id))
+        .unwrap_or(PiPricing::Unknown);
+    PiModelInfo { locality, pricing }
+}
+
+fn is_local_url(url: &str) -> bool {
+    let Some(host) = extract_url_host(url) else {
+        return false;
+    };
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Err(_) => false,
+    }
+}
+
+fn extract_url_host(url: &str) -> Option<String> {
+    let after_scheme = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = after_scheme.split(['/', '?', '#']).next()?.trim();
+    let host_port = authority.rsplit('@').next()?;
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split(']').next()?
+    } else {
+        host_port.split(':').next()?
+    };
+    let host = host.trim().to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn model_pricing(provider: &Value, id: &str) -> PiPricing {
+    let base_cost = find_model_entry(provider, id).and_then(|m| m.get("cost"));
+    let over_cost = find_model_override(provider, id).and_then(|o| o.get("cost"));
+    let mut merged = serde_json::Map::new();
+    for source in [base_cost, over_cost].into_iter().flatten() {
+        if let Some(obj) = source.as_object() {
+            for (k, v) in obj {
+                merged.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    if merged.is_empty() {
+        return PiPricing::Unknown;
+    }
+    let rates = collect_cost_rates(&merged);
+    if rates.is_empty() {
+        PiPricing::Unknown
+    } else if rates.iter().any(|r| *r > 0.0) {
+        PiPricing::Paid
+    } else {
+        PiPricing::Free
+    }
+}
+
+fn collect_cost_rates(cost: &serde_json::Map<String, Value>) -> Vec<f64> {
+    const KEYS: [&str; 5] = ["input", "output", "cacheRead", "cacheWrite", "imageOutput"];
+    let mut rates: Vec<f64> = KEYS
+        .iter()
+        .filter_map(|k| cost.get(*k).and_then(Value::as_f64))
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .collect();
+    for tier in cost
+        .get("tiers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let Some(obj) = tier.as_object() {
+            rates.extend(
+                KEYS.iter()
+                    .filter_map(|k| obj.get(*k).and_then(Value::as_f64))
+                    .filter(|v| v.is_finite() && *v >= 0.0),
+            );
+        }
+    }
+    rates
 }
 
 pub fn resolve_model_order(
@@ -1651,5 +1844,71 @@ printf 'provider model\nlocalbox m1\n'"#
         let ctx = pi_ctx(tmp.path(), &home, &bin, &[]);
         let models = list_models(&ctx).unwrap();
         assert_eq!(models, ["localbox/m1"]);
+    }
+
+    #[test]
+    fn rule_5_is_local_url_and_model_info_measure_address_and_price() {
+        for local in [
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:8080/v1",
+            "http://127.1.2.3:9000/v1",
+            "http://[::1]:11434/v1",
+            "http://0.0.0.0:11434/v1",
+            "http://api.localhost/v1",
+        ] {
+            assert!(is_local_url(local), "expected local: {local}");
+        }
+        for remote in [
+            "https://api.example.invalid/v1",
+            "http://192.168.1.50:11434/v1",
+            "http://10.0.0.5:8000/v1",
+            "http://gpu-box.local:11434/v1",
+        ] {
+            assert!(!is_local_url(remote), "expected remote: {remote}");
+        }
+
+        let doc = json!({
+            "providers": {
+                "localbox": {
+                    "baseUrl": "http://127.0.0.1:11434/v1",
+                    "models": [
+                        {"id": "m-local"},
+                        {"id": "m-override-remote", "baseUrl": "https://api.example.invalid/v1"}
+                    ]
+                },
+                "cloudbox": {
+                    "baseUrl": "https://api.example.invalid/v1",
+                    "models": [
+                        {"id": "free", "cost": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}},
+                        {"id": "paid", "cost": {"input": 1.5, "output": 6.0}},
+                        {"id": "unknown"}
+                    ],
+                    "modelOverrides": {
+                        "free": {"cost": {"output": 0.5}}
+                    }
+                }
+            }
+        });
+        let local = model_info_in_doc(Some(&doc), "localbox/m-local");
+        assert_eq!(local.locality, PiLocality::Local);
+        assert!(!local.costs_money());
+
+        let over_remote = model_info_in_doc(Some(&doc), "localbox/m-override-remote");
+        assert_eq!(over_remote.locality, PiLocality::Remote);
+        assert!(over_remote.costs_money());
+
+        let overridden_paid = model_info_in_doc(Some(&doc), "cloudbox/free");
+        assert_eq!(overridden_paid.locality, PiLocality::Remote);
+        assert_eq!(overridden_paid.pricing, PiPricing::Paid);
+        assert!(overridden_paid.costs_money());
+
+        let unknown = model_info_in_doc(Some(&doc), "cloudbox/unknown");
+        assert_eq!(unknown.locality, PiLocality::Remote);
+        assert_eq!(unknown.pricing, PiPricing::Unknown);
+        assert!(unknown.costs_money());
+
+        let llama = model_info_in_doc(None, "llama.cpp/local-gguf");
+        assert_eq!(llama.locality, PiLocality::Local);
+        assert!(!llama.costs_money());
     }
 }

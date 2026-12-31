@@ -135,6 +135,22 @@ pub trait Harness: Sync {
         false
     }
 
+    fn model_locality(&self, _ctx: &RuntimeContext, _model: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn model_locality_for_home(&self, _home: Option<&Path>, _model: &str) -> Option<&'static str> {
+        None
+    }
+
+    fn default_model_for_home(&self, _home: Option<&Path>) -> Option<String> {
+        None
+    }
+
+    fn model_costs_money(&self, _home: Option<&Path>, _model: &str) -> Option<bool> {
+        None
+    }
+
     fn prepare(&self, _ctx: &RuntimeContext, _req: &PrepareRequest<'_>) -> Result<Prepared> {
         Ok(Prepared::default())
     }

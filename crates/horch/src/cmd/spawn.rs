@@ -1156,7 +1156,19 @@ fn gate_inputs(
     let policy = super::quotacmd::load_policy(ctx, root)?;
     let env = super::quotacmd::quota_env(ctx);
     let now = horch_core::clock::now();
-    let view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
+    let mut view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
+    let chosen = req.chosen.as_ref().map(|c| &c.teammate);
+    let target = chosen.or_else(|| req.teammate.as_ref().and_then(|n| roster.get(n.as_str())));
+    let needs_pi_models = target.is_some_and(|t| {
+        t.agent == HarnessKind::Pi
+            || t.fallbacks
+                .iter()
+                .filter_map(|f| roster.get(f))
+                .any(|f| f.agent == HarnessKind::Pi)
+    });
+    if needs_pi_models && view.file.pi_models.is_empty() {
+        view.file.pi_models = horch_core::harness::pi::list_models_with_locality(ctx);
+    }
     Ok(Some((view, policy.balance_mode)))
 }
 

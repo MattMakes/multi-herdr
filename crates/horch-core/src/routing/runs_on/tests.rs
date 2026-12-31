@@ -308,3 +308,83 @@ fn antigravity_with_no_quota_reading_says_that_its_list_was_not_read() {
         "{unread:?}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn rule_5_pi_local_and_remote_models_are_measured_from_base_url_and_cost() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let agent = home.join(".pi/agent");
+    std::fs::create_dir_all(&agent).unwrap();
+    std::fs::write(
+        agent.join("models.json"),
+        serde_json::json!({
+            "providers": {
+                "localbox": {
+                    "baseUrl": "http://127.0.0.1:11434/v1",
+                    "api": "openai-completions",
+                    "apiKey": "dummy",
+                    "models": [{"id": "m-local"}]
+                },
+                "cloudpaid": {
+                    "baseUrl": "https://api.example.invalid/v1",
+                    "api": "openai-completions",
+                    "apiKey": "$KEY",
+                    "models": [
+                        {"id": "m-paid", "cost": {"input": 3.0, "output": 15.0, "cacheRead": 0.0, "cacheWrite": 0.0}},
+                        {"id": "m-free", "cost": {"input": 0.0, "output": 0.0, "cacheRead": 0.0, "cacheWrite": 0.0}},
+                        {"id": "m-unknown"}
+                    ]
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let pi_bin = tmp.path().join("fake-pi");
+    crate::test_support::write_warmed(
+        &pi_bin,
+        "#!/bin/sh\nif [ \"$1\" = \"--list-models\" ]; then\nprintf 'provider model context max-out thinking images\\nlocalbox m-local 64K 8K no no\\ncloudpaid m-paid 128K 16K no no\\ncloudpaid m-free 128K 16K no no\\ncloudpaid m-unknown 128K 16K no no\\n'\nfi\n",
+        &[],
+    );
+    let at = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+    let env = crate::runtime::MapEnv::new(tmp.path())
+        .with("HOME", &home.to_string_lossy())
+        .with("HORCH_PI_BIN", &pi_bin.to_string_lossy())
+        .with("HORCH_CODEX_BIN", &at("no-codex"))
+        .with("HORCH_ANTIGRAVITY_BIN", &at("no-agy"));
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    let comp = Computer::read(&ctx, None);
+    let roster = Roster::load_layered(Some(&home), None, None).unwrap();
+    let pi = roster.get("pi").unwrap();
+    let opts = options(&roster, pi, &comp);
+    let pi_opt = opts.iter().find(|o| o.harness == HarnessKind::Pi).unwrap();
+
+    let find = |id: &str| pi_opt.models.iter().find(|m| m.model == id).unwrap();
+    let local = find("localbox/m-local");
+    let paid = find("cloudpaid/m-paid");
+    let free = find("cloudpaid/m-free");
+    let unknown = find("cloudpaid/m-unknown");
+
+    assert_eq!(local.needs_approval, None);
+    assert_eq!(free.needs_approval, None);
+    assert!(
+        paid.needs_approval
+            .as_deref()
+            .is_some_and(|w| w.contains("can cost money outside your subscription")),
+        "{:?}",
+        paid.needs_approval
+    );
+    assert!(
+        unknown
+            .needs_approval
+            .as_deref()
+            .is_some_and(|w| w.contains("can cost money outside your subscription")),
+        "{:?}",
+        unknown.needs_approval
+    );
+    let local_json = serde_json::to_value(local).unwrap();
+    let paid_json = serde_json::to_value(paid).unwrap();
+    assert_eq!(local_json["locality"], "local");
+    assert_eq!(paid_json["locality"], "remote");
+}
