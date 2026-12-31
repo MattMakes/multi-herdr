@@ -8,17 +8,19 @@ fn hcb_12_spawn_refuses_a_harness_without_status_on_hc() {
             HarnessKind::Claude,
             HarnessKind::Codex,
             HarnessKind::Antigravity,
+            HarnessKind::Pi,
         ]
     );
     for ok in [
         HarnessKind::Claude,
         HarnessKind::Codex,
         HarnessKind::Antigravity,
+        HarnessKind::Pi,
         HarnessKind::None,
     ] {
         assert_eq!(super::refusal_on_hc(ok), None, "{ok:?}");
     }
-    for bad in [HarnessKind::OpenCode, HarnessKind::Pi, HarnessKind::Prime] {
+    for bad in [HarnessKind::OpenCode, HarnessKind::Prime] {
         let msg = super::refusal_on_hc(bad).expect("refused on hc");
         assert_eq!(
             msg,
