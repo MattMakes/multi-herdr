@@ -19,8 +19,9 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::routing::quota::{self, QuotaView, State};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillResolution};
-use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
+use horch_core::taskledger::model::{VerifyProfile, WorkerKind, WorkerStatus, VERIFY_ENV};
 use horch_core::taskledger::orchestrator::{self, Respawn};
+use horch_core::taskledger::workers;
 use horch_core::telemetry::invocations::{
     Invocation, InvocationMode, InvocationOutcome, InvokedBy,
 };
@@ -487,7 +488,7 @@ fn launch_fleet(
         let launched = start_orchestrator(ctx, herdr, &ws, &ledger, start);
         note_orchestrator_launch(row, &ledger, &record_id);
         if let Err(e) = launched {
-            abandon_record(&ledger, &record_id, &e);
+            abandon_record(ctx, &ledger, &record_id, &e);
             return Err(e);
         }
         println!(
@@ -507,7 +508,13 @@ fn launch_fleet(
     let launched = start_orchestrator(ctx, herdr, &ws, &ledger, start);
     note_orchestrator_launch(row, &ledger, &record_id);
     if let Err(e) = launched {
-        abandon_start(herdr, &ws.workspace_id, Some((&ledger, &record_id)), &e);
+        abandon_start(
+            ctx,
+            herdr,
+            &ws.workspace_id,
+            Some((&ledger, &record_id)),
+            &e,
+        );
         return Err(e);
     }
     let ctx: &RuntimeContext = ctx;
@@ -531,7 +538,7 @@ fn launch_fleet(
             flavor.pane_kind().as_str(),
             flavor.model()
         );
-        abandon_record(&ledger, &record_id, &e);
+        abandon_record(ctx, &ledger, &record_id, &e);
         return Err(e);
     }
 
@@ -706,20 +713,22 @@ fn start_orchestrator(
 }
 
 fn abandon_start(
+    ctx: &RuntimeContext,
     herdr: &PaneHost,
     workspace_id: &str,
     record: Option<(&ExecutionStore, &str)>,
     error: &anyhow::Error,
 ) {
     if let Some((ledger, key)) = record {
-        abandon_record(ledger, key, error);
+        abandon_record(ctx, ledger, key, error);
     }
     if let Err(e) = herdr.workspace_close(workspace_id) {
         eprintln!("warning: closing workspace {workspace_id} failed: {e:#}");
     }
 }
 
-fn abandon_record(ledger: &ExecutionStore, key: &str, error: &anyhow::Error) {
+fn abandon_record(ctx: &RuntimeContext, ledger: &ExecutionStore, key: &str, error: &anyhow::Error) {
+    fail_orchestrator_worker(ctx, key);
     if ledger.get(key).is_err() {
         return;
     }
@@ -730,6 +739,29 @@ fn abandon_record(ledger: &ExecutionStore, key: &str, error: &anyhow::Error) {
     if let Err(e) = ledger.end_live(key, state) {
         eprintln!("warning: ending the orchestrator record {key} failed: {e:#}");
     }
+}
+
+fn fail_orchestrator_worker(ctx: &RuntimeContext, record_id: &str) {
+    if let Err(e) = end_failed_orchestrator(ctx, record_id) {
+        eprintln!("warning: ending the orchestrator worker for {record_id} failed: {e:#}");
+    }
+}
+
+fn end_failed_orchestrator(ctx: &RuntimeContext, record_id: &str) -> Result<()> {
+    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
+        return Ok(());
+    };
+    let row = workers::find_by_record(store.conn(), record_id)?;
+    if let Some(row) = row.filter(|row| row.kind == WorkerKind::Orchestrator.as_str()) {
+        workers::end(
+            store.conn(),
+            &row.worker_id,
+            WorkerStatus::LaunchFailed,
+            WorkerStatus::LaunchFailed.as_str(),
+            None,
+        )?;
+    }
+    Ok(())
 }
 
 pub fn fleet_stop(ctx: &RuntimeContext, cwd: Option<&str>) -> Result<ExitCode> {
@@ -866,7 +898,7 @@ pub fn orchestration(ctx: &RuntimeContext, cwd: Option<&str>, no_update: bool) -
     let ws = herdr.workspace_create("Herdr Orchestration", Some(&cwd), true)?;
 
     if let Err(e) = lay_out_orchestration(ctx, &herdr, &ws) {
-        abandon_start(&herdr, &ws.workspace_id, None, &e);
+        abandon_start(ctx, &herdr, &ws.workspace_id, None, &e);
         return Err(e);
     }
 
@@ -941,6 +973,151 @@ mod tests {
     use crate::cmd::taskledger_claim::{self, Launch};
     use horch_core::execution::store::STATE_DB;
     use horch_core::roster::ProjectFacts;
+    use horch_core::taskledger::Store;
+
+    #[test]
+    fn ensure_orchestrator_worker_inserts_zero_run_row_with_minted_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ledger_ctx(dir.path());
+        let root = dir.path().canonicalize().unwrap();
+        let worker_id = ensure_test_orchestrator(&ctx, &root, "mint-1");
+        let store = Store::open(&ctx.paths.ledger_db).unwrap();
+        let row = workers::get(store.conn(), &worker_id).unwrap();
+        assert_eq!(row.run_id, None);
+        assert_eq!(row.kind, "orchestrator");
+        assert_eq!(row.legacy_record_id.as_deref(), Some("rec-1"));
+        assert_eq!(row.session_id.as_deref(), Some("mint-1"));
+        assert_eq!(row.project_root.as_deref(), root.to_str());
+    }
+
+    #[test]
+    fn ensure_orchestrator_worker_updates_existing_live_row_without_duplicate() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ledger_ctx(dir.path());
+        let store = Store::open(&ctx.paths.ledger_db).unwrap();
+        let root = dir.path();
+        let worker_id = seed_unassigned_orchestrator(&store, root, ctx.herdr.backend);
+        let updated = ensure_test_orchestrator(&ctx, root, "mint-2");
+        assert_eq!(updated, worker_id);
+        let count: i64 = store
+            .conn()
+            .query_row(
+                "SELECT count(*) FROM workers WHERE kind = 'orchestrator'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+        let row = workers::get(store.conn(), &worker_id).unwrap();
+        assert_eq!(row.session_id.as_deref(), Some("mint-2"));
+    }
+
+    #[test]
+    fn at_launch_binds_the_existing_orchestrator_and_records_the_session() {
+        use horch_core::taskledger::runs::{self, NewRun};
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ledger_ctx(dir.path());
+        let mut store = Store::open(&ctx.paths.ledger_db).unwrap();
+        let root = dir.path();
+        let worker_id = seed_unassigned_orchestrator(&store, root, ctx.herdr.backend);
+        let run = store
+            .immediate(|tx| {
+                runs::create(
+                    tx,
+                    root,
+                    &NewRun {
+                        slug: "r1".into(),
+                        workspace_id: Some("ws-1".into()),
+                        ..Default::default()
+                    },
+                )
+            })
+            .unwrap();
+        let identity = PaneIdentity {
+            record_id: Some("rec-2".into()),
+            session_id: Some("mint-2".into()),
+            ..Default::default()
+        };
+        taskledger_claim::at_launch(
+            &ctx,
+            &Launch {
+                root,
+                workspace: "ws-1",
+                pane: "p1",
+                respawn: None,
+                identity: &identity,
+            },
+        )
+        .unwrap();
+
+        let run = runs::get(store.conn(), &run.run_id).unwrap();
+        let row = workers::get(store.conn(), &worker_id).unwrap();
+        assert_eq!(
+            run.orchestrator_worker_id.as_deref(),
+            Some(worker_id.as_str())
+        );
+        assert_eq!(row.run_id.as_deref(), Some(run.run_id.as_str()));
+        assert_eq!(row.legacy_record_id.as_deref(), Some("rec-2"));
+        assert_eq!(row.session_id.as_deref(), Some("mint-2"));
+    }
+
+    #[test]
+    fn a_failed_fleet_launch_ends_the_orchestrator_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ledger_ctx(dir.path());
+        let worker_id = ensure_test_orchestrator(&ctx, dir.path(), "mint-1");
+        fail_orchestrator_worker(&ctx, "rec-1");
+        let store = Store::open(&ctx.paths.ledger_db).unwrap();
+        let row = workers::get(store.conn(), &worker_id).unwrap();
+        assert_eq!(row.status().unwrap(), WorkerStatus::LaunchFailed);
+        assert_eq!(row.end_reason.as_deref(), Some("launch_failed"));
+    }
+
+    fn seed_unassigned_orchestrator(
+        store: &Store,
+        root: &Path,
+        backend: horch_core::runtime::Backend,
+    ) -> String {
+        workers::insert_orchestrator(
+            store.conn(),
+            &workers::NewOrchestrator {
+                project_root: root.display().to_string(),
+                persona: "orchestrator".into(),
+                harness: None,
+                model: None,
+                effort: None,
+                workspace_id: Some("ws-1".into()),
+                pane_id: Some("p1".into()),
+                legacy_record_id: None,
+                session_id: None,
+                transcript_path: None,
+                resumed_from_session: None,
+                previous_worker_id: None,
+                backend,
+            },
+        )
+        .unwrap()
+    }
+
+    fn ensure_test_orchestrator(ctx: &RuntimeContext, root: &Path, session_id: &str) -> String {
+        let roster = horch_core::roster::Roster::builtin().unwrap();
+        let identity = PaneIdentity {
+            record_id: Some("rec-1".into()),
+            session_id: Some(session_id.into()),
+            ..Default::default()
+        };
+        pane::ensure_orchestrator_worker(
+            ctx,
+            root,
+            "ws-1",
+            "p1",
+            &identity,
+            roster.require("orchestrator").unwrap(),
+            Some("opus"),
+        )
+        .unwrap()
+        .expect("fleet launch records the orchestrator")
+    }
 
     pub(super) fn test_ctx() -> RuntimeContext {
         RuntimeContext::from_env(&horch_core::runtime::MapEnv {

@@ -634,8 +634,8 @@ fn step_map(catalog: &SkillCatalog, id: &str) -> Option<String> {
 
 fn record_load(ctx: &RuntimeContext, id: &str, file: &str) {
     let mut row = SkillLoadRecord::skills_read(id, file);
+    row.worker_id = super::taskledger::worker_id_opt(ctx);
     if let Some(w) = &ctx.worker {
-        row.worker_id = w.worker_id.clone();
         row.role = w.role.clone();
         row.persona = w.teammate.clone();
     }

@@ -14,6 +14,9 @@ use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::{runs, workers, Store};
+use horch_core::telemetry::readers::{locate, Located};
+use horch_core::usage::Locations;
 use horch_core::workspace::PaneHost;
 
 use super::respawn::{hold_orchestrator_lock, respawn_handoff, respawn_setting};
@@ -36,28 +39,54 @@ pub fn pane_launch(
     teammates_dir: Option<&str>,
     identity: PaneIdentity,
 ) -> Result<ExitCode> {
+    let result = launch_pane(ctx, role, kind, model, teammates_dir, &identity);
+    if result.is_err() && kind.is_fleet() {
+        if let Some(record_id) = identity.record_id.as_deref() {
+            super::fail_orchestrator_worker(ctx, record_id);
+        }
+    }
+    result
+}
+
+fn launch_pane(
+    ctx: &mut RuntimeContext,
+    role: &str,
+    kind: PaneKind,
+    model: Option<&str>,
+    teammates_dir: Option<&str>,
+    identity: &PaneIdentity,
+) -> Result<ExitCode> {
     require_model(kind, model)?;
-    let (mailbox, _pane, _orchestrator_lock) = if kind.is_fleet() {
-        let root = ctx.paths.current_dir()?;
+    let root = kind
+        .is_fleet()
+        .then(|| crate::cmd::taskledger::project_root(ctx))
+        .transpose()?;
+    let (mailbox, pane, _orchestrator_lock) = if let Some(root) = root.as_deref() {
         let respawn = respawn_setting(ctx).map(|(slug, _)| slug);
-        register_fleet_pane(ctx, role, &identity, &root, respawn.as_deref())?
+        register_fleet_pane(ctx, role, identity, root, respawn.as_deref())?
     } else {
-        register_pane(ctx, role, &identity, false)?
+        register_pane(ctx, role, identity, false)?
     };
-    let child_env = child_env(ctx, &mailbox, (role, &identity), teammates_dir);
+    let mut child_env = child_env(ctx, &mailbox, (role, identity), teammates_dir);
     let ctx: &RuntimeContext = ctx;
     let roster = launch_roster(ctx, kind, teammates_dir)?;
     let teammate = launch_teammate(&roster, kind, model)?;
-    if kind.is_fleet() {
-        let model = model.or(teammate.model.as_deref());
-        if let Err(e) = record_orchestrator_harness(ctx, mailbox.workspace_id(), &teammate, model) {
-            eprintln!("horch: the task ledger did not record the orchestrator harness: {e:#}");
-        }
+    if let Some(root) = root.as_deref() {
+        let worker_id = ensure_orchestrator_worker(
+            ctx,
+            root,
+            mailbox.workspace_id(),
+            &pane,
+            identity,
+            &teammate,
+            model.or(teammate.model.as_deref()),
+        )?;
+        child_env.extend(worker_id.map(|id| ("HORCH_WORKER_ID".into(), id)));
     }
     let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
     let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
     let exec_rules = exec_rules_for(kind, &roster);
-    let (session, workdir) = session_for(&identity, ctx)?;
+    let (session, workdir) = session_for(identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
     launch::run_flow(
         ctx,
@@ -157,25 +186,95 @@ fn register_pane_then(
     Ok((mailbox, pane, lock))
 }
 
-fn record_orchestrator_harness(
+pub(super) fn ensure_orchestrator_worker(
     ctx: &RuntimeContext,
+    root: &Path,
     workspace: &str,
+    pane: &str,
+    identity: &PaneIdentity,
     teammate: &Teammate,
     model: Option<&str>,
-) -> Result<usize> {
-    let Some(store) = horch_core::taskledger::open_existing(ctx)? else {
-        return Ok(0);
+) -> Result<Option<String>> {
+    if ctx.paths.ledger_db.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    let mut store = Store::open(&ctx.paths.ledger_db)?;
+    let agent = teammate.agent.as_str();
+    let launch = workers::NewOrchestrator {
+        project_root: runs::root_key(root),
+        persona: teammate.name.clone(),
+        harness: Some(agent.into()),
+        model: model.map(str::to_owned),
+        effort: teammate.effort.clone(),
+        workspace_id: Some(workspace.into()),
+        pane_id: Some(pane.into()),
+        legacy_record_id: identity.record_id.clone(),
+        session_id: identity.session_id.clone(),
+        transcript_path: identity
+            .session_id
+            .as_deref()
+            .and_then(|id| transcript(ctx, agent, id)),
+        resumed_from_session: identity.session_id.clone().filter(|_| identity.resume),
+        previous_worker_id: None,
+        backend: ctx.herdr.backend,
     };
-    let live =
-        horch_core::taskledger::sql_words::list(horch_core::taskledger::sql_words::WORKERS_LIVE);
-    Ok(store.conn().execute(
-        &format!(
-            "UPDATE workers SET harness = ?2, model = coalesce(model, ?3)
-             WHERE kind = 'orchestrator' AND workspace_id = ?1 AND harness IS NULL
-               AND status IN ({live})"
-        ),
-        rusqlite::params![workspace, teammate.agent.as_str(), model],
-    )?)
+    let pid = std::process::id();
+    let started = horch_core::procid::start_time(pid);
+    let (id, existing) = store.immediate(|tx| {
+        let existing = workers::find_live_orchestrator_in_workspace(tx, workspace)?;
+        let id = match &existing {
+            Some(row) => {
+                update_orchestrator_launch(tx, &row.worker_id, &launch)?;
+                row.worker_id.clone()
+            }
+            None => workers::insert_orchestrator(tx, &launch)?,
+        };
+        workers::agent_started(tx, &id, pid, started)?;
+        Ok((id, existing.is_some()))
+    })?;
+    if existing {
+        taskledger_claim::record_launch_identity(
+            &mut store,
+            &id,
+            identity,
+            launch.transcript_path.as_deref(),
+        )?;
+    }
+    Ok(Some(id))
+}
+
+fn transcript(ctx: &RuntimeContext, agent: &str, session_id: &str) -> Option<String> {
+    let Located::Files(files) = locate(&Locations::from_context(ctx), agent, session_id).ok()?
+    else {
+        return None;
+    };
+    files
+        .first()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+fn update_orchestrator_launch(
+    tx: &rusqlite::Transaction<'_>,
+    worker_id: &str,
+    launch: &workers::NewOrchestrator,
+) -> Result<()> {
+    tx.execute(
+        "UPDATE workers SET harness = ?2, model = ?3, effort = ?4, project_root = ?5,
+            pane_id = ?6, backend = ?7, resumed_from_session = ?8, persona = ?9
+         WHERE worker_id = ?1",
+        rusqlite::params![
+            worker_id,
+            launch.harness,
+            launch.model,
+            launch.effort,
+            launch.project_root,
+            launch.pane_id,
+            launch.backend.as_str(),
+            launch.resumed_from_session,
+            launch.persona,
+        ],
+    )?;
+    Ok(())
 }
 
 fn briefing_for(
@@ -720,11 +819,6 @@ mod tests {
         let roster = Roster::builtin().unwrap();
         let teammate =
             launch_teammate(&roster, PaneKind::FleetCodexOrchestrator, Some("gpt-x")).unwrap();
-        assert_eq!(
-            record_orchestrator_harness(&ctx, "w1", &teammate, Some("gpt-x")).unwrap(),
-            0
-        );
-        assert!(!ctx.paths.ledger_db.exists());
 
         let mut store = horch_core::taskledger::open(&ctx).unwrap();
         let (live, ended) = store
@@ -762,8 +856,18 @@ mod tests {
             })
             .unwrap();
         assert_eq!(
-            record_orchestrator_harness(&ctx, "w1", &teammate, Some("gpt-x")).unwrap(),
-            1
+            ensure_orchestrator_worker(
+                &ctx,
+                &root,
+                "w1",
+                "p1",
+                &PaneIdentity::default(),
+                &teammate,
+                Some("gpt-x"),
+            )
+            .unwrap()
+            .as_deref(),
+            Some(live.as_str())
         );
         let get = |id: &str| horch_core::taskledger::workers::get(store.conn(), id).unwrap();
         assert_eq!(get(&live).harness.as_deref(), Some("codex"));

@@ -427,6 +427,7 @@ fn live_orchestrator(
     seat: &Seat,
     holder: Option<Holder>,
 ) -> Result<String> {
+    let unassigned = bind_unassigned_worker(tx, run, seat.workspace, seat.backend)?;
     let current = run
         .orchestrator_worker_id
         .as_deref()
@@ -437,7 +438,7 @@ fn live_orchestrator(
         .as_ref()
         .filter(|o| o.status().is_ok_and(|s| s.is_live()))
         .map(|o| o.worker_id.clone());
-    let id = match live {
+    let id = match unassigned.or(live) {
         Some(id) => id,
         None => workers::insert(
             tx,
@@ -470,6 +471,24 @@ fn live_orchestrator(
     )?;
     runs::set_orchestrator(tx, &run.run_id, &id)?;
     Ok(id)
+}
+
+pub fn bind_unassigned_worker(
+    tx: &Transaction,
+    run: &runs::Run,
+    workspace: &str,
+    backend: crate::runtime::Backend,
+) -> Result<Option<String>> {
+    let worker = workers::find_live_orchestrator_in_workspace(tx, workspace)?;
+    let Some(worker) = worker.filter(|worker| {
+        worker.run_id.is_none()
+            && worker.backend == backend
+            && worker.project_root.as_deref() == Some(run.project_root.as_str())
+    }) else {
+        return Ok(None);
+    };
+    workers::bind_run(tx, &worker.worker_id, &run.run_id)?;
+    Ok(Some(worker.worker_id))
 }
 
 pub fn lock_dir(ledger_db: &Path) -> PathBuf {

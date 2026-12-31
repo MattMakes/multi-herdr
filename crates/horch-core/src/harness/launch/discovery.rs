@@ -14,6 +14,9 @@ use crate::messaging::delivery::{self, Readiness, Timing};
 use crate::messaging::mailbox::Mailbox;
 use crate::messaging::post::{self, EventBy, Line, Sender};
 use crate::runtime::RuntimeContext;
+use crate::taskledger::{workers, Store};
+use crate::telemetry::readers::{locate, Located};
+use crate::usage::Locations;
 use crate::workspace::client::WorkspaceClient;
 use crate::workspace::host::PaneHost;
 use crate::workspace::paneshell::shell_word;
@@ -152,6 +155,7 @@ fn discover_into_ledger(
         record_id,
     )? {
         ledger.set_session(record_id, &session_id)?;
+        record_worker_session(ctx, agent, record_id, &session_id);
         let _ = std::fs::remove_file(&marker);
     }
     Ok(())
@@ -304,6 +308,7 @@ pub(super) fn start_discovery(
                     eprintln!("horch worker[{role}]: recording session id failed: {e:#}");
                     return;
                 }
+                record_worker_session(&ctx, agent, &record_id, &session_id);
                 let _ = std::fs::remove_file(&marker);
                 return;
             }
@@ -325,6 +330,50 @@ pub(super) fn start_discovery(
     });
 
     Ok(Discovery { done })
+}
+
+fn record_worker_session(
+    ctx: &RuntimeContext,
+    agent: HarnessKind,
+    record_id: &str,
+    session_id: &str,
+) {
+    if ctx.paths.ledger_db.as_os_str().is_empty() {
+        return;
+    }
+    if let Err(e) = persist_worker_session(ctx, agent, record_id, session_id) {
+        eprintln!("horch: recording the worker session for {record_id} failed: {e:#}");
+    }
+}
+
+fn persist_worker_session(
+    ctx: &RuntimeContext,
+    agent: HarnessKind,
+    record_id: &str,
+    session_id: &str,
+) -> Result<()> {
+    let store = Store::open(&ctx.paths.ledger_db)?;
+    let worker = workers::find_by_record(store.conn(), record_id)?;
+    let fallback = ctx.worker.as_ref().and_then(|env| env.worker_id.as_deref());
+    let Some(worker_id) = worker
+        .as_ref()
+        .map(|row| row.worker_id.as_str())
+        .or(fallback)
+    else {
+        return Ok(());
+    };
+    let transcript = match locate(&Locations::from_context(ctx), agent.as_str(), session_id) {
+        Ok(Located::Files(files)) => files.into_iter().next(),
+        _ => None,
+    };
+    let transcript = transcript.as_deref().map(Path::to_string_lossy);
+    workers::update_session(
+        store.conn(),
+        worker_id,
+        Some(session_id),
+        transcript.as_deref(),
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

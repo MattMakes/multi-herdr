@@ -11,7 +11,7 @@ use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{
     MergeOutcome, RunFileKind, RunStatus, StepName, VerifyProfile, WorkerKind, WorkerStatus,
 };
-use horch_core::taskledger::orchestrator::By;
+use horch_core::taskledger::orchestrator::{self, By};
 use horch_core::taskledger::run_merge;
 use horch_core::taskledger::run_state;
 use horch_core::taskledger::runs::{self, NewRun, Run};
@@ -632,6 +632,14 @@ pub(super) fn insert_run(
         if let Some(check) = check {
             finish::set_default_check(tx, &r.run_id, check)?;
         }
+        if let Some(id) = workspace
+            .map(|ws| orchestrator::bind_unassigned_worker(tx, &r, ws, ctx.herdr.backend))
+            .transpose()?
+            .flatten()
+        {
+            runs::set_orchestrator(tx, &r.run_id, &id)?;
+            return runs::get(tx, &r.run_id);
+        }
         let (harness, model) = match &own {
             Some(own) => own.clone(),
             None => workspace_orchestrator_harness(tx, new.workspace_id.as_deref())?,
@@ -725,9 +733,30 @@ mod tests {
     use super::tools;
     use crate::cmd::taskledger::task_cmd;
     use crate::cmd::taskledger::tests::{
-        git_in, git_project, no_stops, project, requeues, running, stopper, task_args, task_world,
-        term_to_both, FakeProcs, HC_WORKSPACE,
+        git_in, git_project, no_stops, orchestrator_with_worker_id, project, requeues, running,
+        stopper, task_args, task_world, term_to_both, FakeProcs, HC_WORKSPACE,
     };
+
+    #[test]
+    fn run_new_binds_the_existing_orchestrator_worker() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, worker_id) = orchestrator_with_worker_id(dir.path());
+        let new = NewRun {
+            slug: "r1".into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        };
+
+        let run = super::insert_run(&ctx, &mut store, dir.path(), &new, None).unwrap();
+
+        let row = workers::get(store.conn(), &worker_id).unwrap();
+        assert_eq!(
+            run.orchestrator_worker_id.as_deref(),
+            Some(worker_id.as_str())
+        );
+        assert_eq!(row.run_id.as_deref(), Some(run.run_id.as_str()));
+        assert_eq!(row.session_id.as_deref(), Some("mint-1"));
+    }
 
     #[test]
     fn trf_45_run_new_writes_the_orchestrator_harness() {

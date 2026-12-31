@@ -19,6 +19,7 @@ use clap::{Args, Subcommand};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{EventKind, WorkerKind};
+use horch_core::taskledger::orchestrator;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop;
 use horch_core::taskledger::workers;
@@ -549,8 +550,8 @@ fn orchestrator_only(ctx: &RuntimeContext, store: &Store, what: &str) -> Result<
 }
 
 pub(crate) fn refuse_a_worker(ctx: &RuntimeContext, store: &Store, command: &str) -> Result<()> {
-    if let Some(wid) = worker_id_opt(ctx) {
-        if let Some(w) = workers::find(store.conn(), &wid)? {
+    if let Some(wid) = ctx.worker.as_ref().and_then(|w| w.worker_id.as_deref()) {
+        if let Some(w) = workers::find(store.conn(), wid)? {
             if w.kind == WorkerKind::Worker.as_str() {
                 bail!("{command} is for the orchestrator, not a worker");
             }
@@ -560,7 +561,17 @@ pub(crate) fn refuse_a_worker(ctx: &RuntimeContext, store: &Store, command: &str
 }
 
 pub(crate) fn worker_id_opt(ctx: &RuntimeContext) -> Option<String> {
-    ctx.worker.as_ref().and_then(|w| w.worker_id.clone())
+    let caller = ctx.worker.as_ref()?;
+    let id = caller.worker_id.as_deref()?;
+    let is_orchestrator = match caller.role.as_deref() {
+        Some(role) => role == orchestrator::ROLE,
+        None => Store::read_closed(&ctx.paths.ledger_db, |store| {
+            let row = workers::find(store.conn(), id)?;
+            Ok(row.is_some_and(|w| w.kind == WorkerKind::Orchestrator.as_str()))
+        })
+        .unwrap_or(false),
+    };
+    (!is_orchestrator).then(|| id.to_owned())
 }
 
 pub fn worker_id(ctx: &RuntimeContext) -> Result<String> {
@@ -1085,6 +1096,61 @@ mod tests {
     use horch_core::taskledger::workers::{self, NewWorker};
     use horch_core::taskledger::Store;
     use std::path::Path;
+
+    #[test]
+    fn orchestrator_resolves_the_new_run_after_its_first_run_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, mut store, worker_id) = orchestrator_with_worker_id(dir.path());
+        let next = store
+            .immediate(|tx| {
+                let first = runs::create(tx, dir.path(), &workspace_run("first"))?;
+                workers::bind_run(tx, &worker_id, &first.run_id)?;
+                runs::set_orchestrator(tx, &first.run_id, &worker_id)?;
+                runs::close(tx, &first.run_id, super::taskledger::model::RunStatus::Done)?;
+                runs::create(tx, dir.path(), &workspace_run("next"))
+            })
+            .unwrap();
+        let resolved = super::resolve_run(&ctx, &store, &super::RunArg::default()).unwrap();
+        assert_eq!(resolved.run_id, next.run_id);
+    }
+
+    pub(super) fn orchestrator_with_worker_id(root: &Path) -> (RuntimeContext, Store, String) {
+        let ledger = root.join("ledger.sqlite3");
+        let store = Store::open(&ledger).unwrap();
+        let worker_id = workers::insert_orchestrator(
+            store.conn(),
+            &workers::NewOrchestrator {
+                project_root: root.display().to_string(),
+                persona: "orchestrator".into(),
+                harness: Some("claude".into()),
+                model: Some("opus".into()),
+                effort: None,
+                workspace_id: Some("w1".into()),
+                pane_id: Some("p1".into()),
+                legacy_record_id: Some("rec-1".into()),
+                session_id: Some("mint-1".into()),
+                transcript_path: None,
+                resumed_from_session: None,
+                previous_worker_id: None,
+                backend: horch_core::runtime::Backend::Herdr,
+            },
+        )
+        .unwrap();
+        let env = MapEnv::new(root)
+            .with("HORCH_STATE_DIR", root.join("state").to_str().unwrap())
+            .with("HORCH_LEDGER_DB", ledger.to_str().unwrap())
+            .with("HORCH_WORKSPACE_ID", "w1")
+            .with("HORCH_WORKER_ID", &worker_id);
+        (RuntimeContext::from_env(&env).unwrap(), store, worker_id)
+    }
+
+    fn workspace_run(slug: &str) -> NewRun {
+        NewRun {
+            slug: slug.into(),
+            workspace_id: Some("w1".into()),
+            ..Default::default()
+        }
+    }
 
     pub(super) fn claimed(
         dir: &Path,

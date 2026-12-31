@@ -452,3 +452,17 @@ pub(super) const READS: &[&str] = &[
     "show",
     "status",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::taskledger::tests::orchestrator_with_worker_id;
+
+    #[test]
+    fn orchestrator_with_worker_id_can_read_status_without_a_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, store, _) = orchestrator_with_worker_id(dir.path());
+        let status = status_cmd(&ctx, &store, &RunArg::default(), false).unwrap();
+        assert_eq!(status, ExitCode::SUCCESS);
+    }
+}
