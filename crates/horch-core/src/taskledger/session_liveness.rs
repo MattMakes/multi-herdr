@@ -208,6 +208,7 @@ mod tests {
         Worker {
             worker_id: "w1".into(),
             run_id: Some("r1".into()),
+            project_root: None,
             kind: "orchestrator".into(),
             persona: Some("orchestrator".into()),
             role: Some("orchestrator".into()),
