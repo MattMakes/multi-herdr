@@ -69,6 +69,24 @@ pub fn warn_if_resume_on(ctx: &RuntimeContext) {
     }
 }
 
+pub fn resume_warning_item(ctx: &RuntimeContext) -> Option<(String, String)> {
+    let path = herdr_config_path(ctx);
+    let config = std::fs::read_to_string(&path).ok();
+    if config
+        .as_deref()
+        .is_some_and(|text| !resumes_on_restore(text))
+    {
+        return None;
+    }
+    Some((
+        "Herdr resumes agent panes after a server restart. A restored fleet agent loses its horch supervisor, reports and relay.".into(),
+        format!(
+            "Set resume_agents_on_restore = false under [session] in {}. Update Herdr with herdr update --handoff.",
+            path.display()
+        ),
+    ))
+}
+
 pub fn adopt_restored_identity(ctx: &mut RuntimeContext) {
     if ctx.worker.as_ref().is_some_and(|w| w.role.is_some()) {
         return;

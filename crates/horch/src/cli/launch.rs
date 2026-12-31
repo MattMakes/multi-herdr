@@ -34,8 +34,8 @@ pub(crate) enum LaunchCommand {
         /// Codex, or `auto`: Opus or Sol, whichever usage pool can serve it.
         /// Only the orchestrator pane changes; all of them spawn workers from
         /// the same roster.
-        #[arg(value_name = "FLAVOR", default_value = "opus")]
-        flavor: cmd::recipes::FleetFlavor,
+        #[arg(value_name = "FLAVOR")]
+        flavor: Option<cmd::recipes::FleetFlavor>,
         /// Project directory the fleet works in. Defaults to the current directory.
         #[arg(long)]
         cwd: Option<String>,
@@ -43,10 +43,13 @@ pub(crate) enum LaunchCommand {
         /// CLIs before the first pane starts. `HORCH_NO_UPDATE=1` does the same.
         #[arg(long)]
         no_update: bool,
-        /// Resume an earlier orchestrator session by its session id instead of
-        /// starting a new one. Give the flavor it ran as (e.g. `sol` for Codex).
-        #[arg(long, value_name = "SESSION_ID")]
+        /// Select an earlier orchestrator session, or give its ID to resume directly.
+        /// Put FLAVOR before --resume when selecting a session.
+        #[arg(long, value_name = "SESSION_ID", num_args = 0..=1, default_missing_value = "")]
         resume: Option<String>,
+        /// Show orchestrator sessions from every project on this computer.
+        #[arg(long)]
+        all: bool,
         /// How much each task is verified before it lands; the default for
         /// the run the orchestrator creates. Every profile runs the check and
         /// comment-sweep (a comment-remover worker deletes the comments the
@@ -150,20 +153,23 @@ impl LaunchCommand {
                 flavor,
                 no_update,
                 resume,
+                all,
                 verify,
                 auto_merge,
                 merge_method,
             } => done(cmd::recipes::fleet_with(
                 ctx,
                 cwd.as_deref(),
-                flavor,
+                flavor.unwrap_or_default(),
                 &cmd::recipes::FleetOptions {
                     no_update,
-                    resume,
+                    all,
+                    explicit_flavor: flavor.is_some(),
                     verify,
                     auto_merge: auto_merge.then_some(merge_method),
-                    respawn: None,
-                },
+                    ..Default::default()
+                }
+                .with_resume(resume),
             )),
             LaunchCommand::Orchestration { cwd, no_update } => {
                 done(cmd::recipes::orchestration(ctx, cwd.as_deref(), no_update))

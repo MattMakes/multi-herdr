@@ -1,7 +1,7 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use horch::project::project_facts;
 use horch_core::execution::store::session_db;
 use horch_core::execution::{records, SessionMode};
@@ -12,15 +12,19 @@ use horch_core::messaging::mailbox::Mailbox;
 use horch_core::prompts;
 use horch_core::roster::{ExecRule, Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
-use horch_core::taskledger::model::{VerifyProfile, VERIFY_ENV};
-use horch_core::taskledger::orchestrator;
-use horch_core::taskledger::{runs, workers};
+use horch_core::taskledger::model::{VerifyProfile, WorkerStatus, VERIFY_ENV};
+use horch_core::taskledger::orchestrator::{self, By, Seat};
+use horch_core::taskledger::presence::{self, Evidence};
+use horch_core::taskledger::{runs, takeover, workers};
 use horch_core::telemetry::readers::{locate, Located};
 use horch_core::usage::Locations;
 use horch_core::workspace::PaneHost;
+use serde::{Deserialize, Serialize};
 
 use super::respawn::{hold_orchestrator_lock, respawn_handoff, respawn_setting};
-use super::{verify_briefing, verify_setting, PaneKind, AUTO_MERGE_ENV, MERGE_METHOD_ENV};
+use super::{
+    verify_briefing, verify_setting, FleetOptions, PaneKind, AUTO_MERGE_ENV, MERGE_METHOD_ENV,
+};
 use crate::cmd::taskledger_claim::{self, Launch};
 
 #[derive(Debug, Clone, Default)]
@@ -61,9 +65,21 @@ fn launch_pane(
         .is_fleet()
         .then(|| crate::cmd::taskledger::project_root(ctx))
         .transpose()?;
+    let takeover = root
+        .as_ref()
+        .map(|_| PendingTakeover::read(ctx, identity))
+        .transpose()?
+        .flatten();
     let (mailbox, pane, _orchestrator_lock) = if let Some(root) = root.as_deref() {
         let respawn = respawn_setting(ctx).map(|(slug, _)| slug);
-        register_fleet_pane(ctx, role, identity, root, respawn.as_deref())?
+        register_fleet_pane(
+            ctx,
+            role,
+            identity,
+            root,
+            respawn.as_deref(),
+            takeover.is_some(),
+        )?
     } else {
         register_pane(ctx, role, identity, false)?
     };
@@ -82,12 +98,25 @@ fn launch_pane(
             model.or(teammate.model.as_deref()),
         ) {
             Ok(Some(id)) => child_env.push(("HORCH_WORKER_ID".into(), id)),
+            Ok(None) if takeover.is_some() => {
+                anyhow::bail!("the task ledger did not record the takeover orchestrator")
+            }
             Ok(None) => (),
+            Err(e) if takeover.is_some() => return Err(e),
             Err(e) => eprintln!("horch: the task ledger did not record the orchestrator: {e:#}"),
         }
     }
+    let takeover_briefing = prepare_takeover(ctx, &mailbox, &pane, takeover)?;
     let handoff = respawn_handoff(ctx, mailbox.workspace_id())?;
-    let prompt = briefing_for(ctx, kind, &roster, &teammate, role, &handoff)?;
+    let prompt = briefing_for(
+        ctx,
+        kind,
+        &roster,
+        &teammate,
+        role,
+        &handoff,
+        takeover_briefing.as_deref(),
+    )?;
     let exec_rules = exec_rules_for(kind, &roster);
     let (session, workdir) = session_for(identity, ctx)?;
     let first_message = if identity.resume { "" } else { prompt.as_str() };
@@ -140,9 +169,13 @@ fn register_fleet_pane(
     identity: &PaneIdentity,
     root: &Path,
     respawn: Option<&str>,
+    is_takeover: bool,
 ) -> Result<(Mailbox, String, Option<horch_core::fsx::DirLockGuard>)> {
     let mut missed = None;
     let seat = register_pane_then(ctx, role, identity, true, |ctx, workspace, pane| {
+        if is_takeover {
+            return taskledger_claim::refuse_beside_a_live_one(ctx, workspace, pane);
+        }
         missed = taskledger_claim::at_launch(
             ctx,
             &Launch {
@@ -159,6 +192,147 @@ fn register_fleet_pane(
         taskledger_claim::deliver_missed(ctx, &run);
     }
     Ok(seat)
+}
+
+#[derive(Deserialize, Serialize)]
+struct PendingTakeover {
+    briefing: String,
+    run_ids: Vec<String>,
+    previous_worker: String,
+    allow_unknown_owner: bool,
+}
+
+impl PendingTakeover {
+    fn read(ctx: &RuntimeContext, identity: &PaneIdentity) -> Result<Option<(PathBuf, Self)>> {
+        let Some(path) = identity
+            .record_id
+            .as_deref()
+            .and_then(|id| takeover_path(ctx, id))
+        else {
+            return Ok(None);
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(Some((path, serde_json::from_slice(&bytes)?))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => {
+                Err(error).with_context(|| format!("reading takeover at {}", path.display()))
+            }
+        }
+    }
+}
+
+fn takeover_path(ctx: &RuntimeContext, record_id: &str) -> Option<PathBuf> {
+    let is_record_char = |byte: u8| byte.is_ascii_hexdigit() || byte == b'-';
+    (record_id.len() == 36 && record_id.bytes().all(is_record_char)).then(|| {
+        ctx.paths
+            .state_root
+            .join("fleet-takeovers")
+            .join(format!("{record_id}.json"))
+    })
+}
+
+pub(super) fn write_takeover(
+    ctx: &RuntimeContext,
+    record_id: &str,
+    options: &FleetOptions,
+) -> Result<Option<PathBuf>> {
+    let Some(briefing) = &options.takeover_briefing else {
+        return Ok(None);
+    };
+    let path = takeover_path(ctx, record_id).context("invalid takeover record ID")?;
+    let pending = PendingTakeover {
+        briefing: briefing.clone(),
+        run_ids: options.takeover_runs.clone(),
+        previous_worker: options
+            .takeover_previous_worker
+            .clone()
+            .context("missing previous takeover worker")?,
+        allow_unknown_owner: options.allow_unknown_owner,
+    };
+    std::fs::create_dir_all(path.parent().context("missing takeover directory")?)?;
+    horch_core::fsx::write_atomic(&path, &serde_json::to_vec(&pending)?, 0o600)?;
+    Ok(Some(path))
+}
+
+fn prepare_takeover(
+    ctx: &RuntimeContext,
+    mailbox: &Mailbox,
+    pane: &str,
+    takeover: Option<(PathBuf, PendingTakeover)>,
+) -> Result<Option<String>> {
+    let Some((path, pending)) = takeover else {
+        return Ok(None);
+    };
+    let mut store = horch_core::taskledger::open(ctx)?;
+    let seat = Seat {
+        workspace: mailbox.workspace_id(),
+        pane: Some(pane),
+        backend: ctx.herdr.backend,
+        state_root: &ctx.paths.state_root,
+        by: if pending.allow_unknown_owner {
+            By::Operator
+        } else {
+            By::Launch
+        },
+    };
+    let previous = workers::get(store.conn(), &pending.previous_worker)?;
+    let pane_open = taskledger_claim::with_evidence(ctx, |evidence| evidence.pane_open(&previous));
+    let known_pane = |worker: &workers::Worker| {
+        (worker.worker_id == previous.worker_id
+            && worker.backend == previous.backend
+            && worker.workspace_id == previous.workspace_id
+            && worker.pane_id == previous.pane_id)
+            .then_some(pane_open)
+            .flatten()
+    };
+    let evidence = presence::Os {
+        lock_dir: &orchestrator::lock_dir(&ctx.paths.ledger_db),
+        pane_open: &known_pane,
+    };
+    let transfers = store.immediate(|tx| transfer_takeover_runs(tx, &seat, &pending, &evidence))?;
+    let mut briefing = pending.briefing;
+    for transfer in &transfers {
+        if let Some(notice) = transfer_refusal(transfer) {
+            println!("{notice}");
+            briefing.push_str(&format!("\n{notice}"));
+        }
+    }
+    std::fs::remove_file(path)?;
+    Ok(Some(briefing))
+}
+
+fn transfer_takeover_runs(
+    tx: &rusqlite::Transaction<'_>,
+    seat: &Seat<'_>,
+    pending: &PendingTakeover,
+    evidence: &dyn Evidence,
+) -> Result<Vec<takeover::RunTransfer>> {
+    let mut transfers = Vec::new();
+    for run_id in &pending.run_ids {
+        let result = takeover::transfer_runs(tx, std::slice::from_ref(run_id), seat, evidence)?;
+        if result.iter().any(takeover_claimed) {
+            workers::end(
+                tx,
+                &pending.previous_worker,
+                WorkerStatus::Incomplete,
+                "replaced by takeover",
+                None,
+            )?;
+        }
+        transfers.extend(result);
+    }
+    Ok(transfers)
+}
+
+fn takeover_claimed(transfer: &takeover::RunTransfer) -> bool {
+    transfer.refusal.is_none()
+}
+
+fn transfer_refusal(transfer: &takeover::RunTransfer) -> Option<String> {
+    let reason = transfer.refusal.as_deref()?.trim_end_matches('.');
+    let slug = &transfer.run_slug;
+    let word = horch_core::workspace::paneshell::shell_word(slug);
+    Some(format!("Run {slug} did not transfer. {reason}. Take it later with 'horch ledger run claim {word}' from a workspace available for that run."))
 }
 
 fn register_pane_then(
@@ -287,6 +461,7 @@ fn briefing_for(
     teammate: &Teammate,
     role: &str,
     handoff: &Path,
+    takeover_briefing: Option<&str>,
 ) -> Result<String> {
     let context = prompts::PromptContext {
         auto_merge: ctx.settings.auto_merge,
@@ -298,6 +473,10 @@ fn briefing_for(
     }
     let profile = verify_setting(ctx.settings.verify.as_deref())?.unwrap_or(VerifyProfile::DEFAULT);
     briefing = format!("{}\n\n{}", briefing.trim_end(), verify_briefing(profile));
+    if let Some(takeover) = takeover_briefing {
+        briefing.push_str("\n\n");
+        briefing.push_str(takeover);
+    }
     Ok(match respawn_setting(ctx) {
         Some((slug, number)) => format!(
             "{}\n\n{}",
@@ -443,6 +622,141 @@ mod tests {
 
     use super::super::tests::{ledger_ctx, test_ctx};
     use super::*;
+
+    #[test]
+    fn takeover_transfers_to_a_new_row_and_preserves_the_source_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let previous = takeover_worker(&store, dir.path(), "old", "old-session");
+        let fresh = takeover_worker(&store, dir.path(), "fresh", "fresh-session");
+        let run = takeover_run(&mut store, dir.path(), "first-run", &previous);
+
+        let results = take_runs(&mut store, dir.path(), vec![run.run_id.clone()], &previous);
+
+        assert!(results[0].refusal.is_none(), "{results:?}");
+        let moved = runs::get(store.conn(), &run.run_id).unwrap();
+        assert_eq!(
+            moved.orchestrator_worker_id.as_deref(),
+            Some(fresh.as_str())
+        );
+        let old = workers::get(store.conn(), &previous).unwrap();
+        assert_eq!(old.session_id.as_deref(), Some("old-session"));
+        assert_eq!(old.workspace_id.as_deref(), Some("old"));
+        assert_eq!(old.status, WorkerStatus::Incomplete.as_str());
+    }
+
+    #[test]
+    fn takeover_reports_the_second_planned_run_and_how_to_claim_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        let previous = takeover_worker(&store, dir.path(), "old", "old-session");
+        takeover_worker(&store, dir.path(), "fresh", "fresh-session");
+        let first = takeover_run(&mut store, dir.path(), "first-run", &previous);
+        let second = takeover_run(&mut store, dir.path(), "second-run", &previous);
+
+        let results = take_runs(
+            &mut store,
+            dir.path(),
+            vec![first.run_id, second.run_id.clone()],
+            &previous,
+        );
+
+        assert!(results[0].refusal.is_none(), "{results:?}");
+        let notice = transfer_refusal(&results[1]).unwrap();
+        assert!(notice.contains("second-run"), "{notice}");
+        assert!(notice.contains("first-run is active there"), "{notice}");
+        assert!(
+            notice.contains("horch ledger run claim second-run"),
+            "{notice}"
+        );
+        assert_eq!(
+            runs::get(store.conn(), &second.run_id)
+                .unwrap()
+                .workspace_id
+                .as_deref(),
+            Some("old")
+        );
+    }
+
+    fn takeover_worker(store: &Store, root: &Path, workspace: &str, session: &str) -> String {
+        workers::insert_orchestrator(
+            store.conn(),
+            &workers::NewOrchestrator {
+                project_root: runs::root_key(root),
+                persona: "orchestrator".into(),
+                harness: Some("claude".into()),
+                model: None,
+                effort: None,
+                workspace_id: Some(workspace.into()),
+                pane_id: None,
+                legacy_record_id: None,
+                session_id: Some(session.into()),
+                transcript_path: None,
+                resumed_from_session: None,
+                previous_worker_id: None,
+                backend: horch_core::runtime::Backend::Herdr,
+            },
+        )
+        .unwrap()
+    }
+
+    fn takeover_run(store: &mut Store, root: &Path, slug: &str, worker: &str) -> runs::Run {
+        store
+            .immediate(|tx| {
+                let run = runs::create(
+                    tx,
+                    root,
+                    &runs::NewRun {
+                        slug: slug.into(),
+                        workspace_id: Some("old".into()),
+                        ..Default::default()
+                    },
+                )?;
+                runs::set_orchestrator(tx, &run.run_id, worker)?;
+                Ok(run)
+            })
+            .unwrap()
+    }
+
+    struct ClosedPane;
+
+    impl Evidence for ClosedPane {
+        fn lock(&self, _: &str) -> Lock {
+            Lock::Free
+        }
+
+        fn process(&self, _: u32, _: Option<u64>) -> horch_core::procid::Identity {
+            horch_core::procid::Identity::Gone
+        }
+
+        fn pane_open(&self, _: &workers::Worker) -> Option<bool> {
+            Some(false)
+        }
+    }
+
+    fn take_runs(
+        store: &mut Store,
+        root: &Path,
+        run_ids: Vec<String>,
+        worker: &str,
+    ) -> Vec<takeover::RunTransfer> {
+        let seat = Seat {
+            workspace: "fresh",
+            pane: Some("fresh-pane"),
+            backend: horch_core::runtime::Backend::Herdr,
+            state_root: root,
+            by: By::Launch,
+        };
+        let pending = PendingTakeover {
+            run_ids,
+            previous_worker: worker.into(),
+            allow_unknown_owner: false,
+            briefing: "takeover".into(),
+        };
+        store
+            .immediate(|tx| transfer_takeover_runs(tx, &seat, &pending, &ClosedPane))
+            .unwrap()
+    }
 
     #[cfg(unix)]
     #[test]
@@ -607,6 +921,7 @@ mod tests {
                 teammate,
                 "orchestrator",
                 Path::new("/h.md"),
+                None,
             )
             .unwrap()
         };
@@ -628,7 +943,7 @@ mod tests {
         for (env, profile) in [(none, "`light`"), (full, "`full`")] {
             let ctx = RuntimeContext::from_env(&env).unwrap();
             let handoff = Path::new("/h.md");
-            let text = briefing_for(&ctx, kind, &roster, teammate, "orchestrator", handoff);
+            let text = briefing_for(&ctx, kind, &roster, teammate, "orchestrator", handoff, None);
             let text = text.unwrap();
             assert!(
                 text.contains(&format!("verification profile {profile}")),
@@ -874,6 +1189,7 @@ mod tests {
             &PaneIdentity::default(),
             &root,
             None,
+            false,
         )
         .expect("a fleet beside a live run starts");
         assert_eq!(pane, "p2");
@@ -903,6 +1219,7 @@ mod tests {
             &PaneIdentity::default(),
             &root,
             Some("r1"),
+            false,
         ) else {
             panic!("a skipped claim refuses the respawn");
         };
