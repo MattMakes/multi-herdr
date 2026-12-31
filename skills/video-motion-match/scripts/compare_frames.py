@@ -374,6 +374,14 @@ def self_test():
 
 
 def main(argv=None):
+    parser = argument_parser()
+    args = parser.parse_args(argv)
+    if args.self_test:
+        return self_test()
+    return compare_and_report(parser, args)
+
+
+def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--ref", help="reference: directory of evenly spaced frames, or video")
     parser.add_argument("--rendered", help="rendered: directory of evenly spaced frames, or video")
@@ -383,17 +391,12 @@ def main(argv=None):
     parser.add_argument("--samples", type=int, default=8,
                         help="keyframes to sample from a video reference (default 8)")
     parser.add_argument("--self-test", action="store_true")
-    args = parser.parse_args(argv)
-    if args.self_test:
-        return self_test()
-    if not args.ref or not args.rendered:
-        parser.print_usage(sys.stderr)
-        print("error: --ref and --rendered are required", file=sys.stderr)
-        return 2
-    if args.samples < 1:
-        print("error: --samples must be >= 1", file=sys.stderr)
-        return 2
+    return parser
+
+
+def compare_and_report(parser, args):
     try:
+        validate_comparison_args(parser, args)
         report = compare(args.ref, args.rendered, args.spec, args.out,
                          args.diff_strip, args.samples)
     except (InputError, ValueError, KeyError) as exc:
@@ -404,6 +407,15 @@ def main(argv=None):
                                       "worst_tau", "failures")}
     print(json.dumps(summary, indent=2))
     return 0 if report["pass"] else 1
+
+
+def validate_comparison_args(parser, args):
+    missing_inputs = not args.ref or not args.rendered
+    if missing_inputs:
+        parser.print_usage(sys.stderr)
+        raise InputError("--ref and --rendered are required")
+    if args.samples < 1:
+        raise InputError("--samples must be >= 1")
 
 
 if __name__ == "__main__":
