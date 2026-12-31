@@ -1319,6 +1319,30 @@ printf '{"ok":true}\n'"#,
 
     #[cfg(unix)]
     #[test]
+    fn focus_pane_orders_get_tab_then_pane() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"d=$(dirname "$0")
+printf 'hc %s\n' "$*" >> "$d/order"
+printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf 'app %s\n' "$*" >> "$d/order"
+printf '{"ok":true}\n'"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let order = std::fs::read_to_string(dir.path().join("order")).unwrap();
+        let lines: Vec<&str> = order.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "hc get --json term-7",
+                r#"app do tab.select {"id":"tb-7"}"#,
+                r#"app do pane.focus {"terminal":"term-7"}"#,
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn focus_pane_ignores_tab_focus_failure() {
         let (dir, hc) = hc_and_app_scripts(
             r#"printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
