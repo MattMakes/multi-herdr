@@ -191,7 +191,7 @@ fn candidate_from_row(row: &Row<'_>) -> rusqlite::Result<Worker> {
 #[derive(Default)]
 struct LegacySessions {
     by_id: HashMap<String, LegacySession>,
-    by_workspace: HashMap<String, String>,
+    by_workspace_and_root: HashMap<String, HashMap<String, String>>,
 }
 
 struct LegacySession {
@@ -225,12 +225,10 @@ impl LegacySessions {
         if !missing_session_id(worker) {
             return;
         }
-        let record_id = worker.legacy_record_id.as_ref().or_else(|| {
-            worker
-                .workspace_id
-                .as_ref()
-                .and_then(|workspace| self.by_workspace.get(workspace))
-        });
+        let record_id = worker
+            .legacy_record_id
+            .as_deref()
+            .or_else(|| self.record_in_workspace(worker));
         let legacy = record_id.and_then(|id| self.by_id.get(id));
         worker.session_id = legacy.map(|record| record.session_id.clone());
         if let Some(record) = legacy {
@@ -238,11 +236,24 @@ impl LegacySessions {
         }
     }
 
+    fn record_in_workspace(&self, worker: &Worker) -> Option<&str> {
+        let workspace = worker.workspace_id.as_deref()?;
+        let root = worker.project_root.as_deref()?;
+        self.by_workspace_and_root
+            .get(workspace)?
+            .get(root)
+            .map(String::as_str)
+    }
+
     fn add_row(&mut self, row: &Row<'_>) -> rusqlite::Result<()> {
         let id: String = row.get(0)?;
-        if let Some(workspace) = text_field(row, 1)? {
-            self.by_workspace
+        let workspace_and_root = text_field(row, 1)?.zip(text_field(row, 5)?);
+        if let Some((workspace, root)) = workspace_and_root {
+            let root = super::runs::root_key(Path::new(&root));
+            self.by_workspace_and_root
                 .entry(workspace)
+                .or_default()
+                .entry(root)
                 .or_insert_with(|| id.clone());
         }
         self.by_id.insert(
@@ -275,7 +286,7 @@ fn needs_legacy_record(worker: &Worker) -> bool {
 fn legacy_sessions(conn: &Connection) -> Result<LegacySessions> {
     let mut statement = conn.prepare(
         "WITH legacy_records AS (
-             SELECT record_id, rowid, updated_at,
+             SELECT record_id, rowid, updated_at, project_root,
                     CASE WHEN json_valid(record_json) THEN record_json END AS record
              FROM session_records
          )
@@ -284,7 +295,8 @@ fn legacy_sessions(conn: &Connection) -> Result<LegacySessions> {
                      THEN json_extract(record, '$.workspace_id') END,
                 json_extract(record, '$.session_id'),
                 json_extract(record, '$.agent'),
-                json_extract(record, '$.model')
+                json_extract(record, '$.model'),
+                COALESCE(NULLIF(json_extract(record, '$.workdir'), ''), NULLIF(project_root, ''))
          FROM legacy_records
          WHERE (json_extract(record, '$.kind') = ?1 OR record_id IN (
                     SELECT legacy_record_id FROM workers WHERE kind = ?1
@@ -1103,6 +1115,64 @@ mod tests {
         assert!(rows[0].can_resume);
     }
 
+    fn shared_workspace() -> Fixture {
+        let fixture = Fixture::new();
+        fixture.insert_worker("local", RECENT);
+        fixture.insert_worker("other", RECENT);
+        fixture
+            .conn
+            .execute(
+                "UPDATE workers SET session_id = NULL, workspace_id = 'shared',
+                project_root = CASE worker_id WHEN 'local' THEN ?1 ELSE '/other-repo' END",
+                [PROJECT],
+            )
+            .unwrap();
+        fixture
+    }
+
+    fn workspace_record(fixture: &Fixture, id: &str, root: &str, workdir: Option<&str>, at: &str) {
+        fixture.conn.execute(
+            "INSERT INTO session_records (record_id, project_root, slug, record_json, updated_at)
+             VALUES (?1, ?2, 'repo', json_object('kind', ?3, 'workspace_id', 'shared',
+                    'session_id', ?1, 'workdir', ?4), ?5)",
+            params![id, root, WorkerKind::Orchestrator.as_str(), workdir, at],
+        ).unwrap();
+    }
+
+    #[test]
+    fn workspace_fallback_keeps_session_in_recorded_workdir() {
+        let fixture = shared_workspace();
+        workspace_record(
+            &fixture,
+            "local-session",
+            "/other-repo",
+            Some(PROJECT),
+            RECENT,
+        );
+        let rows = fixture.list(true);
+        let local = rows
+            .iter()
+            .find(|row| row.worker_id == "local")
+            .expect("local worker");
+        let other = rows
+            .iter()
+            .find(|row| row.worker_id == "other")
+            .expect("other worker");
+        assert_eq!(local.session_id.as_deref(), Some("local-session"));
+        assert_eq!(other.session_id, None);
+        assert!(!other.can_resume);
+    }
+
+    #[test]
+    fn newer_record_from_other_project_does_not_mask_local_record() {
+        let fixture = shared_workspace();
+        workspace_record(&fixture, "local-session", PROJECT, None, RECENT);
+        workspace_record(&fixture, "other-session", "/other-repo", None, NOW);
+        let rows = fixture.list(false);
+        assert_eq!(worker_ids(&rows), ["local"]);
+        assert_eq!(rows[0].session_id.as_deref(), Some("local-session"));
+    }
+
     fn sessions_with_tokens() -> Fixture {
         let fixture = Fixture::new();
         let dir = fixture.locations.claude_projects.join("repo");
@@ -1166,7 +1236,8 @@ mod tests {
         conn.execute(
             "WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
              INSERT INTO session_records (record_id, project_root, slug, record_json, updated_at)
-             SELECT 'rec-' || n, ?1, 'repo', json_object('session_id', 'sid-' || n,
+             SELECT 'rec-' || n, CASE WHEN n <= 85 THEN ?1 ELSE '/other-repo' END, 'repo',
+                    json_object('session_id', 'sid-' || n,
                     'workspace_id', 'workspace-' || n, 'agent', 'claude',
                     'kind', CASE WHEN n <= 170 THEN ?2 ELSE ?3 END, 'padding', ?4), ?5
              FROM seq",
