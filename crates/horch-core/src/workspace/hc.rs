@@ -712,6 +712,24 @@ impl HcApp {
         Ok(())
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            bail!("pane id must not be empty");
+        }
+        if let Ok(pane) = self.pane_get(pane_id) {
+            if let Some(tab_id) = pane.tab_id.as_deref().filter(|t| !t.trim().is_empty()) {
+                self.tab_focus(tab_id)?;
+            }
+        }
+        match self.agent_focus(pane_id) {
+            Ok(()) => Ok(()),
+            Err(e) if !workspace_id.is_empty() => Err(e.context(format!(
+                "could not focus pane {pane_id} in workspace {workspace_id}"
+            ))),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn pane_layout(&self, _pane: Option<&str>) -> Result<Layout> {
         unsupported("pane_layout")
     }
@@ -1279,6 +1297,24 @@ esac"#,
         );
         assert!(warm_app.status.success());
         (dir, hc_app(&hc, &app, &sock))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_calls_app_pane_focus() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/hc_calls"
+printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/app_calls"
+printf '{"ok":true}\n'"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("app_calls")).unwrap();
+        assert!(calls.contains("pane.focus"), "{calls}");
+        assert!(calls.contains("term-7"), "{calls}");
+        assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
     }
 
     #[cfg(unix)]

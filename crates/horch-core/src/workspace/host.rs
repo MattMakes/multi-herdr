@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
 use crate::execution::store::{workspace_backend, ExecutionStore};
 use crate::runtime::{Backend, RuntimeContext};
@@ -321,6 +321,16 @@ impl PaneHost {
         }
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            bail!("pane id must not be empty");
+        }
+        match &self.inner {
+            Inner::Herdr(h) => h.focus_pane(workspace_id, pane_id),
+            Inner::Hc(h) => h.focus_pane(workspace_id, pane_id),
+        }
+    }
+
     pub(crate) fn pane_move(
         &self,
         pane: &str,
@@ -553,5 +563,34 @@ mod tests {
             PaneHost::for_workspace(&herdr_ctx, "unrecorded").backend(),
             Backend::Herdr
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_rejects_empty_pane_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("herdr");
+        let marker = tmp.path().join("called");
+        let body = format!(
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0\n",
+            marker.display()
+        );
+        let warm = crate::test_support::write_warmed(&script, &body, &["warm"]);
+        assert!(warm.status.success());
+        let env = MapEnv::new(tmp.path())
+            .with("HOME", &tmp.path().to_string_lossy())
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_HERDR_BIN", &script.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let host = PaneHost::for_backend(&ctx, Backend::Herdr);
+        let err = host.focus_pane("ws-1", "   ").unwrap_err();
+        assert!(
+            err.to_string().contains("pane id must not be empty"),
+            "{err}"
+        );
+        assert!(!marker.exists(), "the fake binary must not be invoked");
     }
 }

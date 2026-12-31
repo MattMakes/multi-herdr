@@ -442,6 +442,19 @@ impl Herdr {
         Ok(())
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            return Err(anyhow!("pane id must not be empty"));
+        }
+        match self.agent_focus(pane_id) {
+            Ok(()) => Ok(()),
+            Err(e) if !workspace_id.is_empty() => Err(e.context(format!(
+                "could not focus pane {pane_id} in workspace {workspace_id}"
+            ))),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn release_agent(&self, pane: &str, source: &str, agent: &str, seq: u64) -> Result<()> {
         let seq = seq.to_string();
         self.output(&[
@@ -521,6 +534,32 @@ mod tests {
         );
         assert!(warm.status.success(), "warming {}", script.display());
         (dir, script)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_calls_agent_focus() {
+        let (dir, script) = script_in(
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/calls"
+exit 0"#,
+        );
+        let herdr = Herdr::with_bin(&script);
+        herdr.focus_pane("ws-1", "pane-42").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert!(calls.contains("agent focus pane-42"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_error_names_workspace_and_pane() {
+        let (_dir, script) = script_in("echo 'not found' >&2\nexit 1");
+        let err = Herdr::with_bin(&script)
+            .focus_pane("ws-9", "pane-99")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("ws-9"), "{err}");
+        assert!(err.contains("pane-99"), "{err}");
     }
 
     #[test]
