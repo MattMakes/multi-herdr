@@ -2,7 +2,8 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use horch_core::harness::HarnessKind;
 use horch_core::hooks::spec::{LaunchLevels, RunLimit, Spec, TaskFile, TaskLevels};
@@ -207,14 +208,22 @@ impl World {
     }
 }
 
-fn ran(mut command: Command, stdin: &str) -> Ran {
-    let mut child = command
+fn ran(command: Command, stdin: &str) -> Ran {
+    let mut child = start_hook(command);
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    hook_result(child)
+}
+
+fn start_hook(mut command: Command) -> Child {
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap();
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+        .unwrap()
+}
+
+fn hook_result(child: Child) -> Ran {
     let out = child.wait_with_output().unwrap();
     Ran {
         code: out.status.code().unwrap(),
@@ -251,6 +260,32 @@ fn session_start_updates_workers_session_and_transcript() {
     assert!(result.out.is_empty());
     assert_eq!(worker.session_id.as_deref(), Some("new-2"));
     assert_eq!(worker.transcript_path.as_deref(), Some("/tmp/new-2.jsonl"));
+}
+
+#[test]
+fn session_start_stores_the_session_after_a_contended_write_lock() {
+    let world = World::new();
+    assert_eq!(world.hook(&["session-start"]).code, 0);
+    let mut store = Store::open(&world.path("ledger.sqlite3")).unwrap();
+    let id = world.orchestrator(&store);
+    let mut child = start_hook(world.command(&["session-start", "--worker-id", &id]));
+    store
+        .immediate(|_| {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(br#"{"session_id":"after-lock"}"#)?;
+            std::thread::sleep(Duration::from_millis(500));
+            Ok(())
+        })
+        .unwrap();
+    let result = hook_result(child);
+    let worker = workers::get(store.conn(), &id).unwrap();
+
+    assert_eq!(result.code, 0, "{}", result.err);
+    assert!(result.out.is_empty());
+    assert_eq!(worker.session_id.as_deref(), Some("after-lock"));
 }
 
 #[test]

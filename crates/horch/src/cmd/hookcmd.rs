@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::Subcommand;
@@ -22,6 +22,8 @@ use serde_json::Value;
 
 use super::taskledger::{refuse_a_worker, resolve_run, RunArg};
 use crate::output;
+
+const SESSION_START_LOCK_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Subcommand)]
 pub enum HookCommand {
@@ -117,9 +119,7 @@ fn handle_session_start(
     let env = ctx.worker.as_ref();
     let worker_id = worker_id.or_else(|| env.and_then(|e| e.worker_id.as_deref()));
     let record_id = record_id.or_else(|| env.and_then(|e| e.record_id.as_deref()));
-    let mut ctx = ctx.clone();
-    ctx.settings.ledger_wait = Some(Duration::ZERO);
-    record_session_start(&ctx, worker_id, record_id, session_id, transcript)
+    record_session_start(ctx, worker_id, record_id, session_id, transcript)
 }
 
 fn session_start_input(stdin: impl Read) -> Option<Value> {
@@ -152,7 +152,10 @@ fn record_session_start(
     if worker_id.is_none() && record_id.is_none() {
         return Ok(());
     }
-    let Some(store) = taskledger::open_existing(ctx)? else {
+    let mut ctx = ctx.clone();
+    ctx.settings.ledger_wait = Some(SESSION_START_LOCK_WAIT);
+    let deadline = Instant::now() + SESSION_START_LOCK_WAIT;
+    let Some(store) = taskledger::open_existing(&ctx)? else {
         return Ok(());
     };
     let worker = match (worker_id, record_id) {
@@ -170,8 +173,9 @@ fn record_session_start(
         transcript,
     );
     if let Some(record_id) = worker.legacy_record_id.as_deref().or(record_id) {
-        let _ =
-            ExecutionStore::open_in(ctx).and_then(|store| store.set_session(record_id, session_id));
+        ctx.settings.ledger_wait = Some(deadline.saturating_duration_since(Instant::now()));
+        let _ = ExecutionStore::open_in(&ctx)
+            .and_then(|store| store.set_session(record_id, session_id));
     }
     updated?;
     Ok(())
