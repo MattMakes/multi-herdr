@@ -14,13 +14,16 @@ and a focused existing pane already gets the operator back to the live session.
 
 horch provides no `--force` option to launch a second copy of a running
 orchestrator session. Picking a running session, or passing `--resume <id>` for
-one, focuses its existing pane and starts no second copy. The operator runs
-`horch fleet stop` first to end it.
+one, focuses its existing pane and starts no second copy. To end it, the
+operator runs `horch fleet stop` and closes the pane; the stop record only keeps
+the watchdog from starting the orchestrator again.
 
 ## Consequences
 
 - Two copies of one orchestrator session never run at the same time.
 - Resuming a running session, including one that Herdr restored after a
   restart, brings the operator to its existing pane.
-- Ending a running orchestrator is an explicit stop before a resume or
-  takeover, with no override flag.
+- `horch fleet stop` records a deliberate stop so the watchdog does not start
+  the orchestrator again, and closing the pane ends it.
+- Ending a running orchestrator is an explicit stop and pane close before a
+  resume or takeover, with no override flag.
