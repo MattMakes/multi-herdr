@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-ability-system
-source_digest: "sha256:b06a9d252cfd1f5916a767fcdc80613a2074e2c99772870f0b89e18ae345c3bb"
+source_digest: "sha256:2afed046612efd30220dd596d77672b355a5fcaf6472fd6e96b8b1a76382aca2"
 kind: reference
 category: godot
 intent: >-
@@ -113,6 +113,10 @@ skill_links:
     target: godot-save-load
     when: ["cooldowns, ranks or levels must persist"]
     reason: "godot-save-load owns the save file; this skill defines what to save."
+  - type: composes_with
+    target: godot-testing
+    when: ["the checks of the implementation checklist are written as tests"]
+    reason: "godot-testing owns the test frameworks that run the observable checks of the checklist."
   - type: similar_to
     target: godot-combat-system
     reason: "godot-combat-system also covers abilities and cooldowns but centers on hitboxes and damage."
@@ -135,7 +139,7 @@ topics:
   - id: checklist
     title: "Implementation checklist"
     triggers: ["ability system review", "ability system done"]
-    summary: "7 checks: Resources hold data, activation validates before spending, cooldowns emit signals, effects emit signals, modifiers recompute and clamp, tags gate, HUD binds to signals."
+    summary: "8 structure checks (Resources hold data, activation validates before spending, cooldowns and effects emit signals, casts block, modifiers recompute and clamp, tags gate, the HUD learns state only from signals), then 6 observable checks to run as tests or in a scratch scene, and the rule for a check that still fails after 3 attempts: leave it unticked and report it to whoever gave the task."
     source: {file: SKILL.md, section: Implementation checklist}
   - id: stat-modifiers
     title: "StatModifier and StatSet"
@@ -205,7 +209,7 @@ topics:
   - id: gcd-groups-charges
     title: "GCD, cooldown groups and charges"
     triggers: ["CooldownBook", "uses_gcd", "max_charges", "group cooldown"]
-    summary: "CooldownBook.can_use checks the GCD, the group timer and charges; consume starts the timers; movement abilities set uses_gcd to false."
+    summary: "CooldownBook.can_use checks the GCD, the group timer and charges; consume starts the timers; movement abilities set uses_gcd to false. The changed AbilityComponent lines register each ability at grant, call can_use and consume, and forward the book's timers as cooldown_started and cooldown_finished."
     source: {file: references/cooldown-rules-charges-and-combos.md, section: "Global cooldown, groups and charges"}
   - id: combo-finishers
     title: "Combo finishers"

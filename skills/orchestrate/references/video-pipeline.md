@@ -10,7 +10,17 @@ queue `godot-cutscene-director` for it.
 For videos of a game made from its git history (a devblog series, new
 episodes, or a change to episodes that exist), load the `make-videos` skill
 first. It plans the episodes, holds the plan and script gates, and sends each
-approved cut through this recipe.
+approved cut through this recipe. In such a series, build the brand intro as a
+separate small unit before the episodes: no episode unit owns the intro. For
+each round of operator notes on it, queue 1 animator unit and 1 audio unit.
+
+The operator is the human who asked for the video. Who gave you the work is
+who you ask: ask once, with your recommendation. With nobody to ask, record the
+question in `decisions.md` and continue.
+
+A gate passes when its command exits 0 and, where one is named, its verdict
+line or result file says so. The skill in parentheses after a gate owns the
+gate and its thresholds: read them there, and do not copy them into a plan.
 
 ## Production control files
 
@@ -28,9 +38,8 @@ scripts, timelines, storyboards, scene HTML and audio scripts. Each worker runs 
 worktree. Its worktree does not contain untracked media from another checkout.
 Every plan uses absolute paths to the shared media root from `CONTEXT.md`.
 
-Deliver the finished video. The finished deliverables are the product: an
-operator said "The mp4's are missing ... THATS THE MOST IMPORTANT PART". After
-the last critic round passes, the orchestrator does these steps:
+The finished video files are the deliverable. After the last critic round
+passes, the orchestrator does these steps:
 
 1. Commit the finished deliverables through git LFS in 1 PR.
 2. Check `git lfs ls-files` against the deliverable list. Every deliverable
@@ -38,17 +47,16 @@ the last critic round passes, the orchestrator does these steps:
 3. Check the PR state before each push. Do not push to a merged or closed PR.
 4. Give the operator 1 link to the PR.
 
-### Queue each unit with horch 0.4.6
+### Queue each unit
 
-Horch 0.4.6 refuses `horch spawn <persona> "task"`. Queue each one-off unit
-with this command. horch then starts its worker.
+Queue each one-off unit with this command. horch then starts its worker.
 
 ```sh
 horch ledger task "<title>" --persona <seat> --file <plan> --check none
 ```
 
-Do not put task text in `horch spawn`. The worker reads its plan from the task
-ledger.
+Never put task text in `horch spawn`: it refuses it (`horch spawn --help`
+shows the current form). The worker reads its plan from the task ledger.
 
 ## Required order and operator gates
 
@@ -71,10 +79,6 @@ python3 "<skill-dir>/scripts/check_claims.py" claims.md
 
 Do not start a production unit when this gate fails or the operator has not
 approved the script.
-
-Build the brand intro as a separate small unit before the episodes. For each
-round of operator notes, queue 1 animator unit and 1 audio unit. Do not make an
-episode unit own the intro.
 
 ## Wave 0: Production
 
@@ -104,7 +108,7 @@ episode unit own the intro.
    in the wave 1 plan. The timeline carries the format as `meta.format`.
 3. Each teammate checks its host tools first (`ffmpeg`, `ffprobe`, `node`,
    `python3`, Chrome, macOS `say`). A `BLOCKED:` line names the install
-   step. Take it to the human. Do not install tools yourself.
+   step. Take it to the operator. Do not install tools yourself.
 
 `<skill-dir>` in a gate command is the folder of the named skill in the
 teammate's skill bundle. The teammate finds it. Copy the command into the
@@ -198,10 +202,7 @@ required gate result is missing.
   scene kinds decide the wave 4 seats (see Wave 4).
 - Gate: `python3 "<skill-dir>/scripts/check_timeline.py" timeline.json`
   (`video-storyboard`).
-- Pass rule: exit 0, and `qa/plan-check.json` has no errors. The 15 plan
-  gates include a hook by 3.0 s, scenes of 2.0 s to 8.0 s, 2.7 words/s or
-  less of narration, 3 directions with 1 `chosen:` line, and materials for
-  each `capture` scene.
+- Pass rule: exit 0, and `qa/plan-check.json` has no errors.
 
 ## Wave 2: Capture & Voice-Over
 
@@ -241,9 +242,7 @@ kind `capture`.
   (`video-audio`). Add `--music audio/music.wav` for a supplied music bed.
   `--measure-sfx audio/sfx` prints the sync point of each effect for the
   cue placement.
-- Pass rule: exit 0. Integrated loudness is -15.0 to -13.0 LUFS, true peak
-  is -1.0 dBTP or lower, `48000` Hz stereo, the length is within 0.05 s of
-  `meta.duration_sec`, and no unplanned silence is longer than 0.80 s.
+- Pass rule: exit 0, with the result in `qa/audio-check.json`.
 
 If the reconciliation moves a scene by more than 1 beat, send the new
 timing to `video-director` before wave 4.
@@ -275,12 +274,11 @@ timing to `video-director` before wave 4.
 - Gate 2, for a reference scene only:
   `python3 "<skill-dir>/scripts/compare_frames.py" --ref motion-match/<scene-id>/ref/keyframes --rendered motion-match/<scene-id>/rendered --spec motion-match/<scene-id>/motion-spec.json --out qa/motion-match-check.json`
   (`video-motion-match`).
-- Gate 3, every HTML scene: the 6 gates of `video-motion-craft`, with
-  their counts in the `DONE:` report. A painted or drawn scene adds the 6
+- Gate 3, every HTML scene: the gates of `video-motion-craft`, with
+  their counts in the `DONE:` report. A painted or drawn scene adds the
   gates of `video-art-motion`.
-- Gate 4, for a plate only: the 5 checks of `video-plates` (frame count,
-  frame rate, freezes, black frames, determinism), and a sidecar
-  `plates/<clip>.json`. The capture plate gate (`check_plate.py`) is for
+- Gate 4, for a plate only: the plate checks of `video-plates`, and a
+  sidecar `plates/<clip>.json`. The capture plate gate (`check_plate.py`) is for
   recordings: do not run it on a rendered plate that holds or steps by
   design.
 - Pass rule: every gate that applies passes. No `Math.random()`, `Date.now()`,
@@ -311,8 +309,8 @@ timing to `video-director` before wave 4.
   skip. A check reports pass, fail or skip. A skip of a check that applies
   is a FAIL.
 - Gate: `ffprobe` on `render/master.mp4`, as the `video-render` skill shows.
-- Pass rule: `h264` High level `42`, `yuv420p`, CFR at `meta.fps`, frame
-  count equal to `meta.duration_sec` x fps, AAC `48000` Hz stereo.
+- Pass rule: the master meets the codec, frame rate, frame count and audio
+  contract of `video-render`.
 - Self-notes, before the critic: the editor watches its own master and
   writes `qa/self-notes.md` with 3 timestamped notes that a demanding
   director would give. Send each note to its owner as 1 fix round. Then
@@ -330,8 +328,8 @@ timing to `video-director` before wave 4.
 - Gate: `python3 "<skill-dir>/scripts/qa_video.py" --video render/master.mp4 --timeline timeline.json --probe-forward qa/probe/forward --probe-reverse qa/probe/reverse`
   (`video-qa`).
 - Pass rule: `VERDICT: PASS` in `qa/critique-round-<N>.md`. That needs
-  `qa/render-check.json` with `passed: true` (all 11 numeric checks), an
-  average of 4.0 or more over the 8 axes (1 to 5 each), and no axis below 3.
+  `qa/render-check.json` with `passed: true` and the passing score of the
+  `video-qa` rubric.
 
 The loop:
 
@@ -346,15 +344,12 @@ The loop:
 5. Run the round in this order: director and capture in parallel; audio and
    scenes in parallel; editor; then a fresh critic. Start at the earliest
    owner that has an accepted fix.
-6. The next critic reads `qa/accepted-exceptions.md` before it scores. It does
-   not receive builder notes, earlier critiques or the accepted fix history.
-7. Stop after round 3. If round 3 fails, give all 3 critiques to the operator.
+6. Stop after round 3. If round 3 fails, give all 3 critiques to the operator.
    Do not start round 4.
 
 ## Rules for every unit plan
 
-- Do not point a production tool at a temporary skill-bundle path. Follow the
-  run-time resolution and failure rule in **File ownership**.
+- Resolve each skill script as **File ownership** says.
 - Put each changed time in the DONE report as
   `<scene or beat>: <before> s -> <after> s`.
 
@@ -406,4 +401,4 @@ shared brand, voice and notes path. Gate:
 (`video-produce`). Run waves 0 to 6 per film; films may run side by side
 when seats are free. After each film the producer writes the table again
 with `--summary <batch>-summary.md`: 1 row per film. Report that table to
-the human. The operator's own scheduler starts a weekly batch.
+the operator. The operator's own scheduler starts a weekly batch.

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-retopology-uv
-source_digest: "sha256:6771dca99c832d2893ded74eb5876110e966c95af0b6804740780b09729c373a"
+source_digest: "sha256:73fef87a05f4069c49651ff1360256331c2600b31654424b7dd7257130ac749d"
 kind: workflow
 category: blender
 intent: >-
@@ -181,8 +181,8 @@ scenes:
         source: {file: SKILL.md, section: UVs}
       - id: set-density
         when: "the asset density must match the target"
-        do: "Apply scale, run scripts/texel_density.py --res <res> --set <px/m>, and change resolution or density if fits_0_1 is false."
-        check: "spread is 1.3 or less and fits_0_1 is true"
+        do: "Run scripts/texel_density.py --res <res> --set <px/m>, and change resolution or density if fits_0_1 is false."
+        check: "fits_0_1 is true, and a run without --set reports spread 1.3 or less"
         needs: [pack]
         source: {file: scripts/texel_density.py, section: run}
       - id: special-uvs

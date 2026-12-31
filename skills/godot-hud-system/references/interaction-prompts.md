@@ -1,20 +1,23 @@
 # Interaction Prompts
 
-Reference for `skills/godot-hud-system/SKILL.md` — screen-space "Press E to interact" prompt + Interactable Area2D. GDScript + C#.
+Reference for `skills/godot-hud-system/SKILL.md` - screen-space "Press E to interact" prompt + Interactable Area2D. GDScript + C#.
 
-> ← Back to [SKILL.md](../SKILL.md)
+> Back to [SKILL.md](../SKILL.md)
 
 ---
-## 7. Interaction Prompts
+## Interaction Prompts
 
 Show a "Press E to interact" prompt near interactable objects. The prompt can be placed in screen space (always a fixed distance from the actor on screen) or in world space (floats above the object in the game world, moves with camera).
 
-### GDScript — Screen-Space Prompt (recommended for most games)
+**Setup, before the scripts work:** add the prompt `Label` in the HUD to the group `interaction_prompt`, and the player body to the group `player`. The group names, the prompt text and the offset are examples: use the project's own.
+
+### GDScript - Screen-Space Prompt (recommended for most games)
 
 The prompt lives in the HUD `CanvasLayer`. Its position is updated each frame by converting the interactable's world position to screen coordinates.
 
 ```gdscript
-## interaction_prompt.gd — attach to a Label or Control inside the HUD CanvasLayer
+## interaction_prompt.gd - attach to a Label inside the HUD CanvasLayer
+class_name InteractionPrompt
 extends Label
 
 ## Pixel offset above the interactable's screen position.
@@ -44,7 +47,7 @@ func hide_prompt() -> void:
 func _process(_delta: float) -> void:
     if not _target or not visible:
         return
-    # Convert world position → screen position
+    # Convert world position -> screen position
     var screen_pos: Vector2 = get_viewport().get_canvas_transform() * _target.global_position
     global_position = screen_pos + offset
 
@@ -59,10 +62,10 @@ func _get_key_label(action_name: String) -> String:
     return "[%s]" % action_name
 ```
 
-### C# — Screen-Space Prompt
+### C# - Screen-Space Prompt
 
 ```csharp
-// InteractionPrompt.cs — attach to a Label or Control inside the HUD CanvasLayer
+// InteractionPrompt.cs - attach to a Label inside the HUD CanvasLayer
 using Godot;
 
 public partial class InteractionPrompt : Label
@@ -119,10 +122,10 @@ public partial class InteractionPrompt : Label
 ### Interactable Area2D (GDScript)
 
 ```gdscript
-## interactable.gd — attach to an Area2D on the interactable object
+## interactable.gd - attach to an Area2D on the interactable object
 extends Area2D
 
-## Group used to find the HUD interaction prompt — set on the Label in the HUD.
+## Group used to find the HUD interaction prompt - set on the Label in the HUD.
 const PROMPT_GROUP := "interaction_prompt"
 
 
@@ -150,7 +153,7 @@ func _get_prompt() -> InteractionPrompt:
 ### Interactable Area2D (C#)
 
 ```csharp
-// Interactable.cs — attach to an Area2D on the interactable object
+// Interactable.cs - attach to an Area2D on the interactable object
 using Godot;
 
 public partial class Interactable : Area2D

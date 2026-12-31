@@ -142,12 +142,14 @@ public partial class GameplayTagContainer : Node
 
 ## 2. Gating Abilities with Required and Blocked Tags
 
-Add two exported arrays to `Ability` and override `can_activate` to query the caster's `GameplayTagContainer`. The container is expected to live as a direct child node named `"GameplayTagContainer"` — a helper `_get_tags(caster)` locates it.
+Add two exported arrays to `Ability` and override `can_activate` to query the caster's `GameplayTagContainer`. The container is expected to live as a direct child node named `"GameplayTagContainer"`; a helper `_get_tags(caster)` locates it.
+
+The blocks in sections 2 and 3 are the SKILL.md files with lines added, printed in full. Edit the existing file; a second file with the same `class_name` clashes.
 
 ### GDScript
 
 ```gdscript
-# ability.gd  (extends the base class from SKILL.md Section 2)
+# ability.gd - the SKILL.md section 2 file. Added: required_tags, blocked_tags, the can_activate body, _get_tags.
 class_name Ability
 extends Resource
 
@@ -190,7 +192,7 @@ static func _get_tags(caster: Node) -> GameplayTagContainer:
 ### C#
 
 ```csharp
-// Ability.cs  (extends the base class from SKILL.md Section 2)
+// Ability.cs - the SKILL.md section 2 file. Added: RequiredTags, BlockedTags, the CanActivate body, GetTags.
 using Godot;
 using Godot.Collections;
 
@@ -239,7 +241,7 @@ An `Effect` declares one optional immunity tag. Before `EffectHolder.apply_effec
 ### GDScript
 
 ```gdscript
-# effect.gd  (extends the base class from SKILL.md Section 3)
+# effect.gd - the SKILL.md section 3 file. Added: immunity_tag.
 class_name Effect
 extends Resource
 
@@ -257,7 +259,7 @@ func on_expire(target: Node) -> void: pass
 ```
 
 ```gdscript
-# effect_holder.gd  (extends the base class from SKILL.md Section 3)
+# effect_holder.gd - the SKILL.md section 3 file. Added: effect_blocked, the immunity check, _get_tags.
 class_name EffectHolder
 extends Node
 
@@ -313,7 +315,7 @@ func _get_tags() -> GameplayTagContainer:
 ### C#
 
 ```csharp
-// Effect.cs  (extends the base class from SKILL.md Section 3)
+// Effect.cs - the SKILL.md section 3 class in C#. Added: ImmunityTag.
 using Godot;
 
 [GlobalClass]
@@ -333,7 +335,7 @@ public partial class Effect : Resource
 ```
 
 ```csharp
-// EffectHolder.cs  (extends the base class from SKILL.md Section 3)
+// EffectHolder.cs - the SKILL.md section 3 class in C#. Added: EffectBlocked, the immunity check, GetTags.
 using Godot;
 using System.Collections.Generic;
 

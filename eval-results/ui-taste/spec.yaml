@@ -1,0 +1,66 @@
+{
+  "id": "ui-taste-build",
+  "name": "UI Taste build workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:61a49a25f4e6dec758b8d41bf8156fb373d575ddac7b2a420e068db6519f03c9",
+  "steps": [
+    {
+      "id": "scan_project",
+      "description": "Scans the project before choosing anything about the look: font stack, palette tokens, spacing scale, icon set, motion library, framework and any direction contract or design-system file",
+      "required": true,
+      "detector": {
+        "description": "A reading or search of the project's existing files that looks for its styling, tokens, fonts, libraries or framework, made before the interface is written"
+      }
+    },
+    {
+      "id": "load_references",
+      "description": "Reads the skill's rubric with its hard gates, and the reference files for the topics the interface touches, such as type, color, layout, states or copy",
+      "required": true,
+      "detector": {
+        "description": "A reading of the ui-taste rubric reference, alone or together with its topic references, before the interface code is written",
+        "before_step": "build_ui"
+      }
+    },
+    {
+      "id": "read_platform_guide",
+      "description": "Before writing a dialog, menu, tooltip, form, scroll effect or layout helper, finds and reads its guide in web-platform-guides",
+      "required": false,
+      "detector": {
+        "description": "A reading of the web-platform-guides index or of the matching guide, or an attempt to read it that shows the skill is absent, when the interface has one of these parts",
+        "before_step": "build_ui"
+      }
+    },
+    {
+      "id": "build_ui",
+      "description": "Writes the interface with color, type, spacing, radius, easing and duration tokens defined in one place ahead of the component code, and with all states of every interactive element",
+      "required": true,
+      "detector": {
+        "description": "A written or edited UI file, or set of files, where colors and font families refer to tokens from one token block (existing token names reused), and interactive elements have default, hover, focus-visible, active and disabled styles, plus loading, error and success where they apply",
+        "after_step": "scan_project"
+      }
+    },
+    {
+      "id": "search_anti_patterns",
+      "description": "Runs the skill's anti-pattern searches over the written source as part of the self-critique",
+      "required": true,
+      "detector": {
+        "description": "A search of the written UI source for generic tells such as gradient text, pure black or white, removed focus outlines, default fonts, filler words or stub comments",
+        "after_step": "build_ui"
+      }
+    },
+    {
+      "id": "report",
+      "description": "Reports the handoff with the verdict, design read, gate results and score",
+      "required": true,
+      "detector": {
+        "description": "A message that gives a verdict (Needs work (unverified) rather than Ship when render gates were not checked), a one-line design read naming page kind, audience, tone, structure, density and a reason from the brief, each hard gate with its result and evidence, the six-axis score, the widths rendered or why none were, the anti-pattern hits fixed or justified, the reason for any broken default, and the checks not run",
+        "after_step": "search_anti_patterns"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

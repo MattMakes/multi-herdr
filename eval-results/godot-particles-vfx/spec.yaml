@@ -1,0 +1,69 @@
+{
+  "id": "godot-particles-vfx",
+  "name": "Godot particle VFX",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ac698491585ef0ec4c8135514fa1fa1f6c327a6a8a2ef8d9832e0e407a6f58f4",
+  "steps": [
+    {
+      "id": "intent_sentence",
+      "description": "State in 1 sentence what the effect must tell the player and how it should look and feel at game speed.",
+      "required": true,
+      "detector": {
+        "description": "A message or the final text holds a sentence that names both what the effect tells the player and how it should look and feel."
+      }
+    },
+    {
+      "id": "one_shot_lifecycle",
+      "description": "A burst has one_shot on, is fired with restart() on the first play and every replay without also setting emitting to true, and is freed or returned to a pool from the finished signal, not from a Timer. Applies only when the effect is a burst.",
+      "required": false,
+      "detector": {
+        "description": "The changed files show a burst with one_shot enabled, a restart() call that triggers it, and a connection to its finished signal that frees or reuses the node."
+      }
+    },
+    {
+      "id": "local_coords_choice",
+      "description": "Choose local_coords on purpose: true for effects attached to a node, false for world-space effects.",
+      "required": true,
+      "detector": {
+        "description": "The changed files set local_coords, or a message or the final text explains the chosen value, and the value matches whether the effect is attached or stays in the world."
+      }
+    },
+    {
+      "id": "culling_bounds",
+      "description": "Set culling bounds that cover the effect at its largest: visibility_rect for 2D or visibility_aabb for 3D.",
+      "required": true,
+      "detector": {
+        "description": "The changed scene or script sets or captures visibility_rect or visibility_aabb for the particle node, sized to the area the effect reaches."
+      }
+    },
+    {
+      "id": "fade_out_end",
+      "description": "Make each particle end without a visible pop, with alpha in the color ramp or size in the scale curve reaching 0.",
+      "required": true,
+      "detector": {
+        "description": "The changed files hold a color ramp whose end has alpha 0, or a scale curve that ends at 0, on the effect's process material or shader."
+      }
+    },
+    {
+      "id": "ambient_preprocess",
+      "description": "For an always-visible ambient effect such as fire, smoke or dust, set preprocess near one lifetime. Applies only to ambient effects.",
+      "required": false,
+      "detector": {
+        "description": "The changed files set preprocess on the ambient emitter to a value close to its lifetime."
+      }
+    },
+    {
+      "id": "proof_reported",
+      "description": "Prove the effect with a capture from a real renderer and name the renderer and capture files in the result. Without a capture, write 'proof: not run (needs a GPU renderer)' and say what a person must check.",
+      "required": true,
+      "detector": {
+        "description": "The final result message either names the renderer and the screenshot or clip files, or contains 'proof: not run (needs a GPU renderer)' together with what a person must check."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "id": "pre-flight-compliance",
+  "name": "Pre-flight plan check",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:a3511c038efb68f425f7563c4fc52e0cddb179e295200a14ff1655a050eae1fa",
+  "steps": [
+    {
+      "id": "read_plan",
+      "description": "Reads the complete plan named by the task brief, with the design and acceptance checks it links to",
+      "required": true,
+      "detector": {
+        "description": "The agent reads the contents of the plan file, plus any linked design or acceptance check files that exist"
+      }
+    },
+    {
+      "id": "inspect_source",
+      "description": "Checks the plan against the repository: reads the relevant source and confirms that the paths, tools and dependencies the plan names exist",
+      "required": true,
+      "detector": {
+        "description": "The agent reads or searches repository source files that the plan refers to or affects, to verify wiring, contracts, preserved behavior, configuration, domain values, credentials or prerequisites",
+        "after_step": "read_plan"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Writes the pre-flight report with category verdicts, evidence, corrections and a CLEAR or HOLD line for each task",
+      "required": true,
+      "detector": {
+        "description": "A report file is written at the path the brief gives, or else as a dated pre-flight report under ai_docs/reports. It holds PASS, WARN, FAIL or an inapplicable reason for each of wiring, preservation, contracts, configuration, domain values and credentials; a source or plan reference and a correction for each gap, including gaps in startup or integration checks and in the mapping of requirements to executable checks; and it ends with one CLEAR or HOLD line per task, with HOLD for any task that a FAIL touches",
+        "after_step": "inspect_source"
+      }
+    },
+    {
+      "id": "correct_plan",
+      "description": "Corrects plan text for a gap that has exactly one right answer in the source, in a part of the plan the brief assigns to the agent",
+      "required": false,
+      "detector": {
+        "description": "The plan file is edited to fix a gap such as a wrong path, a missing registration step or a check with no expected result",
+        "after_step": "inspect_source"
+      }
+    },
+    {
+      "id": "update_report_after_correction",
+      "description": "After correcting the plan, rechecks each changed section once and updates its verdict in the report",
+      "required": false,
+      "detector": {
+        "description": "The report is written or edited after the plan correction and gives the rechecked verdict for each changed plan section",
+        "after_step": "correct_plan"
+      }
+    },
+    {
+      "id": "raise_question",
+      "description": "For a material ambiguity, missing prerequisite or unresolved contract decision, asks the one who assigned the task once, or records the question if nobody can be asked",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator, or else the final reply, states the open question with a recommendation, the evidence and the affected task"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

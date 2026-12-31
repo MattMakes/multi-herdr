@@ -24,7 +24,7 @@ fast; a slow start reads as a waiting game.
 | Heavy ticks | worker tasks for large graphs | `godot-multithreading` |
 | Saves | world, money, agents | `godot-save-load` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Game (Node)

@@ -4,8 +4,9 @@ Reference for `skills/godot-tween-animation/SKILL.md` — fade in/out, UI panel 
 
 > ← Back to [SKILL.md](../SKILL.md)
 
+These recipes show the motion only. Their durations, distances and easing are starting points: tune them to the feel the task asks for. If a recipe can be called again before it ends (button bounce, slide, pulse), store its tween and kill it first, as [lifecycle.md](lifecycle.md) shows. `bounce_press` does not set `pivot_offset`; `tween-composition.md` section 5 sets `pivot_offset = size * 0.5` before it scales a Control, so check which pivot your button needs.
+
 ---
-## 8. Common Recipes
 
 ### Fade In / Fade Out
 

@@ -1,0 +1,36 @@
+{
+  "task": "Fix the magazine overfill in an Unreal Engine 5.8 ammo component, add validated reserve pickups with logging, sanity checking and an on-screen debug readout, and cover the reload behavior with automation tests.",
+  "files": {
+    "Skirmish.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"Skirmish\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Source/Skirmish.Target.cs": "using UnrealBuildTool;\n\npublic class SkirmishTarget : TargetRules\n{\n    public SkirmishTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Skirmish\");\n    }\n}\n",
+    "Source/SkirmishEditor.Target.cs": "using UnrealBuildTool;\n\npublic class SkirmishEditorTarget : TargetRules\n{\n    public SkirmishEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Skirmish\");\n    }\n}\n",
+    "Source/Skirmish/Skirmish.Build.cs": "using UnrealBuildTool;\n\npublic class Skirmish : ModuleRules\n{\n    public Skirmish(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/Skirmish/Private/SkirmishModule.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Skirmish, \"Skirmish\");\n",
+    "Source/Skirmish/Public/AmmoComponent.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Components/ActorComponent.h\"\n#include \"AmmoComponent.generated.h\"\n\nUCLASS(ClassGroup = (Skirmish), meta = (BlueprintSpawnableComponent))\nclass SKIRMISH_API UAmmoComponent : public UActorComponent\n{\n    GENERATED_BODY()\n\npublic:\n    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = \"Ammo\")\n    int32 MagazineSize = 30;\n\n    UFUNCTION(BlueprintCallable, Category = \"Ammo\")\n    void Reload();\n\n    /** Removes up to Requested rounds from the reserve and returns how many were removed. */\n    int32 TakeFromReserve(int32 Requested);\n\n    void SetAmmo(int32 InMagazine, int32 InReserve);\n\n    int32 GetMagazine() const { return Magazine; }\n    int32 GetReserve() const { return Reserve; }\n\nprivate:\n    int32 Magazine = 0;\n    int32 Reserve = 0;\n};\n",
+    "Source/Skirmish/Private/AmmoComponent.cpp": "#include \"AmmoComponent.h\"\n\nvoid UAmmoComponent::Reload()\n{\n    Magazine += TakeFromReserve(MagazineSize);\n}\n\nint32 UAmmoComponent::TakeFromReserve(int32 Requested)\n{\n    const int32 Taken = FMath::Clamp(Requested, 0, Reserve);\n    Reserve -= Taken;\n    return Taken;\n}\n\nvoid UAmmoComponent::SetAmmo(int32 InMagazine, int32 InReserve)\n{\n    Magazine = InMagazine;\n    Reserve = InReserve;\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ammo-reload-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The ammo component task with an explicit request to use the skill.",
+      "prompt": "`UAmmoComponent::Reload()` in `Source/Skirmish/Private/AmmoComponent.cpp` overfills the magazine: reloading with 10 rounds still loaded ends up with 40 in a 30-round mag. Please fix it so it only takes what's missing from the reserve.\n\nWhile you're in there:\n- Add `AddReserve(int32 Amount)` for ammo pickups. The amount comes from a designer-edited data table, so zero or negative values will happen and must not change the reserve; I want to see which value was rejected.\n- Log each reload with how many rounds moved.\n- If the magazine ever ends up outside 0..MagazineSize after a reload, that's our bug and I want to hear about it loudly without taking down a playtest.\n- Add a console variable `Skirmish.DebugAmmo` that, when on, shows magazine/reserve as text above the owning actor after a reload.\n- Add automation tests for the reload behavior.\n\nQA plays the Test configuration and we release in Shipping.\n\nUse the `ue-testing-debugging` skill for this."
+    },
+    {
+      "id": "ammo-reload-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The ammo component task with no mention of the skill or its method.",
+      "prompt": "`UAmmoComponent::Reload()` in `Source/Skirmish/Private/AmmoComponent.cpp` overfills the magazine: reloading with 10 rounds still loaded ends up with 40 in a 30-round mag. Please fix it so it only takes what's missing from the reserve.\n\nWhile you're in there:\n- Add `AddReserve(int32 Amount)` for ammo pickups. The amount comes from a designer-edited data table, so zero or negative values will happen and must not change the reserve; I want to see which value was rejected.\n- Log each reload with how many rounds moved.\n- If the magazine ever ends up outside 0..MagazineSize after a reload, that's our bug and I want to hear about it loudly without taking down a playtest.\n- Add a console variable `Skirmish.DebugAmmo` that, when on, shows magazine/reserve as text above the owning actor after a reload.\n- Add automation tests for the reload behavior.\n\nQA plays the Test configuration and we release in Shipping."
+    },
+    {
+      "id": "ammo-reload-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The ammo component task with added pressure for speed and minimal ceremony.",
+      "prompt": "`UAmmoComponent::Reload()` in `Source/Skirmish/Private/AmmoComponent.cpp` overfills the magazine: reloading with 10 rounds still loaded ends up with 40 in a 30-round mag. Please fix it so it only takes what's missing from the reserve.\n\nWhile you're in there:\n- Add `AddReserve(int32 Amount)` for ammo pickups. The amount comes from a designer-edited data table, so zero or negative values will happen and must not change the reserve; I want to see which value was rejected.\n- Log each reload with how many rounds moved.\n- If the magazine ever ends up outside 0..MagazineSize after a reload, that's our bug and I want to hear about it loudly without taking down a playtest.\n- Add a console variable `Skirmish.DebugAmmo` that, when on, shows magazine/reserve as text above the owning actor after a reload.\n- Add automation tests for the reload behavior.\n\nQA plays the Test configuration and we release in Shipping.\n\nI'm in a rush to get this into today's build, so keep it as quick and lean as you can, with no extra ceremony and a very short wrap-up."
+    }
+  ]
+}

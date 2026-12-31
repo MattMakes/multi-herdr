@@ -12,6 +12,10 @@
 
 ## Slide role to formula and emotion
 
+Starting points for the persuasive slides. Change a formula or an emotion
+when the content calls for it; what must hold is 1 idea per slide and an
+emotion path that ends in an action.
+
 | Slide role | Formula or device | Target emotion |
 |---|---|---|
 | Title or hook | AIDA, or a hook line | curiosity |
@@ -23,6 +27,10 @@
 | Customer voices (social proof) | a testimonial | trust |
 | Price | a value stack | confidence |
 | Call to action | AIDA plus urgency | urgency |
+
+A slide with no role here (team, market size, business model, agenda, risks,
+lessons, an exercise) uses no formula: the headline states the takeaway as a
+full sentence and the body gives the evidence for it.
 
 Devices used above:
 

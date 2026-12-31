@@ -1,0 +1,69 @@
+{
+  "id": "ue-world-level-streaming",
+  "name": "UE World & Level Streaming",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:a73c46a51b79a1d3379f13b3ff4c526f9cd14defecd8dde20cd40e805ac01ab7",
+  "steps": [
+    {
+      "id": "fitting_streaming_model",
+      "description": "The streaming approach fits the world, following the model table. A large continuous map uses World Partition. Optional content in a partitioned map uses data layers. A level asset reused in the editor uses level instances. Runtime copies of one level use ULevelStreamingDynamic. Hand-authored zones in a non-partitioned map use sub-levels, with streaming volumes for proximity-driven interiors. A different map uses OpenLevel or ServerTravel. Sub-levels and streaming volumes are not used in a partitioned world.",
+      "required": true,
+      "detector": {
+        "description": "The changed files or messages use the streaming mechanism that the model table gives for the task's situation and project type. No sub-level or streaming volume mechanism is applied to a partitioned world."
+      }
+    },
+    {
+      "id": "no_deprecated_api",
+      "description": "The C++ uses no deprecated API and suits the project's engine version. Examples of deprecated forms are UDataLayerSubsystem, AActor::DataLayers, GetCurrentState, RegisterHLODActor and the streaming source component's TargetGrid. On a version other than 5.8, signatures and replacements are confirmed against that engine's headers, or the lack of confirmation is stated.",
+      "required": true,
+      "detector": {
+        "description": "The streaming code calls current forms such as UDataLayerManager, DataLayerAssets, GetLevelStreamingState or TargetGrids, with no entry from the deprecated table. If the project is not on 5.8, a message says how the signatures were confirmed or that they were not."
+      }
+    },
+    {
+      "id": "latent_callback_wiring",
+      "description": "When latent LoadStreamLevel or UnloadStreamLevel is used, each callback is a UFUNCTION declared inside the class body in a header. Pending actions on the same callback target have distinct UUIDs.",
+      "required": false,
+      "detector": {
+        "description": "A header declares the callback with UFUNCTION inside the class, its name matches ExecutionFunction, and each call site sets its own UUID value."
+      }
+    },
+    {
+      "id": "data_layer_authority",
+      "description": "When data layer runtime state is changed, it goes through UDataLayerManager on the side the layer's load filter allows. That is the server for a runtime layer with no load filter, the client for a client-only layer and the server for a server-only layer.",
+      "required": false,
+      "detector": {
+        "description": "The code calls SetDataLayerRuntimeState or SetDataLayerInstanceRuntimeState through UDataLayerManager on a path that runs on the allowed side, such as an authority check, a server call or a stated load filter."
+      }
+    },
+    {
+      "id": "matching_instance_names",
+      "description": "In multiplayer, runtime level instances created with ULevelStreamingDynamic::LoadLevelInstance get the same OptionalLevelNameOverride on the server and on clients.",
+      "required": false,
+      "detector": {
+        "description": "The code sets OptionalLevelNameOverride from a name that is deterministic or replicated, so that server and clients pass the same string."
+      }
+    },
+    {
+      "id": "safe_cross_level_refs",
+      "description": "References that cross a streamed level boundary, such as from a persistent actor into a streamed level, use TSoftObjectPtr or TWeakObjectPtr and not hard or raw pointers.",
+      "required": false,
+      "detector": {
+        "description": "Members that hold objects living in a streamed level are declared as TSoftObjectPtr or TWeakObjectPtr."
+      }
+    },
+    {
+      "id": "report_unrun_checks",
+      "description": "When the project cannot be compiled or run, the result says so and lists each Done When check for the touched areas that was not run. Such checks include compile, World Partition, sub-levels, data layers, multiplayer and travel.",
+      "required": false,
+      "detector": {
+        "description": "The final message states that compiling or running was not possible and names each applicable check that was not run."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

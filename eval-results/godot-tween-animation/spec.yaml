@@ -1,0 +1,69 @@
+{
+  "id": "godot-tween-animation-compliance",
+  "name": "Godot tween animation",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:c09e8547a7efa5224cf5a0c934715ed94002c2eeb900d7969b9ebc8545994bb1",
+  "steps": [
+    {
+      "id": "kill_competing_tweens",
+      "description": "A tween that can be triggered again is stored in a variable, and the old tween is killed before a new one is created on the same property.",
+      "required": false,
+      "detector": {
+        "description": "The code holds the tween in a member variable and kills it when it is still valid, before creating the replacement tween. This applies when the motion can be triggered again while it is still running."
+      }
+    },
+    {
+      "id": "deliberate_easing",
+      "description": "The transition, ease and duration are chosen to fit the feel the task asks for, with linear only where constant speed is intended, and the result says why.",
+      "required": true,
+      "detector": {
+        "description": "The tween code has a chosen transition, ease and duration (or a deliberate linear motion for constant speed), and a message or the result explains why they fit the wanted feel. A feel named by the task is followed."
+      }
+    },
+    {
+      "id": "observed_verification",
+      "description": "The motion is verified by observation, or the result says it was not run and lists the checks that could not be made.",
+      "required": true,
+      "detector": {
+        "description": "Either a report of a run that shows the motion or prints the end value of the tweened property, or an explicit 'not run' statement with the unmade checks listed. A bare claim that it works does not count."
+      }
+    },
+    {
+      "id": "lifecycle_behaviour",
+      "description": "Pause, node free and tree-tween binding behave as the task intends: a tween that must run during pause sets the process pause mode, a tree tween is bound to the node it animates, and follow-up work does not depend on a finished signal that a freed owner never emits.",
+      "required": false,
+      "detector": {
+        "description": "The code or result shows the intended behaviour on pause and node free, such as a pause mode setting, a bind_node call on a tree-created tween, a callback on the same tween for follow-up work, or a stated account of what happens mid-tween. This applies when the task involves pause, freeing or a tree-created tween."
+      }
+    },
+    {
+      "id": "correct_sequencing",
+      "description": "Sequencing and looping fit the motion: simultaneous properties use parallel tweening with a chain before later steps, repetition uses set_loops, absolute or relative values match whether the loop returns or accumulates, and a fire-and-forget node is freed by a final callback.",
+      "required": false,
+      "detector": {
+        "description": "The tween code shows the fitting construct: parallel or chain calls for simultaneous then later steps, set_loops with suitably absolute or relative values, or queue_free as the last tween callback. This applies when the motion is parallel, repeating or on a throwaway node."
+      }
+    },
+    {
+      "id": "physics_process_mode",
+      "description": "A tween that moves a physics body runs on physics ticks.",
+      "required": false,
+      "detector": {
+        "description": "The tween moving a physics body sets its process mode to the physics tween process. This applies only when the task tweens a physics body."
+      }
+    },
+    {
+      "id": "version_floor",
+      "description": "The project's Godot version is checked, APIs with a version floor are used only when that version has them, and any older substitute is stated.",
+      "required": true,
+      "detector": {
+        "description": "The messages or result name the project's Godot version as read from the project or engine, and the code uses no API above it (such as tween_subtween or has_tweeners); where an older form replaces one, the result says so."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

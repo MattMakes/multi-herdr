@@ -2,7 +2,7 @@
 
 Generated UI styles one state, the happy default. Interfaces break in the other seven.
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. Read it before you write the part.
+Read the `web-platform-guides` guide that a line names before you write that part. This file states the behavior and its reason; the guide holds the current API name, its browser support and its fallback, so check those against the browsers the project targets. Without that skill, see Precedence in `SKILL.md`.
 
 ## The eight states
 
@@ -34,15 +34,15 @@ A production interactive element is not finished until it has all of the states 
 - One height for inputs and the buttons beside them (48 px floor on touch), with text of 1rem or more.
 - `border-width` is the same in every state. Reserve the focus ring with `outline: 2px solid transparent` at rest so focus causes no layout shift.
 - Never disable submit to block errors. Disable it only while a valid submit is in flight (`forms/form-basics`).
-- Native `<select>`, checkbox, radio, and switch. Brand a select with `appearance: base-select` (`forms/select-branded`), checkbox, radio, and range with `accent-color` and `color-scheme` (`forms/accent-color`), an on/off control with `forms/switch`.
+- Native `<select>`, checkbox, radio, and switch. Brand them with CSS and do not rebuild them: a select with `forms/select-branded`, checkbox, radio, and range with `forms/accent-color`, an on/off control with `forms/switch`.
 - Specific `autocomplete` on personal fields, and an autofilled field stays readable in the palette (`forms/autofill-highlight`).
 
 ## Overlays
 
-- Modal: native `<dialog>` with `showModal()`; the browser makes the page behind inert, traps focus, and closes on Escape, so add no `inert`, no manual focus trap, and no Escape handler. Always a close button. `closedby` sets the rest: `any` adds backdrop click, `none` guards a form with unsaved changes. `autofocus` on the first field, or on the safe action of a destructive confirmation (`ui-components/dialog`). Keep it centered: `position: fixed; inset: 0; margin: auto; height: fit-content; max-height: min(80dvh, 40rem);`. Stop page scroll with `overscroll-behavior: contain` on the dialog and its backdrop, never with a lock on `html` or `body` (`ui-behaviors/prevent-page-scroll-under-modal-dialog`).
-- Menus, popovers, panels: the `popover` attribute with `popovertarget` or `commandfor`. They are in the top layer, so no ancestor clips them and they need no z-index. Place and flip them with `position-area` and `position-try-fallbacks` (`ui-atoms/anchored-panel`). Menu roles only with the full menu keyboard model (`ui-components/menu`).
-- Tooltips: `popover="hint"` with `interestfor`, at the default delay, and 0 s for the next one while one is open; hoverable, persistent, dismissible with Escape (`ui-behaviors/interest-triggered-tooltips`).
-- Overlays enter and leave with `@starting-style` and discrete transitions (`ui-behaviors/animate-to-from-top-layer`).
+- Modal: the native modal `<dialog>`, so the browser makes the page behind inert, traps focus, and closes on Escape; add no `inert`, no manual focus trap, and no Escape handler. Always a close button. Decide what else closes it: a backdrop click can, but a form with unsaved changes is guarded against an accidental close. First focus goes to the first field, or to the safe action of a destructive confirmation. The attributes for all of this are in `ui-components/dialog`. Keep it centered: `position: fixed; inset: 0; margin: auto; height: fit-content; max-height: min(80dvh, 40rem);`. Stop page scroll with `overscroll-behavior: contain` on the dialog and its backdrop, never with a lock on `html` or `body` (`ui-behaviors/prevent-page-scroll-under-modal-dialog`).
+- Menus, popovers, panels: the native popover with a declarative trigger. It is in the top layer, so no ancestor clips it and it needs no z-index. Anchor it to its trigger in CSS and let it flip at the edge of the viewport (`ui-atoms/anchored-panel`). Menu roles only with the full menu keyboard model (`ui-components/menu`).
+- Tooltips: the native hint popover that opens on interest, at the default delay, and 0 s for the next one while one is open; hoverable, persistent, dismissible with Escape (`ui-behaviors/interest-triggered-tooltips`).
+- Overlays enter and leave with CSS transitions, not script (`ui-behaviors/animate-to-from-top-layer`).
 - Prefer undo to confirm: do reversible actions at once and offer Undo. A toast can repeat Undo, but the page also has it, because a toast goes away. Keep confirm dialogs for irreversible actions, and make the user type the name of what is destroyed.
 - Toasts stack in one corner and do not move existing content. Use them for non-critical results and for effects the user cannot see. Failures go in an inline banner or a dialog. A toast stays until dismissed; if it must time out, pause it on hover and focus (`ui-components/toast`).
 
@@ -63,10 +63,10 @@ A production interactive element is not finished until it has all of the states 
 
 Motion has a reason or it is cut. Valid reasons: feedback on an action, a change of state, guiding attention to the primary element, revealing a sequence that matters. "It looks nice" is not a reason. For scroll choreography, pinning, and timelines, use the `motion-gsap` skill if it is available.
 
-- Animate only `transform` and `opacity`. The exception is open and close to the size of the content: an accordion is `<details>` with a `block-size` transition on `::details-content` and `interpolate-size: allow-keywords`; without support it opens at once (`ui-components/accordion`, `css/animate-to-intrinsic-sizes`).
-- Enter and exit of an element: `@starting-style` with a discrete `display` transition (`ui-behaviors/animate-element-entry-exit`). Change of view or layout: a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/cross-document-transitions`).
+- Animate `transform`, `opacity` and color, never a layout property. The one exception is open and close to the size of the content: an accordion is the native `<details>` with a CSS transition of its size; where the browser has no support it opens at once (`ui-components/accordion`, `css/animate-to-intrinsic-sizes`).
+- Enter and exit of an element: a CSS transition from its starting style (`ui-behaviors/animate-element-entry-exit`). Change of view or layout: a view transition (`ui-behaviors/same-document-transitions`, `ui-behaviors/cross-document-transitions`).
 - Name the transitioned properties. Never `transition: all`.
-- Easing tokens; never the browser `ease`; the `linear` keyword only for progress, loaders, and scroll timelines:
+- Easing tokens; never the browser `ease`; the `linear` keyword only for progress, loaders, and scroll timelines. The values below are starting points: keep the project's tokens when it has them, and tune the durations to the tone in the design read.
 
 ```css
 :root {
@@ -80,10 +80,10 @@ Motion has a reason or it is cut. Valid reasons: feedback on an action, a change
 ```
 
 - Exits take about 75% of the entrance duration.
-- No overshoot or bounce on UI state. Springs only for physical interactions (drag release, swipe), as a `linear()` easing on a transform (`ui-behaviors/physics-based-easing`).
-- One orchestrated entrance per page, staggered by `sibling-index()` (`ui-behaviors/dynamic-sibling-animations`), total under about 500 ms. No fade-up on every section.
+- No overshoot or bounce on UI state. Springs only for physical interactions (drag release, swipe), as a CSS easing on a transform (`ui-behaviors/physics-based-easing`).
+- One orchestrated entrance per page, staggered in CSS by the position of each sibling (`ui-behaviors/dynamic-sibling-animations`), total under about 500 ms. No fade-up on every section.
 - At most three motion primitives per page (for example: one entrance, one hover lift, one marquee). At most one marquee.
-- No scroll event listeners for effects. First choice: CSS scroll-driven animation (`ui-behaviors/scroll-entry-exit-effects`). Then IntersectionObserver, then the motion library's scroll API. Heavy work after a scroll waits for `scrollend` (`performance/defer-work-until-scroll-ends`). No parallax by default.
+- No scroll event listeners for effects. First choice: CSS scroll-driven animation (`ui-behaviors/scroll-entry-exit-effects`). Then IntersectionObserver, then the motion library's scroll API. Heavy work after a scroll waits until the scroll ends (`performance/defer-work-until-scroll-ends`). No parallax by default.
 - No infinite loops except functional loaders. No cursor followers, no custom cursors.
 - Carousels are native scrollers with snap and real buttons, and advance manually (`ui-components/carousel`). Motion that starts by itself and lasts over 5 s has a visible pause control; a pause on hover is not enough (WCAG 2.2.2, `ui-behaviors/motion`).
 - Nothing flashes more than 3 times per second.

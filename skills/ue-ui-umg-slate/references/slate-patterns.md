@@ -33,7 +33,7 @@ private:
     TSharedPtr<SButton> ButtonWidget;
 };
 
-// SMyLabelButton.cpp — #include "SMyLabelButton.h", "Widgets/SBoxPanel.h",
+// SMyLabelButton.cpp - #include "SMyLabelButton.h", "Widgets/SBoxPanel.h",
 // "Widgets/Input/SButton.h", "Widgets/Text/STextBlock.h"
 void SMyLabelButton::Construct(const FArguments& InArgs)
 {

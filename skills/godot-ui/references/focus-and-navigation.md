@@ -21,8 +21,6 @@ Interactive widgets (`Button`, `LineEdit`, `Slider`) default to `FOCUS_ALL`. Set
 
 By default Godot infers neighbours geometrically. Override manually for non-linear layouts (e.g., a circular menu or a layout where nodes are not physically adjacent):
 
-**GDScript:**
-
 ```gdscript
 # Wire focus neighbours explicitly using NodePaths
 $StartButton.focus_neighbor_bottom = $OptionsButton.get_path()
@@ -32,21 +30,6 @@ $QuitButton.focus_neighbor_top     = $OptionsButton.get_path()
 # Wrap around: bottom of last → top of first
 $QuitButton.focus_neighbor_bottom  = $StartButton.get_path()
 $StartButton.focus_neighbor_top    = $QuitButton.get_path()
-```
-
-**C#:**
-
-```csharp
-var start   = GetNode<Button>("StartButton");
-var options = GetNode<Button>("OptionsButton");
-var quit    = GetNode<Button>("QuitButton");
-
-start.FocusNeighborBottom   = options.GetPath();
-options.FocusNeighborTop    = start.GetPath();
-options.FocusNeighborBottom = quit.GetPath();
-quit.FocusNeighborTop       = options.GetPath();
-quit.FocusNeighborBottom    = start.GetPath();
-start.FocusNeighborTop      = quit.GetPath();
 ```
 
 ### UI Navigation with Gamepad/Keyboard
@@ -61,21 +44,10 @@ Godot maps controller D-pad and left stick to the built-in `ui_left`, `ui_right`
 
 Call `grab_focus()` on the first interactive widget when a screen becomes visible so keyboard/gamepad users do not need to click before navigating.
 
-**GDScript:**
-
 ```gdscript
 func _ready() -> void:
     # Give focus to the first button when the menu appears
     $StartButton.grab_focus()
-```
-
-**C#:**
-
-```csharp
-public override void _Ready()
-{
-    GetNode<Button>("StartButton").GrabFocus();
-}
 ```
 
 ---

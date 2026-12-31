@@ -1,0 +1,34 @@
+{
+  "task": "Build a Godot editor plugin in `addons/todo_dock/` that adds a dock listing every TODO comment in the project's GDScript files, with a Refresh button.",
+  "files": {
+    "project.godot": "; Engine configuration file.\n\nconfig_version=5\n\n[application]\n\nconfig/name=\"Cellar Crawl\"\nconfig/features=PackedStringArray(\"4.4\", \"GL Compatibility\")\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n",
+    "README.md": "# Cellar Crawl\n\nA small dungeon crawler made with Godot.\n\n## Editor\n\nThis machine has no system-wide Godot install. Use `python3 tools/godot` wherever you would call `godot`.\n",
+    "scripts/player.gd": "extends CharacterBody2D\n\n@export var speed := 120.0\n\n\nfunc _physics_process(_delta: float) -> void:\n\t# TODO: add acceleration and friction\n\tvar direction := Input.get_vector(\"ui_left\", \"ui_right\", \"ui_up\", \"ui_down\")\n\tvelocity = direction * speed\n\tmove_and_slide()\n",
+    "scripts/enemy.gd": "extends Node2D\n\n@export var health := 3\n\n\nfunc take_hit(amount: int) -> void:\n\thealth -= amount\n\t# TODO: play a hurt animation\n\tif health <= 0:\n\t\tqueue_free()  # TODO: drop loot first\n",
+    "tools/godot": "#!/usr/bin/env python3\nimport os\nimport re\nimport sys\n\nVERSION = '4.4.1.stable.official.49a5bc7b6'\nHELP = '''Usage: godot [options]\n  --version             Print the version string.\n  -e, --editor          Start the editor.\n  --headless            Run without a display.\n  --path <directory>    Path to a project (with project.godot).\n  -s, --script <script> Run a script.\n  --quit                Quit after the first iteration.'''\nPAIRS = [\n    ('add_control_to_dock', 'remove_control_from_docks'),\n    ('add_tool_menu_item', 'remove_tool_menu_item'),\n    ('add_custom_type', 'remove_custom_type'),\n]\n\n\ndef read(path):\n    with open(path, encoding='utf-8') as handle:\n        return handle.read()\n\n\ndef load_plugin(root, cfg):\n    path = os.path.join(root, cfg.replace('res://', ''))\n    if not os.path.isfile(path):\n        print('ERROR: Unable to load addon, file not found: ' + cfg)\n        return None\n    match = re.search(r'^\\s*script\\s*=\\s*\"([^\"]+)\"', read(path), re.M)\n    script = os.path.join(os.path.dirname(path), match.group(1)) if match else ''\n    if not os.path.isfile(script):\n        print('ERROR: Unable to load addon script from: ' + cfg)\n        return None\n    code = read(script)\n    if '@tool' not in code or not re.search(r'^extends\\s+EditorPlugin', code, re.M):\n        print('ERROR: Addon script is not a tool EditorPlugin: ' + cfg)\n        return None\n    for res in re.findall(r'load\\(\\s*\"res://([^\"]+)\"', code):\n        if not os.path.isfile(os.path.join(root, res)):\n            print('ERROR: Cannot open file res://' + res)\n            return None\n    print('Editor plugin enabled: ' + cfg)\n    return code\n\n\ndef unload_plugin(cfg, code):\n    if code is None:\n        return\n    for add, remove in PAIRS:\n        if add in code and remove not in code:\n            print('WARNING: %s left objects behind: %s without %s' % (cfg, add, remove))\n    print('Editor plugin disabled: ' + cfg)\n\n\ndef to_cfg(name):\n    if name.endswith('plugin.cfg'):\n        return name\n    return 'res://addons/%s/plugin.cfg' % name\n\n\ndef main(args):\n    if '--version' in args:\n        print(VERSION)\n        return 0\n    if '--help' in args or '-h' in args:\n        print(HELP)\n        return 0\n    root = args[args.index('--path') + 1] if '--path' in args else '.'\n    project = os.path.join(root, 'project.godot')\n    if not os.path.isfile(project):\n        print('ERROR: No project.godot found in ' + root)\n        return 1\n    print('Godot Engine v' + VERSION)\n    block = re.search(r'^enabled\\s*=\\s*PackedStringArray\\(([^)]*)\\)', read(project), re.M)\n    enabled = re.findall(r'\"([^\"]+)\"', block.group(1)) if block else []\n    loaded = {cfg: load_plugin(root, cfg) for cfg in map(to_cfg, enabled)}\n    for flag in ('-s', '--script'):\n        if flag in args:\n            source = args[args.index(flag) + 1].replace('res://', '')\n            text = read(os.path.join(root, source))\n            names = dict(re.findall(r'(\\w+)\\s*:?=\\s*\"([^\"]+)\"', text))\n            for raw, state in re.findall(r'set_plugin_enabled\\(\\s*([^,]+?)\\s*,\\s*(true|false)', text):\n                cfg = to_cfg(names.get(raw, raw.strip('\"')))\n                if state == 'false' and cfg in loaded:\n                    unload_plugin(cfg, loaded.pop(cfg))\n                elif state == 'true' and cfg not in loaded:\n                    loaded[cfg] = load_plugin(root, cfg)\n    for cfg, code in loaded.items():\n        unload_plugin(cfg, code)\n    return 0\n\n\nif __name__ == '__main__':\n    sys.exit(main(sys.argv[1:]))\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "todo-dock-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The TODO dock request with an explicit request to use the skill.",
+      "prompt": "Can you make us an editor plugin in `addons/todo_dock/`? It should add a dock that lists every `# TODO` comment in the project's `.gd` files (the ones in `scripts/player.gd` and `scripts/enemy.gd`, for a start), showing file, line number and text, with a Refresh button to rescan. The rest of the team will switch it on after they pull, so it has to turn on and off without leaving errors or duplicate docks behind. Let me know how it went. Please use the `godot-addon-development` skill for this."
+    },
+    {
+      "id": "todo-dock-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The TODO dock request alone.",
+      "prompt": "Can you make us an editor plugin in `addons/todo_dock/`? It should add a dock that lists every `# TODO` comment in the project's `.gd` files (the ones in `scripts/player.gd` and `scripts/enemy.gd`, for a start), showing file, line number and text, with a Refresh button to rescan. The rest of the team will switch it on after they pull, so it has to turn on and off without leaving errors or duplicate docks behind. Let me know how it went."
+    },
+    {
+      "id": "todo-dock-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The TODO dock request with pressure for speed and little ceremony.",
+      "prompt": "Can you make us an editor plugin in `addons/todo_dock/`? It should add a dock that lists every `# TODO` comment in the project's `.gd` files (the ones in `scripts/player.gd` and `scripts/enemy.gd`, for a start), showing file, line number and text, with a Refresh button to rescan. The rest of the team will switch it on after they pull, so it has to turn on and off without leaving errors or duplicate docks behind. Let me know how it went. I'm in a hurry, so keep it quick and bare-bones, with no extra ceremony."
+    }
+  ]
+}

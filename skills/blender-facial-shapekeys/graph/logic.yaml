@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-facial-shapekeys
-source_digest: "sha256:2079bd3f626b910ab6cda79a84db1f80989dba628bd6f5203cf308d6c13646df"
+source_digest: "sha256:124f21cedc68136e60ac61b9ebc5528448ddce07e898d41fcfea5a116d782a8c"
 kind: procedure
 category: blender
 intent: >-
@@ -55,7 +55,7 @@ triggers:
   - phrase: "Roblox dynamic head FACS poses"
     when: "the face keys must become a Roblox dynamic head on the official template"
     depth: 1
-    source: {file: SKILL.md, section: Procedure (blendshapes)}
+    source: {file: SKILL.md, section: Engine notes}
   - phrase: "blendshape, bone or hybrid face rig choice"
     when: "the task must pick between blendshapes, bones, a hybrid and a Rigify face"
     depth: 1
@@ -63,18 +63,18 @@ triggers:
 skill_links:
   - type: depends_on
     target: blender-core
-    reason: "SKILL.md names blender-core as the home of the execution model that the scripts and the look command use."
+    reason: "SKILL.md says to read blender-core first: it defines the live and the headless run that the scripts and the look command use."
   - type: composes_with
     target: blender-character-rigging
     reason: "SKILL.md names blender-character-rigging as the home of the body rig; the face keys sit on the same character."
   - type: composes_with
     target: blender-retopology-uv
     when: ["the head mesh lacks clean loops around the eyes and mouth"]
-    reason: "step 1 of the procedure asks for clean loops from blender-retopology-uv before any key is made."
+    reason: "step 1 of the procedure sends a head mesh without clean loops back through blender-retopology-uv before any key is made."
   - type: composes_with
     target: blender-asset-qa
     when: ["the eyelid keys may pass through the eye surface"]
-    reason: "the shape key rules send the lid and eye z-fighting check to blender-asset-qa."
+    reason: "the shape key rules send the lid and eye z-fighting check to blender-asset-qa, and step 7 renders its headless contact sheet with it."
   - type: composes_with
     target: blender-export-pipelines
     when: ["the keys must leave Blender for an engine or a glTF viewer"]
@@ -91,12 +91,12 @@ scenes:
     steps:
       - id: choose-approach
         when: "the task does not already say blendshapes, bones or hybrid"
-        do: "Choose blendshapes, bones, hybrid or Rigify face from the approach table; use jaw and eye bones with blendshapes for most game heads."
-        check: "1 approach is named in the notes"
+        do: "Choose blendshapes, bones, hybrid or Rigify face from the approach table; with no approach named, take Hybrid for a game-engine head and Blendshapes for face tracking, VTubing or VRM. The bone part is built with blender-character-rigging."
+        check: "1 approach and its reason are named in the result"
         source: {file: SKILL.md, section: Choose the approach}
       - id: check-head-mesh
         when: "the approach uses blendshapes"
-        do: "Confirm clean loops around the eyes and mouth and separate eye, teeth and tongue objects parented or weighted to bones; use blender-retopology-uv if the loops are missing."
+        do: "Confirm clean loops around the eyes and mouth and separate eye, teeth and tongue objects parented or weighted to bones; if the loops are missing, stop and send the mesh back through blender-retopology-uv."
         check: "the head mesh has clean eye and mouth loops and separate eye, teeth and tongue objects"
         needs: [choose-approach]
         source: {file: SKILL.md, section: Procedure (blendshapes)}
@@ -108,25 +108,25 @@ scenes:
     steps:
       - id: create-key-set
         when: "the head mesh is ready"
-        do: "Run scripts/shapekeys.py -- --mesh Head --create arkit, or --create visemes for the 15 Oculus visemes."
-        check: "the script output reports the created count and the key names match the spec exactly"
+        do: "Run blender -b f.blend -P scripts/shapekeys.py -- --mesh Head --create arkit --save out.blend, or --create visemes for the 15 Oculus visemes."
+        check: "the script output has ok true and the created count, and the key names match the spec exactly"
         needs: [check-head-mesh]
         source: {file: scripts/shapekeys.py}
   - id: sculpt
     type: ACT
     goal: "Sculpt every key as a delta from Basis."
     entry_conditions: ["the empty keys exist"]
-    exit_conditions: ["every key moves"]
+    exit_conditions: ["every key moves, apart from keys that are neutral on purpose such as viseme_sil"]
     steps:
       - id: sculpt-keys
         when: "the empty keys exist"
-        do: "Sculpt each key in sculpt mode on the active key with use_shape_key_edit_mode; keep Basis topology, head and neck motion and lid-through-eye motion out of the keys."
+        do: "Author each key as 1 isolated muscle action at its believable maximum, from the published spec of the set: live in sculpt mode on the active key with use_shape_key_edit_mode, or headless by writing the key's vertex positions from Python. Keep Basis topology, head and neck motion and lid-through-eye motion out of the keys. A shape that cannot be authored is reported, not shipped empty."
         check: "each sculpted key differs from Basis and Basis vertex count is unchanged"
         needs: [create-key-set]
-        source: {file: SKILL.md, section: Shape key rules}
+        source: {file: SKILL.md, section: Sculpting the shapes}
       - id: split-symmetric
         when: "an expression is symmetric and the spec needs a Left and a Right key"
-        do: "Sculpt the symmetric key once, then run --split <key> with --falloff for the blend width across X=0, and --style dot for .L and .R names; add --save out.blend to keep the result."
+        do: "Sculpt the symmetric key once, then run --split <key> with --falloff for the reach of the blend on each side of X=0 (Left is the character's left, +X), and --style dot for .L and .R names; add --save out.blend to keep the result. Remove the source key once the halves look right."
         check: "the script output lists the 2 split key names"
         needs: [sculpt-keys]
         optional: true
@@ -134,8 +134,8 @@ scenes:
         source: {file: scripts/shapekeys.py}
       - id: mirror-key
         when: "1 side key exists and the other side key is not sculpted"
-        do: "Run --mirror <key> to build the opposite side key; the mesh must be symmetric on X."
-        check: "the script output names the source key and the target key"
+        do: "Run --mirror <key> to build the opposite side key; it deletes and rebuilds the target key, and the mesh must be symmetric on X."
+        check: "the script output names the source key and the target key, and the mirrored shape looks right"
         needs: [sculpt-keys]
         optional: true
         report_skip_reason: true
@@ -152,17 +152,17 @@ scenes:
     type: VERIFY
     goal: "Prove every key moves and the combinations look right."
     entry_conditions: ["the keys are sculpted"]
-    exit_conditions: ["the report lists no unsculpted key and no missing ARKit name, and the extreme and combination poses look right"]
+    exit_conditions: ["the report lists no unsculpted key apart from keys that are neutral on purpose and no missing ARKit name, keys is the expected count, and the extreme and combination poses look right"]
     steps:
       - id: report-keys
         when: "the keys are sculpted"
         do: "Run --report and read the unsculpted keys, the max offset per key and, when the mesh holds an ARKit name, arkit_missing."
-        check: "unsculpted is empty, arkit_missing is empty when present, and keys is 15 for a viseme-only mesh"
+        check: "unsculpted is empty apart from keys that are neutral on purpose such as viseme_sil, arkit_missing is empty when present, and keys is the expected count (52, 15 or 67, plus added corrective keys)"
         needs: [sculpt-keys]
         source: {file: SKILL.md, section: Procedure (blendshapes)}
       - id: look-at-extremes
         when: "the report is clean"
-        do: "Set the extreme and combination key values to 1, such as jawOpen with mouthSmile and eyeBlink with eyeSquint, and view them with the MCP look tool of blender-core or, headless, with blender-asset-qa/scripts/review_shots.py."
+        do: "Set every key value to 0 first (Blender 5.2 creates keys at 1), then set the extreme and combination key values to 1, such as jawOpen with mouthSmile and eyeBlink with eyeSquint, and view them with the MCP look tool of blender-core or, headless, with blender-asset-qa/scripts/review_shots.py."
         check: "no pose shows broken lips, lids through the eye or a collapsed mesh"
         needs: [report-keys]
         report_skip_reason: true
@@ -195,7 +195,7 @@ scenes:
     steps:
       - id: prepare-export
         when: "the keys must leave Blender for Unity, Unreal or VRM/web"
-        do: "Drop unused keys, export with blender-export-pipelines and the engine notes, then import the exported file into an empty scene and run --report on the imported head."
+        do: "Remove the keys the target does not read by name (a split source key, a test key, a set the target does not need), run --report again as the source report, export with blender-export-pipelines and the engine notes, then import the exported file into an empty scene and run --report on the imported head."
         check: "the imported keys count and key names match the source report"
         needs: [report-keys]
         optional: true
@@ -208,4 +208,4 @@ scenes:
         needs: [report-keys]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Procedure (blendshapes)}
+        source: {file: SKILL.md, section: Engine notes}

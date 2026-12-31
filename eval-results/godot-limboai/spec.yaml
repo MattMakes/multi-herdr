@@ -1,0 +1,69 @@
+{
+  "id": "godot-limboai-compliance",
+  "name": "Godot LimboAI compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:62ddf2bd3aaa37ffc8ae23787dca2eb72b473d23024812d9289e6cc898dc9758",
+  "steps": [
+    {
+      "id": "structure_choice_reported",
+      "description": "Report which LimboAI structure was picked (LimboHSM, behavior tree, or HSM of BTStates) and why.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final text or a message that names the chosen structure and gives a reason tied to the requested behavior, such as distinct modes with events, prioritized decisions within one mode, or both."
+      }
+    },
+    {
+      "id": "blocker_or_runtime_evidence",
+      "description": "Show that each requested behavior was seen running without script errors. If the addon, a supported Godot version, the module build (for C#) or editor access is missing, the LimboAI classes are not found, or the same fix failed twice, report the blocker without a workaround, ask once, and if nobody answers, record the question and continue with the rest.",
+      "required": true,
+      "detector": {
+        "description": "Either output or observations showing each requested behavior in a run with no script errors (visual debugger, blackboard state print, or a print on each task or state entry), or a report that says what is missing or failing, what was checked and what is recommended, with no substitute for the addon built in its place and no claim that the behavior was verified."
+      }
+    },
+    {
+      "id": "behavior_tree_player_setup",
+      "description": "When a behavior tree is used, add BTPlayer as a child of the agent with a BehaviorTree assigned (a saved resource or one built in code). React to tree completion through the updated signal.",
+      "required": false,
+      "detector": {
+        "description": "A scene or script in which a BTPlayer is a child of the agent node and has a behavior_tree assigned, and any completion handling connects to updated(status), not behavior_tree_finished."
+      }
+    },
+    {
+      "id": "hsm_wiring",
+      "description": "When a state machine is used, wire the states with add_transition before initialize(), call set_active(true) after initialize() on the root HSM, and give every reachable state an exit path.",
+      "required": false,
+      "detector": {
+        "description": "Setup code where all add_transition calls precede initialize(), set_active(true) follows it on the root LimboHSM, and each reachable state has a transition out, directly, through an any-state transition or through its parent HSM."
+      }
+    },
+    {
+      "id": "custom_task_form",
+      "description": "Write custom tasks as BTAction (multi-tick work) or BTCondition (immediate check) subclasses, annotated with @tool or [Tool], under res://ai/tasks/.",
+      "required": false,
+      "detector": {
+        "description": "Task scripts under ai/tasks/ that extend BTAction or BTCondition and carry @tool (GDScript) or [Tool] (C#)."
+      }
+    },
+    {
+      "id": "tick_returns_status",
+      "description": "Every _tick returns SUCCESS, FAILURE or RUNNING on every path, never void or null.",
+      "required": false,
+      "detector": {
+        "description": "Each _tick method in the task scripts has a Status return type or value, and every code path ends in SUCCESS, FAILURE or RUNNING."
+      }
+    },
+    {
+      "id": "blackboard_keys_exported",
+      "description": "Declare the blackboard keys that tasks use as exported StringName properties with the _var suffix. In C#, cast the returned Variant explicitly.",
+      "required": false,
+      "detector": {
+        "description": "Task scripts with exported StringName properties ending in _var (Var in C#) passed to get_var or set_var, in place of literal key strings, and in C# an explicit cast on each value read from the blackboard."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

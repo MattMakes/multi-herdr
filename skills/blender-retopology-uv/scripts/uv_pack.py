@@ -1,7 +1,8 @@
 """Unwrap + pack UVs with production defaults; optional seams-from-sharp and lightmap UV2.
 
 Methods: smart (auto seams by angle), seams (use marked seams; --seams-from-sharp marks
-hard edges first), min_stretch (SLIM, marked seams), lightmap (non-overlapping UV2 only).
+hard edges first), min_stretch (SLIM, marked seams). --lightmap adds a second
+non-overlapping map UVMap_Lightmap after the main unwrap and pack.
 Margins are given in pixels at --res so padding survives mip-mapping.
 Usage:
   blender -b f.blend -P uv_pack.py -- [--objects A B] [--method smart|seams|min_stretch]

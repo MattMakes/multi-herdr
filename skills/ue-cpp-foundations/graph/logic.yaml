@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-cpp-foundations
-source_digest: "sha256:efcc0c5135b8af89d39ffef625c7060c92fa74e242fc72875f2917b0199ce689"
+source_digest: "sha256:70355b6eeb7c283197ea463cbd4aeaaf95c354f1d4d82f8033c444515ff6a6ca"
 kind: reference
 category: unreal
 intent: >-
@@ -40,9 +40,9 @@ triggers:
     depth: 0
     source: {file: SKILL.md, section: CDO Access and Non-Null Parameters}
   - phrase: "code compiles on an older engine form that is deprecated"
-    when: "generated code may use an API that 5.3 to 5.8 deprecated, such as ClassDefaultObject or AddToRoot"
+    when: "generated code may use an API that 5.3 to 5.8 deprecated, such as ClassDefaultObject or GENERATED_USTRUCT_BODY"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "UnrealHeaderTool rejects a header or a link error names _Implementation"
     when: "a build fails on .generated.h order, a missing API macro or a missing BlueprintNativeEvent body"
     depth: 1
@@ -148,7 +148,7 @@ topics:
   - id: context-routing
     title: "Context and request routing"
     triggers: ["UE C++", "ue-project-context.md", "which section covers my request", "UE 5.8 target"]
-    summary: "Reads the optional project context file and maps 10 request types to the SKILL.md section that covers them."
+    summary: "States the goal and the proof of done, reads the optional project context file, says what to do when a case is unclear or not covered, and maps 10 request types to the SKILL.md section that covers them."
     source: {file: SKILL.md, section: Context}
   - id: reflection-macros
     title: "Reflection macros"
@@ -162,8 +162,8 @@ topics:
     source: {file: references/property-specifiers.md, section: UPROPERTY() Specifiers}
   - id: containers
     title: "Containers"
-    triggers: ["TArray", "TMap", "TSet", "TOptional", "TVariant", "TArray of TObjectPtr", "never mutate inside ranged-for"]
-    summary: "Short container idioms and the rule that only UPROPERTY TArray of TObjectPtr is GC-tracked, with a TVariant visit pattern."
+    triggers: ["TArray", "TMap", "TSet", "TOptional", "TVariant", "TArray of TObjectPtr"]
+    summary: "Short container idioms and the rule that only UPROPERTY TArray of TObjectPtr is GC-tracked, with a short TVariant example that points to the reference for Visit."
     source: {file: SKILL.md, section: Containers}
   - id: container-reference
     title: "Container patterns reference"
@@ -187,12 +187,12 @@ topics:
     source: {file: SKILL.md, section: String Types}
   - id: object-lifetime
     title: "Object lifetime and pointers"
-    triggers: ["TObjectPtr", "TWeakObjectPtr", "TStrongObjectPtr", "TSharedPtr on UObject", "FGCObject", "MutableView", "AddReferencedObjects"]
+    triggers: ["TObjectPtr", "TWeakObjectPtr", "TStrongObjectPtr", "TSharedPtr on UObject", "FGCObject", "MutableView", "AddReferencedObjects", "AddToRoot"]
     summary: "Which pointer type keeps a UObject alive, legacy raw-pointer APIs, and the FGCObject pattern for non-UObject holders."
     source: {file: SKILL.md, section: Object Lifetime and Pointers}
   - id: cdo-notnull
     title: "CDO access and non-null parameters"
-    triggers: ["GetDefault", "GetMutableDefault", "GetDefaultObject", "TNotNull", "ClassDefaultObject"]
+    triggers: ["GetDefault", "GetMutableDefault", "GetDefaultObject", "TNotNull"]
     summary: "Read class default objects with GetDefault and pass non-null pointers with TNotNull."
     source: {file: SKILL.md, section: CDO Access and Non-Null Parameters}
   - id: subsystems
@@ -212,11 +212,11 @@ topics:
     source: {file: SKILL.md, section: Logging}
   - id: deprecated-apis
     title: "Deprecated APIs"
-    triggers: ["UE_DEPRECATED", "GENERATED_USTRUCT_BODY", "AddToRoot", "ToRawPtrArrayUnsafe", "TIsConst", "FThreadSafeRefCountedObject", "HideAssetPicker"]
-    summary: "13 forms to avoid in 5.8, each with its replacement and the header that deprecates it."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    triggers: ["UE_DEPRECATED", "ClassDefaultObject", "GENERATED_USTRUCT_BODY", "ToRawPtrArrayUnsafe", "TIsConst", "FThreadSafeRefCountedObject", "HideAssetPicker"]
+    summary: "The rule that the project's engine headers are the authority, and 11 forms deprecated as of 5.8, each with its replacement and the header to check it in."
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
-    triggers: ["raw UObject pointer without UPROPERTY", "mutate TArray in ranged-for", "TSharedPtr around UObject", "AddDynamic non-UFUNCTION", "UPROPERTY above cpp definition", "_Implementation missing", "Super:: missing in subsystem"]
-    summary: "10 recurring errors with the wrong and right form of each."
+    triggers: ["raw UObject pointer without UPROPERTY", "mutate TArray in ranged-for", "TSharedPtr around UObject", "UPROPERTY above cpp definition", "_Implementation missing", "Super:: missing in subsystem"]
+    summary: "8 recurring errors with the wrong and right form of each."
     source: {file: SKILL.md, section: Common Mistakes}

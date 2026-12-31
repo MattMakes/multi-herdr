@@ -1,16 +1,16 @@
 schema_version: 1
 skill: swiftui-accessibility-auditor
-source_digest: "sha256:5ed42007dc4bf34d821dc3529946eb19f4ac66e0f8fa5250d11ab73e20b08c7a"
+source_digest: "sha256:ff019432464c358bf40c7011727638fe34a67533ec9f2e3069bafb446002c321"
 kind: procedure
 category: apple
 intent: >-
   Audit SwiftUI code on iOS, iPadOS and macOS for accessibility issues and
   return P0, P1 and P2 findings with patch-ready fixes, a manual test list and
   regression-risk notes. The audit also covers reading and text experiences,
-  Voice Control and Switch Control, touch targets, Reduce Motion and WWDC26 SDK
-  readiness (resizable windows, Liquid Glass legibility, gesture-first flows,
-  subtitles, App Intents names). checklist.md is the required manual
-  verification artifact.
+  Voice Control and Switch Control, touch targets, Reduce Motion and newer
+  platform surfaces (resizable windows, Liquid Glass legibility, direct touch,
+  subtitles, App Intents names). The manual test steps of the response are
+  copied from checklist.md; no file is created.
 triggers:
   - phrase: "review or fix SwiftUI accessibility"
     when: "the task asks to audit or repair accessibility of SwiftUI views"
@@ -31,23 +31,23 @@ triggers:
   - phrase: "Voice Control or Switch Control activation"
     when: "a finding affects activation, labels, grouping or custom actions on iOS or iPadOS"
     depth: 1
-    source: {file: SKILL.md, section: Verification protocol}
+    source: {file: SKILL.md, section: Manual test steps}
   - phrase: "resizable window, iPhone Mirroring or toolbar overflow"
     when: "the view must stay readable in resizable windows, iPad windowing or minimized toolbars"
     depth: 1
-    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+    source: {file: SKILL.md, section: "Windows, materials and other newer platform surfaces"}
   - phrase: "Liquid Glass or translucent background legibility"
     when: "the view uses materials or scroll edge effects that must work with Reduce Transparency and Increase Contrast"
     depth: 1
-    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+    source: {file: SKILL.md, section: "Windows, materials and other newer platform surfaces"}
   - phrase: "reorder, drag and drop or swipe actions outside List"
     when: "the view has gesture-first flows that need purpose, value and actions for assistive technologies"
     depth: 1
-    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+    source: {file: SKILL.md, section: VoiceOver semantics}
   - phrase: "media playback subtitles"
     when: "the screen plays media and must offer subtitle selection and system subtitle styles"
     depth: 1
-    source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+    source: {file: SKILL.md, section: "Windows, materials and other newer platform surfaces"}
 skill_links:
   - type: similar_to
     target: uikit-accessibility-auditor
@@ -72,8 +72,8 @@ scenes:
     steps:
       - id: read-input
         when: "an audit request arrives"
-        do: "Read the view, screen description, design requirement and constraints such as no new dependencies; state assumptions explicitly when context is missing."
-        check: "the audit notes list the input, the constraints and each assumption"
+        do: "Read the view, screen description, design requirement and constraints such as no new dependencies; list the interactive and informational elements of the view; state assumptions explicitly when context is missing; ask the requester once, with a recommendation, only for a question that nobody else can answer."
+        check: "the audit notes list the input, the constraints, each element and each assumption"
         source: {file: SKILL.md, section: Inputs you can receive}
   - id: audit
     type: REASON
@@ -83,7 +83,7 @@ scenes:
     steps:
       - id: audit-voiceover
         when: "the view has controls, text or custom tappable views"
-        do: "Check labels, duplicated announcements, reading order, hints, .onTapGesture views and .accessibilityInputLabels."
+        do: "Check labels, concrete localizable names, duplicated announcements, reading order, hints, .onTapGesture views, gesture-first flows (reorder, drag and drop, swipe actions outside List) and .accessibilityInputLabels."
         check: "each icon-only button has a label and each custom tappable view uses Button or has an .accessibilityAction"
         needs: [read-input]
         source: {file: SKILL.md, section: VoiceOver semantics}
@@ -117,12 +117,12 @@ scenes:
         source: {file: SKILL.md, section: Color & contrast}
       - id: audit-sdk-readiness
         when: "the view uses windows, materials, gestures, media or App Intents"
-        do: "Check the WWDC26 readiness list: resizable windows, Liquid Glass legibility, gesture-first flows, subtitles, concrete localizable names and App Intents entities."
-        check: "each matched readiness item has a finding or a stated pass"
+        do: "For each feature that the project's SDK and deployment target have, check that text stays readable, focus and VoiceOver order stay stable and every gesture has an accessible path: resizable windows, Liquid Glass legibility, direct touch, subtitles and App Intents entities (the examples as of the WWDC26 SDKs)."
+        check: "each matched item has a finding, or a manual test step when code cannot settle it"
         needs: [read-input]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: WWDC26 / 2027 SDK readiness}
+        source: {file: SKILL.md, section: "Windows, materials and other newer platform surfaces"}
   - id: fix
     type: ACT
     goal: "Write minimal patch-ready fixes for each finding."
@@ -131,10 +131,10 @@ scenes:
     steps:
       - id: write-fixes
         when: "the audit has findings"
-        do: "Write the smallest localized fix per finding; add no redundant labels, invent no API, call out availability of newer APIs and give a reason for each accessibility modifier."
+        do: "Write the smallest localized fix per finding; add no redundant labels, invent no API, call out availability of newer APIs and give a reason for each accessibility modifier. When a fix conflicts with a stated constraint, name the conflict and give the closest fix that keeps the constraint. Edit files only when the task asks for the fix to be applied."
         check: "each finding has a code snippet and no fix changes layout or copy without an accessibility reason"
         needs: [audit-voiceover, audit-dynamic-type, audit-color-targets-motion]
-        source: {file: SKILL.md, section: Guardrails}
+        source: {file: SKILL.md, section: Limits}
   - id: verify
     type: VERIFY
     goal: "Give concrete manual verification steps."
@@ -143,25 +143,25 @@ scenes:
     steps:
       - id: write-verification
         when: "the fixes are written"
-        do: "Write manual test steps with expected accessibility outcomes and a brief regression-risk note, and include Voice Control or Switch Control checks when a finding affects activation, labels, grouping or custom actions on iOS or iPadOS."
+        do: "Write manual test steps with expected accessibility outcomes and a brief regression-risk note, add each check that code cannot settle (contrast, clipping, reading order), and include Voice Control or Switch Control checks when a finding affects activation, labels, grouping or custom actions on iOS or iPadOS."
         check: "the response holds steps, expected outcomes and a regression-risk note"
         needs: [write-fixes]
-        source: {file: SKILL.md, section: Verification protocol}
+        source: {file: SKILL.md, section: Manual test steps}
       - id: apply-checklist
         when: "the verification steps are written"
-        do: "Use checklist.md as the manual checklist and include its final validation items: usable with VoiceOver, usable at extreme text sizes, no new regressions."
-        check: "the manual testing checklist covers each checklist.md section that matches a finding"
+        do: "Copy from checklist.md only the items that the findings touch or that code cannot settle, and always add its 3 final validation items: usable with VoiceOver, usable at extreme text sizes, no new regressions. Do not create a file."
+        check: "the manual test steps cover each checklist.md item that a finding touches, and the 3 final validation items"
         needs: [write-verification]
         source: {file: checklist.md, section: Final validation}
   - id: report
     type: FINALIZE
     goal: "Return the audit in the output contract shape."
     entry_conditions: ["the verification steps exist"]
-    exit_conditions: ["the response holds findings by priority, snippets and a manual checklist"]
+    exit_conditions: ["the response holds findings by priority, snippets and the manual test steps"]
     steps:
       - id: write-output
         when: "the verification steps exist"
-        do: "Give each finding the highest priority whose rule applies (P0 blocks a core task, P1 degrades it, P2 is polish); group findings by P0, P1 and P2; give each finding what is wrong, why it matters in 1 or 2 lines and the exact fix; add patch-ready snippets, or modifiers per named element when the input has no code, and a short manual testing checklist."
+        do: "Give each finding the highest priority whose rule applies (P0 blocks a core task, P1 degrades it, P2 is polish); group findings by P0, P1 and P2; give each finding what is wrong, why it matters in 1 or 2 lines and the exact fix; add patch-ready snippets, or modifiers per named element when the input has no code, and the manual test steps. List no section without a finding; with no findings at all, say so in one line and still give the final validation steps."
         check: "each finding's priority matches the P0/P1/P2 rule and each finding has all 3 parts"
         needs: [apply-checklist]
         source: {file: SKILL.md, section: Output contract}

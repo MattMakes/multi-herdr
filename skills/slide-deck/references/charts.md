@@ -33,7 +33,9 @@ Pick the type by the data:
 - `radar`: 1 item scored on 4 to 8 dimensions.
 
 The chart sizes itself to the free space of the slide. Keep 1 chart per
-slide, with a headline that states the takeaway.
+slide, with a headline that states the takeaway. A chart holds 1 series (1
+`data-values` list). To compare 2 series, use 2 slides, a comparison table
+or 2 big numbers.
 
 ## No numbers available
 

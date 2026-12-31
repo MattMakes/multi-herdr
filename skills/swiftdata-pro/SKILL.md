@@ -5,9 +5,13 @@ metadata:
   version: "1.0"
 ---
 
-Write and review SwiftData code for correctness, modern API usage, and adherence to project conventions. Report only genuine problems - do not nitpick or invent issues.
+Goal: SwiftData code that avoids the known crashes, data-loss traps and unsupported APIs in the reference files, uses modern APIs, and follows the project's conventions.
 
-Review process:
+Report only genuine problems - do not nitpick or invent issues. A genuine problem is code that a reference file says will not build, crashes, loses data, is quietly ignored or behaves incorrectly. `references/core-rules.md` sorts its rules into "always a finding", "a finding only when the code shows the cost" and "background facts".
+
+Versions: use a feature only when the project's minimum deployment target supports it. Read that target and the Swift version from the project (its build settings or `Package.swift`), and never raise either to fit a rule. The version numbers below are the releases this skill knows, up to iOS 26 and Swift 6.2. "iOS 18+" and "iOS 26+" include the coordinated release of another Apple platform, such as macOS 26 for iOS 26.
+
+Checks, for a review and for code you write:
 
 1. Check for core SwiftData issues using `references/core-rules.md`.
 1. Check that predicates are safe and supported using `references/predicates.md`.
@@ -23,23 +27,41 @@ If doing partial work, load only the relevant reference files.
 
 ## Core Instructions
 
-- Target Swift 6.2 or later, using modern Swift concurrency.
+- Write for the project's Swift version. Where the project sets none, as in a new project, target Swift 6.2 or later, using modern Swift concurrency.
 - The user strongly prefers to use SwiftData across the board. Do not suggest Core Data functionality unless it is a feature that cannot be solved with SwiftData.
-- Do not introduce third-party frameworks unless the task allows them. If one seems necessary, send the orchestrator a message that names it and says why, and wait for the answer.
+- Do not introduce third-party frameworks unless the task allows them. If one seems necessary, ask whoever gave you the task (the orchestrator, when you work in a fleet): name the framework, say why, give your recommendation, ask once and wait for the answer. With nobody to ask, do not add it: record the question in your result and continue.
 - Use a consistent project structure, with folder layout determined by app features.
+- Some rules describe framework defects as they were when this skill was written: the predicates that build but fail at runtime in `references/predicates.md`, and the inverse-relationship rule in `references/core-rules.md`. If a build and a test in the project show that the pattern now works, report that and not the finding.
 
 
-## Output Format
+## Writing or improving code
 
-If the user asks for a review, organize findings by file. For each issue:
+Done when: the build passes, each changed predicate has a passing fetch test, each changed migration is proven on a store from the previous schema version, and your result says what changed, what you tested and what you could not test.
+
+1. Run the checks above on the code you write or change, and make the changes directly. Do not return a findings report. Check: the changed code has no open finding from a loaded reference file.
+2. Build the target with the project's own build command: the one the task names, or else the one in the project's README or scheme. Check: the build succeeds.
+3. For each changed predicate, run a test that fetches from an in-memory container and checks the returned models. The `swiftdata-testing` skill has the container setup. Check: the test passes.
+4. For a changed migration, open a store written by the previous schema version and check the migrated data. Check: the store opens and the data is as expected.
+5. Report to whoever gave you the task: the changes by file, each test and its result, each change you could not test with the reason, and each assumption you made.
+
+
+## When blocked
+
+- The deployment target or Swift version is not in the build settings or `Package.swift`, or CloudKit use is not clear from the entitlements file and the `ModelConfiguration`: do not guess silently. Pick the most likely answer, work under it, and state it as an assumption in your result.
+- The build or a test fails because of your change: fix it. After 2 failed attempts, stop and report what you tried and the error text.
+- The build fails in code you did not touch: do not fix unrelated code. Report the error text and list your change as not tested.
+- The project has no test target, or tests cannot run where you work: list each affected change as not tested, with the reason. Never report an untested change as tested.
+
+
+## Review output
+
+For a review, organize findings by file. For each issue:
 
 1. State the file and relevant line(s).
 2. Name the rule being violated.
 3. Show a brief before/after code fix.
 
-Skip files with no issues. End with a prioritized summary of the most impactful changes to make first.
-
-If the user asks you to write or improve code, follow the same rules above but make the changes directly instead of returning a findings report. Then build the target. Run a test for each changed predicate that fetches from an in-memory container and checks the returned models. For a changed migration, open a store written by the previous schema version and check the migrated data. The `swiftdata-testing` skill has the container setup. Report any change you could not test.
+Skip files with no issues. End with a prioritized summary of the most impactful changes to make first: data loss and crashes, then incorrect behavior, then cost. State each assumption from "When blocked" after the summary.
 
 Example output:
 

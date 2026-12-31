@@ -8,15 +8,27 @@ metadata:
 
 # UE Editor Tools
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: extend the Unreal Editor from C++ in an editor-only module. Done when: the extension appears and works where the user sees it, undo restores the old state, the editor closes with no errors, and the game target still builds without the editor module. [Verify](#verify) proves each one.
 
-Editor extensions live in a module with `"Type": "Editor"` and depend on `UnrealEd`, `Slate`, `SlateCore`, `PropertyEditor` (detail panels), `ToolMenus` (menus and toolbars), `EditorSubsystem` (`UEditorSubsystem`), `Blutility` (editor utility widgets and scripted actions), `AssetTools` and `AssetDefinition` (Content Browser asset types). None of these may be referenced unconditionally from a Runtime module (engine runtime modules add them only under `if (Target.bBuildEditor)` plus `#if WITH_EDITOR`, e.g. `AIModule.Build.cs:31-34`).
+Principles (they hold in every engine version; the samples are their UE 5.8 form):
+
+1. Editor code lives in a module with `"Type": "Editor"`. A Runtime module never depends on it unconditionally.
+2. Everything registered in `StartupModule` is unregistered in `ShutdownModule`.
+3. Prefer a type that the editor discovers by itself (subsystem, mode, asset definition, factory, validator) over a manual registry.
+4. Every edit of a `UObject` goes through a transaction.
+5. Extend menus by name through `UToolMenus`; do not rebuild them.
+
+Version: the signatures, menu and style names and the Deprecated table were checked against the UE 5.8 headers. Read the project's engine version first (`EngineAssociation` in the `.uproject`). If it is not 5.8, treat them as a guide and confirm each one you use in the project's engine headers: the header wins.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System and networking setup). Do not stop if it is missing.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Engine files named here are in the engine install (`Engine/Source/...`). Open one when a signature is in doubt; they are not required reading.
+
+Terms: CDO = class default object, the template instance the engine creates for every class. UBT = Unreal Build Tool. PIE = Play In Editor. Live Coding = recompiling C++ while the editor runs.
+
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
 
 | Request is about… | Go to |
 |---|---|
@@ -31,48 +43,19 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Tabbed asset editor window | [Asset Editor Toolkits](#asset-editor-toolkits) |
 | Validating assets on save or in CI | [Data Validation](#data-validation) |
 
+Order of work: (1) if the project has no editor module, do Editor Module Setup first; (2) do the topic section for the request; (3) run Verify.
+
 ## Editor Module Setup
 
-`.uproject` (or `.uplugin`) module entry — `Default` is enough for detail customizations and `UToolMenus::RegisterStartupCallback` menus (`CommonUIEditor` registers its detail customizations at `Default`); use `PostEngineInit` when `StartupModule` itself needs `GEditor` or other engine-initialised state:
+`.uproject` (or `.uplugin`) module entry. Pick the `LoadingPhase` from the table under "Project configuration" in the reference below:
 
 ```json
 { "Name": "MyGameEditor", "Type": "Editor", "LoadingPhase": "PostEngineInit" }
 ```
 
-```csharp
-// MyGameEditor.Build.cs
-PrivateDependencyModuleNames.AddRange(new string[] {
-    "Core", "CoreUObject", "Engine", "UnrealEd",
-    "Slate", "SlateCore", "InputCore",
-    "PropertyEditor",   // IDetailCustomization, IPropertyTypeCustomization
-    "EditorSubsystem",  // UEditorSubsystem
-    "Blutility",        // UEditorUtilityWidget, UAssetActionUtility
-    "UMG", "UMGEditor",  // EditorUtilityWidget(Blueprint).h include UMG headers; Blutility links them privately
-    "ToolMenus",        // UToolMenus
-    "AssetTools",       // IAssetTools
-    "AssetDefinition",  // UAssetDefinition
-    "MyGame"            // your runtime module
-});
-```
-
-Declare the module class, define both lifecycle functions, then place `IMPLEMENT_MODULE` last:
+The `Build.cs` dependency list is under "Build.cs" in the same reference. The lifecycle of the module class (`FMyGameEditorModule : public IModuleInterface`):
 
 ```cpp
-// MyGameEditor.h
-#pragma once
-#include "Modules/ModuleManager.h"
-
-class FMyGameEditorModule : public IModuleInterface
-{
-public:
-    virtual void StartupModule() override;
-    virtual void ShutdownModule() override;
-
-private:
-    void RegisterMenus();
-    static void OpenMyPanel();
-};
-
 // MyGameEditorModule.cpp — includes MyDataAsset.h, MyRange.h, the two customization
 // headers, PropertyEditorModule.h and ToolMenus.h
 void FMyGameEditorModule::StartupModule()
@@ -113,43 +96,17 @@ void FMyGameEditorModule::ShutdownModule()
 IMPLEMENT_MODULE(FMyGameEditorModule, MyGameEditor)
 ```
 
-`RegisterMenus` and `OpenMyPanel` are defined under [Menus and Toolbars](#menus-and-toolbars). `FRegisterCustomClassLayoutParams` carries `TOptional<int32> OptionalOrder`; set it when two modules customize the same class and the order matters, otherwise pass a default-constructed struct.
+`RegisterMenus` and `OpenMyPanel` are defined under [Menus and Toolbars](#menus-and-toolbars). When two modules customize the same class and the order matters, set `FRegisterCustomClassLayoutParams::OptionalOrder` ("Registration reference" in `references/detail-customization-patterns.md`).
 
-Directory layout, `WITH_EDITOR` guards, factories, thumbnails, toolkits and the full mode boilerplate: [editor-module-setup.md](references/editor-module-setup.md).
+This is the one copy of these calls. The reference holds the rest: directory layout, the module header, thumbnail registration, commands, `WITH_EDITOR` guards, factories, toolkits and the full mode boilerplate: [editor-module-setup.md](references/editor-module-setup.md).
 
 ## Detail Customizations
 
 `IDetailCustomization` replaces the whole details panel layout for a `UClass`. `IPropertyTypeCustomization` replaces the row for a `USTRUCT` or instanced object property. Both are registered from `StartupModule` as shown above.
 
-```cpp
-// MyDataAssetCustomization.h
-#pragma once
-#include "IDetailCustomization.h"
-#include "Templates/SharedPointer.h"
+`FMyDataAssetCustomization : public IDetailCustomization` has a static `MakeInstance()` and overrides both `CustomizeDetails` overloads. The `TSharedPtr` one stores the builder in a `TWeakPtr` member (a later `ForceRefreshDetails()` needs it), then calls the `IDetailLayoutBuilder&` one, which does the layout work.
 
-class FMyDataAssetCustomization : public IDetailCustomization
-{
-public:
-    static TSharedRef<IDetailCustomization> MakeInstance();
-
-    virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
-    virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
-
-private:
-    TWeakPtr<IDetailLayoutBuilder> WeakBuilder;
-};
-
-// MyDataAssetCustomization.cpp
-void FMyDataAssetCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
-{
-    WeakBuilder = DetailBuilder;   // store it before calling ForceRefreshDetails() later
-    CustomizeDetails(*DetailBuilder);
-}
-```
-
-The single-argument override does the layout work: `EditCategory`, `GetProperty`, `AddProperty`, `AddCustomRow`, `HideProperty`, `GetObjectsBeingCustomized` — full bodies in the reference below.
-
-The `USTRUCT` counterpart, `FMyRangeCustomization : public IPropertyTypeCustomization`, overrides `CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils)` and `CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)`.
+The `USTRUCT` counterpart, `FMyRangeCustomization : public IPropertyTypeCustomization`, overrides `CustomizeHeader` (the collapsed row) and `CustomizeChildren` (the expanded rows).
 
 Key interfaces (all in `Engine/Source/Editor/PropertyEditor/Public`):
 
@@ -164,7 +121,7 @@ Key interfaces (all in `Engine/Source/Editor/PropertyEditor/Public`):
 
 `GetValue`/`SetValue` return `FPropertyAccess::Result` (`Success`, `Fail`, `MultipleValues`). `NotifyPostChange` takes `EPropertyChangeType::Type`, e.g. `EPropertyChangeType::ValueSet`. `ECategoryPriority::Type` sorts top-down: `Variable`, `Transform`, `Important`, `TypeSpecific`, `Default`, `Uncommon`.
 
-Full row patterns, `CustomizeHeader`/`CustomizeChildren` bodies, `SObjectPropertyEntryBox`, per-object value enumeration and fonts: [detail-customization-patterns.md](references/detail-customization-patterns.md).
+Both classes in full with their signatures, row patterns, `SObjectPropertyEntryBox`, per-object value enumeration and fonts: [detail-customization-patterns.md](references/detail-customization-patterns.md).
 
 ## Editor Utility Widgets and Scripted Actions
 
@@ -259,6 +216,10 @@ void FMyGameEditorModule::OpenMyPanel()
     {
         GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->SpawnAndRegisterTab(WidgetBP);
     }
+    else
+    {
+        UE_LOG(LogMyGame, Warning, TEXT("BP_MyTool not found"));
+    }
 }
 
 void FMyGameEditorModule::RegisterMenus()
@@ -299,7 +260,9 @@ void FMyGameEditorModule::RegisterMenus()
 | `UToolMenus::RegisterStartupCallback(const FSimpleMulticastDelegate::FDelegate&)` | Defer registration until menus exist |
 | `UToolMenus::UnRegisterStartupCallback(this)` + `UToolMenus::UnregisterOwner(this)` | Mandatory in `ShutdownModule` |
 
-`FToolMenuOwnerScoped` tags everything created in its scope with the owner so `UnregisterOwner` removes it all. Useful menu names: `LevelEditor.MainMenu.Window`, `LevelEditor.MainMenu.Tools`, `LevelEditor.LevelEditorToolBar.PlayToolBar`, `LevelEditor.LevelEditorToolBar.User`, `LevelEditor.ActorContextMenu`, `ContentBrowser.AssetContextMenu`. Icons are `FSlateIcon(FAppStyle::GetAppStyleSetName(), "StyleName")`.
+The asset path in `OpenMyPanel` is a placeholder. The widget Blueprint must exist: create it in the editor, or with `ue-editor-scripting` when headless, and say in your result if it is still missing.
+
+`FToolMenuOwnerScoped` tags everything created in its scope with the owner so `UnregisterOwner` removes it all. Useful menu names (UE 5.8): `LevelEditor.MainMenu.Window`, `LevelEditor.MainMenu.Tools`, `LevelEditor.LevelEditorToolBar.PlayToolBar`, `LevelEditor.LevelEditorToolBar.User`, `LevelEditor.ActorContextMenu`, `ContentBrowser.AssetContextMenu`. Icons are `FSlateIcon(FAppStyle::GetAppStyleSetName(), "StyleName")`.
 
 Keyboard chords and reusable commands use `TCommands` with `UI_COMMAND`; see [editor-module-setup.md](references/editor-module-setup.md).
 
@@ -428,7 +391,7 @@ Full mode implementation with a toolkit: [editor-module-setup.md](references/edi
 
 ## Asset Types Factories and Thumbnails
 
-`UAssetDefinition` (module `AssetDefinition`, header `AssetDefinition.h`) is the Content Browser integration point in 5.8. Derive from `UAssetDefinitionDefault` (`AssetDefinitionDefault.h`, `UnrealEd`) so `OpenAssets` already opens a generic `FSimpleAssetEditor` (`AssetDefinitionDefault.cpp:16-25`). Definitions are discovered from their CDOs — no registration call.
+`UAssetDefinition` (module `AssetDefinition`, header `AssetDefinition.h`) is the Content Browser integration point (UE 5.8). Derive from `UAssetDefinitionDefault` (`AssetDefinitionDefault.h`, `UnrealEd`) so `OpenAssets` already opens a generic `FSimpleAssetEditor`. Definitions are discovered from their CDOs: no registration call.
 
 Override `FText GetAssetDisplayName() const`, `FLinearColor GetAssetColor() const`, `TSoftClassPtr<UObject> GetAssetClass() const` and `TConstArrayView<FAssetCategoryPath> GetAssetCategories() const`; override `EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const` only when the default toolkit routing is not what you want.
 
@@ -454,24 +417,26 @@ Find or focus an open editor with `IAssetEditorInstance* Instance = GEditor->Get
 
 ## Deprecated — do not use
 
-| Do not emit | Use in 5.8 | Source |
+| Do not emit | Use instead (UE 5.8) | Marker and header |
 |---|---|---|
-| `FEditorStyle::Get()`, `FEditorStyle::GetBrush/GetFontStyle` | `FAppStyle::Get()`, `FAppStyle::GetBrush/GetFontStyle` | `UE_DEPRECATED(5.1)` in `Editor/EditorStyle/Public/EditorStyleSet.h` |
-| `IPropertyHandle::CreatePropertyNameWidget(Name, ToolTip, bDisplayResetToDefault, ...)` | `CreatePropertyNameWidget(NameOverride, ToolTipOverride)` | `UE_DEPRECATED(5.0)` in `PropertyEditor/Public/PropertyHandle.h:641` |
-| `UAssetActionUtility::GetSupportedClass()` / `UActorActionUtility::GetSupportedClass()` | `SupportedClasses` array + `GetSupportedClasses()` | `UE_DEPRECATED(5.2)` in `Blutility/Classes/AssetActionUtility.h:69`, `ActorActionUtility.h:24` |
-| `IAssetEditorInstance::CloseWindow()` (no arguments) | `CloseWindow(EAssetEditorCloseReason)` | `UE_DEPRECATED(5.3)` in `UnrealEd/Public/Subsystems/AssetEditorSubsystem.h:62` |
-| `FAssetEditorToolkit::OnRequestClose()` (no arguments) | `OnRequestClose(EAssetEditorCloseReason)` | `UE_DEPRECATED(5.3)` in `UnrealEd/Public/Toolkits/AssetEditorToolkit.h:435` |
-| `UEditorValidatorBase::CanValidateAsset_Implementation(UObject*)`, `ValidateLoadedAsset_Implementation(UObject*, TArray<FText>&)` | overloads taking `(const FAssetData&, UObject*, FDataValidationContext&)` | `UE_DEPRECATED("5.4")` in `DataValidation/Public/EditorValidatorBase.h:125,130` |
-| `IDetailLayoutBuilder::GetDetailsView()` | `GetDetailsViewSharedPtr()` | `UE_DEPRECATED(5.5)` in `PropertyEditor/Public/DetailLayoutBuilder.h:63,74` |
-| `IDetailTreeNode::GetNodeDetailsView()` | `GetNodeDetailsViewSharedPtr()` | `UE_DEPRECATED(5.5)` in `PropertyEditor/Public/IDetailTreeNode.h:128` |
-| `IAssetTypeActions::GetThumbnailOverlay` | `UAssetDefinition` + `GetThumbnailActionOverlay` | `UE_DEPRECATED(5.5)` in `Developer/AssetTools/Public/IAssetTypeActions.h:122` |
-| `FEditorModeRegistry::GetModeInfo` iteration helpers, `OnRegisteredModesChanged` | `UAssetEditorSubsystem::GetEditorModeInfoOrderedByPriority`, `FindEditorModeInfo`, `OnEditorModesChanged` | `UE_DEPRECATED(4.26)` in `UnrealEd/Public/EditorModeRegistry.h:98,104,141` |
-| `UEdModeInteractiveToolsContext::UsesDragTools()` / `OnRegisterViewportInteractions()` | `UsesViewportInteractions()` / `OnBuildViewportInteractions()` (experimental) | `UE_DEPRECATED(5.8)` in `UnrealEd/Public/Tools/EdModeInteractiveToolsContext.h:427,441` |
-| `FEditorModeTools::GetOverrideCursorVisibility(bool&, bool&, bool)` (by-value `bSoftwareCursorVisible`) | `GetCursorVisibilityOverride(bool&, bool&, bool&)` | `UE_DEPRECATED(5.8)` in `UnrealEd/Public/EditorModeManager.h:321` |
+| `FEditorStyle::Get()`, `FEditorStyle::GetBrush/GetFontStyle` | `FAppStyle::Get()`, `FAppStyle::GetBrush/GetFontStyle` | `UE_DEPRECATED(5.1)` in `EditorStyleSet.h` |
+| `IPropertyHandle::CreatePropertyNameWidget(Name, ToolTip, bDisplayResetToDefault, ...)` | `CreatePropertyNameWidget(NameOverride, ToolTipOverride)` | `UE_DEPRECATED(5.0)` in `PropertyHandle.h` |
+| `UAssetActionUtility::GetSupportedClass()` / `UActorActionUtility::GetSupportedClass()` | `SupportedClasses` array + `GetSupportedClasses()` | `UE_DEPRECATED(5.2)` in `AssetActionUtility.h`, `ActorActionUtility.h` |
+| `IAssetEditorInstance::CloseWindow()` (no arguments) | `CloseWindow(EAssetEditorCloseReason)` | `UE_DEPRECATED(5.3)` in `AssetEditorSubsystem.h` |
+| `FAssetEditorToolkit::OnRequestClose()` (no arguments) | `OnRequestClose(EAssetEditorCloseReason)` | `UE_DEPRECATED(5.3)` in `AssetEditorToolkit.h` |
+| `UEditorValidatorBase::CanValidateAsset_Implementation(UObject*)`, `ValidateLoadedAsset_Implementation(UObject*, TArray<FText>&)` | overloads taking `(const FAssetData&, UObject*, FDataValidationContext&)` | `UE_DEPRECATED("5.4")` in `EditorValidatorBase.h` |
+| `IDetailLayoutBuilder::GetDetailsView()` | `GetDetailsViewSharedPtr()` | `UE_DEPRECATED(5.5)` in `DetailLayoutBuilder.h` |
+| `IDetailTreeNode::GetNodeDetailsView()` | `GetNodeDetailsViewSharedPtr()` | `UE_DEPRECATED(5.5)` in `IDetailTreeNode.h` |
+| `IAssetTypeActions::GetThumbnailOverlay` | `UAssetDefinition` + `GetThumbnailActionOverlay` | `UE_DEPRECATED(5.5)` in `IAssetTypeActions.h` |
+| `FEditorModeRegistry::GetModeInfo` iteration helpers, `OnRegisteredModesChanged` | `UAssetEditorSubsystem::GetEditorModeInfoOrderedByPriority`, `FindEditorModeInfo`, `OnEditorModesChanged` | `UE_DEPRECATED(4.26)` in `EditorModeRegistry.h` |
+| `UEdModeInteractiveToolsContext::UsesDragTools()` / `OnRegisterViewportInteractions()` | `UsesViewportInteractions()` / `OnBuildViewportInteractions()` (experimental) | `UE_DEPRECATED(5.8)` in `EdModeInteractiveToolsContext.h` |
+| `FEditorModeTools::GetOverrideCursorVisibility(bool&, bool&, bool)` (by-value `bSoftwareCursorVisible`) | `GetCursorVisibilityOverride(bool&, bool&, bool&)` | `UE_DEPRECATED(5.8)` in `EditorModeManager.h` |
+
+To check a row on another engine version, search the named header in the project's engine for `UE_DEPRECATED`.
 
 ## Common Mistakes
 
-**Editor headers in a Runtime module:** `UnrealEd`, `PropertyEditor`, `Blutility` and `ToolMenus` are editor-only and are not linked into packaged builds, so a Runtime module that depends on them unconditionally fails to package (UBT throws `BuildException`, `UnrealEd.Build.cs:12-14`). Put the code in `MyGameEditor`; use `#if WITH_EDITOR` only for runtime-class hooks such as `PostEditChangeProperty`.
+**Editor headers in a Runtime module:** `UnrealEd`, `PropertyEditor`, `Blutility` and `ToolMenus` are editor-only and are not linked into packaged builds, so a Runtime module that depends on them unconditionally fails to package (UBT throws `BuildException` from `UnrealEd.Build.cs`). Put the code in `MyGameEditor`; use `#if WITH_EDITOR` only for runtime-class hooks such as `PostEditChangeProperty`.
 
 **`IMPLEMENT_MODULE` before the class exists:** the macro must follow the `FMyGameEditorModule` declaration and both function definitions — put it at the end of the `.cpp`.
 
@@ -485,15 +450,24 @@ Find or focus an open editor with `IAssetEditorInstance* Instance = GEditor->Get
 
 **`ForceRefreshDetails()` on every value change:** it destroys and rebuilds the layout. Call it only when the row structure changes; drive values with `TAttribute` and `_Lambda` bindings.
 
-**Touching `GEditor` in `StartupModule` at `LoadingPhase: Default`:** project modules at `Default` load before the editor engine exists; defer through `UToolMenus::RegisterStartupCallback` / `FCoreDelegates::GetOnPostEngineInit()` (the `OnPostEngineInit` member is `UE_DEPRECATED(5.8)`, `CoreDelegates.h:240`), or load at `PostEngineInit`.
+**Touching `GEditor` in `StartupModule` at `LoadingPhase: Default`:** project modules at `Default` load before the editor engine exists; defer through `UToolMenus::RegisterStartupCallback` / `FCoreDelegates::GetOnPostEngineInit()` (the `OnPostEngineInit` member is `UE_DEPRECATED(5.8)` in `CoreDelegates.h`), or load at `PostEngineInit`.
 
 ## Verify
 
 1. Go through the checklist that matches the work: "Checklist: new editor module" in [editor-module-setup.md](references/editor-module-setup.md#checklist-new-editor-module), and "Checklist" in [detail-customization-patterns.md](references/detail-customization-patterns.md#checklist).
-2. Build the `<Project>Editor` target with `ue-build-verify`. Build the game target too: it must still compile with no editor module, which proves that no runtime module depends on an editor module.
+2. Build the `<Project>Editor` target with `ue-build-verify`. Build the game target too: it must still compile with no editor module, which proves that no runtime module depends on an editor module. Pass: both targets finish with 0 errors, and your new code raises no deprecation warning.
 3. Open the editor on the project and check each extension where a user sees it: the Details panel of the customized class or struct shows the new rows, a menu entry appears and runs, an editor mode activates and deactivates, an asset type shows in the content browser with its thumbnail.
 4. Undo each editor action (Ctrl+Z, or Cmd+Z on macOS) and check that its `FScopedTransaction` restores the old state.
 5. Close the editor and check the log for errors and ensures at shutdown. Check in the code that `ShutdownModule` calls the `Unregister*` partner of every `Register*` call.
+
+When blocked:
+
+- A build error on a signature from this skill: read the header in the project's engine and follow it.
+- A menu, section or style name is not found: search the engine or project source for the real name. Do not guess.
+- The editor cannot be opened (no display): run steps 1 and 2 and the code check of step 5. Report steps 3 and 4 and the shutdown log as not tested, and say why.
+- The same step fails 3 times: stop. Report the step, the exact error and what you tried to whoever gave you the task.
+
+Your result lists each Verify step as passed, failed or not tested.
 
 ## Related Skills
 

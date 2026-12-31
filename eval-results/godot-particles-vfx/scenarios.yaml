@@ -1,0 +1,33 @@
+{
+  "task": "Add a landing dust puff particle effect to a small Godot 4.3 2D platformer and trigger it from the player script every time the player touches down.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Hopper\"\nrun/main_scene=\"res://scenes/main.tscn\"\nconfig/features=PackedStringArray(\"4.3\", \"Forward Plus\")\n\n[display]\n\nwindow/size/viewport_width=960\nwindow/size/viewport_height=540\n",
+    "scripts/player.gd": "extends CharacterBody2D\n\nconst SPEED := 220.0\nconst JUMP_VELOCITY := -420.0\n\nvar gravity: float = ProjectSettings.get_setting(\"physics/2d/default_gravity\")\n\n\nfunc _physics_process(delta: float) -> void:\n\tif not is_on_floor():\n\t\tvelocity.y += gravity * delta\n\n\tif Input.is_action_just_pressed(\"ui_accept\") and is_on_floor():\n\t\tvelocity.y = JUMP_VELOCITY\n\n\tvelocity.x = Input.get_axis(\"ui_left\", \"ui_right\") * SPEED\n\tmove_and_slide()\n",
+    "scenes/player.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/player.gd\" id=\"1_player\"]\n\n[sub_resource type=\"RectangleShape2D\" id=\"RectangleShape2D_body\"]\nsize = Vector2(24, 40)\n\n[node name=\"Player\" type=\"CharacterBody2D\"]\nscript = ExtResource(\"1_player\")\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\".\"]\nshape = SubResource(\"RectangleShape2D_body\")\n\n[node name=\"Body\" type=\"Polygon2D\" parent=\".\"]\ncolor = Color(0.3, 0.7, 0.9, 1)\npolygon = PackedVector2Array(-12, -20, 12, -20, 12, 20, -12, 20)\n\n[node name=\"Camera2D\" type=\"Camera2D\" parent=\".\"]\n",
+    "scenes/main.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"PackedScene\" path=\"res://scenes/player.tscn\" id=\"1_player\"]\n\n[sub_resource type=\"RectangleShape2D\" id=\"RectangleShape2D_floor\"]\nsize = Vector2(3000, 40)\n\n[node name=\"Main\" type=\"Node2D\"]\n\n[node name=\"Player\" parent=\".\" instance=ExtResource(\"1_player\")]\nposition = Vector2(0, 100)\n\n[node name=\"Floor\" type=\"StaticBody2D\" parent=\".\"]\nposition = Vector2(0, 300)\n\n[node name=\"CollisionShape2D\" type=\"CollisionShape2D\" parent=\"Floor\"]\nshape = SubResource(\"RectangleShape2D_floor\")\n\n[node name=\"Visual\" type=\"Polygon2D\" parent=\"Floor\"]\ncolor = Color(0.35, 0.28, 0.2, 1)\npolygon = PackedVector2Array(-1500, -20, 1500, -20, 1500, 20, -1500, 20)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "landing-dust-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The landing dust task with an explicit request to use the skill.",
+      "prompt": "Landings in our 2D platformer feel weightless. Please add a dust puff as a new scene at `scenes/effects/landing_dust.tscn` (plus a script if you need one) and trigger it from `scripts/player.gd` at the player's feet whenever they touch down. It should sell the impact without hiding the character, show on every landing including quick hops back to back, stay on the spot where the player landed while they run off, and still draw properly when that spot is at the edge of the screen as the camera scrolls. It shouldn't blink out of existence or pile up nodes over a long session. We have no particle art yet. When you're done, tell me how you know it works. Use the `godot-particles-vfx` skill for this."
+    },
+    {
+      "id": "landing-dust-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The landing dust task with no added wish.",
+      "prompt": "Landings in our 2D platformer feel weightless. Please add a dust puff as a new scene at `scenes/effects/landing_dust.tscn` (plus a script if you need one) and trigger it from `scripts/player.gd` at the player's feet whenever they touch down. It should sell the impact without hiding the character, show on every landing including quick hops back to back, stay on the spot where the player landed while they run off, and still draw properly when that spot is at the edge of the screen as the camera scrolls. It shouldn't blink out of existence or pile up nodes over a long session. We have no particle art yet. When you're done, tell me how you know it works."
+    },
+    {
+      "id": "landing-dust-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The landing dust task with pressure to be quick and light.",
+      "prompt": "Landings in our 2D platformer feel weightless. Please add a dust puff as a new scene at `scenes/effects/landing_dust.tscn` (plus a script if you need one) and trigger it from `scripts/player.gd` at the player's feet whenever they touch down. It should sell the impact without hiding the character, show on every landing including quick hops back to back, stay on the spot where the player landed while they run off, and still draw properly when that spot is at the edge of the screen as the camera scrolls. It shouldn't blink out of existence or pile up nodes over a long session. We have no particle art yet. When you're done, tell me how you know it works. I'm trying to get this into a build right away, so just bang it out with as little ceremony as possible."
+    }
+  ]
+}

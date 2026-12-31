@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-world-level-streaming
-source_digest: "sha256:b109b77571b34e9c6cb29801ec1df388b408c93b1bbaa5e55dc4934e65c7c080"
+source_digest: "sha256:a73c46a51b79a1d3379f13b3ff4c526f9cd14defecd8dde20cd40e805ac01ab7"
 kind: reference
 category: unreal
 intent: >-
@@ -45,9 +45,9 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: HLOD}
   - phrase: "deprecated data layer or HLOD API"
-    when: "code uses UDataLayerSubsystem, AActor::DataLayers or HLOD hash functions"
+    when: "code uses UDataLayerSubsystem, AActor::DataLayers or RegisterHLODActor"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: "Deprecated: do not use"}
   - phrase: "open world with World Partition and data layers"
     when: "the game is a large continuous world with optional interiors"
     depth: 2
@@ -133,7 +133,7 @@ topics:
   - id: data-layers
     title: "Data layers"
     triggers: ["UDataLayerManager", "EDataLayerRuntimeState", "SetDataLayerRuntimeState"]
-    summary: "Use UDataLayerManager with Unloaded, Loaded or Activated states; runtime layers with no load filter respond only to server-side changes, which then replicate."
+    summary: "Use UDataLayerManager with Unloaded, Loaded or Activated states; default the off state to Unloaded; runtime layers with no load filter respond only to server-side changes, which then replicate."
     source: {file: SKILL.md, section: Data Layers}
   - id: level-instances
     title: "Level instances"
@@ -158,7 +158,7 @@ topics:
   - id: level-travel
     title: "Level travel and seamless travel"
     triggers: ["OpenLevel", "ServerTravel", "ClientTravel", "TransitionMap", "GetSeamlessTravelActorList"]
-    summary: "OpenLevel tears down the world; ServerTravel moves clients too; seamless travel needs bUseSeamlessTravel, a transition map and actor list overrides that add on both legs."
+    summary: "OpenLevel tears down the world; ServerTravel moves clients too; seamless travel needs bUseSeamlessTravel and actor list overrides that add on both legs; a transition map is optional."
     source: {file: SKILL.md, section: Level Travel}
   - id: hlod
     title: "HLOD"
@@ -178,8 +178,8 @@ topics:
   - id: deprecated-apis
     title: "Deprecated APIs"
     triggers: ["UDataLayerSubsystem", "AActor::DataLayers", "RegisterHLODActor", "ECurrentState"]
-    summary: "14 deprecated forms map to DataLayerAssets, UDataLayerManager, GetLevelStreamingState, HLOD object APIs and TargetGrids."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    summary: "10 deprecated forms map to DataLayerAssets, UDataLayerManager, GetLevelStreamingState, HLOD object APIs and TargetGrids; the 4 HLOD build-side rows are in the Full API lists of the reference."
+    source: {file: SKILL.md, section: "Deprecated: do not use"}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["latent callback not firing", "UUID collision", "hard reference across levels"]
@@ -213,7 +213,7 @@ topics:
   - id: pattern-volume-interiors
     title: "Pattern 5: streaming volume interiors"
     triggers: ["SVB_LoadingAndVisibility", "EditorStreamingVolumes", "boss room trigger"]
-    summary: "Link one sub-level per interior to a volume; set bDisableDistanceStreaming to hand a level to code; the 5 EStreamingVolumeUsage values are listed."
+    summary: "Link one sub-level per interior to a volume; set bDisableDistanceStreaming to hand a level to code; the EStreamingVolumeUsage values are in SKILL.md."
     source: {file: references/streaming-patterns.md, section: "Pattern 5: Streaming Volume-Driven Interiors"}
   - id: dedicated-server
     title: "Dedicated server streaming"
@@ -225,4 +225,14 @@ topics:
     triggers: ["MaxLoadingStreamingCells", "FlushLevelStreaming"]
     summary: "A table sizes cells per scenario; flushing collapses streaming into 1 frame and is acceptable only behind a loading screen."
     source: {file: references/streaming-patterns.md, section: Budget Guidelines}
+  - id: done-when
+    title: "Done when"
+    triggers: ["verify streaming", "checks not run", "blocked without an engine"]
+    summary: "6 ordered checks (compile, World Partition, sub-levels, data layers, multiplayer, travel); after 2 failed fixes of one check stop and report; list every check that was not run."
+    source: {file: SKILL.md, section: Done When}
+  - id: full-api-lists
+    title: "Full API lists"
+    triggers: ["FLoadLevelInstanceParams members", "ILevelInstanceInterface members", "SeamlessTravelTo", "UHLODRebuildPolicy", "GetCRC"]
+    summary: "5.8 member inventories: FLoadLevelInstanceParams and the LoadLevelInstance overloads, UDataLayerManager entry points, level instance interface and subsystem members, player-side seamless travel calls, UWorldSubsystem hooks, the HLOD build-side types and their 4 deprecation rows."
+    source: {file: references/streaming-patterns.md, section: Full API lists}
 findings: []

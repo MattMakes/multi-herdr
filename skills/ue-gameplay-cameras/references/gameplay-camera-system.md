@@ -101,7 +101,7 @@ void ActivateControlRotationManagementForPlayerController(APlayerController* Pla
 void DeactivateControlRotationManagement();
 ```
 
-None of the three is exported (`MinimalAPI` class, no `UE_API`, `GameFramework/GameplayControlRotationComponent.h:40,47,53`), so game C++ fails to link against them — call them from Blueprint, or set `AutoActivateForPlayer` instead.
+None of the three is exported (`MinimalAPI` class, no `UE_API`, `GameFramework/GameplayControlRotationComponent.h`), so game C++ fails to link against them - call them from Blueprint, or set `AutoActivateForPlayer` instead.
 
 Properties: `TArray<TObjectPtr<UInputAction>> AxisActions`, `AxisActionAngularSpeedThreshold` (degrees/second above which player input thaws a frozen control rotation), `AxisActionMagnitudeThreshold`, `AutoActivateForPlayer`. It installs an `FPlayerControlRotationEvaluationService` into the camera system.
 
@@ -274,7 +274,7 @@ FCameraNodeEvaluatorPtr UMyShoulderSwapCameraNode::OnBuildEvaluator(FCameraNodeE
 }
 ```
 
-The declaration macro is required — it registers the evaluator's RTTI type ID so evaluator casts (`CastThis`/`CastThisChecked`) work. `GetCameraNodeAs` is a plain `UObject` `Cast` of the node (`Core/CameraNodeEvaluator.h:336-339`).
+The declaration macro is required - it registers the evaluator's RTTI type ID so evaluator casts (`CastThis`/`CastThisChecked`) work. `GetCameraNodeAs` is a plain `UObject` `Cast` of the node (`Core/CameraNodeEvaluator.h`).
 
 `UCameraNode` protected hooks:
 
@@ -335,7 +335,7 @@ FIntPoint GetViewportSize() const;
 FCameraNodeEvaluationResult& GetOrAddConditionalResult(ECameraEvaluationDataCondition Condition);
 ```
 
-The class is not exported as a whole: `GetWorld()` and `GetViewportSize()` have no `GAMEPLAYCAMERAS_API` (`Core/CameraEvaluationContext.h:91,121`), so calling them from game C++ is a link error; the inline accessors are fine.
+The class is not exported as a whole: `GetWorld()` and `GetViewportSize()` have no `GAMEPLAYCAMERAS_API` (`Core/CameraEvaluationContext.h`), so calling them from game C++ is a link error; the inline accessors are fine.
 
 `FCameraEvaluationContextInitializeParams` has `Owner`, `CameraAsset` and `PlayerController`. Subclasses declare themselves with `UE_DECLARE_CAMERA_EVALUATION_CONTEXT(ApiDeclSpec, ClassName)` in the class body and `UE_DEFINE_CAMERA_EVALUATION_CONTEXT(ClassName)` at file scope, and may override `virtual void OnActivate(const FCameraEvaluationContextActivateParams& Params)`, `virtual void OnDeactivate(const FCameraEvaluationContextDeactivateParams& Params)` and `virtual void OnAddReferencedObjects(FReferenceCollector& Collector)`. `FGameplayCameraComponentEvaluationContext` and `FActorCameraEvaluationContext` are the shipped ones.
 

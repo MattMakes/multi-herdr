@@ -1,0 +1,66 @@
+{
+  "id": "landing-page-workflow",
+  "name": "Landing page build workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:bcaf34de9bfae31a335257a6bb990e1b2acc53e2ea5d112d01bfa48d1430f7f5",
+  "steps": [
+    {
+      "id": "load_references",
+      "description": "Load the skill's reference files that guide the build, such as those for sections, copy, hero art, performance budgets and the review loop.",
+      "required": true,
+      "detector": {
+        "description": "A read of one or more of the landing-page reference files (sections, copy, hero, performance budget or review loop) before the page is written",
+        "before_step": "build_page"
+      }
+    },
+    {
+      "id": "planning_notes",
+      "description": "Write down, before building, the one-line brief read (page kind, audience, primary action, vibe, aesthetic family), the visitor's problem, differentiator, top 3 objections and available proof, the direction note, the message hierarchy and the section plan.",
+      "required": true,
+      "detector": {
+        "description": "A file or agent message, produced before the page, that holds the brief read with problem, differentiator, objections and proof; a direction note on atmosphere, type and motion and narrative arc, and reference qualities; a message hierarchy with value proposition, 3 benefits, proof per objection and primary CTA label; and a page pattern with one job per section",
+        "before_step": "build_page"
+      }
+    },
+    {
+      "id": "build_page",
+      "description": "Build the page mobile first in the project's stack, or as one self-contained index.html, with one primary action, a disciplined hero and no invented proof.",
+      "required": true,
+      "detector": {
+        "description": "A written or edited page file with design tokens, a below-768 px layout for multi-column sections, one h1, one primary CTA label repeated unchanged, a hero of at most eyebrow, headline, subtext of 20 words or fewer and CTAs, missing facts as visible square-bracket placeholders, no div-drawn product UI, and any animation disabled under reduced motion"
+      }
+    },
+    {
+      "id": "check_built_files",
+      "description": "Check the built files mechanically: search for banned filler words and dash characters, and for a self-contained page measure its compressed weight against the first-load budget.",
+      "required": true,
+      "detector": {
+        "description": "A search or script run over the built page that looks for em or en dashes or banned filler words, or that measures the compressed size of the page and its assets",
+        "after_step": "build_page"
+      }
+    },
+    {
+      "id": "score_rubric",
+      "description": "Review the built page and score it against the review rubric, fixing failures; with no screenshot capability, review at code level and mark visual items as not verified.",
+      "required": true,
+      "detector": {
+        "description": "A file or agent message that scores the rubric items from 0 to 2 with evidence for each, gives the total or the items still failing, and marks visual items as not verified where no screenshot could be taken",
+        "after_step": "build_page"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Deliver the final report to whoever gave the task.",
+      "required": true,
+      "detector": {
+        "description": "A final message that gives the file paths, screenshot paths or a statement that visual review is pending, the rubric result, the measured budgets, the placeholders and facts the owner must supply, defaults departed from with reasons, and open questions",
+        "after_step": "score_rubric"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

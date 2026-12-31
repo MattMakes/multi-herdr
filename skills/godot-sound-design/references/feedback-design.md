@@ -25,7 +25,7 @@ length from the event rate:
 
 | Event rate | Example | Audible length | Extra rule |
 | --- | --- | --- | --- |
-| More than 8 per second | grass cut, footstep on a run, bullet hit | 30 to 90 ms | A cooldown of 50 to 80 ms, or a per-sound cap of 2 to 3 voices. Quiet: 10 dB or more under rewards. |
+| More than 8 per second | grass cut, footstep on a run, bullet hit | 30 to 90 ms | A cooldown of 50 to 80 ms, or a per-sound cap of at most 3 voices. Quiet: 10 dB or more under rewards. |
 | 2 to 8 per second | step, small pickup, combo tick | 60 to 150 ms | Cap of 3 to 4 voices. |
 | Every few seconds | hit taken, enemy cut, shot fired | 150 to 400 ms | Cap of 2 to 4 voices. |
 | Rare (less than once in 10 s) | find, level-up, shape closed | 400 to 1000 ms | 1 voice. Duck the loops under it (see [mixing.md](mixing.md)). |
@@ -162,8 +162,8 @@ func pitch_for(step: int) -> float:
 ## 6. Bad news
 
 A loss, a hit or a broken streak needs a clear sound too. Make it lower,
-duller (less high frequency) and shorter than the good-news sounds. Do not
-make it louder than the rewards: a loud penalty startles and punishes, and
+duller (less high frequency) and shorter than the good-news sounds, and
+quieter than the smallest reward: a loud penalty startles and punishes, and
 the player turns the sound off. (practice)
 
 ## 7. Silence as contrast

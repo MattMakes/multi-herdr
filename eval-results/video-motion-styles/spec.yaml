@@ -1,0 +1,72 @@
+{
+  "id": "video-motion-styles",
+  "name": "Video motion styles and launch-film form",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:839cc3234f6a933fc7c250cf963e9b94a6634493ac4d72677e2995d9707f484f",
+  "steps": [
+    {
+      "id": "read_brand",
+      "description": "Read the brand material before naming a style, so the style does not fight the brand's shapes, colours and type. Applies when the project holds brand material.",
+      "required": false,
+      "detector": {
+        "description": "A read of the project's brand material or brief that shows the brand's colours, shapes or type"
+      }
+    },
+    {
+      "id": "write_style_blocks",
+      "description": "Give each direction in DIRECTION.md 1 named catalogue style, or \"house\", as a style block with testable rules. The directions differ in kind.",
+      "required": true,
+      "detector": {
+        "description": "A write of the direction document where each direction, normally 3, has a block with these lines: Style (catalogue name or house), Frame rate, Palette (3 to 6 hex colours with roles), Type (face, weight, case), Signature features (4 to 6 testable lines) and Renderer (html, webgl, blender or manim), plus Seat only when it differs from the renderer's default. The styles differ in kind, brand colours replace catalogue colours of the same role, and a changed catalogue number has its reason next to it",
+        "after_step": "read_brand"
+      }
+    },
+    {
+      "id": "record_motion_block",
+      "description": "Put the chosen style block at the top of MOTION.md, with its numbers as tokens and each signature feature as a check.",
+      "required": true,
+      "detector": {
+        "description": "A write or edit of MOTION.md, or a message asking its owner to make it, that places the chosen style block at the top, records the style's numbers as tokens and lists every signature feature in the checks list",
+        "after_step": "write_style_blocks"
+      }
+    },
+    {
+      "id": "lay_out_launch_film",
+      "description": "For a launch film, teaser, feature update or logo sting, lay out the film in the launch-film form: spine, acts, type and product beats on a bar grid, and 1 carried element. A logo sting needs only the handovers, cut devices and end.",
+      "required": false,
+      "detector": {
+        "description": "A written plan or timeline holding a 1-sentence spine without \"and\", acts, type beats and product beats with lengths on the music's beat grid, 1 carried element with its handovers or a cut device at scene changes, the largest peak at 75 to 90 percent, and an end card built from the carried element that holds 2 to 3 s. For a logo sting, the handovers, cut devices and end are enough"
+      }
+    },
+    {
+      "id": "build_scenes",
+      "description": "Build the scenes to the chosen style's signature features, using 1 style across the film unless the story is the change of style.",
+      "required": true,
+      "detector": {
+        "description": "A write or edit of scene source or timeline files that implements the chosen block's palette, type, frame rate and motion signature, with no second style mixed in",
+        "after_step": "record_motion_block"
+      }
+    },
+    {
+      "id": "record_asset_terms",
+      "description": "Record the terms of every asset that is not the brand's own in CREDITS.md at the project root. Applies when the film uses such assets.",
+      "required": false,
+      "detector": {
+        "description": "A write of CREDITS.md at the project root with 1 line per outside asset giving its source, licence and author"
+      }
+    },
+    {
+      "id": "raise_conflict_or_assumption",
+      "description": "When the named style fights the brand, or a mood-only brief has no brand material, or a signature feature cannot be met by the renderer, record it and report it rather than dropping it silently.",
+      "required": false,
+      "detector": {
+        "description": "A note in the direction document, result or message that states the brand conflict, the assumed style or the unmet feature, with a recommendation or proposal where there is a conflict or unmet feature"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

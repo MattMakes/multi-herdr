@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion
-source_digest: "sha256:f39665a35de2183497e93e70a5314a1342ddd86ef956818579bca280bd1fa318"
+source_digest: "sha256:8576b1992f39fd297a80f7484cb3b3f632a305c753eb13e9892cb65e866e9890"
 kind: procedure
 category: video
 intent: >-
@@ -141,7 +141,7 @@ scenes:
       - id: build-timeline
         when: "the template is in the scene folder"
         do: "Build all motion as tweens on 1 master SeekTimeline at fixed seconds or labels, with enter, exit, stagger and focal rules from the tokens; use fromTo for a start state."
-        check: "every tween has an absolute position or label, no tween starts from onComplete, and stagger groups hold 5 items or fewer"
+        check: "every tween has an absolute position or label, no tween starts from onComplete, and no stagger group holds more items than the stagger.max_items token"
         needs: [copy-template]
         source: {file: SKILL.md, section: The seek contract}
       - id: add-computed-motion
@@ -154,8 +154,8 @@ scenes:
         source: {file: references/seek-contract.md, section: 4. Rules for computed motion}
       - id: add-organic-chain
         when: "the scene has a tentacle, tail, rope or cloth chain"
-        do: "Solve the chain with FABRIK at 40 or more joints and several iterations per frame, and add 2 or more phase-shifted sine waves derived from t."
-        check: "the chain has 40 or more joints and every wave phase comes from scene time"
+        do: "Make the chain bend smoothly with no visible segments; the known-good way is FABRIK at 40 or more joints with several iterations per frame, plus 2 or more phase-shifted sine waves derived from t."
+        check: "a rendered frame shows no notch or segment in the chain and every wave phase comes from scene time"
         needs: [build-timeline]
         optional: true
         report_skip_reason: true
@@ -204,7 +204,7 @@ scenes:
         source: {file: SKILL.md, section: Workflow}
       - id: compare-frame-order
         when: "the forbidden API search and the linear scan pass"
-        do: "Render frames 0, N/2 and N-1 forward, then N-1, N/2 and 0 in reverse order, and compare the 2 sets; also look at frame 0."
+        do: "Render frames 0, N/2 and N-1 forward, then in reverse order, with render_frames.mjs of the video-render skill, and compare the 2 sets with cmp; also look at frame 0."
         check: "the 2 sets are byte-identical (PSNR of 45 dB or more only for a scene with a GPU-drawn layer, with the value reported), and frame 0 shows designed content"
         needs: [search-forbidden-apis, scan-linear-motion]
         report_skip_reason: true

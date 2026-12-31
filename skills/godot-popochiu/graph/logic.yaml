@@ -1,10 +1,11 @@
 schema_version: 1
 skill: godot-popochiu
-source_digest: "sha256:e4ee70e1f75e92d58cc27627eb892960d5ae40bc40c6cd175f4b328ed6f54768"
+source_digest: "sha256:5cf7a945b8140a60054c1d8a3b0cb8fbe4d2a7ab308211f871431a82a0233cec"
 kind: reference
 category: godot
 intent: >-
-  Reference for the Popochiu addon (v2.1.1, Godot 4.6, GDScript only): when to
+  Reference for the Popochiu addon (read from v2.1.1 for Godot 4.6, checked
+  against the project's own addon source, GDScript only): when to
   pick it over hand-rolled dialogue, inventory and state systems, install and
   setup wizard, the one-letter autoloads (E, R, C, I, D, G, A, T), rooms and
   E.queue cutscenes, props, hotspots and regions, characters and dialog basics.
@@ -87,8 +88,8 @@ skill_links:
 topics:
   - id: when-to-use
     title: "When to use Popochiu"
-    triggers: ["Popochiu vs hand-rolled", "point-and-click adventure", "Godot 4.6 only"]
-    summary: "Use Popochiu for a full AGS-style adventure with rooms, dialog, inventory and save/load; hand-roll for other genres or full control."
+    triggers: ["Popochiu vs hand-rolled", "point-and-click adventure", "task already names Popochiu"]
+    summary: "Use Popochiu for a classic point-and-click adventure with rooms, dialog, inventory and save/load; hand-roll for other genres or full control; a task that names Popochiu has made the choice."
     source: {file: SKILL.md, section: 1. When to use Popochiu}
   - id: install-setup
     title: "Install and project setup"
@@ -98,12 +99,12 @@ topics:
   - id: autoloads
     title: "One-letter autoloads"
     triggers: ["E.queue", "R.goto_room", "C.player", "I.Key", "D.PopsyHouseChat"]
-    summary: "Game scripts use E, R, C, I, D, G, A, T and Cursor; the generated r, c, i, d, a files are never hand-edited."
+    summary: "Game scripts use E, R, C, I, D, G, A, T and Cursor; the generated r, c, i, d, a files are never hand-edited. Every action has 2 forms: x() is awaited, queue_x() returns a Callable for E.queue."
     source: {file: SKILL.md, section: 3. Core concepts & the one-letter autoloads}
   - id: rooms-navigation
     title: "Rooms, navigation and cutscenes"
     triggers: ["R.goto_room", "E.queue", "E.cutscene", "T.play_transition"]
-    summary: "Rooms need a Walkable Area; R.goto_room changes rooms, E.queue scripts cutscenes with string shorthand, T plays transitions."
+    summary: "Rooms need a Walkable Area; props, hotspots, regions, walkable areas and markers are added in the editor with the room open; R.goto_room changes rooms, E.queue scripts cutscenes with string shorthand, T plays transitions."
     source: {file: SKILL.md, section: 4. Rooms & navigation}
   - id: interactions
     title: "Props, hotspots, regions and callbacks"
@@ -118,12 +119,12 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["Popochiu review", "Popochiu done"]
-    summary: "12 static checks (plugin enabled, wizard run, Walkable Area, R.goto_room, E.queue, await, T transitions, generated autoloads, state fields, Array options, command handlers, GUI template) and 4 run checks: the player paths in each room, each dialog ends, each item use clears the cursor, a save slot reloads the state."
+    summary: "12 static checks (plugin enabled, wizard run, Walkable Area, R.goto_room, E.queue, await, T transitions, generated autoloads, state fields, Array options, command handlers, GUI template) and 4 run checks: the player paths in each room, each dialog ends, each item use clears the cursor, a save slot reloads the state. Done when every line is true; a line not checked is reported as not tested. When blocked (no dock, no clickable game, or a check that fails after 2 fix attempts): report to whoever gave the task."
     source: {file: SKILL.md, section: Implementation checklist}
   - id: assets-audio-save
     title: "Assets, audio and save/load overview"
     triggers: ["Popochiu Aseprite import", "A.<cue_name>", "E.save_game slot"]
-    summary: "SKILL.md section 7 introduces the Aseprite importer, audio cues and save/load, and routes each to references/pipeline.md."
+    summary: "SKILL.md section 7 routes T transitions, the Aseprite importer, audio cues and save/load to references/pipeline.md."
     source: {file: SKILL.md, section: "7. Assets, audio and save/load"}
   - id: dialog-structure
     title: "Dialog resource and option fields"

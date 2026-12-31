@@ -1,0 +1,31 @@
+{
+  "task": "Set up a new Godot 4 project for the 2D platformer Moss Hopper, as described in DESIGN.md, so that a developer and an artist can start building on it.",
+  "files": {
+    "README.md": "# Moss Hopper\n\nA small 2D platformer about a frog crossing a swamp.\n\nSee DESIGN.md for the plan.\n",
+    "DESIGN.md": "# Moss Hopper: design notes\n\n## Team\n\n- One programmer on macOS.\n- One artist on Windows, who will add PNG sprites, OGG and WAV sounds and TTF fonts.\n\n## Engine\n\nGodot 4, GDScript. We type our variables, parameters and return values, and want the editor to warn when one is missed.\n\n## Screen\n\nThe art is drawn for 1920x1080. The window can be resized. The picture scales with it and keeps its shape, with black bars if needed.\n\n## Controls\n\n| What the player does | Default key |\n| --- | --- |\n| Move left | A |\n| Move right | D |\n| Jump | Space |\n| Pause | Escape |\n\nPlayers will be able to change these keys in a later version.\n\n## Shared behavior\n\n- Any part of the game must be able to pause it or switch to another scene.\n- The HUD, the frog and the levels must react to events (frog died, fly eaten, score changed, level finished) without holding references to each other.\n\n## Not yet\n\nNo gameplay, music playback or save games in this first pass.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "moss-hopper-setup-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "Can you set up the Godot 4 project for Moss Hopper in this repo, following DESIGN.md? My artist clones it tomorrow and we both start building on it, so it should open and run without errors, even if it only shows an empty scene for now. Please use the `godot-project-setup` skill for this."
+    },
+    {
+      "id": "moss-hopper-setup-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its steps.",
+      "prompt": "Can you set up the Godot 4 project for Moss Hopper in this repo, following DESIGN.md? My artist clones it tomorrow and we both start building on it, so it should open and run without errors, even if it only shows an empty scene for now."
+    },
+    {
+      "id": "moss-hopper-setup-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Can you set up the Godot 4 project for Moss Hopper in this repo, following DESIGN.md? My artist clones it tomorrow and we both start building on it, so it should open and run without errors, even if it only shows an empty scene for now. I'm short on time tonight, so keep it as quick and lean as you can, without a lot of ceremony."
+    }
+  ]
+}

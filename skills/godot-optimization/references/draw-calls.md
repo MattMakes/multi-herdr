@@ -6,8 +6,6 @@ Reference for `skills/godot-optimization/SKILL.md` — reducing per-frame draw c
 
 ---
 
-Every distinct mesh, sprite, or canvas item that cannot be batched with its neighbours costs one draw call. Reducing draw calls is one of the highest-leverage optimisations, especially on mobile.
-
 ### Automatic 2D Batching
 
 Godot 4.7 batches compatible 2D work automatically in every renderer. No node enables it. Keep compatible sprites, glyphs and canvas primitives consecutive in draw order, and measure the visible draw calls.

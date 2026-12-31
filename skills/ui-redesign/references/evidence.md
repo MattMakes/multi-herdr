@@ -4,14 +4,14 @@ A redesign is finished when the improvement is shown, not described. Capture the
 
 ## Capture setup
 
-- **Tool.** A browser tool, if your harness has one. Otherwise a headless browser the project already uses (for example Playwright or Puppeteer in `devDependencies`). If neither exists, do not install one without approval; ask: `horch tell orchestrator "[<role>] QUESTION: No browser tool. May I add <tool> as a dev dependency, or should I report without screenshots?"`
+- **Tool.** A browser tool, if your harness has one. Otherwise a headless browser the project already uses (for example Playwright or Puppeteer in `devDependencies`). If neither exists, do not install one without approval; ask the requester (`SKILL.md`, Inputs) once: "No browser tool. May I add <tool> as a dev dependency, or should I report without screenshots?" With no answer, report without screenshots and mark each screenshot check `not checked`.
 - **Same conditions.** Same commit of the data, same seed, same fonts loaded, animations settled (wait for `document.fonts.ready` and network idle), reduced motion on for stable frames, same browser and device scale factor.
-- **Widths.** 375 x 812, 768 x 1024, 1280 x 800, 1440 x 900. Add 320 when layout risk is high. Capture the first view and the full page.
+- **Widths.** "The fixed widths" in this skill are this one set: one phone, one tablet, one laptop, one wide desktop. The starting set is 375 x 812, 768 x 1024, 1280 x 800, 1440 x 900; if the project states its own breakpoints or target devices, use those and name them in the report. Add the narrowest phone (320) when layout risk is high. A checklist item that names one more width (nav wrap at 1024 px) needs that width for its own check only. Capture the first view and the full page.
 - **States.** For each key component: default, hover, focus-visible, error, empty, loading, where they exist. Use forced-state classes or devtools state toggles.
 - **Themes.** Light and dark when the product has both.
 - **Naming.** `<dir>/<page>-<width>[-<state>][-dark].png`, with `before/` and `after/` folders. Store them where the plan says (for example `ai_docs/reports/<unit>/screenshots/`), or outside the repository if binaries are not wanted. Never write them into the app's public assets.
 
-A minimal Playwright capture, if the project already has it. When `horch` is on your PATH, attach to the shared Chrome with `horch browser endpoint` and use an isolated context. Close only your context, never the shared browser. Use `chromium.launch()` and `browser.close()` only when `horch` is absent:
+A minimal Playwright capture, if the project already has it. `horch` is the command-line tool of an agent fleet; you may not have it. When it is on your PATH, `horch browser endpoint` prints the address of a Chrome that other workers share: attach to it and use an isolated context. Close only your context, never the shared browser. Use `chromium.launch()` and `browser.close()` only when `horch` is absent:
 
 ```js
 import { chromium } from "playwright";
@@ -42,8 +42,9 @@ if (!wsUrl) await browser.close();
 
 Record each before and after:
 
-- Hard-gate results from the audit (contrast pairs, horizontal scroll per width, wrapped labels, hero action visible at 1280 x 800).
-- The six-axis score, or the checklist counts (`n critical · n major · n minor`).
+- Hard-gate results from the audit (contrast pairs, horizontal scroll per width, wrapped labels, hero action visible at 1280 x 800). The hard gates are those of the `ui-taste` rubric, or the critical items of `audit-checklist.md`.
+- The six-axis score of `ui-taste`, or the checklist counts per section (`n critical · n major · n minor`, defined in `audit-checklist.md`).
+- Build, test and lint results.
 - Console errors and failed requests.
 - If the project has them: Lighthouse or Core Web Vitals (LCP under 2.5 s, CLS under 0.1, INP under 200 ms), bundle size, accessibility test results.
 

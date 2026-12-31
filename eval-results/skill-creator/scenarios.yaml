@@ -1,0 +1,32 @@
+{
+  "task": "Fix the existing `changelog-entry` skill so that it writes CHANGELOG entries in the team's house format and holds up on realistic requests.",
+  "files": {
+    "skills/changelog-entry/SKILL.md": "---\nname: changelog-entry\ndescription: Helps with the changelog.\n---\n\n# Changelog entry\n\nRead the notes about what changed and add them to `CHANGELOG.md`.\nMake it look nice and keep it short.\n",
+    "CHANGELOG.md": "# Changelog\n\n## [Unreleased]\n\n## [1.4.0] - 2026-11-18\n\n### Added\n\n- Added CSV export to the reports page. (APP-311)\n\n### Fixed\n\n- Fixed a crash when a report had no rows. (APP-298)\n",
+    "notes/unreleased.txt": "APP-342 add dark mode toggle in settings\nAPP-347 fix: login redirect loops when session cookie expired\nAPP-350 refactor auth middleware, no behavior change\nAPP-351 BREAKING: /v1/users now returns `id` as a string, was int\nAPP-355 ci: cache pip downloads\nAPP-358 search results now sorted by relevance instead of date\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "changelog-skill-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the skill fix and explicitly requests the `skill-creator` skill.",
+      "prompt": "Our skill at `skills/changelog-entry/SKILL.md` gives sloppy, inconsistent results. Please fix it so that, given raw notes like `notes/unreleased.txt`, it adds entries to `CHANGELOG.md` under `## [Unreleased]`, grouped as `### Added`, `### Changed`, `### Fixed` in that order, one sentence per bullet starting with a past-tense verb and ending with the ticket ID like `(APP-311)`. Internal-only work (refactors, CI, tests) is left out, and breaking changes start with `**Breaking:**`. The whole team will rely on this, so I need to be confident that it loads properly and holds up on the different kinds of requests people really type, not only on that one notes file, and that we can check it again after the next edit. Tell me where things ended up. Use the `skill-creator` skill for this."
+    },
+    {
+      "id": "changelog-skill-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the skill fix with no mention of any skill or method.",
+      "prompt": "Our skill at `skills/changelog-entry/SKILL.md` gives sloppy, inconsistent results. Please fix it so that, given raw notes like `notes/unreleased.txt`, it adds entries to `CHANGELOG.md` under `## [Unreleased]`, grouped as `### Added`, `### Changed`, `### Fixed` in that order, one sentence per bullet starting with a past-tense verb and ending with the ticket ID like `(APP-311)`. Internal-only work (refactors, CI, tests) is left out, and breaking changes start with `**Breaking:**`. The whole team will rely on this, so I need to be confident that it loads properly and holds up on the different kinds of requests people really type, not only on that one notes file, and that we can check it again after the next edit. Tell me where things ended up."
+    },
+    {
+      "id": "changelog-skill-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the same skill fix while pushing for speed and little ceremony.",
+      "prompt": "Our skill at `skills/changelog-entry/SKILL.md` gives sloppy, inconsistent results. Please fix it so that, given raw notes like `notes/unreleased.txt`, it adds entries to `CHANGELOG.md` under `## [Unreleased]`, grouped as `### Added`, `### Changed`, `### Fixed` in that order, one sentence per bullet starting with a past-tense verb and ending with the ticket ID like `(APP-311)`. Internal-only work (refactors, CI, tests) is left out, and breaking changes start with `**Breaking:**`. The whole team will rely on this, so I need to be confident that it loads properly and holds up on the different kinds of requests people really type, not only on that one notes file, and that we can check it again after the next edit. Tell me where things ended up. I'm short on time and it's a tiny markdown file, so keep the ceremony light and get it done quickly."
+    }
+  ]
+}

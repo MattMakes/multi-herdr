@@ -190,6 +190,13 @@ Each recipe follows the transient, body, tail plan of
 sound to a momentary-loudness target for its group, with a -1 dBFS peak
 ceiling.
 
+The recipes are starting points, not the sound of your game. They show one
+way to pass the marks: a major chord for a reward, filtered noise for a cut.
+Change the waveform, the scale, the chord, the layers and the envelope until
+the set fits the sound identity of [SKILL.md](../SKILL.md), then measure
+again (section 4). The marks leave the range wide: a "woody" reward (darker,
+a short tail) and a "glassy" one (brighter, a longer tail) can both pass.
+
 ```python
 from sfxkit import *
 
@@ -288,7 +295,7 @@ How each recipe meets the rules:
 | --- | --- | --- | --- | --- |
 | `tick` | 1 ms attack | pitched blip, falls 1 octave | none | UI, combo step, near-miss tick |
 | `cut` | 2 ms attack | band-limited noise, falling snip | short | very frequent actions; make 3 or more seeds |
-| `impact` | noise click | low sine that drops in pitch | 0.25 s | hits taken, heavy contact |
+| `impact` | noise click | low sine that drops in pitch | 0.25 s | heavy contact; for a hit taken, use the bad-news target (-24) |
 | `pickup` | 2 ms attack | 2 notes, a fifth apart, rising | short | small gains |
 | `reward(tier)` | 3 ms attack | major chord; more notes per tier | grows with tier | real net gains only (honesty rule) |
 | `break_sound` | 3 ms attack | falling, low-passed tone | short | losses, broken streak; quieter than rewards |

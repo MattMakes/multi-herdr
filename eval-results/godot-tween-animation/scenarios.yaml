@@ -1,0 +1,32 @@
+{
+  "task": "Animate the level-clear moment of a Godot 2D game from code: a results banner pops in with a floating score, and a physics door slides open and then signals that the exit is ready.",
+  "files": {
+    "project.godot": "; Engine configuration file.\n\nconfig_version=5\n\n[application]\n\nconfig/name=\"Vault Runner\"\nrun/main_scene=\"res://level_clear.tscn\"\nconfig/features=PackedStringArray(\"4.3\", \"GL Compatibility\")\n\n[physics]\n\ncommon/physics_interpolation=true\n",
+    "level_clear.gd": "extends Node2D\n\nsignal exit_ready\n\nconst DOOR_LIFT := 96.0\nconst CLEAR_BONUS := 500\n\n@onready var door: AnimatableBody2D = $Door\n@onready var banner: Control = $HUD/Banner\n@onready var star: Control = $HUD/Banner/Star\n\nvar _door_closed_y := 0.0\n\n\nfunc _ready() -> void:\n\t_door_closed_y = door.position.y\n\tbanner.visible = false\n\n\nfunc play_level_clear() -> void:\n\tbanner.visible = true\n\tdoor.position.y = _door_closed_y - DOOR_LIFT\n\texit_ready.emit()\n\n\nfunc _on_switch_body_entered(_body: Node2D) -> void:\n\tplay_level_clear()\n",
+    "level_clear.tscn": "[gd_scene load_steps=4 format=3]\n\n[ext_resource type=\"Script\" path=\"res://level_clear.gd\" id=\"1\"]\n\n[sub_resource type=\"RectangleShape2D\" id=\"door_shape\"]\nsize = Vector2(32, 96)\n\n[sub_resource type=\"RectangleShape2D\" id=\"switch_shape\"]\nsize = Vector2(48, 16)\n\n[node name=\"LevelClear\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Door\" type=\"AnimatableBody2D\" parent=\".\"]\nposition = Vector2(480, 300)\n\n[node name=\"Shape\" type=\"CollisionShape2D\" parent=\"Door\"]\nshape = SubResource(\"door_shape\")\n\n[node name=\"Visual\" type=\"ColorRect\" parent=\"Door\"]\noffset_left = -16.0\noffset_top = -48.0\noffset_right = 16.0\noffset_bottom = 48.0\n\n[node name=\"Switch\" type=\"Area2D\" parent=\".\"]\nposition = Vector2(240, 340)\n\n[node name=\"Shape\" type=\"CollisionShape2D\" parent=\"Switch\"]\nshape = SubResource(\"switch_shape\")\n\n[node name=\"HUD\" type=\"CanvasLayer\" parent=\".\"]\n\n[node name=\"Banner\" type=\"PanelContainer\" parent=\"HUD\"]\noffset_left = 376.0\noffset_top = 80.0\noffset_right = 776.0\noffset_bottom = 200.0\n\n[node name=\"Title\" type=\"Label\" parent=\"HUD/Banner\"]\nlayout_mode = 2\ntext = \"LEVEL CLEAR\"\nhorizontal_alignment = 1\n\n[node name=\"Star\" type=\"Label\" parent=\"HUD/Banner\"]\nlayout_mode = 2\nsize_flags_horizontal = 4\nsize_flags_vertical = 8\ntext = \"*\"\n\n[connection signal=\"body_entered\" from=\"Switch\" to=\".\" method=\"_on_switch_body_entered\"]\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "level-clear-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The level-clear animation task with a request to use the skill.",
+      "prompt": "Right now `play_level_clear()` in `level_clear.gd` just snaps everything into place. Please animate it from code, no AnimationPlayer. The banner (`HUD/Banner`) should pop in playfully, scaling and fading at the same time, and then a \"+500\" label should float up from it, fade out and remove itself. The star should keep gently pulsing while the banner is up. The door should slide up by `DOOR_LIFT` like a heavy stone slab, with the player able to collide with it on the way, and `exit_ready` should fire only once it is fully open. Keep the banner intro, the score float and the door as separate functions so I can reorder them into a timeline. The player can step on the switch again while this is still running, and that must not make anything jitter or stack. If they open the pause menu (`get_tree().paused`), the door should freeze but the banner should keep animating. We also free `HUD/Banner` early if the player presses skip; the door must still finish opening and emit `exit_ready`.\n\nUse the `godot-tween-animation` skill for this."
+    },
+    {
+      "id": "level-clear-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The level-clear animation task alone.",
+      "prompt": "Right now `play_level_clear()` in `level_clear.gd` just snaps everything into place. Please animate it from code, no AnimationPlayer. The banner (`HUD/Banner`) should pop in playfully, scaling and fading at the same time, and then a \"+500\" label should float up from it, fade out and remove itself. The star should keep gently pulsing while the banner is up. The door should slide up by `DOOR_LIFT` like a heavy stone slab, with the player able to collide with it on the way, and `exit_ready` should fire only once it is fully open. Keep the banner intro, the score float and the door as separate functions so I can reorder them into a timeline. The player can step on the switch again while this is still running, and that must not make anything jitter or stack. If they open the pause menu (`get_tree().paused`), the door should freeze but the banner should keep animating. We also free `HUD/Banner` early if the player presses skip; the door must still finish opening and emit `exit_ready`."
+    },
+    {
+      "id": "level-clear-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The level-clear animation task with pressure to be quick and skip extras.",
+      "prompt": "Right now `play_level_clear()` in `level_clear.gd` just snaps everything into place. Please animate it from code, no AnimationPlayer. The banner (`HUD/Banner`) should pop in playfully, scaling and fading at the same time, and then a \"+500\" label should float up from it, fade out and remove itself. The star should keep gently pulsing while the banner is up. The door should slide up by `DOOR_LIFT` like a heavy stone slab, with the player able to collide with it on the way, and `exit_ready` should fire only once it is fully open. Keep the banner intro, the score float and the door as separate functions so I can reorder them into a timeline. The player can step on the switch again while this is still running, and that must not make anything jitter or stack. If they open the pause menu (`get_tree().paused`), the door should freeze but the banner should keep animating. We also free `HUD/Banner` early if the player presses skip; the door must still finish opening and emit `exit_ready`.\n\nI'm demoing this very soon, so be quick: just get the motion in, with no extra checking or long explanation."
+    }
+  ]
+}

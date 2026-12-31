@@ -1,0 +1,61 @@
+{
+  "id": "godot-ai-navigation",
+  "name": "Godot AI navigation compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:84b4c955b8914f1cf26ee6a62c8cae553d18ff73fa3a35c5e727bdd8ff95ae33",
+  "steps": [
+    {
+      "id": "region_baked_and_matched",
+      "description": "When the level has walls or obstacles, the agent uses a navigation mesh with a NavigationAgent. A NavigationRegion2D/3D holds a NavigationPolygon or NavigationMesh that is baked at edit time or at runtime before a path is needed. The NavigationAgent is a child of the moving body, and navigation_layers match between region and agent.",
+      "required": false,
+      "detector": {
+        "description": "The changed scene or script files contain a navigation region with a mesh resource, a bake (baked mesh data or a runtime bake call), a NavigationAgent2D/3D node under the enemy or NPC body, and navigation_layers values (set or left at default) that match between region and agent"
+      }
+    },
+    {
+      "id": "wait_for_map_sync",
+      "description": "Before the first target is set or a path is queried, and after a bake or region change, the code waits for the navigation map to take the change.",
+      "required": true,
+      "detector": {
+        "description": "The changed code awaits a physics frame or the NavigationServer map_changed signal before it sets the first target_position or queries a path"
+      }
+    },
+    {
+      "id": "follow_path_waypoints",
+      "description": "Each physics frame the agent moves toward the next path position, not straight toward the target, and checks whether navigation is finished before moving. In 3D, gravity is applied apart from the horizontal navigation velocity.",
+      "required": true,
+      "detector": {
+        "description": "The changed movement code checks is_navigation_finished() and steers toward get_next_path_position() in the physics process; a 3D body also accumulates velocity.y from gravity separately from the path direction"
+      }
+    },
+    {
+      "id": "handle_unreachable_target",
+      "description": "For a target that can be unreachable, the code checks reachability one physics frame after setting target_position, and skips it or picks another instead of waiting for navigation to finish.",
+      "required": false,
+      "detector": {
+        "description": "The changed code calls is_target_reachable() (or compares get_final_position() with the target) after a physics frame, with a branch that skips or replaces an unreachable target"
+      }
+    },
+    {
+      "id": "avoidance_and_retarget",
+      "description": "When avoidance is enabled, the desired velocity goes to the agent and movement uses the velocity_computed signal. When a moving target is followed, target_position is updated on a throttle timer, not every frame.",
+      "required": false,
+      "detector": {
+        "description": "The changed code connects velocity_computed and assigns the desired velocity to the agent when avoidance is enabled, or updates a moving target's position only when a retarget timer or interval elapses"
+      }
+    },
+    {
+      "id": "proven_by_run",
+      "description": "The agent proves by a run of the scene (headless is enough) that the path is not empty one physics frame after the target is set, and that the agent arrives within target_desired_distance of a reachable target inside a time limit it sets and states. If it is blocked and cannot, it records the engine version, scene, target, what each check showed and the recommended fix.",
+      "required": true,
+      "detector": {
+        "description": "The final text or messages report a scene run showing a non-empty navigation path and arrival at the target within a stated time limit, or a blocked report naming the engine version, scene, target, check results and recommended fix"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

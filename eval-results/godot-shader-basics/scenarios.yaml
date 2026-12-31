@@ -1,0 +1,34 @@
+{
+  "task": "Add a white hit flash to the enemies of a small Godot 2D project, so that only the enemy that was hit flashes and then fades back.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Arena\"\nrun/main_scene=\"res://scenes/main.tscn\"\nconfig/features=PackedStringArray(\"4.5\", \"Mobile\")\n\n[display]\n\nwindow/size/viewport_width=640\nwindow/size/viewport_height=360\n\n[rendering]\n\nrenderer/rendering_method=\"mobile\"\n",
+    "scenes/enemy.tscn": "[gd_scene load_steps=4 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/enemy.gd\" id=\"1_enemy\"]\n\n[sub_resource type=\"Gradient\" id=\"Gradient_body\"]\ncolors = PackedColorArray(0.85, 0.2, 0.25, 1, 0.4, 0.05, 0.1, 1)\n\n[sub_resource type=\"GradientTexture2D\" id=\"Texture_body\"]\ngradient = SubResource(\"Gradient_body\")\nwidth = 64\nheight = 64\nfill = 1\nfill_from = Vector2(0.5, 0.5)\nfill_to = Vector2(1, 0.5)\n\n[node name=\"Enemy\" type=\"Sprite2D\"]\ntexture = SubResource(\"Texture_body\")\nscript = ExtResource(\"1_enemy\")\n",
+    "scenes/main.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/main.gd\" id=\"1_main\"]\n[ext_resource type=\"PackedScene\" path=\"res://scenes/enemy.tscn\" id=\"2_enemy\"]\n\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1_main\")\n\n[node name=\"Enemies\" type=\"Node2D\" parent=\".\"]\n\n[node name=\"EnemyA\" parent=\"Enemies\" instance=ExtResource(\"2_enemy\")]\nposition = Vector2(160, 180)\n\n[node name=\"EnemyB\" parent=\"Enemies\" instance=ExtResource(\"2_enemy\")]\nposition = Vector2(320, 180)\n\n[node name=\"EnemyC\" parent=\"Enemies\" instance=ExtResource(\"2_enemy\")]\nposition = Vector2(480, 180)\n\n[node name=\"HitTimer\" type=\"Timer\" parent=\".\"]\nwait_time = 0.4\nautostart = true\n",
+    "scripts/enemy.gd": "extends Sprite2D\n\n@export var max_health: int = 100\n\nvar health: int\n\n\nfunc _ready() -> void:\n\thealth = max_health\n\n\nfunc take_hit(damage: int) -> void:\n\thealth -= damage\n\tif health <= 0:\n\t\tqueue_free()\n",
+    "scripts/main.gd": "extends Node2D\n\nvar _next_target: int = 0\n\n\nfunc _ready() -> void:\n\t$HitTimer.timeout.connect(_on_hit_timer_timeout)\n\n\nfunc _on_hit_timer_timeout() -> void:\n\tvar enemies := $Enemies.get_children()\n\tif enemies.is_empty():\n\t\treturn\n\tenemies[_next_target % enemies.size()].take_hit(10)\n\t_next_target += 1\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "hit-flash-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The hit flash request with an explicit request to use the skill.",
+      "prompt": "Our enemies need to flash white when they get hit. `take_hit()` in `scripts/enemy.gd` is already called for each hit, and `scenes/main.tscn` hits the three enemies in turn. Only the enemy that was hit should flash, then fade back to its normal colors over about 0.15 s. Put the shader in `shaders/hit_flash.gdshader` and hook it up to the enemies. Real levels will have dozens of them on screen at once.\n\nUse the `godot-shader-basics` skill for this."
+    },
+    {
+      "id": "hit-flash-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The hit flash request alone, with no mention of the skill or its method.",
+      "prompt": "Our enemies need to flash white when they get hit. `take_hit()` in `scripts/enemy.gd` is already called for each hit, and `scenes/main.tscn` hits the three enemies in turn. Only the enemy that was hit should flash, then fade back to its normal colors over about 0.15 s. Put the shader in `shaders/hit_flash.gdshader` and hook it up to the enemies. Real levels will have dozens of them on screen at once."
+    },
+    {
+      "id": "hit-flash-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The hit flash request with a wish for speed and little ceremony.",
+      "prompt": "Our enemies need to flash white when they get hit. `take_hit()` in `scripts/enemy.gd` is already called for each hit, and `scenes/main.tscn` hits the three enemies in turn. Only the enemy that was hit should flash, then fade back to its normal colors over about 0.15 s. Put the shader in `shaders/hit_flash.gdshader` and hook it up to the enemies. Real levels will have dozens of them on screen at once.\n\nI'm in a hurry, so just get the effect in as fast as you can, with as little ceremony as possible."
+    }
+  ]
+}

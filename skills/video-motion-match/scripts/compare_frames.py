@@ -7,8 +7,10 @@ Usage:
                     [--diff-strip diff-strip.png] [--samples 8]
   compare_frames.py --self-test
 
-A directory holds PNG or JPEG frames in name order. A video is sampled with
-ffmpeg. Frames pair by normalized time tau in [0, 1]. The gate fails when the
+A directory holds PNG or JPEG frames in name order, evenly spaced in time: the
+frame for tau is file round(tau * (count - 1)). Pass the full frame sequence,
+not a folder of hand-picked keyframes. A video is sampled with ffmpeg. Frames
+pair by normalized time tau in [0, 1]. The gate fails when the
 mean SSIM < 0.85 or the mean foreground bounding-box IoU < 0.85.
 
 Exit codes: 0 pass, 1 gate fail, 2 usage or input error.
@@ -373,8 +375,8 @@ def self_test():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--ref", help="reference frame directory or video")
-    parser.add_argument("--rendered", help="rendered frame directory or video")
+    parser.add_argument("--ref", help="reference: directory of evenly spaced frames, or video")
+    parser.add_argument("--rendered", help="rendered: directory of evenly spaced frames, or video")
     parser.add_argument("--spec", help="motion-spec.json with keyframe taus and boxes")
     parser.add_argument("--out", help="write the JSON report here")
     parser.add_argument("--diff-strip", help="write a reference|rendered|diff PNG here")

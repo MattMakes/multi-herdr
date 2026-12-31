@@ -3,7 +3,7 @@
 Full surface of the `GameplayTags` runtime module. Target engine: UE 5.8.
 Headers live in `Engine/Source/Runtime/GameplayTags/Classes` and `.../Public`.
 
-Build.cs: `PublicDependencyModuleNames.Add("GameplayTags");` — the module itself depends on
+Build.cs: `PublicDependencyModuleNames.Add("GameplayTags");` - the module itself depends on
 `Core`, `CoreUObject`, `Engine` and `DeveloperSettings`.
 
 | Header | Holds |
@@ -52,7 +52,7 @@ static const FGameplayTag EmptyTag;
 `RequestGameplayTag` ensures when `ErrorIfNotFound` is true and the tag is unregistered; pass `false`
 for optional lookups (reading user data, tolerating a disabled plugin) and check `IsValid()`.
 
-`MatchesTagDepth` returns how many hierarchy levels two tags share — useful for scoring a
+`MatchesTagDepth` returns how many hierarchy levels two tags share - useful for scoring a
 "best match" among candidate handlers.
 
 `ParseParentTags` parses the name without consulting the manager, so it also works for tags whose
@@ -118,13 +118,13 @@ Notes that bite:
 - **The constructor from a single tag is `explicit`**, on purpose: `SomeFunctionTakingContainer(MyTag)`
   will not compile. Use `MyTag.GetSingleTagContainer()` or `FGameplayTagContainer(MyTag)`.
 - `Filter` keeps the tags of **this** container whose own parent chain matches an explicit tag in
-  `OtherContainer`, so `{A.1, C}.Filter({A})` returns `{A.1}` — the child name, not `A`. `FilterExact`
+  `OtherContainer`, so `{A.1, C}.Filter({A})` returns `{A.1}` - the child name, not `A`. `FilterExact`
   compares names and is the true intersection.
 - `AppendMatchingTags(OtherA, OtherB)` adds the tags of `OtherA` whose parent chain matches an explicit
   tag in `OtherB`, so the result carries `OtherA`'s names. For a strict intersection use `FilterExact`;
   for a disjunctive union, `AppendTags` to build the union, `FilterExact` to build the intersection,
   then `RemoveTags` the intersection from the union.
-- `RemoveTag(Tag, bDeferParentTags = true)` skips the `FillParentTags` rebuild — call `FillParentTags()`
+- `RemoveTag(Tag, bDeferParentTags = true)` skips the `FillParentTags` rebuild - call `FillParentTags()`
   yourself after a batch of removals.
 - The container supports range-based `for`, which iterates the explicit tags only.
 - `ToStringSimple(true)` quotes each tag, which is what you want when building a log line that will be
@@ -175,7 +175,7 @@ FGameplayTagQuery Q = FGameplayTagQuery::BuildQuery(
     TEXT("Fire or exactly Stunned"));
 ```
 
-`AddTag` has three overloads — `FGameplayTag`, `FName`, `const TCHAR*` — and `AddTags` takes a
+`AddTag` has three overloads - `FGameplayTag`, `FName`, `const TCHAR*` - and `AddTags` takes a
 container. `AddExpr` requires an expression-set type (`AnyExprMatch`, `AllExprMatch`, `NoExprMatch`);
 mixing tag and expression sets on one node triggers the `ensure` in `UsesTagSet()` / `UsesExprSet()`.
 
@@ -186,7 +186,7 @@ In the editor a `FGameplayTagQuery` property is edited through `UEditableGamepla
 `UEditableGameplayTagQueryExpression` subclasses, one per expression type (`AnyTagsMatch`,
 `AllTagsMatch`, `NoTagsMatch`, `AnyTagsExactMatch`, `AllTagsExactMatch`, `AnyExprMatch`,
 `AllExprMatch`, `NoExprMatch`). These are
-`Transient`, editor-only and converted back to the token stream on save — never reference them from
+`Transient`, editor-only and converted back to the token stream on save - never reference them from
 runtime code.
 
 ## UGameplayTagsManager
@@ -250,7 +250,7 @@ uint32 GetNetworkGameplayTagNodeIndexHash() const;
 `FGameplayTagNetIndex` is `uint16`; `INVALID_TAGNETINDEX` is `MAX_uint16`.
 
 `RequestAllGameplayTags(Container, /*OnlyIncludeDictionaryTags*/ true)` skips tags that exist only
-because a child implied them — the usual choice for building an editor list.
+because a child implied them - the usual choice for building an editor list.
 
 `FindTagNode` returns a `TSharedPtr<FGameplayTagNode>` and takes the manager's lock; in the editor it
 also follows redirectors. `FGameplayTagNode` exposes `GetSingleTagContainer()`, `GetCompleteTag()`,
@@ -260,7 +260,7 @@ also follows redirectors. `FGameplayTagNode` exposes `GetSingleTagContainer()`, 
 `GetAllSourceNames()`.
 
 `FGameplayTagNativeAdder` is an older alternative to the macros: subclass it, override
-`virtual void AddTags()` and call `AddNativeGameplayTag` inside. The macros are preferred — they
+`virtual void AddTags()` and call `AddNativeGameplayTag` inside. The macros are preferred - they
 unregister automatically on module unload.
 
 `UGameplayTagsManager::OnGameplayTagLoadedDelegate` (a `DECLARE_TS_MULTICAST_DELEGATE_OneParam`) fires
@@ -317,7 +317,7 @@ the ini path.
 `FGameplayTagRedirect` is `{ FName OldTagName; FName NewTagName; }`. `FGameplayTagRedirectors::Get()`
 exposes `RedirectTag(const FName& InTagName, FGameplayTag& OutTag)`, `RefreshTagRedirects()` and
 `AddRedirectsFromSource(const FGameplayTagSource*)`, but the class has no `GAMEPLAYTAGS_API`
-(`GameplayTagRedirectors.h:45`), so calling it from another module is a link error. Serialization calls
+(`GameplayTagRedirectors.h`), so calling it from another module is a link error. Serialization calls
 `UGameplayTagsManager::RedirectSingleGameplayTag` / `RedirectTagsForContainer` /
 `ImportSingleGameplayTag`, so redirects apply on load, on text import and in the asset registry.
 
@@ -336,7 +336,7 @@ virtual bool HasAnyMatchingGameplayTags(const FGameplayTagContainer& TagContaine
 
 Only `GetOwnedGameplayTags` is pure virtual; the three `Has*` functions have engine implementations
 that call it, so override them only to add a faster path. The `UINTERFACE` is
-`meta=(CannotImplementInterfaceInBlueprint)` — C++ only.
+`meta=(CannotImplementInterfaceInBlueprint)` - C++ only.
 
 ## UBlueprintGameplayTagLibrary
 
@@ -406,11 +406,11 @@ suppress the rebuild itself.
 
 | Setting | Default behaviour | When to change |
 |---|---|---|
-| `FastReplication` | Off. Tags replicate by name | Turn on only when client and server dictionaries are provably identical — no per-side plugins, no runtime `AddNativeGameplayTag` |
+| `FastReplication` | Off. Tags replicate by name | Turn on only when client and server dictionaries are provably identical - no per-side plugins, no runtime `AddNativeGameplayTag` |
 | `bDynamicReplication` | Effective only while `FastReplication` is off | Large tag sets with differing client/server dictionaries |
 | `CommonlyReplicatedTags` | Empty | List your hottest tags so they take low net indices and fit in the first bit segment |
 | `NetIndexFirstBitSegment` | Project default | Size it so `CommonlyReplicatedTags` fits; tags beyond it pay one extra "more" bit plus a second segment |
 | `NumBitsForContainerSize` | Project default | Set from the largest container you actually replicate |
 
 `ShouldUseFastReplication()` and `ShouldUseDynamicReplication()` report the effective mode;
-`GetNetIndexTrueBitNum()` is `ceil(log2(InvalidTagNetIndex))`, where `InvalidTagNetIndex` is the replicated tag count + 1 (`GameplayTagsManager.cpp:811`); 16 is only the value before the tag tree is built (`:347`), not a cap.
+`GetNetIndexTrueBitNum()` is `ceil(log2(InvalidTagNetIndex))`, where `InvalidTagNetIndex` is the replicated tag count + 1 (`GameplayTagsManager.cpp`); 16 is only the value before the tag tree is built, not a cap.

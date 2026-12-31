@@ -2,7 +2,9 @@
 
 Adds an experience curve with a cap, level-up rewards, a skill tree with prerequisites, ranks and point refunds, derived stats that follow their base stats, and one place for the damage formula. Read it when abilities and stats must grow over a playthrough, or when damage math is spread across character scripts.
 
-All code targets Godot 4.7. The examples work with the `StatSet` from `references/stat-modifiers.md` (`get_value()`, `set_base()`, `add_modifier()`), but they reach it through duck typing so they also stand alone.
+Written against Godot 4.7. The rules in the prose do not depend on the engine version; the typed dictionaries (`Dictionary[StringName, int]`) do. Check the project's engine (`godot --version`, or `config/features` in `project.godot`); if the syntax does not parse there, use untyped `Dictionary` as SKILL.md does. Every curve, cost and formula constant below is a starting point: the game's design decides the numbers.
+
+The examples work with the `StatSet` from `references/stat-modifiers.md` (`get_value()`, `set_base()`, `add_modifier()`), but they reach it through duck typing so they also stand alone. Stat names stay `String`, as in `StatSet`; the ids of this file's own classes are `StringName`.
 
 ## Experience curve
 
@@ -153,8 +155,8 @@ extends Node
 
 signal derived_changed(stat: StringName, value: float)
 
-## A StatSet (references/stat-modifiers.md) or any node with get_value() and stat_changed.
-@export var stats: Node
+## A StatSet (references/stat-modifiers.md), or any Resource with get_value() and stat_changed.
+@export var stats: Resource
 
 var max_health: float = 1.0
 var crit_chance: float = 0.0

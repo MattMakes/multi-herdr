@@ -53,7 +53,9 @@ card's corners, or the card clips it (`overflow: hidden`).
 
 ## Empty states
 
-An empty list, table or page shows:
+Goal: the person learns what belongs here and how to add the first item.
+The default for an empty list, table or page, which you may adapt to the
+product:
 
 1. An illustration or icon specific to that content.
 2. One sentence about what will show up here.

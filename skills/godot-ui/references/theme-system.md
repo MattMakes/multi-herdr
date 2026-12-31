@@ -7,13 +7,11 @@
 
 ### Creating a Theme Resource
 
-Create a `Theme` resource once (`resources/themes/main_theme.tres`) and assign it to the root `Control` of each screen. All descendant nodes inherit it automatically.
+Create a `Theme` resource once (`resources/themes/main_theme.tres`) and assign it to the root `Control` of each screen. All descendant nodes inherit it automatically. To build one in code (`Theme.new()`, `set_color()`, `set_stylebox()`), see section 1 of [theme-variations-and-runtime-styling.md](theme-variations-and-runtime-styling.md).
 
 ### StyleBoxFlat
 
-`StyleBoxFlat` draws a solid-colour, rounded rectangle with optional borders and shadows — no textures needed.
-
-**GDScript:**
+`StyleBoxFlat` draws a solid-colour, rounded rectangle with optional borders and shadows, with no textures needed.
 
 ```gdscript
 # Create and configure a StyleBoxFlat in code
@@ -33,29 +31,7 @@ stylebox.border_color = Color(0.4, 0.6, 1.0, 1.0)
 $DialogPanel.add_theme_stylebox_override("panel", stylebox)
 ```
 
-**C#:**
-
-```csharp
-var stylebox = new StyleBoxFlat
-{
-    BgColor = new Color(0.1f, 0.1f, 0.15f, 0.95f),
-    CornerRadiusTopLeft     = 8,
-    CornerRadiusTopRight    = 8,
-    CornerRadiusBottomLeft  = 8,
-    CornerRadiusBottomRight = 8,
-    BorderWidthLeft   = 2,
-    BorderWidthTop    = 2,
-    BorderWidthRight  = 2,
-    BorderWidthBottom = 2,
-    BorderColor = new Color(0.4f, 0.6f, 1.0f, 1.0f),
-};
-
-GetNode<PanelContainer>("DialogPanel").AddThemeStyleboxOverride("panel", stylebox);
-```
-
 ### Font Overrides
-
-**GDScript:**
 
 ```gdscript
 # Load a font and apply it to a single Label
@@ -64,14 +40,23 @@ $TitleLabel.add_theme_font_override("font", font)
 $TitleLabel.add_theme_font_size_override("font_size", 32)
 ```
 
-**C#:**
+### Label Outline and Shadow
 
-```csharp
-var font = GD.Load<FontFile>("res://assets/fonts/Roboto-Regular.ttf");
-var label = GetNode<Label>("TitleLabel");
-label.AddThemeFontOverride("font", font);
-label.AddThemeFontSizeOverride("font_size", 32);
+One `Label` can carry an outline and a shadow at the same time through theme overrides, so a duplicated node behind the text is not needed.
+
+```gdscript
+# Set in the inspector under Theme Overrides, or with add_theme_* overrides at runtime.
+func apply_outline_and_shadow(label: Label) -> void:
+    label.add_theme_constant_override("outline_size", 6)
+    label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+    label.add_theme_constant_override("shadow_offset_x", 2)
+    label.add_theme_constant_override("shadow_offset_y", 2)
+    label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.5))
 ```
+
+In a `RichTextLabel`, BBCode gives the outline to a span: `[outline_size=4][outline_color=#000000]Level Up![/outline_color][/outline_size]`.
+
+This example is 1 outline and 1 shadow. To stack more layers on a `Label` (Godot 4.5+), use a `LabelSettings` resource on `label_settings`: `add_stacked_outline()`, `set_stacked_outline_size(index, size)`, `set_stacked_outline_color(index, color)`, and the same for `stacked_shadow`. Below 4.5, keep to 1 outline.
 
 ### Theme Inheritance
 
@@ -99,10 +84,6 @@ Remove an override to fall back to the inherited theme:
 
 ```gdscript
 $Button.remove_theme_stylebox_override("normal")
-```
-
-```csharp
-GetNode<Button>("Button").RemoveThemeStyleboxOverride("normal");
 ```
 
 ---

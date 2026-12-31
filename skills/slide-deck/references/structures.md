@@ -119,4 +119,5 @@ decisions needed.
 
 To shrink a full order, merge neighbours (for example Product into Solution,
 Financial projection into The ask). To grow it, split a step (for example 2
-traction slides) or add a pattern-break slide.
+traction slides) or add a pattern-break slide (a full-bleed slide, see
+question 4 of `layouts.md`).

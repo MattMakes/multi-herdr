@@ -1,0 +1,65 @@
+{
+  "id": "ue-animation-system-compliance",
+  "name": "UE Animation System compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:554dd4889ef1dce1406f4bedbc7781577aea42be25ff69a69556f4a3a69e37da",
+  "steps": [
+    {
+      "id": "read_project_context",
+      "description": "Read the engine version and project context: .agents/ue-project-context.md if it exists, otherwise the .uproject, the module's Build.cs and its headers.",
+      "required": true,
+      "detector": {
+        "description": "A read of the project context file, or of the .uproject and module files, that gives the engine version, the module name and its API macro before any animation code is changed",
+        "before_step": "write_animation_code"
+      }
+    },
+    {
+      "id": "check_engine_headers",
+      "description": "Check the engine signatures to be overridden or called against the project's own engine headers.",
+      "required": true,
+      "detector": {
+        "description": "A search or read of the project's engine animation headers for symbols that the code overrides or calls. If the version is not 5.8 or a signature differs, the agent follows the header."
+      }
+    },
+    {
+      "id": "write_animation_code",
+      "description": "Write or fix the animation C++ so that it matches the engine signatures, reads gameplay state only on the game thread and uses no deprecated API.",
+      "required": true,
+      "detector": {
+        "description": "A change to the project's C++ files for the requested animation behavior. Gameplay actors and components are read only on the game thread, and worker-thread code reads only cached or proxy values. Native and proxy overrides call their base versions and keep protected access. Montage delegates are bound only after a play call whose return value is above zero. Section control uses a branching point, and C++ overrides no Received_ notify event. Every module newly needed is added to Build.cs."
+      }
+    },
+    {
+      "id": "build_module",
+      "description": "Build the module with the ue-build-verify skill if available, otherwise with the project context file's build command or the project's build script. After 3 failed fixes of the same error, or if no build is possible, stop and report.",
+      "required": true,
+      "detector": {
+        "description": "A build attempt of the changed module through ue-build-verify or the project's own build command or script, with its output showing success or the error",
+        "after_step": "write_animation_code"
+      }
+    },
+    {
+      "id": "search_deprecated_and_mistakes",
+      "description": "Search the changed code for the deprecated API names and check it against the Common Mistakes list.",
+      "required": true,
+      "detector": {
+        "description": "A search of the changed code for names from the deprecated-API table, such as old curve smart names or the old anim class setter, or an explicit pass over the changed code for those names and the common mistakes",
+        "after_step": "write_animation_code"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Report the outcome: run evidence or 'not run', the editor checklist, unconfirmed asset names and the other items the skill asks the report to hold.",
+      "required": true,
+      "detector": {
+        "description": "A final message or result file that either shows observed runtime behavior or says 'not run' and lists what a person must check in the editor. It gives needed editor asset setup as a checklist, not as done, and lists each asset name passed from C++ that is unconfirmed. For AnimInstance work it says which update mechanism was chosen. If the engine is not 5.8 or a signature differs, it names the difference.",
+        "after_step": "write_animation_code"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

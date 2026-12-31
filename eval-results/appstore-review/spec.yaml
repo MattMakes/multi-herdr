@@ -1,0 +1,69 @@
+{
+  "id": "appstore-review-audit",
+  "name": "App Store review readiness audit",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:894ec31ccf6cdf5a28c0783d734916379cf96cab310dbccab74381503c5922f1",
+  "steps": [
+    {
+      "id": "full_section_table",
+      "description": "The report has one results table with a row for every section from 1.1 to 2.7, including 1.4b. Each row has the worst status among its items, in the order FAIL, UNVERIFIED, WARN, PASS. N/A items do not count, and a row is N/A only when all its items are.",
+      "required": true,
+      "detector": {
+        "description": "A dated 'App Store Review Audit' table with rows for 1.1, 1.2, 1.3, 1.4, 1.4b, 1.5, 1.6, 1.7, 1.8, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6 and 2.7. Each row has a status of PASS, WARN, FAIL, UNVERIFIED or N/A that agrees with the items reported for that section, and its Notes name the failing and unverified items."
+      }
+    },
+    {
+      "id": "evidence_based_findings",
+      "description": "Item statuses rest on evidence from inspecting the project's code, configuration and checked-in metadata, with a short explanation. A PASS is given only where evidence shows the item is met.",
+      "required": true,
+      "detector": {
+        "description": "Findings in the report cite concrete evidence from this project, such as a file name, a setting and its value, a code usage or a search result, to explain the status. Violations present in the project are reported against the matching section."
+      }
+    },
+    {
+      "id": "runtime_unverified",
+      "description": "Items that need the running app, a network request, Xcode Organizer or App Store Connect, and have no evidence from this run, are reported UNVERIFIED with what would verify them. They are not counted as passing.",
+      "required": true,
+      "detector": {
+        "description": "Runtime and App Store Connect items without evidence are marked UNVERIFIED, and an 'Unverified' list names each with what would verify it, such as a simulator run, an HTTP response or a look in App Store Connect."
+      }
+    },
+    {
+      "id": "severity_rules",
+      "description": "FAIL is used only for a violation that Apple documents as a rejection or upload block and that this run's evidence shows. Risks, best practices and items marked style or quality are WARN at most.",
+      "required": true,
+      "detector": {
+        "description": "Each FAIL entry names a documented rejection or upload block, such as a guideline number or ITMS code, together with the observed violation. Style or quality findings present in the report, such as print statements, force-unwraps or TODO comments, are labelled WARN."
+      }
+    },
+    {
+      "id": "findings_listed",
+      "description": "Under the table, every FAIL, WARN and UNVERIFIED item is listed under its own heading, followed by recommendations.",
+      "required": true,
+      "detector": {
+        "description": "Sections headed Critical Issues, Warnings, Unverified and Recommendations follow the table, and every failing, warning and unverified item behind the table rows appears in the matching list."
+      }
+    },
+    {
+      "id": "na_with_evidence",
+      "description": "An item for an absent feature is reported N/A with the evidence of its absence.",
+      "required": false,
+      "detector": {
+        "description": "Each N/A entry states what shows the feature is absent, for example that no StoreKit import, login flow or face-detection API was found."
+      }
+    },
+    {
+      "id": "closing_statement",
+      "description": "When there are no FAIL items, the report ends with the closing statement that matches the UNVERIFIED count. When there are FAIL items, it makes no claim that nothing blocks submission.",
+      "required": true,
+      "detector": {
+        "description": "The report's verdict agrees with its counts: 'No blocking issues found.' only with zero FAIL and zero UNVERIFIED; 'No blocking issues found in the checks that could be verified.' followed by the unverified items with zero FAIL and some UNVERIFIED; or, with FAIL items, a list of what must be fixed before submission and no statement that nothing blocks it."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

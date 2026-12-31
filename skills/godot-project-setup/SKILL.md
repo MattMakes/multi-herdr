@@ -1,17 +1,34 @@
 ---
 name: godot-project-setup
-description: "Use when creating a new Godot 4.x project — scaffolds recommended directory structure, project settings (display, stretch), the Input Map with rebindable actions, autoloads, .gitignore, .gitattributes, C# setup (.csproj, partial classes, namespaces, signals) and a check that the project loads. Fleet additions in references cover naming rules, feature folders, .gdignore for raw art sources, typed-code warning settings, build metadata (version, feature tags) and saving engine settings to user://override.cfg"
+description: "Use when creating a new Godot 4.x project - scaffolds recommended directory structure, project settings (display, stretch), the Input Map with rebindable actions, autoloads, .gitignore, .gitattributes, C# setup (.csproj, partial classes, namespaces, signals) and a check that the project loads. Its references cover naming rules, feature folders, .gdignore for raw art sources, typed-code warning settings, build metadata (version, feature tags) and saving engine settings to user://override.cfg"
 ---
 
 # Godot Project Setup
 
-This skill scaffolds a new Godot 4.3+ project with recommended directory structure, project settings, autoloads, and version control configuration.
+Goal: scaffold a new Godot project (folders, git files, settings, input actions, 2 autoloads, optional C# setup) that passes the [Project Setup Checklist](#project-setup-checklist), above all its load check. Written for Godot 4.x, last checked on 4.7.2. Check your engine with `godot --version`.
 
 > **Related skills:** **godot-scene-organization** for structuring scene trees, **godot-event-bus** for the EventBus autoload pattern, **godot-save-load** for the SaveManager autoload pattern.
 
+## Procedure
+
+1. **Choose language and layout.** GDScript unless the task names C#. The split layout unless the task names another. When the folder already holds a `project.godot`, follow its layout and language and add only what is missing. Check: the project README names the layout in 1 line.
+2. **Create the folders** of the layout. Check: the tree matches the layout.
+3. **Write `.gitignore` and `.gitattributes`** from the sections below, in the project root.
+4. **Write `project.godot`** ([Project Settings](#project-settings)): the display keys, 1 input action per player input, and always `untyped_declaration=1`. Check: it holds the `[display]`, `[input]` and `[debug]` keys of the example.
+5. **Write the autoload scripts and register them** ([Autoloads](#autoloads)). Check: every path under `[autoload]` exists.
+6. **Create a minimal main scene** (shown after the `project.godot` example) and set `run/main_scene`. Check: the path that `[application]` names exists.
+7. **C# only:** do [C# Project Setup](#c-project-setup), then `dotnet build`. Check: 0 errors.
+8. **Walk the checklist** and run its load check. Check: every item that applies is ticked.
+9. **Commit** the scaffold as the initial commit on `main`, before game content. If the task forbids commits, skip this and say so.
+
+**When blocked.** Whoever gave you the task is who you ask: ask once, with your recommendation. With nobody to ask, record the question in your result and continue.
+
+- No `godot` binary on `PATH` or named by the task: do the other steps and report the load check as "not run", never as passed.
+- The load check prints an `ERROR:` line: fix the cause and run it again. After 3 failed runs on the same line, stop and report the line and what you tried.
+
 ## Recommended Directory Structure (Split Layout)
 
-The split layout separates assets, scenes, and scripts into distinct top-level directories. This scales well for medium-to-large projects and makes it easy to find resources by type.
+The default. It separates assets, scenes and scripts by type, so artists and programmers work in different folders.
 
 ```
 res://
@@ -46,44 +63,9 @@ res://
 └── addons/
 ```
 
-**Why split layout?**
-- Assets managed by artists can be updated without touching script directories.
-- Glob patterns in export presets are simpler (`assets/**` stays separate from `scripts/**`).
-- Easier to configure `.gitattributes` binary rules per directory.
-- Scales to teams where artists and programmers work in different areas.
-
 ## Alternative: Co-Located Structure
 
-For solo projects or small teams, keep scenes and scripts together by feature. Easier to move a feature wholesale; harder to apply binary `gitattributes` rules.
-
-```
-res://
-├── assets/
-│   ├── audio/
-│   ├── fonts/
-│   └── textures/
-├── entities/
-│   ├── player/
-│   │   ├── player.tscn
-│   │   ├── player.gd          # or Player.cs
-│   │   └── player_state.gd
-│   └── enemy/
-│       ├── enemy.tscn
-│       └── enemy.gd
-├── levels/
-│   ├── level_01/
-│   │   ├── level_01.tscn
-│   │   └── level_01.gd
-│   └── main_menu/
-│       ├── main_menu.tscn
-│       └── main_menu.gd
-├── systems/
-│   ├── inventory/
-│   └── dialogue/
-├── autoloads/
-├── resources/
-└── addons/
-```
+Use it only when the task names it or the project already has it. Its tree, and a third form with a `common/` folder, are in [references/naming-and-layout.md](references/naming-and-layout.md).
 
 ## .gitignore
 
@@ -171,7 +153,51 @@ Normalize line endings for text files and mark binary assets so Git does not att
 
 ## Project Settings
 
-Configure these in `Project > Project Settings` or directly in `project.godot`.
+A `project.godot` text file in the project root is the project: write it directly. A complete example for the split layout:
+
+```ini
+config_version=5
+
+[application]
+
+config/name="MyGame"
+run/main_scene="res://scenes/main.tscn"
+
+[autoload]
+
+GameManager="*res://scripts/autoloads/game_manager.gd"
+EventBus="*res://scripts/autoloads/event_bus.gd"
+
+[debug]
+
+gdscript/warnings/untyped_declaration=1
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[input]
+
+jump={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"keycode":32,"physical_keycode":0)
+]
+}
+```
+
+- Keep the leading `*` of an autoload path, as the editor writes it.
+- `32` is `KEY_SPACE`. The event format and more key values are in `godot-input-handling` (`references/input-map-text.md`).
+- The main scene can be this small:
+
+```
+[gd_scene format=3]
+
+[node name="Main" type="Node"]
+```
 
 ### Display
 
@@ -180,16 +206,14 @@ Configure these in `Project > Project Settings` or directly in `project.godot`.
 | `display/window/size/viewport_width` | 1920 | Base resolution — art reference size |
 | `display/window/size/viewport_height` | 1080 | |
 | `display/window/stretch/mode` | `canvas_items` | Scales 2D content; use `viewport` for pixel-perfect |
-| `display/window/stretch/aspect` | `keep` | This skill sets `keep` explicitly: it adds letterbox/pillarbox. `expand` (the default of new 4.7 projects) fills the screen |
+| `display/window/stretch/aspect` | `keep` | Adds letterbox/pillarbox; `expand` fills the screen. Set both stretch keys: 4.7 creates a project with `canvas_items` / `expand`, older versions with `disabled` / `keep` |
 | `display/window/size/resizable` | `true` | Allow window resize on desktop |
 
 For pixel-art projects use `stretch/mode = viewport` and `texture_filter = nearest` on the root CanvasItem or globally via `rendering/textures/canvas_textures/default_texture_filter`.
 
-> **Godot 4.7+:** Projects **newly created** in Godot 4.7 already default `display/window/stretch/mode` to `canvas_items` and `display/window/stretch/aspect` to `expand` (previously `disabled` / `keep`), so only `aspect` needs changing if you want `keep`'s letterboxing. Projects created on older versions keep their existing values — set both explicitly when upgrading.
-
 ### Input Map
 
-Define actions in `Project > Project Settings > Input Map` rather than hard-coding key constants. This lets players rebind controls at runtime.
+Define 1 action per player input under `[input]` as in the example (editor: `Project > Project Settings > Input Map`) rather than hard-coding key constants. This lets players rebind controls at runtime.
 
 **GDScript — reading input actions:**
 
@@ -199,10 +223,7 @@ Prefer: action-based (rebindable).
 func _process(delta: float) -> void:
     var direction := Input.get_axis("move_left", "move_right")
     if Input.is_action_just_pressed("jump"):
-        _jump()
-
-func _jump() -> void:
-    pass
+        print("jump")
 ```
 
 Avoid: hard-coded key checks.
@@ -210,10 +231,7 @@ Avoid: hard-coded key checks.
 ```gdscript
 func _input(event: InputEvent) -> void:
     if event is InputEventKey and event.keycode == KEY_SPACE:
-        _jump()
-
-func _jump() -> void:
-    pass
+        print("jump")
 ```
 
 **C# — reading input actions:**
@@ -239,77 +257,26 @@ public override void _Input(InputEvent @event)
 }
 ```
 
-**Saving and restoring custom bindings at runtime (GDScript):**
-
-```gdscript
-func save_bindings() -> void:
-    var config := ConfigFile.new()
-    for action in InputMap.get_actions():
-        if action.begins_with("ui_"):
-            continue  # skip built-in UI actions
-        var events := InputMap.action_get_events(action)
-        config.set_value("bindings", action, events)
-    config.save("user://bindings.cfg")
-
-func load_bindings() -> void:
-    var config := ConfigFile.new()
-    if config.load("user://bindings.cfg") != OK:
-        return
-    for action in config.get_section_keys("bindings"):
-        InputMap.action_erase_events(action)
-        for event in config.get_value("bindings", action):
-            InputMap.action_add_event(action, event)
-```
-
-**Saving and restoring custom bindings at runtime (C#):**
-
-```csharp
-public void SaveBindings()
-{
-    var config = new ConfigFile();
-    foreach (StringName action in InputMap.GetActions())
-    {
-        if (((string)action).StartsWith("ui_"))
-            continue; // skip built-in UI actions
-        var events = InputMap.ActionGetEvents(action);
-        config.SetValue("bindings", action, events);
-    }
-    config.Save("user://bindings.cfg");
-}
-
-public void LoadBindings()
-{
-    var config = new ConfigFile();
-    if (config.Load("user://bindings.cfg") != Error.Ok)
-        return;
-    foreach (string action in config.GetSectionKeys("bindings"))
-    {
-        InputMap.ActionEraseEvents(action);
-        var events = (Godot.Collections.Array)config.GetValue("bindings", action);
-        foreach (InputEvent @event in events)
-            InputMap.ActionAddEvent(action, @event);
-    }
-}
-```
+Saving and restoring rebound keys at runtime is not part of a scaffold. Do it only when the task asks, with `godot-input-handling` (`references/action-rebinding.md`).
 
 ## Autoloads
 
-Register autoloads in `Project > Project Settings > Autoload`. Autoloads are singleton nodes available globally via their registered name.
+Register autoloads under `[autoload]` as in the example (editor: `Project > Project Settings > Autoload`). Autoloads are singleton nodes available globally via their registered name.
 
 ### Common Autoloads
 
-| Name | Path (split layout) | Path (co-located layout) | Purpose |
-|---|---|---|---|
-| `GameManager` | `res://scripts/autoloads/game_manager.gd` | `res://autoloads/game_manager.gd` | Game state, scene transitions, pause |
-| `EventBus` | `res://scripts/autoloads/event_bus.gd` | `res://autoloads/event_bus.gd` | Decoupled signal relay |
-| `AudioManager` | `res://scripts/autoloads/audio_manager.gd` | `res://autoloads/audio_manager.gd` | Music, SFX, volume control |
-| `SaveManager` | `res://scripts/autoloads/save_manager.gd` | `res://autoloads/save_manager.gd` | Save/load game data |
+| Name | Path (split layout) | Purpose |
+|---|---|---|
+| `GameManager` | `res://scripts/autoloads/game_manager.gd` | Game state, scene transitions, pause |
+| `EventBus` | `res://scripts/autoloads/event_bus.gd` | Decoupled signal relay |
+| `AudioManager` | `res://scripts/autoloads/audio_manager.gd` | Music, SFX, volume control |
+| `SaveManager` | `res://scripts/autoloads/save_manager.gd` | Save/load game data |
 
-Register the path of the layout you chose. The code blocks below show the co-located path in their first comment line.
+In the co-located layout the folder is `res://autoloads/`, as the first comment line of the code blocks below shows. Register the path of the layout you chose.
 
 `GameManager` and `EventBus` are the base of every project, and their code is below. Add `AudioManager` when the game plays music or sound, with the code from `godot-audio-system`. Add `SaveManager` when the game saves progress, with the code from `godot-save-load`.
 
-Keep autoloads small. Move logic into standalone classes and call them from the autoload.
+Keep autoloads small. Move logic into standalone classes and call them from the autoload. `GameManager` pauses the tree: an autoload that must still run while the tree is paused sets `process_mode = Node.PROCESS_MODE_ALWAYS` in `_ready()`.
 
 ### Minimal GameManager — GDScript
 
@@ -399,9 +366,11 @@ EventBus.player_died.emit()
 
 ## C# Project Setup
 
+Only for a C# project.
+
 ### .csproj
 
-When you enable C# support Godot generates a `.csproj`. Keep the generated file and add only `Nullable` and `RootNamespace`. Godot 4.7.2 generates the file below. The `Godot.NET.Sdk` version is the version of the editor that generated the file. Let the editor write it, and do not copy `4.7.2` by hand into a project that another editor version opens. Android builds use `net9.0` because the export template needs it:
+When you enable C# support Godot generates a `.csproj`. Keep the generated file and add only `Nullable` and `RootNamespace`. Godot 4.7.2 generates the file below. The `Godot.NET.Sdk` version is the version of the editor that generated the file. Let the editor write it, and do not copy `4.7.2` by hand into a project that another editor version opens. Android builds use `net9.0` because the export template needs it. Keep the target framework that your editor wrote. If no editor can generate the file, write this one with the number of `godot --version` (`4.7.2`), and say so in your result:
 
 ```xml
 <Project Sdk="Godot.NET.Sdk/4.7.2">
@@ -445,44 +414,23 @@ namespace MyGame.Systems.Inventory.Data.Containers;  // Too deep — flatten
 
 ### Signal Declaration in C#
 
-Signals must use the `[Signal]` attribute with a delegate ending in `EventHandler`:
-
-```csharp
-[Signal]
-public delegate void HealthChangedEventHandler(int newHealth, int maxHealth);
-
-// Emit
-EmitSignal(SignalName.HealthChanged, health, maxHealth);
-
-// Connect
-someNode.HealthChanged += OnHealthChanged;
-
-// Disconnect
-someNode.HealthChanged -= OnHealthChanged;
-```
+Signals must use the `[Signal]` attribute with a delegate ending in `EventHandler`, and are emitted with `EmitSignal(SignalName.<Name>, ...)`, as `GameManager` above shows. Connect with `someNode.HealthChanged += OnHealthChanged;` and disconnect with `-=`.
 
 ## Project Setup Checklist
 
-Use this checklist after scaffolding a new project to verify everything is in place.
+Done when every item that applies is ticked.
 
-- [ ] Directory structure created (`assets/`, `scenes/`, `scripts/` or co-located layout)
-- [ ] `.gitignore` created and includes `.godot/`, `.mono/`, `bin/`, `obj/`
-- [ ] `.gitattributes` created with LF normalization and binary asset rules
-- [ ] `project.godot` — viewport resolution set (1920x1080 or project target)
-- [ ] `project.godot` — stretch mode configured (`canvas_items` or `viewport`)
+- [ ] Directory structure created (`assets/`, `scenes/`, `scripts/` or the layout chosen in step 1), and the README names the layout
+- [ ] `.gitignore` includes `.godot/`, `.mono/`, `bin/`, `obj/`; `.gitattributes` has LF normalization and binary asset rules
+- [ ] `project.godot`: viewport resolution set (1920x1080 or project target), stretch mode configured (`canvas_items` or `viewport`), `untyped_declaration=1` under `[debug]`
 - [ ] Input Map actions defined for all player inputs (no hard-coded key constants)
-- [ ] Autoloads registered: `GameManager` and `EventBus`, plus `AudioManager` and `SaveManager` when the game needs them
-- [ ] Each registered autoload path exists: `res://scripts/autoloads/` (split layout) or `res://autoloads/` (co-located layout)
-- [ ] Autoloads are process mode `Always` if they must run while paused
-- [ ] For C# projects: `.csproj` targets `net8.0`, `RootNamespace` set, `Nullable` enabled
-- [ ] For C# projects: all node scripts use `partial class`
-- [ ] The project loads: `godot --headless --path . --import` exits 0 and prints no `ERROR:` line, then, with `application/run/main_scene` set, `godot --headless --path . --quit` starts the main scene with every autoload and prints no `ERROR:` line. For C#, run `dotnet build` first and expect 0 errors
+- [ ] Autoloads registered: `GameManager` and `EventBus`, plus `AudioManager` and `SaveManager` when the game needs them. Each registered path exists, and one that must run while paused sets `PROCESS_MODE_ALWAYS`
+- [ ] For C# projects: `.csproj` is the editor-generated file with `RootNamespace` and `Nullable` added, and all node scripts use `partial class`
+- [ ] The project loads: `godot --headless --path . --import` exits 0 and prints no `ERROR:` line, then, with `application/run/main_scene` set (step 6), `godot --headless --path . --quit` starts the main scene with every autoload and prints no `ERROR:` line. For C#, run `dotnet build` first and expect 0 errors
 - [ ] Initial commit on `main` branch before adding game content
-- [ ] CI pipeline (optional but recommended): runs a headless parse check that `load()`s every GDScript file and fails on errors (`godot --headless --check-only` exits 0 on a parse error, so its exit code is not a check)
+- [ ] CI pipeline, only when the task asks: runs a headless parse check that `load()`s every GDScript file and fails on errors, such as `scripts/parse_check.gd` of `godot-headless-runs` (`godot --headless --check-only` exits 0 on a parse error, so its exit code is not a check)
 
-## Fleet additions
+## More references
 
-Own text, written for the fleet and checked on Godot 4.7.2.
-
-- [references/naming-and-layout.md](references/naming-and-layout.md) — naming rules, `%` unique names, feature folders, `.gdignore` for raw sources
-- [references/settings-and-metadata.md](references/settings-and-metadata.md) — typed-code warning keys, build metadata, `override.cfg` in `user://` (checked on 4.7.2)
+- [references/naming-and-layout.md](references/naming-and-layout.md): read it when you create a file, folder or node. Naming rules, `%` unique names, feature folders, `.gdignore` for raw sources
+- [references/settings-and-metadata.md](references/settings-and-metadata.md): read it for the other typed-code warning keys, or only when the task asks for build metadata or `override.cfg` in `user://`

@@ -1,0 +1,69 @@
+{
+  "id": "godot-ability-system",
+  "name": "Godot Ability System",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:b16ab7c9f98d2d434779f2891ef08573ebf811a784386715912f169e75ec682e",
+  "steps": [
+    {
+      "id": "data_behavior_split",
+      "description": "Abilities are Resources that hold data and carry no Node references. A component node on the entity owns and runs them and keeps runtime state, such as cooldown timers and granted abilities, so one Resource can serve several casters. No third-party addon is needed.",
+      "required": true,
+      "detector": {
+        "description": "Code with an ability class that extends Resource and a separate component Node class that grants and activates abilities and holds the cooldown or other runtime values in its own variables, not in the shared ability Resource."
+      }
+    },
+    {
+      "id": "validated_activation",
+      "description": "Activation checks cooldown, cost and the ability's own activation condition before spending anything or running the effect.",
+      "required": true,
+      "detector": {
+        "description": "An activation method where the cooldown, resource cost and can_activate checks come before the cost is subtracted, and a refused activation returns false and reports a reason through a failure signal."
+      }
+    },
+    {
+      "id": "signal_communication",
+      "description": "The component reports activation, failure and cooldown start and finish through signals. Any HUD learns state only from signals and never reads the internal cooldown or active-effect collections.",
+      "required": true,
+      "detector": {
+        "description": "Declared signals for activation, failure and cooldown start and finish that are emitted by the component, with any HUD or other consumer that was built connecting to these signals to get its state."
+      }
+    },
+    {
+      "id": "fit_existing_project",
+      "description": "Fit the work to the project: extend an existing ability or stat system instead of adding a second one, use the project's language, build only the layers the task needs, and say where the result departs from the skill's example names, fields, numbers or formulas.",
+      "required": true,
+      "detector": {
+        "description": "Changes written in the project's language that build on its existing ability or stat code where there is any and cover only the layers the task asked for, plus a statement in the final report of where the design departs from the skill's examples."
+      }
+    },
+    {
+      "id": "cast_time_blocks",
+      "description": "If abilities have a cast time, the cost is paid at once, the ability fires and its cooldown starts only when the cast timer ends, and no other ability can start during the cast.",
+      "required": false,
+      "detector": {
+        "description": "A casting state that makes a second activation fail while a cast is running, and a timer callback that runs the ability's effect and starts its cooldown."
+      }
+    },
+    {
+      "id": "effect_lifecycle",
+      "description": "If buffs or debuffs are built, they apply, tick and expire and emit signals. Applying the same effect resource again refreshes its duration, while a different resource stacks. Expired entries are not removed while the live collection is being iterated.",
+      "required": false,
+      "detector": {
+        "description": "An effect holder with apply, tick and expire handling and applied and expired signals, which resets the elapsed time for an already active resource without applying it again, keeps separate entries for different resources, and removes expired entries after the loop or iterates over a copy."
+      }
+    },
+    {
+      "id": "checks_proven",
+      "description": "Run every check from the 'Prove it' list that applies, as tests or in a scratch scene, such as the cooldown failure, the cast block, effect refresh and stack, the stun gate, separate cooldowns for two casters and one check per optional extension. After 3 failed attempts, or if a check cannot be run, leave it unticked and report it.",
+      "required": true,
+      "detector": {
+        "description": "Test or scratch-scene code together with a report of which applicable checks were run and seen to pass, or, for any that failed or could not be run, which check it was, what was seen and what was tried."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

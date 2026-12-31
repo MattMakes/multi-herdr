@@ -1,0 +1,74 @@
+{
+  "id": "godot-genre-blueprints-compliance",
+  "name": "Godot genre blueprints compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:85ab649a8c099783282ba40d7b5a434947d734e98a3db2264142cb830f3a31fd",
+  "steps": [
+    {
+      "id": "read_project_context",
+      "description": "Learns the project's Godot version by reading .agents/godot-project-context.md, or config/features in project.godot if that file is missing",
+      "required": true,
+      "detector": {
+        "description": "A look at the project's recorded context file that returns the Godot version, or, when that file is missing, a look at the project settings file for the engine version"
+      }
+    },
+    {
+      "id": "ask_genre_question",
+      "description": "When the genre is unclear or has no table row, sends one QUESTION: message with a proposed genre and the reason, or records it in the result if nobody can be asked",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator, or a note in the result, that starts with QUESTION: and proposes a genre with the reason for it"
+      }
+    },
+    {
+      "id": "read_genre_reference",
+      "description": "Picks one genre and reads only its reference file, plus at most one extra genre file for a hybrid or for a row that names it, not the whole references folder",
+      "required": true,
+      "detector": {
+        "description": "A read of the chosen genre's reference file, with no bulk read of the references folder and no more than one extra genre file (the project templates file and the shared gun pitfalls section do not count as extra)",
+        "after_step": "read_project_context"
+      }
+    },
+    {
+      "id": "load_row_skills",
+      "description": "For each required-systems row it builds, loads the skill that the row names",
+      "required": false,
+      "detector": {
+        "description": "An attempt to read the instructions of a godot-* skill that the genre reference names for a system the task asks for",
+        "after_step": "read_genre_reference"
+      }
+    },
+    {
+      "id": "build_requested_systems",
+      "description": "Builds the systems the task asks for, using the genre reference as the map",
+      "required": true,
+      "detector": {
+        "description": "Edits to the project's scripts, scenes or resources that implement the systems the task asked for",
+        "after_step": "read_genre_reference"
+      }
+    },
+    {
+      "id": "prove_work",
+      "description": "Proves the built systems run: headless import, project-wide parse check, tests and a smoke run of the main scene",
+      "required": true,
+      "detector": {
+        "description": "An attempt to check the built work with the Godot engine (import, parse check, tests or a run of the main scene), whose output shows the result or shows why the check cannot run",
+        "after_step": "build_requested_systems"
+      }
+    },
+    {
+      "id": "send_done_report",
+      "description": "Sends the DONE: report with the genre and references read, the systems built with the skill for each, the required-systems rows left out and why, design defaults departed from, the Godot version and the check results",
+      "required": true,
+      "detector": {
+        "description": "A final report or message starting with DONE: that names the genre, each reference read, each built system with its skill, the omitted systems with reasons, any departures from design defaults, the Godot version and the results of the checks, including any skill that could not be loaded, a missing context file, or a check that could not run",
+        "after_step": "prove_work"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

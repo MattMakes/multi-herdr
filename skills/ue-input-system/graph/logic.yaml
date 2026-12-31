@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-input-system
-source_digest: "sha256:794155e839b2c6e77e33a56c7f1f3a31803c568517e19f5d80f4c5e8e45ac742"
+source_digest: "sha256:ab6641db4188390bd9f6a6f7e9d4cbd1c9df42d53c8e05606074d37773f10949"
 kind: reference
 category: unreal
 intent: >-
@@ -90,16 +90,33 @@ skill_links:
   - type: composes_with
     target: ue-mover
     reason: "The Related Skills line lists ue-mover for input fed into the Mover plugin."
+  - type: composes_with
+    target: ue-build-verify
+    reason: "The Done when section sends the build of the changed module to ue-build-verify."
+  - type: composes_with
+    target: ue-testing-debugging
+    reason: "The Done when section sends the automation test that injects input to ue-testing-debugging."
+  - type: composes_with
+    target: ue-editor-scripting
+    reason: "The Input Assets section sends creating and assigning input assets to ue-editor-scripting."
+  - type: composes_with
+    target: ue-project-context
+    reason: "The Context section reads the project context file that ue-project-context writes."
 topics:
+  - id: done-when
+    title: "Done when and when blocked"
+    triggers: ["done criteria", "cannot run the editor", "not verified"]
+    summary: "Done: the module builds, nothing deprecated is used, every asset pointer is assigned or reported, and PIE shows the context and the action reaching Triggered. Without an editor inject input in a test or report not verified; stop after 2 failed fix attempts."
+    source: {file: SKILL.md, section: Done when}
   - id: overview-setup
     title: "Setup and project settings"
     triggers: ["EnhancedInput module", "DefaultPlayerInputClass", "UEnhancedInputDeveloperSettings"]
-    summary: "Add EnhancedInput to Build.cs and point DefaultInput.ini at the Enhanced classes; developer-settings keys such as bEnableUserSettings change C++ behaviour."
+    summary: "Always add EnhancedInput to Build.cs; add the two DefaultInput.ini class lines only if they are absent or name another class; developer-settings keys such as bEnableUserSettings change C++ behaviour."
     source: {file: SKILL.md, section: Setup}
   - id: input-assets
     title: "Input actions and mapping contexts"
     triggers: ["UInputAction", "ValueType", "AccumulationBehavior", "bConsumeInput", "UInputMappingContext"]
-    summary: "A UInputAction fixes the value type and consume rules; a UInputMappingContext holds key-to-action mappings added and removed as a set."
+    summary: "Both are data assets created in the editor and assigned to pointers, or listed in the result for the requester to create. A UInputAction fixes the value type and consume rules; a UInputMappingContext holds key-to-action mappings added and removed as a set."
     source: {file: SKILL.md, section: Input Assets}
   - id: binding-actions
     title: "Binding actions in C++"
@@ -119,7 +136,7 @@ topics:
   - id: builtin-modifiers
     title: "Built-in modifiers and common stacks"
     triggers: ["Dead Zone", "Swizzle Input Axis Values", "Negate", "WASD Axis2D", "mouse look"]
-    summary: "Per-mapping modifiers run before action-level ones in array order; WASD needs Swizzle YXZ on W and S, sticks need a Radial Dead Zone."
+    summary: "Per-mapping modifiers run before action-level ones in array order; WASD needs Swizzle YXZ on W and S, sticks need a Radial Dead Zone, and a stick on two 1D axis keys needs the swizzle on Y. Dead zone and sensitivity values are starting points to tune."
     source: {file: SKILL.md, section: Built-in Modifiers}
   - id: context-priority
     title: "Mapping context priority and split-screen"
@@ -169,7 +186,7 @@ topics:
   - id: deprecated-api
     title: "Deprecated API table"
     triggers: ["UInputTriggerCombo", "UPlayerMappableInputConfig", "UInputComponent::BindAxis", "ENHANCED_INPUT_ALLOW_LEGACY_BINDING"]
-    summary: "Lists APIs deprecated in 5.3 to 5.8 with replacements; legacy BindAxis and FName BindAction are deleted on UEnhancedInputComponent."
+    summary: "Lists APIs deprecated in 5.3 to 5.8 with replacements and the header to check on the project's engine; legacy BindAxis and FName BindAction are deleted on UEnhancedInputComponent."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"

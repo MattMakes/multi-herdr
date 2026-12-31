@@ -4,7 +4,7 @@ Adds tween composition and feel control: nested subtweens, custom easing curves,
 
 > ← Back to [SKILL.md](../SKILL.md). Kill/replace rules are in [lifecycle.md](lifecycle.md).
 
-All code targets Godot 4.7.
+All code was checked on Godot 4.7, and section 1 needs 4.4+. Check the project's version first (top of SKILL.md).
 
 ---
 

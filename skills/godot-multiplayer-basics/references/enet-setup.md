@@ -142,3 +142,67 @@ public partial class NetworkManager : Node
         => GD.PushError("NetworkManager: connection failed");
 }
 ```
+
+## C# for SKILL.md sections 3 and 4
+
+```csharp
+// Chat.cs
+using Godot;
+
+public partial class Chat : Node
+{
+    // Any peer can call; executes on the server only.
+    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    public void SendChatMessage(string text)
+    {
+        if (!Multiplayer.IsServer()) return;
+        int senderId = Multiplayer.GetRemoteSenderId();
+        Rpc(MethodName.BroadcastChat, senderId, text);
+    }
+
+    // Authority only; runs on every peer including the caller.
+    [Rpc(MultiplayerApi.RpcMode.Authority,
+         CallLocal = true,
+         TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
+    private void BroadcastChat(int senderId, string text)
+        => GD.Print($"[{senderId}]: {text}");
+}
+```
+
+```csharp
+// Broadcast to all:
+Rpc(MethodName.SendChatMessage, "Hello!");
+
+// Send to one peer:
+RpcId(targetPeerId, MethodName.SendChatMessage, "Hello!");
+```
+
+```csharp
+// Player.cs - client-owned movement (SKILL.md section 4)
+using Godot;
+
+public partial class Player : CharacterBody2D
+{
+    public override void _PhysicsProcess(double delta)
+    {
+        // Guard: authority-only input.
+        if (!IsMultiplayerAuthority()) return;
+
+        var direction = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
+        Velocity = direction * 200f;
+        MoveAndSlide();
+
+        Rpc(MethodName.SyncPosition, GlobalPosition);
+    }
+
+    [Rpc(MultiplayerApi.RpcMode.Authority,
+         CallLocal = true,
+         TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered,
+         TransferChannel = 1)]
+    private void SyncPosition(Vector2 pos)
+    {
+        if (!IsMultiplayerAuthority())
+            GlobalPosition = pos;
+    }
+}
+```

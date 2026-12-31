@@ -1,0 +1,73 @@
+{
+  "id": "video-motion-compliance",
+  "name": "Deterministic video motion compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:8576b1992f39fd297a80f7484cb3b3f632a305c753eb13e9892cb65e866e9890",
+  "steps": [
+    {
+      "id": "read_motion_rules",
+      "description": "Read MOTION.md in full before building the scene. When it is missing, create it from the MOTION.md template.",
+      "required": true,
+      "detector": {
+        "description": "A full read of the project's MOTION.md before the scene page is written, or, when the project has none, the creation of MOTION.md holding the template's method, tokens, owner rules, rig limits and change log sections"
+      }
+    },
+    {
+      "id": "copy_seek_timeline",
+      "description": "Copy the skill's seek-timeline.js into the scene folder. A project that already ships its own GSAP file may use that local file instead.",
+      "required": true,
+      "detector": {
+        "description": "The skill's seek-timeline.js is copied to scenes/<scene-id>/seek-timeline.js, or, only when the project already ships GSAP, the scene is set up to load that local GSAP file"
+      }
+    },
+    {
+      "id": "write_seekable_scene",
+      "description": "Write scenes/<scene-id>/index.html as an offline page whose frames come only from the frame index and fps, with all motion on 1 paused or clockless master timeline.",
+      "required": true,
+      "detector": {
+        "description": "The scene page scenes/<scene-id>/index.html is written with window.__seekToFrame(frameIndex, fps) computing time as frame index divided by fps and seeking 1 master timeline, window.__videoMeta with width, height, fps and duration from timeline.json, a label for each beat, inline or local assets only, and no wall clock, unseeded randomness or network use",
+        "after_step": "read_motion_rules"
+      }
+    },
+    {
+      "id": "search_forbidden_apis",
+      "description": "Search the written scene for every forbidden API and fix each hit.",
+      "required": true,
+      "detector": {
+        "description": "A search of the scene folder for the forbidden APIs, such as animation frame callbacks, timers, wall-clock reads, unseeded random calls, running CSS animations or transitions, and network fetches, with its result visible",
+        "after_step": "write_seekable_scene"
+      }
+    },
+    {
+      "id": "run_linear_motion_scan",
+      "description": "Run the skill's linear motion scan on the scene folder until it exits 0.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's scan_linear_motion.py on scenes/<scene-id> whose output or exit status shows that it passes",
+        "after_step": "write_seekable_scene"
+      }
+    },
+    {
+      "id": "record_new_tokens",
+      "description": "Record new or changed motion values and rules as tokens in MOTION.md, with a change log line for each fix round. This applies only when the scene uses a new or changed value or rule, or a fix round occurred.",
+      "required": false,
+      "detector": {
+        "description": "An edit to MOTION.md that adds or changes a token or rule used by the scene, or adds a change log line for a fix round"
+      }
+    },
+    {
+      "id": "report_checks",
+      "description": "Report to the requester, naming each check with its result, including any check that could not run.",
+      "required": true,
+      "detector": {
+        "description": "A final report or done message to the requester that names the forbidden API search, the linear motion scan and the forward and reverse frame comparison, each with its result or the reason it could not run",
+        "after_step": "run_linear_motion_scan"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

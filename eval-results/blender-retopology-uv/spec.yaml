@@ -1,0 +1,67 @@
+{
+  "id": "blender-retopology-uv-compliance",
+  "name": "Blender retopology and UV workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:73fef87a05f4069c49651ff1360256331c2600b31654424b7dd7257130ac749d",
+  "steps": [
+    {
+      "id": "retopo_low_mesh",
+      "description": "Make the low-poly mesh <name>_low within the triangle budget, using an auto retopo method suited to the mesh, or manual Shrinkwrap retopology for a deforming hero mesh.",
+      "required": true,
+      "detector": {
+        "description": "A retopology run or mesh-building script that creates the <name>_low object. Its output shows the resulting triangle count, to compare with the requested budget."
+      }
+    },
+    {
+      "id": "check_deform_topology",
+      "description": "For a mesh that deforms, check the edge flow before unwrapping: count poles, n-gons and triangles, inspect the loops at joints and around eyes and mouth, and report each joint or ring that fails.",
+      "required": false,
+      "detector": {
+        "description": "A topology measurement or wireframe review of the low mesh whose output shows pole and n-gon counts or the joint loops. Applies only to deforming meshes.",
+        "after_step": "retopo_low_mesh",
+        "before_step": "unwrap_and_pack"
+      }
+    },
+    {
+      "id": "unwrap_and_pack",
+      "description": "Mark seams (including every hard edge on a game mesh), unwrap with a suitable method, and pack the islands with a pixel margin scaled to the texture resolution, saving the result to a .blend.",
+      "required": true,
+      "detector": {
+        "description": "A UV run on the low mesh that unwraps and packs with a texture resolution and pixel margin, handles hard edges as seams or uses smart projection for hard-surface work, and writes a saved .blend. The final such run's result reports no fallback to smart projection.",
+        "after_step": "retopo_low_mesh"
+      }
+    },
+    {
+      "id": "set_texel_density",
+      "description": "When a texel density target applies, set it in px/m and make sure the UVs still fit inside the 0-1 square, changing resolution or density if they do not.",
+      "required": false,
+      "detector": {
+        "description": "A texel density run that sets a px/m value on the low mesh, saves the file, and whose output shows the UVs fit in 0-1.",
+        "after_step": "unwrap_and_pack"
+      }
+    },
+    {
+      "id": "run_asset_qa",
+      "description": "Run the asset QA check on the low mesh to get the zero-area UV face count and the UV overlap percentage.",
+      "required": true,
+      "detector": {
+        "description": "An asset QA run on the low mesh whose output reports zero-area UV faces and overlap.",
+        "after_step": "unwrap_and_pack"
+      }
+    },
+    {
+      "id": "verify_saved_file",
+      "description": "Reopen the saved .blend in a new Blender process and measure texel density without setting it, to confirm the UV map exists, the density is as set and the spread is at most 1.3.",
+      "required": true,
+      "detector": {
+        "description": "A separate headless run that opens the saved output .blend and measures texel density of the low mesh without changing it. Its output shows px/m and spread, with no missing UV map error.",
+        "after_step": "unwrap_and_pack"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

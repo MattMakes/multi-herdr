@@ -1,0 +1,74 @@
+{
+  "id": "video-character-compliance",
+  "name": "Video character rig",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:268429e1e6c75f63714ccbce2a0bc01e90d15988c96ac7a4aff26462cd2f3eeb",
+  "steps": [
+    {
+      "id": "load_motion_skill",
+      "description": "Load the video-motion skill before building the character.",
+      "required": true,
+      "detector": {
+        "description": "The agent loads or reads the video-motion skill, which owns the seek contract, the scene template and MOTION.md, before it writes the rig",
+        "before_step": "build_rig"
+      }
+    },
+    {
+      "id": "character_tokens",
+      "description": "Read MOTION.md and add the character identity tokens if they are missing.",
+      "required": true,
+      "detector": {
+        "description": "The agent reads MOTION.md and, where the tokens are missing, writes them. The file then has a Character section holding every token the motion formulas read, such as palette, proportions, personality, seed, breathing, blink, anticipation, squash, follow-through, blend time, mouth hold and the state set. A look and personality already stated by the requester are kept",
+        "before_step": "build_rig"
+      }
+    },
+    {
+      "id": "build_rig",
+      "description": "Build the character as a layered rig with a renderCharacter function that computes all motion from the frame index and is called from the seek hook.",
+      "required": true,
+      "detector": {
+        "description": "A written scene or shared character file holds an original rig of nested groups whose ids start with rig-, with an explicit transform-box and transform-origin on every rotating or scaling group. Every value comes from t = frameIndex / fps through window.__seekToFrame, with no clock or timer and with random numbers drawn once at load from a seed. It includes breathing and blinking in every state, plus state blends, anticipation and mouth lookup where the scene has them"
+      }
+    },
+    {
+      "id": "write_cues",
+      "description": "Write the reaction state changes as a cue list in scene time.",
+      "required": false,
+      "detector": {
+        "description": "A cues.json file beside the scene lists entries with a time in seconds of scene time (not project time) and a state from the project's state set, with the focal point as target for pointing",
+        "after_step": "character_tokens"
+      }
+    },
+    {
+      "id": "precompute_lipsync",
+      "description": "When the scene has voice-over files and timings, precompute the lip-sync data before the render.",
+      "required": false,
+      "detector": {
+        "description": "An envelope.json or visemes.json file is written beside the scene from the voice-over audio or sync sheet word timings, in scene time and shifted early by 15-35 ms. Mouth shapes hold at least 2 frames and close within 50 ms after a word ends. The browser does no audio analysis"
+      }
+    },
+    {
+      "id": "rig_check",
+      "description": "Run the rig check on the built scene, skipping items only with a reason.",
+      "required": true,
+      "detector": {
+        "description": "A check run on the written rig files that verifies them against the rig check, such as a search showing no clock, timer or unseeded random calls, or a check of rig- ids, pivots, blink length, squash limit or mouth hold",
+        "after_step": "build_rig"
+      }
+    },
+    {
+      "id": "report",
+      "description": "Report the choices made, deviations and anything left pending.",
+      "required": true,
+      "detector": {
+        "description": "A final message or result that names the state set and the lip-sync option chosen (or why lip-sync is skipped or pending), gives a reason for each value outside a range, and lists skipped rig check items with reasons and anything pending",
+        "after_step": "rig_check"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

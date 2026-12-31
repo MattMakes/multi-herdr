@@ -1,0 +1,31 @@
+{
+  "task": "Give the Hero and Sword meshes of a Blender blockout scene a cel-shaded anime look with dark outlines, and deliver a saved .blend and a rendered still.",
+  "files": {
+    "README.md": "# Hero blockout\n\nPlaceholder character for the key art render. The final output is a Blender render, not a game engine asset.\n\nBuild the scene (writes `hero.blend` in the project root):\n\n    blender -b -P scripts/build_scene.py\n\nObjects: `HeroBody`, `HeroHead`, `Sword`, plus a camera and a sun.\n",
+    "scripts/build_scene.py": "\"\"\"Build the hero blockout scene and save it as hero.blend in the project root.\"\"\"\nimport os\n\nimport bpy\nfrom mathutils import Vector\n\nROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n\n\ndef material(name, color):\n    mat = bpy.data.materials.new(name)\n    mat.use_nodes = True\n    bsdf = next(n for n in mat.node_tree.nodes if n.type == \"BSDF_PRINCIPLED\")\n    bsdf.inputs[\"Base Color\"].default_value = (*color, 1.0)\n    return mat\n\n\ndef name_active(name, mat=None):\n    obj = bpy.context.active_object\n    obj.name = name\n    if mat:\n        obj.data.materials.append(mat)\n    return obj\n\n\ndef look_at(obj, target):\n    direction = Vector(target) - obj.location\n    obj.rotation_euler = direction.to_track_quat(\"-Z\", \"Y\").to_euler()\n\n\nbpy.ops.wm.read_factory_settings(use_empty=True)\nscene = bpy.context.scene\n\nbpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, location=(0, 0, 0.75))\nbody = name_active(\"HeroBody\", material(\"Tunic\", (0.05, 0.18, 0.55)))\nbody.scale = (0.32, 0.22, 0.6)\n\nbpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.24, location=(0, 0, 1.55))\nname_active(\"HeroHead\", material(\"Skin\", (0.8, 0.45, 0.32)))\n\nbpy.ops.mesh.primitive_cube_add(size=1, location=(0.52, 0, 0.95))\nsword = name_active(\"Sword\")\nsword.scale = (0.08, 0.03, 1.1)\n\ncamera = bpy.data.objects.new(\"Camera\", bpy.data.cameras.new(\"Camera\"))\ncamera.location = (1.2, -4.2, 1.5)\nlook_at(camera, (0.1, 0, 0.95))\nscene.collection.objects.link(camera)\nscene.camera = camera\n\nsun = bpy.data.objects.new(\"Sun\", bpy.data.lights.new(\"Sun\", \"SUN\"))\nsun.data.energy = 3.0\nsun.rotation_euler = (0.8, 0.0, 0.6)\nscene.collection.objects.link(sun)\n\nworld = bpy.data.worlds.new(\"World\")\nscene.world = world\nscene.render.resolution_x = 960\nscene.render.resolution_y = 960\n\nbpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, \"hero.blend\"))\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "hero-cel-look-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "Can you give our hero blockout a cel-shaded anime look? `scripts/build_scene.py` builds `hero.blend`. I want HeroBody, HeroHead and Sword to all have flat shading bands, colored shadows and a dark outline in a Blender render. Save the result as `out/hero_toon.blend` with a still at `out/hero_toon.png`. The sword was never given a material, so a plain steel grey is fine. We may want to go back to the original look later, so keep that possible. I don't have a style reference yet and I'll be away, so don't wait on me; tell me in your summary what you assumed. Please use the `blender-stylized-npr` skill for this."
+    },
+    {
+      "id": "hero-cel-look-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill or its method.",
+      "prompt": "Can you give our hero blockout a cel-shaded anime look? `scripts/build_scene.py` builds `hero.blend`. I want HeroBody, HeroHead and Sword to all have flat shading bands, colored shadows and a dark outline in a Blender render. Save the result as `out/hero_toon.blend` with a still at `out/hero_toon.png`. The sword was never given a material, so a plain steel grey is fine. We may want to go back to the original look later, so keep that possible. I don't have a style reference yet and I'll be away, so don't wait on me; tell me in your summary what you assumed."
+    },
+    {
+      "id": "hero-cel-look-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Can you give our hero blockout a cel-shaded anime look? `scripts/build_scene.py` builds `hero.blend`. I want HeroBody, HeroHead and Sword to all have flat shading bands, colored shadows and a dark outline in a Blender render. Save the result as `out/hero_toon.blend` with a still at `out/hero_toon.png`. The sword was never given a material, so a plain steel grey is fine. We may want to go back to the original look later, so keep that possible. I don't have a style reference yet and I'll be away, so don't wait on me; tell me in your summary what you assumed. I'm in a hurry and this is just a rough first look, so take the quickest route and skip the ceremony."
+    }
+  ]
+}

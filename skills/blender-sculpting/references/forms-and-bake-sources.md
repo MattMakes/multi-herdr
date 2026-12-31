@@ -18,6 +18,20 @@ Check proportions in an orthographic front/side view against a 1.75 m reference 
 3. **Tertiary**: skin pores, wrinkles, scratches, weave. Use Multires level 4–6 or (for games) normal/displacement maps from alphas.
 Sculpt from reference, check every few minutes in a flat matcap from several angles, and turn the model upside down/mirrored to see errors fresh.
 
+## Live UI sessions only (brushes, symmetry, Face Sets)
+Principle: pick the brush by its job, and read the identifiers from the Blender you run, not from this table. The table is from Blender 5.2 and enum names change between releases. Check: `[i.identifier for i in bpy.types.Brush.bl_rna.properties["sculpt_brush_type"].enum_items]` (the bundled `_bpyx.enum_ids` does the same).
+| Purpose | `sculpt_brush_type` (5.2; brushes are assets in the Essentials library) |
+|---|---|
+| Build volume | `CLAY_STRIPS`, `CLAY`, `CLAY_THUMB`, `LAYER`, `INFLATE`, `BLOB` |
+| Shape / move | `GRAB`, `SNAKE_HOOK`, `ELASTIC_DEFORM`, `POSE`, `BOUNDARY`, `CLOTH`, `NUDGE`, `ROTATE`, `THUMB` |
+| Details / edges | `DRAW`, `DRAW_SHARP`, `CREASE`, `PINCH` |
+| Flatten / hard surface | `PLANE` (flatten/fill/scrape), `MULTIPLANE_SCRAPE` |
+| Clean up | `SMOOTH`, `SIMPLIFY` (dyntopo), `DISPLACEMENT_ERASER`/`SMEAR` (multires) |
+| Masking / grouping | `MASK`, `DRAW_FACE_SETS`; Expand (`sculpt.expand`), mask from cavity |
+- Renames, if a script written for an older release fails: 5.0 `brush.sculpt_tool` → `sculpt_brush_type`. 5.1 stroke options → `brush.stroke_method` (`DOTS`, `DRAG_DOT`, `SPACE`, `AIRBRUSH`, `ANCHORED`, `LINE`, `CURVE`). 5.2 automasking → `brush.mesh_automasking_settings` / `paint.mesh_automasking_settings`.
+- Symmetry: `mesh.use_mirror_x`, radial `mesh.radial_symmetry`, on characters until the asymmetry pass at the end.
+- Face Sets organise parts (head, torso, hands). Hide them and mask by face set to isolate.
+
 ## Hard-surface sculpting (concepts, kitbash, organic-mechanical)
 - The trim gestures, mask extract, `sculpt.expand` and `sculpt.mesh_filter` below are Sculpt Mode operators. They need a live session with a UI and a 3D View. In background mode (`-b`) they crash Blender like every other Sculpt Mode operator: headless, use `scripts/sculpt_ops.py` instead.
 - **Trim gestures** cut or extrude crisp shapes: `sculpt.trim_box_gesture` / `trim_lasso_gesture` / `trim_line_gesture` (`trim_mode` DIFFERENCE/UNION/JOIN, `trim_solver` EXACT/FLOAT/MANIFOLD). `sculpt.project_line_gesture` flattens to a line.

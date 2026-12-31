@@ -4,7 +4,8 @@
 
 Use this when no image model is in the loop, for a tiny cell, a glyph, a mockup or a logo
 concept. Script art is acceptable for small, geometric cells. For characters and props,
-prefer an image-model source, because review rejects finals drawn from simple shapes.
+review rejects finals drawn from simple shapes: the start of the Method in `SKILL.md` says
+what to deliver in their place.
 
 1. Read the palette, the art direction, the atlas layout and the colours of the old art.
 2. Measure the target box in the scene and the on-screen height of peer sprites of the same

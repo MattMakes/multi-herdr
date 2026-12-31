@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-particles-vfx
-source_digest: "sha256:cd7e34a8809b7626e076d1d050763739516519babfe889b83a6cbb0b46976cdf"
+source_digest: "sha256:ac698491585ef0ec4c8135514fa1fa1f6c327a6a8a2ef8d9832e0e407a6f58f4"
 kind: reference
 category: godot
 intent: >-
@@ -29,7 +29,7 @@ triggers:
   - phrase: "particle trails with RibbonTrailMesh or TubeTrailMesh"
     when: "particles must leave a ribbon or tube trail on Forward+ or Mobile"
     depth: 1
-    source: {file: references/trails.md, section: 5. Trails (Forward+ and Mobile only)}
+    source: {file: references/trails.md, section: Trails (Forward+ and Mobile only)}
   - phrase: "subemitter at start, at end or at collision"
     when: "a particle must spawn child particles"
     depth: 1
@@ -120,6 +120,11 @@ skill_links:
     target: godot-perf-measure
     reason: "both reduce cost of runtime effects; godot-perf-measure measures it and this skill lists particle-specific levers."
 topics:
+  - id: goal-and-work-order
+    title: "Goal, done when, work order, who decides, versions"
+    triggers: ["what a good effect is", "recipe numbers are starting points", "check the project's Godot version"]
+    summary: "Write 1 sentence of intent, start from the nearest recipe, tune by eye, apply the must-hold rules, prove it; the worker decides numbers and shapes, the requester decides intent and art style; check the project's Godot version before using an API marked newer."
+    source: {file: SKILL.md, section: Particle Systems in Godot 4.3+}
   - id: core-concepts
     title: "GPU versus CPU particles and minimal setup"
     triggers: ["GPUParticles2D vs CPUParticles2D", "particle node architecture", "Draw Pass 1"]
@@ -134,32 +139,32 @@ topics:
     title: "Local billboard alignment (Godot 4.7+)"
     triggers: ["TRANSFORM_ALIGN_LOCAL_BILLBOARD", "use_rotation_velocity_3d"]
     summary: "GPUParticles3D can face the camera while keeping the X or Y axis fixed, and the process material adds per-axis rotation velocity."
-    source: {file: SKILL.md, section: Local Billboard Alignment (Godot 4.7+)}
+    source: {file: references/process-material-basics.md, section: Local Billboard Alignment (Godot 4.7+)}
   - id: process-material
     title: "ParticleProcessMaterial properties"
     triggers: ["emission_shape", "color_ramp", "scale_curve", "damping", "radial_accel"]
     summary: "The material sets emission shape, direction, spread, velocity, gravity, scale and color over lifetime, damping, acceleration and angular velocity."
-    source: {file: references/process-material-basics.md, section: 3. ParticleProcessMaterial — Essential Properties}
+    source: {file: references/process-material-basics.md, section: Essential Properties}
   - id: per-axis-3d-4-7
     title: "Per-axis 3D scale, rotation and emitter scale (Godot 4.7+)"
     triggers: ["use_scale_3d", "use_rotation_3d", "particle_flag_inherit_emitter_scale"]
     summary: "Godot 4.7 randomizes scale and rotation per axis, and particles can inherit the emitter scale when local_coords is false."
-    source: {file: SKILL.md, section: Per-Axis 3D Scale & Rotation (Godot 4.7+)}
+    source: {file: references/process-material-basics.md, section: Per-Axis 3D Scale & Rotation (Godot 4.7+)}
   - id: vfx-recipes
     title: "Fire, explosion and dust recipes"
     triggers: ["create_fire", "spawn_explosion", "spawn_dust"]
-    summary: "Fire loops with a hot-color ramp and scale-down, the explosion is a one-shot with explosiveness 1.0, and dust is a one-shot with scale-up and fast fade."
+    summary: "Fire loops with a hot-color ramp and scale-down, the explosion is a one-shot with explosiveness 1.0, and dust is a one-shot with a fast alpha fade; one-shots fire with restart(), numbers are starting points and the texture path is a placeholder."
     source: {file: references/vfx-recipes.md, section: Common VFX Recipes}
   - id: trails
     title: "Particle trails"
     triggers: ["trail_enabled", "RibbonTrailMesh", "Use Particle Trails"]
-    summary: "Trails need Forward+ or Mobile, a trail mesh in Draw Pass 1 and Use Particle Trails on the draw material; RibbonTrailMesh suits swings and TubeTrailMesh suits lasers."
-    source: {file: references/trails.md, section: 5. Trails (Forward+ and Mobile only)}
+    summary: "Trails need Forward+ or Mobile; in 3D a trail mesh in Draw Pass 1 and Use Particle Trails on its material, in 2D no mesh; RibbonTrailMesh suits swings and TubeTrailMesh suits lasers."
+    source: {file: references/trails.md, section: Trails (Forward+ and Mobile only)}
   - id: subemitters
     title: "Subemitters"
     triggers: ["sub_emitter", "SUB_EMITTER_AT_END", "SUB_EMITTER_AT_START", "sub_emitter_keep_velocity"]
     summary: "Assign the child node to the parent's sub_emitter path and set the mode (constant, at start from 4.4, at end, at collision) and its sub_emitter_* amount on the parent material; any other trigger needs emit_subparticle in a process shader; 4.7 reworked velocity inheritance."
-    source: {file: references/subemitters.md, section: 6. Subemitters}
+    source: {file: references/subemitters.md, section: Subemitters}
   - id: attractors
     title: "Attractors (3D)"
     triggers: ["GPUParticlesAttractorSphere3D", "attractor_interaction_enabled"]
@@ -174,7 +179,7 @@ topics:
     title: "Turbulence"
     triggers: ["turbulence_enabled", "turbulence_noise_strength"]
     summary: "Noise-based movement for smoke, fire and dust; 3D noise is GPU-intensive, so disable it on mobile and web."
-    source: {file: references/attractors-and-collision.md, section: 8. Turbulence}
+    source: {file: references/attractors-and-collision.md, section: Turbulence}
   - id: flipbook
     title: "Flipbook animation (2D)"
     triggers: ["anim_speed_min", "ParticlesAnimHFrames", "sprite sheet particles"]
@@ -198,17 +203,17 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["particle review", "particle effect done"]
-    summary: "13 checks: minimal amount, matching lifetime, one_shot for bursts, preprocess near one lifetime, emission shape, alpha fade, scale curve, local_coords, cleanup on finished, visibility_rect, amount_ratio, disabled heavy features and a visual proof."
+    summary: "Must hold: minimal amount, bursts fired with restart() and cleaned up on finished, local_coords chosen on purpose, culling bounds, preprocess near one lifetime, amount_ratio and disabled heavy features, a visual proof. Look questions the worker decides per effect: lifetime, ending without a pop, size over lifetime, emission shape."
     source: {file: SKILL.md, section: 11. Implementation Checklist}
   - id: proving-an-effect
     title: "Proving an effect"
     triggers: ["particles look right", "screenshot of the effect", "proof: not run (needs a GPU renderer)"]
-    summary: "Headless Godot draws no GPU particle, so run the scene with the shipping renderer, capture a screenshot or --write-movie clip by godot-visual-verification, fire a one-shot twice, measure cost with godot-perf-measure, and name the renderer and captures in the report."
+    summary: "Headless Godot draws no GPU particle, so run the scene with the shipping renderer, capture a screenshot or --write-movie clip by godot-visual-verification, fire a one-shot twice, measure cost with godot-perf-measure, and name the renderer and captures in the result; without a capture the effect is not proved; when it does not show, use the pitfalls table once, reduce to the Minimal Setup, then stop and report."
     source: {file: SKILL.md, section: 12. Proving an Effect}
   - id: one-shot-lifecycle
     title: "One-shot lifecycle with restart() and finished"
     triggers: ["restart()", "finished signal", "emitting false in the scene"]
-    summary: "Keep emitting false, move the node, call restart(), and listen to finished; never replay with emitting = true or free with a guessed Timer."
+    summary: "Keep emitting false, move the node, call restart(), and listen to finished; fire with restart() on the first play and every replay, never with emitting = true, and never free with a guessed Timer."
     source: {file: references/particle-lifecycle-and-pooling.md, section: 1. The One-Shot Lifecycle}
   - id: burst-pool
     title: "Burst pool"

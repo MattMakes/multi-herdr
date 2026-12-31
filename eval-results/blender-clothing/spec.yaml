@@ -1,0 +1,75 @@
+{
+  "id": "blender-clothing-compliance",
+  "name": "Blender clothing workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:03c98f28667fced504c6b319e9b3b143baf87f063758af246ea3e1ef8fe7e307",
+  "steps": [
+    {
+      "id": "check_body",
+      "description": "Before the build, check that the body has skin weights and an Armature modifier pointing at the rig, that its scale is applied and that the rig is in its rest pose.",
+      "required": true,
+      "detector": {
+        "description": "A look at the scene or blend file, or a script run, that reads the body's vertex groups, Armature modifier and scale and the rig's pose before the garment is built",
+        "before_step": "build_garment"
+      }
+    },
+    {
+      "id": "build_garment",
+      "description": "Build the garment from a body region with the skill's garment script (or its run function), confirm that the result is skinned and rigged, and save the file.",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's garment builder on the body with a vertex group or height band as the region, whose result shows success with vertex groups and an armature, and which leaves the garment in a saved blend file (saved by this run or a later save)"
+      }
+    },
+    {
+      "id": "check_poke_poses",
+      "description": "Run the poke-through check on the garment in the rest pose and in each stress pose of the rig.",
+      "required": true,
+      "detector": {
+        "description": "Poke-through check output for the built garment in the rest pose and in posed stress frames (extreme joint bends), showing the poke vertex count for each pose. The rest-pose result that the build prints does not count alone",
+        "after_step": "build_garment"
+      }
+    },
+    {
+      "id": "fix_pokes",
+      "description": "If any pose has poke-through, fix it (raise the offset, hide the body, tweak weights or smooth the body) and check again, stopping after 3 fix rounds with a report of what remains.",
+      "required": false,
+      "detector": {
+        "description": "After a check with poke vertices above zero, a rebuild or edit of offset, body hiding, weights or body smoothing followed by a new check; or, after 3 such rounds, a message or result that states the pose, poke count, maximum depth, what was tried and a recommendation",
+        "after_step": "check_poke_poses"
+      }
+    },
+    {
+      "id": "asset_qa",
+      "description": "Run asset QA on the final garment and compare its triangle count with the budget.",
+      "required": true,
+      "detector": {
+        "description": "A run that inspects the finished garment for z-fighting with the body, floating parts and bad normals and reports its triangle count against a budget",
+        "after_step": "build_garment"
+      }
+    },
+    {
+      "id": "export_and_reimport",
+      "description": "When the garment is for a game engine, export the body copy with covered faces deleted and each garment, then re-import to check them.",
+      "required": false,
+      "detector": {
+        "description": "An export of the garment and the body copy, followed by a re-import whose output shows the same vertex groups, the Armature and any body-morph shape keys",
+        "after_step": "build_garment"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Report the saved path, each garment's poke vertex count and maximum depth per stress pose, the hidden vertex groups and the exported files.",
+      "required": true,
+      "detector": {
+        "description": "A final message or result that names the saved file, gives poke count and maximum poke depth for each garment in each pose, and lists the hidden groups and any exported files",
+        "after_step": "check_poke_poses"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

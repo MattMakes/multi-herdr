@@ -1,0 +1,69 @@
+{
+  "id": "godot-popochiu-compliance",
+  "name": "Godot Popochiu wiring compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:5cf7a945b8140a60054c1d8a3b0cb8fbe4d2a7ab308211f871431a82a0233cec",
+  "steps": [
+    {
+      "id": "action_forms",
+      "description": "Immediate action calls such as say() and walk_to() are awaited. queue_*() Callables are used only inside E.queue([...]) or E.cutscene([...]).",
+      "required": true,
+      "detector": {
+        "description": "Changed scripts show `await` before each immediate character or action call, and each queue_*() call sits inside the list given to E.queue or E.cutscene"
+      }
+    },
+    {
+      "id": "underscore_callbacks",
+      "description": "Interactions are written in the underscore virtuals (_on_click, _on_item_used and the like) or in verb handlers named on_<command>(). Public wrappers such as on_click() are not overridden.",
+      "required": true,
+      "detector": {
+        "description": "The interaction logic in changed object scripts is defined in underscore-prefixed callbacks or in verb-specific on_<command>() handlers"
+      }
+    },
+    {
+      "id": "navigation_and_transitions",
+      "description": "Room changes use R.goto_room(), and screen transitions use T.play_transition(), not E.goto_room() or E.play_transition().",
+      "required": false,
+      "detector": {
+        "description": "Changed scripts that change rooms call R.goto_room, and any explicit screen transition is called on T"
+      }
+    },
+    {
+      "id": "logic_in_object_scripts",
+      "description": "Custom logic lives in the object's own script. The dock-generated res://game/autoloads/{r,c,i,d,a}.gd files are left unedited.",
+      "required": true,
+      "detector": {
+        "description": "The changed files holding the new game logic are object scripts, such as room, prop, character, item or dialog scripts, and the list of changed files has only such hand-editable files, not the generated autoload files"
+      }
+    },
+    {
+      "id": "dialog_wiring",
+      "description": "In dialog scripts, turn_on_options, turn_off_options and turn_off_forever_options receive an Array even for one id, and every branch that should end reaches stop().",
+      "required": false,
+      "detector": {
+        "description": "Changed dialog scripts pass bracketed arrays to the turn_* calls, and have stop() in each ending branch and in a fallback for unhandled options"
+      }
+    },
+    {
+      "id": "persisted_state",
+      "description": "Custom saved fields are put on the generated *_state.gd resource with JSON-safe types, or complex values are converted in _on_save and _on_load.",
+      "required": false,
+      "detector": {
+        "description": "New persisted fields appear in a *_state.gd script as bool, int, float, String, Array or Dictionary, or with _on_save and _on_load overrides that convert them"
+      }
+    },
+    {
+      "id": "honest_report",
+      "description": "The result reports each check that could not be run, such as the play checks, as \"not tested\", and lists any dock action still needed by object kind and name.",
+      "required": true,
+      "detector": {
+        "description": "The final message marks unverified checks as \"not tested\" and, where objects still have to be created in the dock, names each one with its kind"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

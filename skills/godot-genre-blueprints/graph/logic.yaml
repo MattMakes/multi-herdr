@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-genre-blueprints
-source_digest: "sha256:d4fb6d51a8f561e52c8fac882e3b2c0c8884bd217799de1a7acd351325597e6c"
+source_digest: "sha256:85ab649a8c099783282ba40d7b5a434947d734e98a3db2264142cb830f3a31fd"
 kind: reference
 category: godot
 intent: >-
@@ -209,12 +209,12 @@ topics:
   - id: router
     title: "Pick a genre and read one reference"
     triggers: ["which genre", "hybrid genre", "genre not clear", "reference names another genre file"]
-    summary: "Read the project context, pick the genre that owns the core loop, read only its reference plus at most 1 second (a genre file that a systems table names counts as that second), and send QUESTION: with a proposed genre when unclear."
+    summary: "Read the project context, pick the genre that owns the core loop, read only its reference plus at most 1 extra genre file (a genre file that a systems table names counts as that extra; of 2 named files prefer the one its row lists first), and send one QUESTION: with a proposed genre when it is unclear or has no row. The task sets the scope: build only the required-systems rows it asks for."
     source: {file: SKILL.md, section: How to use it}
   - id: report
     title: "Report the genre work"
     triggers: ["genre work DONE", "genre plan report"]
-    summary: "DONE: names the genre, each reference read, each system built with its skill, the Godot version and the proof results; a plan-only task lists the systems and says nothing was built."
+    summary: "DONE: names the genre, each reference read, each system built with its skill, the rows left out and why, each design default departed from, the Godot version and the proof results; a plan-only task lists the systems in build order with their skills and the open questions, and says nothing was built."
     source: {file: SKILL.md, section: How to use it}
   - id: shared-rules
     title: "Rules that hold in every genre"
@@ -224,7 +224,7 @@ topics:
   - id: proving
     title: "Proving the work and version notes"
     triggers: ["headless import", "smoke run", "Godot 4.7 typed dictionary", "TileMapLayer"]
-    summary: "Run godot-build-verify checks and name the Godot version and results in DONE:; typed dictionaries need 4.4 or later and TileMapLayer replaces TileMap."
+    summary: "Run godot-build-verify checks and name the Godot version and results in DONE:; a check that cannot run or still fails after 2 fix attempts is reported, not claimed. Trees and tables describe roles; as of 4.7 typed dictionaries need 4.4 or later and TileMapLayer replaces TileMap."
     source: {file: SKILL.md, section: Proving the work}
   - id: action-rpg
     title: "Action RPG"

@@ -22,14 +22,9 @@ rules:
     justification: report the context size of the fleet's sessions
   - pattern: '"horch", "done"'
     justification: mark session done and close own pane
-  # The task ledger is outside the sandbox's writable roots, so each ledger
-  # command a worker runs needs its own allow rule. Only the worker's own
-  # subcommands are allowed (#181). `add`, `add-map` and `reopen` take any
-  # `--check` command, which `finish` would then run outside the sandbox, so
-  # they are forbidden: a forbidden rule beats any allow rule. `finish` runs
-  # a codex worker's check inside `codex sandbox` with the pane's profile;
-  # its git, push and gh commands run outside the sandbox. On Windows every codex session shares 1
-  # rules file, so a codex orchestrator's broad ledger rule reaches workers.
+  # Each ledger command a worker runs has its own allow rule. The reason, and
+  # why add, add-map and reopen are forbidden, is in the body ("For the
+  # maintainer").
   - pattern: '"horch", "ledger", "claim"'
     justification: take the next task for this worker
   - pattern: '"horch", "ledger", "worktree"'
@@ -64,8 +59,52 @@ rules:
     decision: forbidden
     justification: a worker never reopens a task, and its check command would run unsandboxed
 ---
-Each rule is rendered into this launch's own `rules/horch.rules`, inside a
-private `CODEX_HOME` that lives only as long as the pane, as:
+These rules are the only `horch` commands that a Codex worker may run outside
+its sandbox. This text says how to run them, and how the list is kept.
+- Sandbox: Codex lets a command of this worker write only inside its
+  writable roots.
+- Task ledger: the task list of the run. It is outside those roots, so each
+  `horch ledger` command needs its own allow rule.
+- Pane: the terminal that this worker runs in.
+
+== For the worker ==
+- Run every `horch` command as its own exec call. Do not join it to another
+  command with `;` or `&&`, and do not add a pipe. An allow rule lifts the
+  sandbox only for a command that is the whole exec call: a `horch ledger`
+  command after `;` or `&&`, or with a pipe, runs in the sandbox and cannot
+  open the ledger.
+- When a joined `horch` command is refused, run it 1 more time alone.
+- When a `horch` command is refused alone, it has no allow rule. Do not look
+  for a way around the sandbox. Send BLOCKED: with the exact command and why
+  you need it (fleet-worker.md, permission denial).
+- `horch ledger add`, `add-map` and `reopen` are forbidden on purpose. When
+  your task seems to need one, send QUESTION: to the orchestrator. The
+  orchestrator queues and reopens tasks.
+- 3 rules end work: `horch ledger finish`, `horch ledger done` and
+  `horch done`. fleet-worker.md ("Fleet words", Closing) says which ones your
+  task uses, and in what order.
+
+== For the maintainer ==
+Principle: allow only the commands that a worker runs on its own task. Forbid
+a command that takes a command to run later, because that command would run
+outside the sandbox. `add`, `add-map` and `reopen` take any `--check`
+command, which `finish` would then run. `finish` runs a Codex worker's check
+inside `codex sandbox` with the pane's profile; its git, push and gh
+commands run outside the sandbox. On Windows every Codex session shares 1
+rules file, so the broad `horch ledger` rule of a Codex orchestrator also
+matches in a worker. horch writes only the allow rules to that shared file,
+so the 3 forbidden rules do not stop a worker there.
+
+Keep this list and fleet-worker.md the same. `horch teammates --check` fails
+on an allow rule for a command that fleet-worker.md never names. Nothing
+checks the other direction: when you add a command to fleet-worker.md, add
+its rule here by hand.
+
+The format below is how Codex takes rules today. When Codex changes it,
+check the new format against the execpolicy documentation of the installed
+Codex, and keep the principle. Each rule is rendered into this launch's own
+`rules/horch.rules`, inside a private `CODEX_HOME` that lives only as long
+as the pane, as:
 
     prefix_rule(
         pattern = [{pattern}],
@@ -74,7 +113,5 @@ private `CODEX_HOME` that lives only as long as the pane, as:
     )
 
 `decision` is `allow` when the rule does not set it. Codex takes the
-strictest decision of every rule that matches a command. An allow rule
-lifts the sandbox only for a command that is the whole exec call: a
-`horch ledger` command after `;` or `&&`, or with a pipe, runs in the
-sandbox and cannot open the ledger.
+strictest decision of every rule that matches a command, so a forbidden rule
+beats any allow rule.

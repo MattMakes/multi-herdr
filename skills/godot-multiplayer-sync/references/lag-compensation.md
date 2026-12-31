@@ -1,13 +1,13 @@
 # Lag Compensation
 
-Reference for `skills/godot-multiplayer-sync/SKILL.md` — server rewinds world to client's view-time when validating hit-scan. Full GDScript + C# code sketch.
+Reference for `skills/godot-multiplayer-sync/SKILL.md` - server rewinds world to client's view-time when validating hit-scan. Full GDScript + C# code sketch.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
 ## 5. Lag Compensation
 
-Lag compensation lets the server validate a hit by rewinding the game state to the tick when the shooting client fired. Without it, a client would have to lead targets to account for latency — which is unfair and error-prone.
+Lag compensation lets the server validate a hit by rewinding the game state to the tick when the shooting client fired. Without it, a client would have to lead targets to account for latency - which is unfair and error-prone.
 
 ### Concept
 
@@ -22,7 +22,7 @@ Server applies damage if hit, then discards the rewound snapshot.
 ### Code Sketch (GDScript)
 
 ```gdscript
-# lag_compensation_manager.gd — runs on the server only
+# lag_compensation_manager.gd - runs on the server only
 extends Node
 
 const HISTORY_DURATION_SEC := 0.5  # how many seconds of history to keep
@@ -93,7 +93,7 @@ func _get_player(peer_id: int) -> Node2D:
 ### Code Sketch (C#)
 
 ```csharp
-// LagCompensationManager.cs — runs on the server only
+// LagCompensationManager.cs - runs on the server only
 using Godot;
 using System.Collections.Generic;
 using System.Linq;

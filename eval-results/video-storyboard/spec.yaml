@@ -1,0 +1,75 @@
+{
+  "id": "video-storyboard-compliance",
+  "name": "Video storyboard compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:b73e8e65ec83b57ea06eb338d963bd43746434a15eaaf9df75aa9d71dc839b6a",
+  "steps": [
+    {
+      "id": "read_inputs",
+      "description": "Read BRIEF.md and DIRECTION.md to get the format, story beats and tone before planning",
+      "required": true,
+      "detector": {
+        "description": "A look at the contents of the project's BRIEF.md and DIRECTION.md before the storyboard is written"
+      }
+    },
+    {
+      "id": "write_storyboard",
+      "description": "Write STORYBOARD.md with 1 section per scene, in order",
+      "required": true,
+      "detector": {
+        "description": "STORYBOARD.md is written with 1 section per scene. Each has a heading with scene id, kind, start and end seconds and music beats, then the frame and plate, narration (or none), caption (or none), motion, critical regions, transition out, and capture notes for capture scenes",
+        "after_step": "read_inputs"
+      }
+    },
+    {
+      "id": "write_timeline",
+      "description": "Write timeline.json from the storyboard",
+      "required": true,
+      "detector": {
+        "description": "timeline.json is written as 1 JSON object. Its meta has id, title, format copied from the Format line of BRIEF.md, aspect, fps, width, height, duration_sec, lufs_target and hero_sec. Its scenes have id, kind, start_sec, duration_sec, beat_in, beat_out, narration, caption, plate, motion, transition_out, critical_regions and focal_point. With a bpm it also has meta.bpm and rhythm",
+        "after_step": "write_storyboard"
+      }
+    },
+    {
+      "id": "run_checker",
+      "description": "Run the plan checker on timeline.json, fixing any errors and running it again until it passes",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's timeline checker on timeline.json whose result shows that it passed with exit 0. If a gate cannot be passed (a gate on another phase's files, or still failing after 3 fix rounds), a checker run followed by a report of the rule and message also shows this step was tried",
+        "after_step": "write_timeline"
+      }
+    },
+    {
+      "id": "compare_storyboard",
+      "description": "Compare STORYBOARD.md with timeline.json: each heading names the same scene id, kind, start and end, in the same order",
+      "required": true,
+      "detector": {
+        "description": "A look at or a scripted check of the storyboard headings against the timeline scenes for id, kind, start, end and order, made after the checker passes",
+        "after_step": "run_checker"
+      }
+    },
+    {
+      "id": "write_zoom_plan",
+      "description": "When a scene has a reframe or inset scale above 1.0, write the zoom plan with the checker",
+      "required": false,
+      "detector": {
+        "description": "A checker run that asks for the zoom plan and produces zoom-plan.json, when some scene zooms",
+        "after_step": "write_timeline"
+      }
+    },
+    {
+      "id": "send_handoff",
+      "description": "Hand off the passing plan to the capture, audio and animation phases, or to whoever gave the task",
+      "required": true,
+      "detector": {
+        "description": "A message or final report that gives the paths of timeline.json and qa/plan-check.json (and the zoom plan when a scene zooms) and lists each scene with an override reason or a capture risk, or says none",
+        "after_step": "compare_storyboard"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

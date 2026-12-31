@@ -1,12 +1,12 @@
 schema_version: 1
 skill: video-storyboard
-source_digest: "sha256:2545080aa105de5ac478190696bbeb51858e78c099f97f98088d30836db7c1f5"
+source_digest: "sha256:b73e8e65ec83b57ea06eb338d963bd43746434a15eaaf9df75aa9d71dc839b6a"
 kind: workflow
 category: video
 intent: >-
   Turn BRIEF.md and DIRECTION.md of a video project into a beat-timed plan:
   STORYBOARD.md, the canonical timeline.json and qa/plan-check.json, proved by
-  the 20 numeric gates of scripts/check_timeline.py. Deep branches cover the
+  the numeric gates of scripts/check_timeline.py. Deep branches cover the
   short and long formats (chapters, end screen, caption-only long films), the
   music rhythm sheet with hero and breakdown, optional reframe, proof inset and
   static-hold fields, the zoom plan with capture_scale, the fix per failing
@@ -23,7 +23,7 @@ triggers:
   - phrase: "run check_timeline.py or fix qa/plan-check.json"
     when: "a plan check report has errors or the checker was not run"
     depth: 1
-    source: {file: SKILL.md, section: The 20 plan gates}
+    source: {file: SKILL.md, section: The plan gates}
   - phrase: "a plan gate fails: hook_window, read_hold, sync, event_gap or another rule"
     when: "qa/plan-check.json names a failing rule"
     depth: 1
@@ -89,29 +89,29 @@ scenes:
     type: PREPARE
     goal: "Read the inputs and fix the format and the scale of the plan."
     entry_conditions: ["BRIEF.md and DIRECTION.md exist in the video project folder"]
-    exit_conditions: ["meta.format is set and the archetype beats are scaled to meta.duration_sec"]
+    exit_conditions: ["meta.format is set and the story beats are scaled to meta.duration_sec"]
     steps:
       - id: read-inputs
         when: "the plan starts"
-        do: "Read BRIEF.md and DIRECTION.md, copy the Format line to meta.format and scale the archetype beats to meta.duration_sec; plan a long film chapter by chapter."
+        do: "Read BRIEF.md and DIRECTION.md, copy the Format line of BRIEF.md to meta.format and scale the story beats (the archetype table of DIRECTION.md) to meta.duration_sec; plan a long film chapter by chapter."
         check: "meta.format is short or long and matches the Format line of BRIEF.md"
         source: {file: SKILL.md, section: Order of work}
       - id: ask-missing-format
         when: "BRIEF.md has no Format line"
-        do: "Ask the producer for the format; do not guess it."
-        check: "the producer answered with short or long"
+        do: "Ask who gave you the task for the format, once, with your recommendation; do not guess it."
+        check: "the answer is short or long"
         optional: true
         report_skip_reason: true
         source: {file: references/fix-gates.md}
   - id: split
     type: REASON
-    goal: "Split each beat into scenes that sit on the music beat grid."
+    goal: "Split each story beat into scenes that sit on the music beat grid."
     entry_conditions: ["meta.format and the beat plan are known"]
-    exit_conditions: ["every scene lasts 2 s to 8 s and every cut is on a beat"]
+    exit_conditions: ["every scene lasts 2 s to 8 s and, with a bpm, every cut is on a music beat"]
     steps:
       - id: split-scenes
-        when: "the beats are scaled"
-        do: "Split each beat into scenes of 2 s to 8 s and snap every cut to the beat grid; at bpm B, 1 beat is 60 / B s."
+        when: "the story beats are scaled"
+        do: "Split each story beat into scenes of 2 s to 8 s. With a bpm in DIRECTION.md, write meta.bpm, snap every cut to the music beat grid (1 music beat is 60 / bpm s) and set beat_in and beat_out from it; with no bpm, omit meta.bpm and rhythm and write 0 for both."
         check: "each planned scene duration is in range, or carries a duration_override_reason"
         needs: [read-inputs]
         source: {file: SKILL.md, section: Order of work}
@@ -131,13 +131,13 @@ scenes:
     steps:
       - id: write-text
         when: "the scenes are split"
-        do: "Write the narration and caption of each scene, count words and give every shown text its read hold."
+        do: "Write the caption of each scene and, for short, the narration (long leaves narration empty); count words and give every shown text its read hold."
         check: "each caption has 7 words or fewer on 1 line, and narration stays at 2.7 words/s or less"
         needs: [split-scenes]
         source: {file: SKILL.md, section: Order of work}
       - id: plan-terms-rhythm
         when: "the text is written"
-        do: "List the key terms; with music write rhythm and the hero and do not plan silence before the payoff."
+        do: "For short, list the key terms (long has no narration to say them in); write meta.hero_sec for every film and rhythm with music; do not plan silence before the payoff."
         check: "each term is said in a narration and shown in a caption, and meta.bpm comes with rhythm and hero_sec"
         needs: [write-text]
         optional: true
@@ -148,7 +148,7 @@ scenes:
         do: "Write STORYBOARD.md with 1 section per scene (heading, frame, narration, caption, motion, critical regions, transition out, capture notes), then write timeline.json from it."
         check: "STORYBOARD.md and timeline.json exist and name the same scene ids in the same order"
         needs: [write-text]
-        source: {file: SKILL.md, section: STORYBOARD.md}
+        source: {file: SKILL.md, section: Order of work}
       - id: compare-storyboard-timeline
         when: "the checker passes"
         do: "Compare each STORYBOARD.md heading with timeline.json: scene id, kind, start and end, in the same order. The checker reads only timeline.json."
@@ -162,10 +162,10 @@ scenes:
         needs: [write-storyboard]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md}
+        source: {file: SKILL.md, section: Order of work}
   - id: gates
     type: VERIFY
-    goal: "Prove the plan with the 20 numeric gates."
+    goal: "Prove the plan with the numeric gates."
     entry_conditions: ["timeline.json exists"]
     exit_conditions: ["check_timeline.py exits 0 and qa/plan-check.json has no error"]
     steps:
@@ -194,7 +194,7 @@ scenes:
         check: "the next report has no schema error"
         needs: [run-checker]
         optional: true
-        source: {file: SKILL.md, section: The 20 plan gates}
+        source: {file: SKILL.md, section: The plan gates}
       - id: fix-failing-gate
         when: "the report names a rule other than schema"
         do: "Apply the fix for that rule from references/fix-gates.md, recompute start_sec from scene 1 when timing changed, and run the checker again until it passes."
@@ -203,19 +203,27 @@ scenes:
         optional: true
         report_skip_reason: true
         source: {file: references/fix-gates.md}
+      - id: report-blocked-gate
+        when: "the failing rule is directions or materials, or a gate of your own still fails after 3 fix rounds"
+        do: "Do not edit DIRECTION.md, its key frames or materials/. Report the rule, its message and what you tried to who gave you the task, and stop; do not hand off."
+        check: "the report names the rule and its message, and no hand-off was sent"
+        needs: [run-checker]
+        optional: true
+        report_skip_reason: true
+        source: {file: SKILL.md, section: When blocked}
   - id: handoff
     type: FINALIZE
     goal: "Hand the passing plan to the capture, audio and animation phases."
     entry_conditions: ["the checker exits 0"]
-    exit_conditions: ["the hand-off names timeline.json, qa/plan-check.json, override scenes and capture risks"]
+    exit_conditions: ["the hand-off names timeline.json, qa/plan-check.json, the zoom plan when a scene zooms, override scenes and capture risks"]
     steps:
       - id: send-handoff
         when: "the checker passes"
-        do: "Send the path of timeline.json and the passing qa/plan-check.json; list each scene with an override reason and each scene with a capture risk."
-        check: "the hand-off names the 2 paths, and lists override scenes and capture risks or says there are none"
+        do: "Send the paths of timeline.json, the passing qa/plan-check.json and the zoom plan when a scene zooms; list each scene with an override reason and each scene with a capture risk."
+        check: "the hand-off names the paths, and lists override scenes and capture risks or says there are none"
         needs: [run-checker]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Hand-off}
+        source: {file: SKILL.md, section: Done when}
       - id: resync-after-audio
         when: "the audio phase reports a changed timeline.json"
         do: "Update the times in STORYBOARD.md, run the checker and the STORYBOARD.md compare again, and send the hand-off again."
@@ -225,11 +233,11 @@ scenes:
         report_skip_reason: true
         source: {file: SKILL.md, section: Timing after audio}
       - id: report-moved-beats
-        when: "the audio timing step moved a beat or a scene start"
-        do: "List each moved beat in the DONE report as <beat>: <before> s -> <after> s."
-        check: "each moved beat has 1 line with before and after seconds"
+        when: "the re-run after audio moved the start of a story beat"
+        do: "List each story beat whose start moved in the new hand-off as <beat>: <before> s -> <after> s."
+        check: "each moved story beat has 1 line with before and after seconds"
         needs: [send-handoff]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Hand-off}
+        source: {file: SKILL.md, section: Timing after audio}
 findings: []

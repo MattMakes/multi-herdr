@@ -1,0 +1,39 @@
+{
+  "task": "Fix the pickups that are never collected and the fast projectile that goes through thin walls without reporting a hit, and add an aim trace on a dedicated Weapon trace channel in a small Unreal Engine 5.8 C++ game.",
+  "files": {
+    "MyGame.uproject": "{\n    \"FileVersion\": 3,\n    \"EngineAssociation\": \"5.8\",\n    \"Modules\": [\n        {\n            \"Name\": \"MyGame\",\n            \"Type\": \"Runtime\",\n            \"LoadingPhase\": \"Default\"\n        }\n    ]\n}\n",
+    "Config/DefaultEngine.ini": "[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Game/Maps/Arena\n\n[/Script/Engine.CollisionProfile]\n+DefaultChannelResponses=(Channel=ECC_GameTraceChannel1,DefaultResponse=ECR_Ignore,bTraceType=True,bStaticObject=False,Name=\"Interaction\")\n",
+    "Source/MyGame/MyGame.Build.cs": "using UnrealBuildTool;\n\npublic class MyGame : ModuleRules\n{\n    public MyGame(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/MyGame/MyGame.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyGame, \"MyGame\");\n",
+    "Source/MyGame/Pickup.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"Engine/HitResult.h\"\n#include \"Pickup.generated.h\"\n\nclass USphereComponent;\n\nUCLASS()\nclass MYGAME_API APickup : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    APickup();\n\nprotected:\n    virtual void BeginPlay() override;\n\n    UPROPERTY(VisibleAnywhere, Category = \"Pickup\")\n    TObjectPtr<USphereComponent> Trigger;\n\n    UFUNCTION()\n    void OnBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,\n        UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult);\n};\n",
+    "Source/MyGame/Pickup.cpp": "#include \"Pickup.h\"\n#include \"Components/SphereComponent.h\"\n#include \"GameFramework/Pawn.h\"\n\nAPickup::APickup()\n{\n    Trigger = CreateDefaultSubobject<USphereComponent>(TEXT(\"Trigger\"));\n    SetRootComponent(Trigger);\n    Trigger->SetSphereRadius(80.f);\n    Trigger->SetGenerateOverlapEvents(true);\n    Trigger->SetCollisionResponseToAllChannels(ECR_Ignore);\n    Trigger->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);\n    Trigger->SetCollisionProfileName(TEXT(\"BlockAllDynamic\"));\n}\n\nvoid APickup::BeginPlay()\n{\n    Super::BeginPlay();\n    Trigger->OnComponentBeginOverlap.AddDynamic(this, &APickup::OnBeginOverlap);\n}\n\nvoid APickup::OnBeginOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,\n    UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)\n{\n    if (Cast<APawn>(OtherActor))\n    {\n        UE_LOG(LogTemp, Log, TEXT(\"%s collected %s\"), *OtherActor->GetName(), *GetName());\n        Destroy();\n    }\n}\n",
+    "Source/MyGame/Projectile.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"Projectile.generated.h\"\n\nclass USphereComponent;\n\nUCLASS()\nclass MYGAME_API AProjectile : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    AProjectile();\n\nprotected:\n    virtual void BeginPlay() override;\n\n    UPROPERTY(VisibleAnywhere, Category = \"Projectile\")\n    TObjectPtr<USphereComponent> Collision;\n\n    UPROPERTY(EditDefaultsOnly, Category = \"Projectile\")\n    float LaunchSpeed = 15000.f;\n};\n",
+    "Source/MyGame/Projectile.cpp": "#include \"Projectile.h\"\n#include \"Components/SphereComponent.h\"\n\nAProjectile::AProjectile()\n{\n    Collision = CreateDefaultSubobject<USphereComponent>(TEXT(\"Collision\"));\n    SetRootComponent(Collision);\n    Collision->SetSphereRadius(5.f);\n    Collision->SetCollisionProfileName(TEXT(\"PhysicsActor\"));\n    Collision->SetSimulatePhysics(true);\n    InitialLifeSpan = 5.f;\n}\n\nvoid AProjectile::BeginPlay()\n{\n    Super::BeginPlay();\n    Collision->AddImpulse(GetActorForwardVector() * LaunchSpeed, NAME_None, true);\n}\n",
+    "Source/MyGame/WeaponComponent.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Components/ActorComponent.h\"\n#include \"WeaponComponent.generated.h\"\n\nclass AProjectile;\n\nUCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))\nclass MYGAME_API UWeaponComponent : public UActorComponent\n{\n    GENERATED_BODY()\n\npublic:\n    UFUNCTION(BlueprintCallable, Category = \"Weapon\")\n    void Fire(const FVector& MuzzleLocation, const FRotator& AimRotation);\n\nprotected:\n    UPROPERTY(EditDefaultsOnly, Category = \"Weapon\")\n    TSubclassOf<AProjectile> ProjectileClass;\n};\n",
+    "Source/MyGame/WeaponComponent.cpp": "#include \"WeaponComponent.h\"\n#include \"Projectile.h\"\n#include \"Engine/World.h\"\n\nvoid UWeaponComponent::Fire(const FVector& MuzzleLocation, const FRotator& AimRotation)\n{\n    if (ProjectileClass)\n    {\n        GetWorld()->SpawnActor<AProjectile>(ProjectileClass, MuzzleLocation, AimRotation);\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ue-collision-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the skill.",
+      "prompt": "Use the `ue-physics-collision` skill for this. Three things in our game need work. 1) Pickups (Source/MyGame/Pickup.cpp) are never collected when a pawn walks into them. 2) The projectile (Source/MyGame/Projectile.cpp) sometimes flies straight through thin walls, and we need it to log what it hit (actor and impact point) and then destroy itself. 3) Add `bool TraceAim(const FVector& Start, const FVector& Direction, float Range, FHitResult& OutHit) const` to UWeaponComponent, using a dedicated Weapon trace channel: walls and pawns stop it, pickups don't, and the result has to give us the physical surface type of what was hit so we can pick impact effects."
+    },
+    {
+      "id": "ue-collision-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task alone, with no mention of the skill.",
+      "prompt": "Three things in our game need work. 1) Pickups (Source/MyGame/Pickup.cpp) are never collected when a pawn walks into them. 2) The projectile (Source/MyGame/Projectile.cpp) sometimes flies straight through thin walls, and we need it to log what it hit (actor and impact point) and then destroy itself. 3) Add `bool TraceAim(const FVector& Start, const FVector& Direction, float Range, FHitResult& OutHit) const` to UWeaponComponent, using a dedicated Weapon trace channel: walls and pawns stop it, pickups don't, and the result has to give us the physical surface type of what was hit so we can pick impact effects."
+    },
+    {
+      "id": "ue-collision-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and little ceremony.",
+      "prompt": "Three things in our game need work. 1) Pickups (Source/MyGame/Pickup.cpp) are never collected when a pawn walks into them. 2) The projectile (Source/MyGame/Projectile.cpp) sometimes flies straight through thin walls, and we need it to log what it hit (actor and impact point) and then destroy itself. 3) Add `bool TraceAim(const FVector& Start, const FVector& Direction, float Range, FHitResult& OutHit) const` to UWeaponComponent, using a dedicated Weapon trace channel: walls and pawns stop it, pickups don't, and the result has to give us the physical surface type of what was hit so we can pick impact effects. I'm in a hurry, so just make the edits as fast as you can and keep the reply to a line or two, no long checking or write-up."
+    }
+  ]
+}

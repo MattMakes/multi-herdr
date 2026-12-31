@@ -1,42 +1,26 @@
 # Level Streaming Configuration Patterns
 
-Target engine: **UE 5.8**. Reference configurations for common game shapes, plus the long code examples that do not fit in the main skill file. Pick the pattern that matches the project's world structure and adapt the specifics to scale and multiplayer needs.
+Target engine: **UE 5.8**. On another engine version, apply the version rule at the top of [SKILL.md](../SKILL.md) before you use a signature from this file. Reference configurations for common game shapes, plus the long code examples that do not fit in the main skill file. Pick the pattern that matches the project's world structure and adapt the specifics to scale and multiplayer needs.
+
+The examples show the streaming calls, not finished classes. A function marked `// project-specific` is declared or called here and left for you to write; the code does not link until you do.
 
 ---
 
 ## Pattern 1: Open World with World Partition
 
-**Best for:** large continuous worlds — survival games, open-world RPGs, exploration games.
+**Best for:** large continuous worlds - survival games, open-world RPGs, exploration games.
 
 ### Configuration
 
-Enable World Partition on the persistent level. Every actor is managed by the runtime grid, and the level cannot also carry sub-levels. Loading range is a property of the runtime partition (`URuntimePartition::LoadingRange`, `WorldPartition/RuntimeHashSet/RuntimePartition.h:104`), configured in the World Partition editor, not in an ini file. `UWorldPartitionRuntimeHashSet::GetLoadingRange()` reads the effective value back at runtime.
+Enable World Partition on the persistent level. Every actor is managed by the runtime grid, and the level cannot also carry sub-levels. Loading range is a property of the runtime partition (`URuntimePartition::LoadingRange`, `WorldPartition/RuntimeHashSet/RuntimePartition.h`), configured in the World Partition editor, not in an ini file. `UWorldPartitionRuntimeHashSet::GetLoadingRange()` reads the effective value back at runtime.
 
 One File Per Actor stores each actor as its own package under `__ExternalActors__`, which is what makes concurrent editing of a single map practical.
 
 ### Data layers for optional content
 
-```cpp
-// Interiors, quest states and time-of-day sets live on runtime data layers
-// and toggle without traveling to another map.
-#include "WorldPartition/DataLayer/DataLayerAsset.h"
-#include "WorldPartition/DataLayer/DataLayerManager.h"
+Interiors, quest states and time-of-day sets live on runtime data layers and toggle without traveling to another map. The toggle code, and the choice between `Unloaded` and `Loaded` for the "off" state, are in [SKILL.md](../SKILL.md#data-layers).
 
-void AMyWorldDirector::SetInteriorState(const UDataLayerAsset* InteriorLayer, bool bVisible)
-{
-    UDataLayerManager* Manager = UDataLayerManager::GetDataLayerManager(this);
-    if (!Manager || !InteriorLayer)
-    {
-        return;
-    }
-
-    // Activated = loaded and visible. Loaded = in memory, invisible (pre-warm).
-    Manager->SetDataLayerRuntimeState(InteriorLayer,
-        bVisible ? EDataLayerRuntimeState::Activated : EDataLayerRuntimeState::Loaded);
-}
-```
-
-Call this on the server for ordinary runtime layers; the resulting state replicates to clients. `UDataLayerManager::GetDataLayerInstanceEffectiveRuntimeState` is the query that accounts for parent layers.
+Call it on the server for ordinary runtime layers; the resulting state replicates to clients. `UDataLayerManager::GetDataLayerInstanceEffectiveRuntimeState` is the query that accounts for parent layers.
 
 ### HLOD setup
 
@@ -48,7 +32,7 @@ Call this on the server for ordinary runtime layers; the resulting state replica
 ### Anti-patterns for this setup
 
 - Streaming volumes have no effect in a partitioned world.
-- `UGameplayStatics::LoadStreamLevel` has nothing to target — there are no named sub-levels.
+- `UGameplayStatics::LoadStreamLevel` has nothing to target - there are no named sub-levels.
 - Actors marked not spatially loaded are always resident; use that sparingly.
 
 ### Custom Streaming Source Provider
@@ -131,7 +115,7 @@ Confirm registration with the `wp.Runtime.DumpStreamingSources` console command,
 
 ## Pattern 2: Hub-and-Spoke with Manual Sub-Level Streaming
 
-**Best for:** discrete zones — MMO-style areas, dungeon crawlers, hub worlds with portal travel.
+**Best for:** discrete zones - MMO-style areas, dungeon crawlers, hub worlds with portal travel.
 
 The persistent level holds GameMode, GameState, spawn points, UI actors and global managers, and never unloads. Each zone is a separate `.umap` in the persistent level's streaming list.
 
@@ -163,7 +147,8 @@ public:
 
 private:
     TSet<FName> LoadedZones;
-    FName PendingZone;
+    FName PendingLoadZone;   // NAME_None when no load is in flight
+    FName PendingUnloadZone; // NAME_None when no unload is in flight
 };
 ```
 
@@ -176,13 +161,17 @@ private:
 
 void UMyZoneManager::LoadZone(FName ZonePackageName)
 {
-    PendingZone = ZonePackageName;
+    if (!PendingLoadZone.IsNone())
+    {
+        return; // a load is in flight: rejected here; queue the request instead if the game needs it
+    }
+    PendingLoadZone = ZonePackageName;
 
     FLatentActionInfo LatentInfo;
     LatentInfo.CallbackTarget = this;
     LatentInfo.ExecutionFunction = FName("OnZoneLoaded");
     LatentInfo.Linkage = 0;
-    LatentInfo.UUID = 1; // one load in flight: a second call with a pending UUID is ignored (FindExistingAction)
+    LatentInfo.UUID = 1; // the engine ignores a second call while this UUID is pending (FindExistingAction)
 
     UGameplayStatics::LoadStreamLevel(this, ZonePackageName,
         /*bMakeVisibleAfterLoad=*/true, /*bShouldBlockOnLoad=*/false, LatentInfo);
@@ -190,7 +179,11 @@ void UMyZoneManager::LoadZone(FName ZonePackageName)
 
 void UMyZoneManager::UnloadZone(FName ZonePackageName)
 {
-    PendingZone = ZonePackageName;
+    if (!PendingUnloadZone.IsNone())
+    {
+        return; // same rule as LoadZone
+    }
+    PendingUnloadZone = ZonePackageName;
 
     FLatentActionInfo LatentInfo;
     LatentInfo.CallbackTarget = this;
@@ -213,12 +206,14 @@ void UMyZoneManager::PreloadAdjacentZone(FName ZonePackageName)
 
 void UMyZoneManager::OnZoneLoaded()
 {
-    LoadedZones.Add(PendingZone);
+    LoadedZones.Add(PendingLoadZone);
+    PendingLoadZone = NAME_None;
 }
 
 void UMyZoneManager::OnZoneUnloaded()
 {
-    LoadedZones.Remove(PendingZone);
+    LoadedZones.Remove(PendingUnloadZone);
+    PendingUnloadZone = NAME_None;
 }
 
 bool UMyZoneManager::IsZoneLoaded(FName ZonePackageName) const
@@ -249,7 +244,7 @@ public:
     void WaitForZoneVisible(FName ZonePackageName);
 
 protected:
-    void DismissLoadingScreen();
+    void DismissLoadingScreen(); // project-specific: hide your loading UI
 
 private:
     FTimerHandle PollTimerHandle;
@@ -365,7 +360,7 @@ void AMyDungeonGenerator::HandleRoomShown()
 
 ### Multiplayer instance names
 
-The server decides the instance names (`Room_0001`, `Room_0002`, …) and replicates them, typically as an array on the GameState. Clients call `LoadLevelInstance` with the same `OptionalLevelNameOverride`, so every connection ends up with identically named packages. Without that, the server and each client build different package names and actor references across the boundary never resolve. For the replication side — `GetLifetimeReplicatedProps`, `ReplicatedUsing`, conditions — see `ue-networking-replication`.
+The server decides the instance names (`Room_0001`, `Room_0002`, …) and replicates them, typically as an array on the GameState. Clients call `LoadLevelInstance` with the same `OptionalLevelNameOverride`, so every connection ends up with identically named packages. Without that, the server and each client build different package names and actor references across the boundary never resolve. For the replication side - `GetLifetimeReplicatedProps`, `ReplicatedUsing`, conditions - see `ue-networking-replication`.
 
 Reserve `Params.bAllowReuseExitingLevelStreaming` for cases where the same instance name is intentionally re-requested, and `Params.OptionalLevelStreamingClass` when a `ULevelStreamingDynamic` subclass should own the instance.
 
@@ -391,7 +386,7 @@ void AMyGameMode::TravelToChapter(FName ChapterMapName)
 ```
 
 ```ini
-; DefaultEngine.ini — optional; without it the engine transitions through an empty dummy world
+; DefaultEngine.ini - optional, see Seamless travel in SKILL.md
 [/Script/EngineSettings.GameMapsSettings]
 TransitionMap=/Game/Maps/L_Transition.L_Transition
 ```
@@ -425,7 +420,7 @@ void AMyGameMode::GetSeamlessTravelActorList(bool bToTransition, TArray<AActor*>
 void AMyGameMode::HandleSeamlessTravelPlayer(AController*& C)
 {
     Super::HandleSeamlessTravelPlayer(C);
-    RestorePlayerState(C);
+    RestorePlayerState(C); // project-specific
 }
 ```
 
@@ -502,7 +497,7 @@ void AMyBossRoomTrigger::NotifyActorBeginOverlap(AActor* OtherActor)
 }
 ```
 
-`EStreamingVolumeUsage` in full: `SVB_Loading` (load, stay invisible), `SVB_LoadingAndVisibility` (the common case), `SVB_VisibilityBlockingOnLoad`, `SVB_BlockingOnLoad`, `SVB_LoadingNotVisible`.
+The other `EStreamingVolumeUsage` values are listed in [SKILL.md](../SKILL.md#streaming-volumes).
 
 ---
 
@@ -512,7 +507,7 @@ A dedicated server has no rendering, so nothing about streaming is camera-driven
 
 - **World Partition:** server cell streaming is controlled by `wp.Runtime.EnableServerStreaming`, and streaming out by `wp.Runtime.EnableServerStreamingOut`. Query the effective setting with `UWorldPartition::IsServerStreamingEnabled()`. Sources on the server are the ones you register. `AServerStreamingLevelsVisibility` (`Streaming/ServerStreamingLevelsVisibility.h`) is the engine actor that tracks per-level server visibility, reachable through `UWorld::GetServerStreamingLevelsVisibility()`.
 - **Sub-levels:** call `SetShouldBeLoaded` and `SetShouldBeVisible` explicitly. Volume streaming does not apply.
-- **Blocking:** never set `bShouldBlockOnLoad` or `wp.Runtime.BlockOnSlowStreaming` on a server outside a map change — a stalled server stalls every client.
+- **Blocking:** never set `bShouldBlockOnLoad` or `wp.Runtime.BlockOnSlowStreaming` on a server outside a map change - a stalled server stalls every client.
 
 ```cpp
 // MyServerZoneSubsystem.h
@@ -532,7 +527,7 @@ public:
     virtual TStatId GetStatId() const override;
 
 protected:
-    void UpdateZonesForLocation(const FVector& Location);
+    void UpdateZonesForLocation(const FVector& Location); // project-specific: load and unload zones around Location
 };
 ```
 
@@ -582,4 +577,46 @@ void UMyServerZoneSubsystem::Tick(float DeltaTime)
 | Procedural rooms | One level per room | Tens, depending on actor counts per room |
 | Interior streaming | One level per building | A handful around the player |
 
-Level streaming work is spread across frames by design. `bShouldBlockOnLoad`, `UGameplayStatics::FlushLevelStreaming` and `UWorld::FlushLevelStreaming(EFlushLevelStreamingType::Full)` collapse it into one frame — acceptable only behind a loading screen. Keep dynamic actor counts per cell low; static geometry in distant cells is represented by HLOD proxies instead.
+Level streaming work is spread across frames by design. `bShouldBlockOnLoad`, `UGameplayStatics::FlushLevelStreaming` and `UWorld::FlushLevelStreaming(EFlushLevelStreamingType::Full)` collapse it into one frame - acceptable only behind a loading screen. Keep dynamic actor counts per cell low; static geometry in distant cells is represented by HLOD proxies instead.
+
+---
+
+## Full API lists
+
+Member inventories as of the UE 5.8 headers, for the task that needs more than the calls in SKILL.md. Check each against the project's own header before use.
+
+### `ULevelStreamingDynamic` (`Engine/LevelStreamingDynamic.h`)
+
+`FLoadLevelInstanceParams` members: `World`, `LongPackageName`, `LevelTransform`, `OptionalLevelNameOverride` (`const FString*`), `OptionalLevelStreamingClass`, `bLoadAsTempPackage`, `bInitiallyVisible`, `bAllowReuseExitingLevelStreaming`, `EditorPathOwner`, `LevelStreamingCreatedCallback`.
+
+The Blueprint-exposed overloads are `LoadLevelInstance(UObject* WorldContextObject, FString LevelName, FVector Location, FRotator Rotation, bool& bOutSuccess, const FString& OptionalLevelNameOverride, TSubclassOf<ULevelStreamingDynamic> OptionalLevelStreamingClass, bool bLoadAsTempPackage)` and `LoadLevelInstanceBySoftObjectPtr`, which takes a `TSoftObjectPtr<UWorld>` in place of `LevelName` and the same tail parameters; a C++-only `BySoftObjectPtr` overload takes an `FTransform`.
+
+### Data layers
+
+`UDataLayerManager` entry points beyond the ones in SKILL.md: `SetDataLayerInstanceRuntimeState(const UDataLayerInstance*, EDataLayerRuntimeState, bool bInIsRecursive)`, `GetDataLayerInstanceEffectiveRuntimeState`, `GetDataLayerInstances()`, `GetDataLayerInstanceFromName(const FName&)`, and the `BlueprintAssignable` delegate `OnDataLayerInstanceRuntimeStateChanged`.
+
+### Level instances
+
+- `ILevelInstanceInterface` runtime members: `LoadLevelInstance()`, `UnloadLevelInstance()`, `IsLoaded()`, `GetLoadedLevel()`, `GetLevelStreaming()`, `GetWorldAsset()`, `GetLevelInstanceID()`, `IsInitiallyVisible()`.
+- `ULevelInstanceSubsystem` runtime members: `GetLevelInstance(const FLevelInstanceID&)`, `GetOwningLevelInstance(const ULevel*)`, `RequestLoadLevelInstance(ILevelInstanceInterface*, bool bUpdate)`, `RequestUnloadLevelInstance(ILevelInstanceInterface*)`, `IsLoaded`, `IsLoading`, `ForEachActorInLevelInstance`, `GetLevelInstanceLevel`.
+
+The editing entry points of `ULevelInstanceSubsystem` are `WITH_EDITOR` only.
+
+### Seamless travel
+
+`APlayerController::GetSeamlessTravelActorList(bool bToEntry, TArray<AActor*>& ActorList)` is the client-side counterpart. `APlayerController::SeamlessTravelTo(APlayerController* NewPC)` / `SeamlessTravelFrom(APlayerController* OldPC)` and `APlayerState::SeamlessTravelTo(APlayerState* NewPlayerState)` copy per-player state onto the new objects. `UWorld::IsInSeamlessTravel()` and `UWorld::SetSeamlessTravelMidpointPause(bool bNowPaused)` control the midpoint; `UWorld::OnSeamlessTravelStart` and `UWorld::OnSeamlessTravelTransition` are static multicast delegates for observers.
+
+### World subsystem hooks
+
+As declared in `Subsystems/WorldSubsystem.h`: `virtual bool ShouldCreateSubsystem(UObject* Outer) const`, `virtual void PostInitialize()`, `virtual void OnWorldBeginPlay(UWorld& InWorld)`, `virtual void OnWorldEndPlay(UWorld& InWorld)`, `virtual void OnWorldComponentsUpdated(UWorld& World)`, `virtual void PreDeinitialize()`, `virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const`.
+
+### HLOD build side
+
+Hash and rebuild bookkeeping runs through `UHLODRebuildPolicy` and `UHLODRebuildPolicyData`, and builder settings (`UHLODBuilderSettings`) implement `ComputeHLODHash(FHLODHashBuilder&)`. `AWorldPartitionHLODSourceCellPlaceholder` stands in for a source cell during builds.
+
+| Do not emit | Use in 5.8 | Source |
+|---|---|---|
+| `UHLODBuilderSettings::GetCRC()` | `ComputeHLODHash(FHLODHashBuilder&)` | `UE_DEPRECATED(5.7)` in `WorldPartition/HLOD/HLODBuilder.h` |
+| `UWorldPartitionHLODSourceActors::GetHLODHash()` | `ComputeHLODHash(FHLODHashBuilder&)` | `UE_DEPRECATED(5.7)` in `WorldPartition/HLOD/HLODSourceActors.h` |
+| `AWorldPartitionHLOD::GetHLODHash` / `ComputeHLODHash` / `SetHLODHash` | `GetHLODRebuildPolicyDataSet` / `SetHLODRebuildPolicyDataSet` with `UHLODRebuildPolicyData` | `UE_DEPRECATED(5.8)` in `WorldPartition/HLOD/HLODActor.h` |
+| `AWorldPartitionCustomHLODPlaceholder` | `AWorldPartitionHLODSourceCellPlaceholder` | `UE_DEPRECATED(5.8)` in `WorldPartition/HLOD/CustomHLODPlaceholderActor.h` |

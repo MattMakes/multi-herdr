@@ -22,7 +22,7 @@ harder chart.
 | Hit feedback | flashes, particles, hit sounds | `godot-particles-vfx`, `godot-tween-animation` |
 | Song select and results | lists, grades | `godot-ui` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Song (Node)

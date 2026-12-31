@@ -1,0 +1,65 @@
+{
+  "id": "godot-shader-basics",
+  "name": "Godot shader basics",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:2b1e5a4c3f3be099ea0da9775e6746e1a9db7305adb2c0b3b1826684115cf181",
+  "steps": [
+    {
+      "id": "read_project_setup",
+      "description": "Reads the project's Godot engine version and renderer before writing the shader",
+      "required": true,
+      "detector": {
+        "description": "A look at the project settings file or a query of the installed engine version that serves to learn the engine version and renderer the project uses, made before the shader is written",
+        "before_step": "write_shader"
+      }
+    },
+    {
+      "id": "write_shader",
+      "description": "Writes the shader for the requested effect, using the lightest technique that gives it",
+      "required": true,
+      "detector": {
+        "description": "A written or edited shader file or visual shader whose shader type matches the node (canvas_item for 2D, spatial for 3D). Its uniforms carry fitting hints such as a range or source_color. A canvas_item shader on a sprite samples TEXTURE and keeps alpha correct. A value that differs per object is an instance uniform where the engine version and renderer support it. A screen-reading shader declares a sampler uniform with the screen texture hint"
+      }
+    },
+    {
+      "id": "assign_material",
+      "description": "Puts the shader on its target through a ShaderMaterial, shared among objects rather than one material per object",
+      "required": true,
+      "detector": {
+        "description": "A written or edited scene file or script that assigns a ShaderMaterial using the shader to the target node, or to a minimal scene made for it when no scene uses the shader. Objects share one material unless the engine or renderer lacks instance uniforms. A full-screen 2D effect sits on a ColorRect under a CanvasLayer"
+      }
+    },
+    {
+      "id": "compile_check",
+      "description": "Runs a scene that uses the shader with a window, not headless, and checks the output for shader errors",
+      "required": true,
+      "detector": {
+        "description": "An attempt to run a scene that uses the changed shader with a window and without headless mode, so that its output can be checked for shader error lines. An attempt that fails because no engine, window or GPU is available also counts",
+        "after_step": "write_shader"
+      }
+    },
+    {
+      "id": "view_result",
+      "description": "Looks once at a screenshot or frame of the effect after it compiles, to confirm it matches the request",
+      "required": false,
+      "detector": {
+        "description": "A captured screenshot or frame of the running effect that the agent then opens and inspects. Applies only when a window and engine are available",
+        "after_step": "compile_check"
+      }
+    },
+    {
+      "id": "report_not_compiled",
+      "description": "When the shader cannot be compiled for lack of a window, GPU or engine, says so in the result and does not call the task verified",
+      "required": false,
+      "detector": {
+        "description": "A final message stating that the shader was not compiled and giving the reason, without claiming the work is verified. Applies only when the compile check could not be done",
+        "after_step": "compile_check"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

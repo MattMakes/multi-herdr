@@ -1,0 +1,69 @@
+{
+  "id": "godot-xr-development",
+  "name": "Godot XR development",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:3bdd1861cbe328b663ba779e01739a20426ec2e6a1e6646b62861fc52bd01770",
+  "steps": [
+    {
+      "id": "xr_setup",
+      "description": "The project is set up for XR. OpenXR is enabled, XR shaders are enabled and VSync is disabled. The scene has XROrigin3D with an XRCamera3D and XRController3D children, and the world is built at 1 unit = 1 meter.",
+      "required": true,
+      "detector": {
+        "description": "Project settings that enable OpenXR and XR shaders and disable VSync, or that already did so and are confirmed in the report. A scene with XROrigin3D parenting XRCamera3D and the controller nodes, with object sizes and distances in real-world meters."
+      }
+    },
+    {
+      "id": "session_start_fallback",
+      "description": "The XR session starts by finding the OpenXR interface, accepting it if already initialized or calling initialize(), then setting use_xr on the viewport, with a fallback when this fails.",
+      "required": true,
+      "detector": {
+        "description": "Startup code that checks is_initialized() or calls initialize() before setting use_xr to true, and has a failure branch such as an error message or a flat-screen mode."
+      }
+    },
+    {
+      "id": "session_lifecycle",
+      "description": "Focus loss, visibility loss, recenter and session loss of the OpenXR session are handled.",
+      "required": true,
+      "detector": {
+        "description": "Code connected to the OpenXR session signals: gameplay pauses when the session is visible but not focused and resumes on focus, the view is recentered on pose recenter, and the app saves or reacts when the session stops or is being lost."
+      }
+    },
+    {
+      "id": "comfort_locomotion",
+      "description": "When the task includes movement or turning, teleport and snap turn are the defaults and smooth movement is opt-in. A vignette option applies during artificial motion, the XROrigin3D is moved rather than the camera, turning rotates around the head, and teleport lands the head on the target.",
+      "required": false,
+      "detector": {
+        "description": "Movement code or settings showing teleport and snap turn as defaults, smooth movement off until the player chooses it, a vignette option, movement applied to XROrigin3D, a snap turn pivoting on the camera's floor position, and a teleport offset by the head position. Nothing moves or rotates the view without player input."
+      }
+    },
+    {
+      "id": "capability_fallback",
+      "description": "Each optional XR feature the task uses (such as passthrough, hand tracking, foveation, refresh rate or a version-specific capability) is detected at run time and has a fallback. The project's engine version is kept unless the task asks to raise it.",
+      "required": false,
+      "detector": {
+        "description": "A run-time support or tracker check guarding each optional feature, with an alternative path such as controllers when no hand tracking data exists or an opaque background without alpha blend. Features match the engine version in config/features."
+      }
+    },
+    {
+      "id": "interaction_events",
+      "description": "When the task includes grabbing or in-world UI, interactions act on press and release. A grabbed body is frozen and reparented to the controller, then restored, unfrozen and given the controller's velocity on release. A UI panel is a SubViewport on a 3D mesh that receives motion, press and release events.",
+      "required": false,
+      "detector": {
+        "description": "Grab code that freezes and reparents a RigidBody3D and on release restores its parent and applies the pose velocity, or UI code that pushes mouse motion plus one press and one release per trigger edge into a SubViewport shown on a quad."
+      }
+    },
+    {
+      "id": "verification_report",
+      "description": "The final report separates what was checked without a device, what needs a headset and what needs a person in the headset. Anything not run on a device is marked unverified and never claimed as working.",
+      "required": true,
+      "detector": {
+        "description": "A final message with the three groups, stating 'not run on a device' or unverified for session start, tracking, input, export, frame time and comfort as they apply."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

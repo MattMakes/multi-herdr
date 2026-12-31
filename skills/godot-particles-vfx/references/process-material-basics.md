@@ -6,7 +6,7 @@ Reference for `skills/godot-particles-vfx/SKILL.md` — emission shape, directio
 
 ---
 
-## 3. ParticleProcessMaterial — Essential Properties
+## Essential Properties
 
 ### Emission Shape
 
@@ -130,4 +130,72 @@ mat.tangential_accel_max = 3.0
 ```gdscript
 mat.angular_velocity_min = -90.0  # degrees per second
 mat.angular_velocity_max = 90.0
+```
+
+## Newer API (Godot 4.7+)
+
+These properties do not exist before Godot 4.7. Check the project's version (`godot --version`) and the class reference in its own editor before you use one. On an older engine use the uniform `scale_min/max` and `angular_velocity_min/max` above.
+
+### Local Billboard Alignment (Godot 4.7+)
+
+`GPUParticles3D` gains `TRANSFORM_ALIGN_LOCAL_BILLBOARD` (`= 4`): each particle's Z axis faces the camera while preserving a given axis (X or Y, chosen via `transform_align_axis`). For billboarded particles, `transform_align_channel_filter` selects which custom channel to read to calculate their angle. `ParticleProcessMaterial` pairs this with per-axis rotation velocity: enable `use_rotation_velocity_3d`, then set `rotation_velocity_3d_min/max` (`Vector3`, on the particle's local axes) and optionally `rotation_velocity_3d_curve` (per-axis curve over lifetime).
+
+```gdscript
+# 3D only: billboard toward the camera while keeping the Y axis fixed.
+# Assumes a ParticleProcessMaterial is assigned.
+$GPUParticles3D.transform_align = GPUParticles3D.TRANSFORM_ALIGN_LOCAL_BILLBOARD
+$GPUParticles3D.transform_align_axis = RenderingServer.PARTICLES_ALIGN_AXIS_Y
+
+var mat: ParticleProcessMaterial = $GPUParticles3D.process_material
+mat.use_rotation_velocity_3d = true
+mat.rotation_velocity_3d_min = Vector3(-2.0, 0.0, 0.0)
+mat.rotation_velocity_3d_max = Vector3(2.0, 0.0, 0.0)
+```
+
+```csharp
+// Assumes a ParticleProcessMaterial is assigned.
+var particles = GetNode<GpuParticles3D>("GPUParticles3D");
+particles.TransformAlign = GpuParticles3D.TransformAlignEnum.LocalBillboard;
+particles.TransformAlignAxis = RenderingServer.ParticlesTransformAlignAxis.Y;
+
+var mat = (ParticleProcessMaterial)particles.ProcessMaterial;
+mat.UseRotationVelocity3D = true;
+mat.RotationVelocity3DMin = new Vector3(-2.0f, 0.0f, 0.0f);
+mat.RotationVelocity3DMax = new Vector3(2.0f, 0.0f, 0.0f);
+```
+
+### Per-Axis 3D Scale & Rotation (Godot 4.7+)
+
+Randomize scale and initial orientation per axis instead of uniformly. `use_scale_3d` enables `scale_3d_min/max` (`Vector3` random scale per particle); `use_rotation_3d` enables `rotation_3d_min/max` (`Vector3`, degrees, 3D only).
+
+```gdscript
+mat.use_scale_3d = true
+mat.scale_3d_min = Vector3(0.5, 1.0, 0.5)
+mat.scale_3d_max = Vector3(1.0, 2.0, 1.0)
+
+mat.use_rotation_3d = true  # 3D only
+mat.rotation_3d_min = Vector3(0.0, -180.0, 0.0)  # degrees
+mat.rotation_3d_max = Vector3(0.0, 180.0, 0.0)
+```
+
+```csharp
+mat.UseScale3D = true;
+mat.Scale3DMin = new Vector3(0.5f, 1.0f, 0.5f);
+mat.Scale3DMax = new Vector3(1.0f, 2.0f, 1.0f);
+
+mat.UseRotation3D = true;  // 3D only
+mat.Rotation3DMin = new Vector3(0.0f, -180.0f, 0.0f);  // degrees
+mat.Rotation3DMax = new Vector3(0.0f, 180.0f, 0.0f);
+```
+
+### Inheriting Emitter Scale (Godot 4.7+)
+
+`particle_flag_inherit_emitter_scale` (default `false`): if `true`, particles inherit the scale of the emitter node. Has no effect when `local_coords` is `true`, since particles in local space are already affected by the emitter's scale.
+
+```gdscript
+mat.particle_flag_inherit_emitter_scale = true
+```
+
+```csharp
+mat.ParticleFlagInheritEmitterScale = true;
 ```

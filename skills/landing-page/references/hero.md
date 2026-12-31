@@ -11,7 +11,7 @@ Load at workflow step 5. The hero is the first viewport: it states the value pro
 | Subtext | At most 20 words and at most 4 lines. |
 | Text elements | At most 4: optional eyebrow or brand strip, headline, subtext, CTA group. |
 | CTA group | 1 primary, at most 1 secondary. No tagline, trust strip, pricing teaser, avatar row or feature bullets in the hero. |
-| Top padding | Content starts in the upper half of the viewport; desktop top padding at most about 96 px below the nav. |
+| Top padding | Content starts in the upper half of the viewport. Starting point: desktop top padding of about 96 px below the nav; the fit rule in the first row decides. |
 | Next-content cue | Some part of the next section, or a clear edge, shows that the page continues. No "scroll" label. |
 | Viewport units | Use `min-height: 100svh` or `100dvh`, not `100vh`, on mobile heroes. |
 | Contrast over imagery | Text over a photo or video uses a scrim, a solid panel or a measured clear area; 4.5:1 for body text, 3:1 for large text. |
@@ -42,13 +42,13 @@ Use the first source that exists:
 2. **Real product UI**: a real screenshot, or an actual small working component embedded in the page.
 3. **Generated image**: if the harness offers an image tool and the brief allows it. If the `design-imagery` skill is available, follow it. Keep text out of generated images; real copy stays in HTML.
 4. **CSS-built art**: type as image, geometric composition, a pattern or a gradient that follows the art direction (not the default purple-blue glow).
-5. **Placeholder slot**: a box at the exact aspect ratio, with visible text such as `Hero image 1600 x 1000: product in use`. List it in the report or handoff. Write no `TODO` comment in the code.
+5. **Placeholder slot**: a box at the exact aspect ratio, with visible text in square brackets such as `[Hero image 1600 x 1000: product in use]`, and a line in the report (SKILL.md, rule "No invented proof").
 
 Do not build a fake dashboard, terminal or task list from styled boxes. Do not overlay tags, fake captions or "Plate 03" labels on images.
 
 ## 4. Art direction for the hero
 
-Write a 3-line direction before you build:
+Write a 3-line direction before you build. It is the hero-level summary of the direction note from workflow step 1 (`review-loop.md` section 1) and must agree with it:
 
 ```
 Mood:      <what the visitor should feel in the first 3 seconds>

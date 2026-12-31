@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-testing
-source_digest: "sha256:f0e8a94c772234de656a98ae1ddad35c28f07d35753e59bbe4c65dbad58e33e8"
+source_digest: "sha256:3578dcbcaaab877bb7c7f2a292154e8bf34c0608492d594b25cba42c3407548d"
 kind: reference
 category: godot
 intent: >-
@@ -39,7 +39,7 @@ triggers:
   - phrase: "gdUnit4Net dotnet test for C# suites"
     when: "a C# test suite must run through dotnet test with a runsettings file"
     depth: 2
-    source: {file: references/running-tests.md, section: gdUnit4 CLI}
+    source: {file: references/running-tests.md, section: "gdUnit4Net for C# suites"}
   - phrase: "signal, mock or async await test pattern"
     when: "the test needs a signal watch, a double or mock, or an await on frames"
     depth: 1
@@ -126,15 +126,20 @@ skill_links:
   - type: composes_with
     target: godot-visual-verification
     when: ["the output to check is rendered"]
-    reason: "this skill refuses screenshot tests in the headless gate, so visual checks go to godot-visual-verification."
+    reason: "this skill refuses screenshot tests in a headless test run, so visual checks go to godot-visual-verification."
   - type: specializes
     target: tdd
     reason: "this skill applies the red, green and refactor loop of tdd to GUT and gdUnit4."
 topics:
+  - id: done-when
+    title: "Done when, and what to do when blocked"
+    triggers: ["tests done", "report the run", "suite cannot run"]
+    summary: "Done when the new test was seen failing then passing, the full suite ran headless with exit 0, the expected test count and no script error in the log, and the report gives the command and the counts. Blocked when the suite cannot run or a test is still red after 3 fix attempts: do not weaken the test, report the command and the log line to whoever gave the task."
+    source: {file: SKILL.md, section: Done when}
   - id: framework-selection
     title: "GUT or gdUnit4"
     triggers: ["GUT vs gdUnit4", "C# tests", "mixed GDScript and C#"]
-    summary: "Use GUT for GDScript-only projects; use gdUnit4 for C# or when scene runner utilities and native C# assertions are needed."
+    summary: "Use the framework the project already has. With no tests yet, use GUT for GDScript-only projects; use gdUnit4 for C# or when scene runner utilities and native C# assertions are needed."
     source: {file: SKILL.md, section: Framework Selection}
   - id: tdd-cycle
     title: "RED-GREEN-REFACTOR"
@@ -155,11 +160,11 @@ topics:
     title: "gdUnit4Net C# runs"
     triggers: ["dotnet test", ".runsettings", "RequireGodotRuntime"]
     summary: "C# suites run through the gdUnit4Net adapter with pinned versions, GODOT_BIN, DOTNET_ROLL_FORWARD=Major on a newer runtime, and a longer CompileProcessTimeout on a slow host."
-    source: {file: references/running-tests.md, section: gdUnit4 CLI}
+    source: {file: references/running-tests.md, section: "gdUnit4Net for C# suites"}
   - id: testing-patterns
     title: "Scene, signal, mock and async patterns"
     triggers: ["add_child_autofree", "watch_signals", "double() and stub()", "await frames"]
-    summary: "Add nodes in before_each and free them, watch signals before the action, mock only external dependencies, and await frames or signals in async tests."
+    summary: "Add nodes with the autofree helper in before_each, watch signals before the action, mock only external dependencies, and in async tests wait for a signal with a timeout or a bounded number of frames, never for seconds."
     source: {file: references/testing-patterns.md, section: Testing Patterns}
   - id: assertions
     title: "Assertion tables"
@@ -174,7 +179,7 @@ topics:
   - id: checklist
     title: "Test checklist"
     triggers: ["review the tests", "tests done"]
-    summary: "9 checks: naming, base class, autofree, signals watched first, mocks for externals only, one behavior per test, headless CI, explicit timeouts, green before merge."
+    summary: "9 checks: naming, base class, autofree, signals watched first, mocks for externals only, one behavior per test, headless CI when the task asks for CI, bounded waits in async tests, green before merge."
     source: {file: SKILL.md, section: Checklist}
   - id: test-layers
     title: "Smallest test layer"
@@ -204,7 +209,7 @@ topics:
   - id: golden-update
     title: "Reviewed golden updates"
     triggers: ["UPDATE_GOLDENS=1", "git diff tests/goldens"]
-    summary: "Regenerate only when the plan says the output changes, review the diff like code, and name the changed goldens in the DONE line."
+    summary: "Regenerate only when the task says the output changes, review the diff like code, and name the changed goldens in the final report."
     source: {file: references/golden-state-tests.md, section: Updating goldens is a reviewed change}
   - id: perf-budget
     title: "Performance budget tests"

@@ -1,6 +1,6 @@
 # Player Join Flow
 
-Reference for `skills/godot-multiplayer-basics/SKILL.md` — full peer-connect → load lobby → spawn player → start match flow. GDScript + C#.
+Reference for `skills/godot-multiplayer-basics/SKILL.md`: peer connects → server sends initial state → spawns the player → notifies every peer. No lobby and no start-match step. GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 

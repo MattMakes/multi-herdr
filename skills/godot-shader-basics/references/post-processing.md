@@ -5,7 +5,6 @@ Reference for `skills/godot-shader-basics/SKILL.md` — ColorRect overlay patter
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 6. Post-Processing Effects
 
 ### Using a ColorRect Overlay
 
@@ -25,6 +24,8 @@ Root
 Set the ColorRect to fill the screen:
 - Anchor Preset → Full Rect
 - Mouse Filter → Ignore (so it doesn't block input)
+
+Result: a ColorRect on a CanvasLayer above the game that covers the viewport, ignores the mouse and carries the ShaderMaterial. Make it in the editor, in the scene file or from script.
 
 ### Vignette
 

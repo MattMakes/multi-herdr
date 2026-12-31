@@ -1,0 +1,66 @@
+{
+  "id": "blender-sculpting-compliance",
+  "name": "Blender sculpting compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:80003fa253a92a24b602feb96cd7dd194baa4a5186e4e371388240e44fb47968",
+  "steps": [
+    {
+      "id": "load_reference",
+      "description": "For character, creature, bake-source or hard-surface work, or when importing a dense mesh into Multires, read the forms and bake sources reference before sculpting",
+      "required": false,
+      "detector": {
+        "description": "The content of the skill's forms and bake sources reference is read before the mesh is sculpted",
+        "before_step": "run_sculpt_ops"
+      }
+    },
+    {
+      "id": "center_origin",
+      "description": "When symmetrizing an object that is not centered, center its origin on the symmetry plane first",
+      "required": false,
+      "detector": {
+        "description": "An edit that puts the object's origin on the symmetry plane before the mesh is mirrored",
+        "before_step": "run_sculpt_ops"
+      }
+    },
+    {
+      "id": "run_sculpt_ops",
+      "description": "Sculpt headless with the skill's object-level sculpt ops script, run through the blender-core runner and saved to a new path, without entering Sculpt Mode",
+      "required": true,
+      "detector": {
+        "description": "A background Blender run of the skill's sculpt ops script through the blender-core runner that applies ops such as remesh, symmetrize, multires, inflate, detail or smooth to the named objects and saves to a path different from the input. Where an op only moves existing vertices, density comes from an earlier remesh or multires or is already present. A rerun with changed values counts as the same step"
+      }
+    },
+    {
+      "id": "review_shots",
+      "description": "Look at the sculpted result in flat shading from front, side and three-quarter to check the silhouette and primary forms",
+      "required": true,
+      "detector": {
+        "description": "Review shots of the sculpted mesh from front, side and three-quarter views are rendered or captured, using the asset QA review shot script headless or a viewport look in a live session",
+        "after_step": "run_sculpt_ops"
+      }
+    },
+    {
+      "id": "qa_bake_source",
+      "description": "When the mesh is a bake source, run asset QA on the high mesh before baking",
+      "required": false,
+      "detector": {
+        "description": "An asset QA check of the saved high mesh for inverted parts, holes or self-intersections, separate from rendering the review shots",
+        "after_step": "run_sculpt_ops"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Report the saved file, the objects, the density budget used with the resulting evaluated triangle count, any forms left for a human and the next skill",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the saved file, the objects (with a _high name for a bake source), the density budget and evaluated triangles, any forms left for a human, and the next skill such as retopology and UV. If no reference or size was given, it also states the assumed size and style. If checks still fail after 3 runs, it gives the last result, the shots and the values tried",
+        "after_step": "review_shots"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

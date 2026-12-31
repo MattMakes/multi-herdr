@@ -1,8 +1,8 @@
 # Procedural Mesh Patterns
 
-Target engine: **UE 5.8**. Algorithmic patterns for runtime mesh and content generation using `UProceduralMeshComponent`, `UInstancedStaticMeshComponent`/`UHierarchicalInstancedStaticMeshComponent`, `USplineComponent` and the `Core` math utilities. Build.cs modules: `Core`, `CoreUObject`, `Engine`, `ProceduralMeshComponent`.
+Written against **UE 5.8**; where the project's engine differs, the installed headers are the authority. Algorithmic patterns for runtime mesh and content generation using `UProceduralMeshComponent`, `UInstancedStaticMeshComponent`/`UHierarchicalInstancedStaticMeshComponent`, `USplineComponent` and the `Core` math utilities. Build.cs modules: `Core`, `CoreUObject`, `Engine`, `ProceduralMeshComponent`.
 
-The `CreateMeshSection` overload used below is the eight-argument `FColor` form (`ProceduralMeshComponent.h:169`; its `DeprecatedFunction` meta applies to Blueprint only, the C++ overload is not `UE_DEPRECATED`); the `FLinearColor` equivalent is `CreateMeshSection_LinearColor` (`ProceduralMeshComponent.h:193`).
+The `CreateMeshSection` overload used below is the eight-argument `FColor` form (`ProceduralMeshComponent.h`; its `DeprecatedFunction` meta applies to Blueprint only, the C++ overload is not `UE_DEPRECATED`); the `FLinearColor` equivalent is `CreateMeshSection_LinearColor` (`ProceduralMeshComponent.h`).
 
 ---
 
@@ -177,7 +177,7 @@ void RecalculateNormals(const TArray<FVector>& Vertices, const TArray<int32>& Tr
         const FVector& B = Vertices[Triangles[i + 1]];
         const FVector& C = Vertices[Triangles[i + 2]];
         // UE front faces need (C - A) x (B - A); (B - A) x (C - A) points inward
-        // (same result as KismetProceduralMeshLibrary.cpp:320-322)
+        // (same result as KismetProceduralMeshLibrary.cpp)
         FVector Normal = FVector::CrossProduct(C - A, B - A).GetSafeNormal();
 
         OutNormals[Triangles[i]]     += Normal;
@@ -237,10 +237,10 @@ FVector InterpolateEdge(FVector P0, float V0, FVector P1, float V1)
 ### Cube processing
 
 ```cpp
-// EdgeTable and TriTable are standard 256-entry lookup tables from the original
-// Lorensen & Cline (1987) paper. They map the 8-corner sign configuration
+// EdgeTable and TriTable are the standard 256-entry lookup tables of the
+// Lorensen & Cline (1987) algorithm. They map the 8-corner sign configuration
 // to which edges the surface crosses and how to form triangles.
-// These tables are typically 4KB total and stored as compile-time const arrays.
+// They are NOT included here: see the note below this block.
 extern const int EdgeTable[256];
 extern const int TriTable[256][16];
 
@@ -301,6 +301,14 @@ void ProcessCube(const FDensityGrid& Grid, int32 X, int32 Y, int32 Z,
     }
 }
 ```
+
+The two tables are not included in this file. Take them from a known public-domain source; do not write them from memory, because one wrong entry gives a mesh with holes that is hard to trace. Check a sourced table against the numbering this code assumes before use:
+
+- Corners 0-3 are the lower ring `(X,Y,Z)`, `(X+1,Y,Z)`, `(X+1,Y+1,Z)`, `(X,Y+1,Z)`; corners 4-7 are the same ring at `Z+1`. Bit `i` of the cube index is set when corner `i` is solid (value below 0).
+- Edges 0-3 join corners 0-1, 1-2, 2-3, 3-0; edges 4-7 join 4-5, 5-6, 6-7, 7-4; edges 8-11 join 0-4, 1-5, 2-6, 3-7.
+- `EdgeTable` holds one bit per edge and is 0 for a cube that is fully inside or outside; each `TriTable` row is a list of edge indices in threes, ended by -1.
+
+If you cannot get a table you can check, report that to whoever gave you the task instead of inventing one.
 
 ### Full grid march
 
@@ -1004,6 +1012,8 @@ Modules: `GeometryFramework` for the component and actor, `GeometryScriptingCore
 ---
 
 ## Performance reference
+
+Use this table to pick the approach. The rows, counts and sizes are starting points, not measured limits: measure in the project, and choose differently for a stated reason.
 
 | Scenario | Recommended Approach | Notes |
 |---|---|---|

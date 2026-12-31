@@ -1,0 +1,69 @@
+{
+  "id": "godot-dedicated-server",
+  "name": "Godot dedicated server",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:98d2f46369c07220c2d27341bf10c2ef1e9a3eb11b6d978f6aa8c1c831f66f92",
+  "steps": [
+    {
+      "id": "headless_boot_role",
+      "description": "Server startup runs with no display. It picks the server role with a check that works before any peer exists, turns the render loop off and opens the port from ServerConfig. Server paths touch no rendering node, and the authoritative simulation runs in _physics_process at the configured tick rate.",
+      "required": true,
+      "detector": {
+        "description": "Startup code is present that tests the dedicated_server feature or the headless display name (not only multiplayer.is_server() in _ready), disables the render loop and creates the server on ServerConfig's port. Any server tick code sits in _physics_process, takes its rate from ServerConfig and references no camera, canvas or other rendering node."
+      }
+    },
+    {
+      "id": "server_config_sources",
+      "description": "ServerConfig alone holds port, max_players, tick_rate and log_level, applied as defaults, then user://server.cfg, then environment variables, then command-line flags. It is listed as the first autoload, and other parts read settings from it.",
+      "required": true,
+      "detector": {
+        "description": "A ServerConfig autoload is present, listed first, that loads the config file, then the environment, then the command-line flags so the last one wins, and keeps defaults when a file or variable is missing. Boot, tick and lobby code read these values from ServerConfig and not from their own constants."
+      }
+    },
+    {
+      "id": "authoritative_lobby",
+      "description": "The server alone holds the lobby as a dictionary keyed by peer_id, capped at ServerConfig.max_players, and sends changes to clients by RPC. A peer over the cap is kicked with a reason, using one spare connection slot.",
+      "required": true,
+      "detector": {
+        "description": "Lobby code is present with a server-side player dictionary keyed by peer id, a size check against max_players before a peer is accepted, client updates by RPC, a server peer created with max_players plus 1, and a full-lobby rejection that sends the reason 'Lobby is full' by RPC before disconnect_peer."
+      }
+    },
+    {
+      "id": "single_match_owner",
+      "description": "One server-side MatchManager owns every match state transition and the scene change. The lobby only emits all_players_ready, ready states reset on return to LOBBY, and timers use the physics delta. Departures from the sample states and durations are stated.",
+      "required": true,
+      "detector": {
+        "description": "A server state machine is present that alone changes match state and scene and sends clients the state by RPC. The lobby only emits all_players_ready, ready flags are cleared on the return to LOBBY, timers count down with the _physics_process delta, and any departure from the sample states or durations is stated in the result."
+      }
+    },
+    {
+      "id": "hostile_client_hardening",
+      "description": "The server rejects hostile clients: a protocol and token handshake runs before a peer joins, client relay and object decoding are off, every any_peer RPC is rate-limited per peer and checks its input, and DTLS is on if tokens cross the wire.",
+      "required": true,
+      "detector": {
+        "description": "Server code is present with a SceneMultiplayer auth callback that checks protocol version and token and disconnects on mismatch, server_relay set to false, object decoding left disabled, and a per-peer rate limit and input validation on each any_peer RPC. Where tokens cross the network, DTLS setup is present, marked as not run if it was not tried."
+      }
+    },
+    {
+      "id": "export_and_deployment",
+      "description": "The server is set up to be exported as a dedicated server and to run unattended on a Linux host under Docker or systemd, with restart on failure, the binary and PCK deployed, the UDP port opened and logs kept.",
+      "required": true,
+      "detector": {
+        "description": "The changed files or result contain a Linux export preset in dedicated server mode with client-only assets stripped or removed, and a systemd unit or Docker setup that runs the binary with its PCK, restarts on failure, keeps output in logs and opens or documents the UDP port."
+      }
+    },
+    {
+      "id": "observed_proof_report",
+      "description": "The result reports what was actually seen for boot, join, cap, match cycle, rejected bad token and restart. Anything that could not be run, such as the export or the host restart, is reported as not tested, and a blocked step is reported with its command and output.",
+      "required": true,
+      "detector": {
+        "description": "The final message quotes or cites observed output, such as '[Config] port=', '[Server] Started', a lobby join line or match transition lines, for each proof claimed, and explicitly marks the rest as not tested or blocked. For a blocked step it gives the command, the exact output, what was tried and a recommendation."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

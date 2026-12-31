@@ -1,0 +1,66 @@
+{
+  "id": "ui-refine-compliance",
+  "name": "ui-refine scoped UI change",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:921d2d41ca091ebb52445bd1bbd30eddad2799aff6424a26435a4dc20e4d58f5",
+  "steps": [
+    {
+      "id": "read_project_files",
+      "description": "Looks for PRODUCT.md and DESIGN.md at the project root and reads each one that exists, before editing",
+      "required": true,
+      "detector": {
+        "description": "A read, listing or search that checks the project root for the product facts file and the design system file, with the contents of each existing one loaded",
+        "before_step": "edit_target"
+      }
+    },
+    {
+      "id": "read_target_source",
+      "description": "Reads the source files of the target before editing them",
+      "required": true,
+      "detector": {
+        "description": "A read of the markup, component or stylesheet files of the screen or section the task names",
+        "before_step": "edit_target"
+      }
+    },
+    {
+      "id": "read_references",
+      "description": "Opens the reference file of the chosen sub-command and the quality floor before editing",
+      "required": true,
+      "detector": {
+        "description": "Reads of the skill's reference file that matches the kind of work (such as scoped improvements, reviews for polish, or new build) and of its quality floor file",
+        "before_step": "edit_target"
+      }
+    },
+    {
+      "id": "edit_target",
+      "description": "Edits the UI code or styles of the requested target, working within the project's current visual system",
+      "required": true,
+      "detector": {
+        "description": "A file edit to the UI code or stylesheet of the named target that makes the requested change and reuses the existing tokens, fonts and components"
+      }
+    },
+    {
+      "id": "check_changed_files",
+      "description": "Where the project uses git, lists the changed files read-only to confirm only files in the requested scope changed",
+      "required": false,
+      "detector": {
+        "description": "A read-only version control listing of changed files, run once the edit is made",
+        "after_step": "edit_target"
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Replies with what changed, what was deliberately left alone, assumptions or unanswered questions acted on, the recommended next sub-command (polish after a scoped improvement), and whether a rendered check ran or why none did",
+      "required": true,
+      "detector": {
+        "description": "A closing message that states the changes, what was left untouched, any assumptions made (or that there were none), a suggested next sub-command where one applies, and either the rendered check's results or a plain statement that none ran and the reason",
+        "after_step": "edit_target"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

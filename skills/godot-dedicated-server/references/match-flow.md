@@ -1,6 +1,6 @@
 # Match Flow State Machine
 
-Reference for `skills/godot-dedicated-server/SKILL.md` — state machine for lobby → countdown → in-game → results, with GDScript and C# implementations.
+Reference for `skills/godot-dedicated-server/SKILL.md` - state machine for lobby → countdown → in-game → results, with GDScript and C# implementations.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -13,10 +13,12 @@ Reference for `skills/godot-dedicated-server/SKILL.md` — state machine for lob
 Lobby → Countdown → Gameplay → Results → Lobby
 ```
 
+`MatchManager` owns every transition and the scene change. `LobbyManager` only emits `all_players_ready`. The states and the two durations are an example to adapt (SKILL.md section 4).
+
 ### GDScript
 
 ```gdscript
-# match_manager.gd — autoload named MatchManager, runs on server only
+# match_manager.gd - autoload named MatchManager, runs on server only
 extends Node
 
 enum MatchState {
@@ -76,8 +78,7 @@ func _transition_to(new_state: MatchState) -> void:
             _notify_countdown.rpc(COUNTDOWN_DURATION)
 
         MatchState.GAMEPLAY:
-            _notify_state_changed.rpc(new_state)
-            get_tree().change_scene_to_file("res://scenes/game.tscn")
+            _notify_state_changed.rpc(new_state)  # Every peer loads the scene there.
 
         MatchState.RESULTS:
             _results_timer = RESULTS_DURATION
@@ -103,6 +104,9 @@ func _reset_lobby() -> void:
 func _notify_state_changed(new_state: MatchState) -> void:
     print("[Match] State → %s" % MatchState.keys()[new_state])
     # Clients update their UI here.
+    if new_state == MatchState.GAMEPLAY:
+        # The one scene change of the match: call_local runs it on the server too.
+        get_tree().change_scene_to_file("res://scenes/game.tscn")
 
 
 @rpc("authority", "reliable", "call_local")
@@ -114,7 +118,7 @@ func _notify_countdown(seconds: float) -> void:
 ### C#
 
 ```csharp
-// MatchManager.cs — autoload named MatchManager, runs on server only
+// MatchManager.cs - autoload named MatchManager, runs on server only
 using Godot;
 
 public partial class MatchManager : Node
@@ -180,7 +184,6 @@ public partial class MatchManager : Node
 
             case MatchState.Gameplay:
                 Rpc(MethodName.NotifyStateChanged, (int)newState);
-                GetTree().ChangeSceneToFile("res://scenes/game.tscn");
                 break;
 
             case MatchState.Results:
@@ -206,7 +209,11 @@ public partial class MatchManager : Node
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true,
          TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void NotifyStateChanged(int newState)
-        => GD.Print($"[Match] State → {(MatchState)newState}");
+    {
+        GD.Print($"[Match] State → {(MatchState)newState}");
+        if ((MatchState)newState == MatchState.Gameplay)
+            GetTree().ChangeSceneToFile("res://scenes/game.tscn");
+    }
 
     [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true,
          TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]

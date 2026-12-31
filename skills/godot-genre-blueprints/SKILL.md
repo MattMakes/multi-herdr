@@ -9,37 +9,86 @@ A genre decides which systems a game needs before any code exists. This
 skill maps a genre to those systems and to the `godot-*` skill that teaches
 each one. It does not teach the systems itself.
 
+Goal: build, or only plan, the systems that the task asks for, with one
+genre reference as the map and the named skills as the teachers.
+
+Done when:
+
+- each system the task asks for is built and passes "Proving the work"; in
+  a plan-only task, each is listed in build order with its skill
+- the report of step 8 is sent, and it names every "Required systems" row
+  you left out and why
+
+Whoever gave you the task is who you ask (in a fleet: the orchestrator
+agent). `QUESTION:` and `DONE:` are the first word of a message to them: a
+question, and the final report. Ask once, with your recommendation. With
+nobody to ask, record the question in your result and continue on your
+recommendation.
+
 ## How to use it
 
-1. Read `.agents/godot-project-context.md` first. If it is missing, send
-   `QUESTION:` to the orchestrator and ask for `godot-tech-lead`
-   (`godot-project-context` writes the file).
-2. Pick one genre from the table below. Read only its reference file.
-   Do not read the whole `references/` folder.
-3. For a hybrid, pick the genre that owns the core loop as the primary.
-   Read at most one second reference, for the systems the primary lacks
-   (for example `metroidvania.md` with `roguelike.md` for a roguelite
-   metroidvania).
-   A reference can name another genre file in its systems table (for
-   example `metroidvania.md` names `platformer.md`). That file is the
-   second reference of step 3: read it only when you build that system and
-   have not read another second reference. Otherwise use the skill that the
-   same table row names.
-4. If the genre is not clear from the task or the project context, send one
-   `QUESTION:` to the orchestrator with your proposed genre and why. Do not
-   guess silently.
-5. For each required system, open the named skill only when you build that
-   system.
-6. For a new or empty project, also read `references/project-templates.md`.
-   It does not count as a genre reference.
-7. Report in `DONE:` the genre and each reference you read, the systems you
-   built with the skill used for each, the Godot version, and the results
-   of "Proving the work" below. If you only planned, list the systems and
-   their skills, and say that nothing was built.
+1. Read `.agents/godot-project-context.md`: the project's recorded engine
+   version, language, renderer, autoloads, addons and test setup. If it is
+   missing, send `QUESTION:` and ask that the teammate `godot-tech-lead` (a
+   worker role, not a skill) creates it with the skill
+   `godot-project-context`, then wait for the file. With nobody to ask,
+   read the version from `config/features` in `project.godot` and say in
+   the report that the file is missing.
+   Check: you can name the project's Godot version.
+2. Pick one genre from the table below. Read only its reference file, not
+   the whole `references/` folder.
+   Check: exactly one row is chosen. If none is, go to step 5.
+3. For a hybrid, the genre that owns the core loop is the primary. You may
+   read one extra genre file, for the systems the primary lacks (for
+   example `metroidvania.md` plus `roguelike.md` for a roguelite
+   metroidvania). The limit keeps your context small.
+4. A systems table can name another genre file in a row (for example
+   `metroidvania.md` names `platformer.md`). That file is the one extra of
+   step 3: read it only when you build that row and have not used the
+   extra. Otherwise use the skills of the same row. When a table names 2
+   genre files (`battle-royale.md`), prefer the one that its row lists
+   first. Not counted as the extra: one named section of another file
+   (`shooter-fps.md` sends you to one in `shooter.md`) and
+   `project-templates.md`.
+5. If the genre is not clear from the task or the project context, send one
+   `QUESTION:` with your proposed genre and why. Do not guess silently. If
+   the genre is clear but has no row, propose the row with the nearest core
+   loop in that same `QUESTION:`, and use from it only the systems that
+   match, plus "Rules that hold in every genre".
+6. The task sets the scope. "Required systems" is the list to check the
+   task against, not a build order: build the rows the task asks for. Load
+   a row's skill (read its `SKILL.md`) only when you build that row. If a
+   named skill cannot be loaded, say so in the report and do not claim that
+   the row follows it.
+7. For a new or empty project, also read `references/project-templates.md`.
+8. Report in `DONE:` the genre and each reference you read, the systems you
+   built with the skill used for each, the rows you left out and why, each
+   design default you departed from, the Godot version, and the results of
+   "Proving the work" below. A plan-only task reports instead: the genre,
+   the systems in build order (core loop first), the skill for each, the
+   open questions, and that nothing was built.
+
+## Reading a reference
 
 Each reference has the same parts: core loop, required systems (a table
-with the skill for each), a scene tree sketch for 4.7, one short GDScript
-block for the one thing no other skill covers, and pitfalls.
+with the skill for each), a scene tree sketch, one short GDScript block for
+the one thing no other skill covers, and pitfalls.
+
+- A row with several skills: each covers a part of what the row needs.
+  Load the one for the part you build. `A or B` means alternatives: use the
+  one the project already has (the project context lists the addons), else
+  the first.
+- "this reference" in the skill column: the "Genre code" block and the
+  pitfalls of that file are the whole teaching for that row.
+- Engine behaviour is a rule. A pitfall about what the engine does (for
+  example `velocity *= delta` before `move_and_slide()`) holds in every
+  game, as does "Rules that hold in every genre".
+- Design is yours to shape. The scene tree is a starting sketch: reshape
+  it for the game. Number ranges are starting values to tune. A pitfall
+  about pacing, difficulty, teaching or feel is a default that worked for
+  the genre: the game's design or the project context can override it. You
+  decide these within the task; the requester decides the genre and the
+  scope. Name each departure and its reason in `DONE:`.
 
 ## Pick a genre
 
@@ -117,10 +166,19 @@ tests, and a smoke run of the main scene. Edit scenes as text only by the
 rules of `godot-scene-files`. Name the Godot version and the results in
 `DONE:`.
 
+If a check cannot run (for example no Godot binary), or still fails after
+2 attempts to fix it, stop that system. Report which check, why, and what
+you tried, and do not claim that the system works.
+
 ## Version notes
 
-Everything here targets Godot 4.7. Typed dictionaries
+The scene trees and systems tables describe roles: a character body, a
+navigation agent, a tile layer. When the project's Godot names a node or an
+API differently, keep the role and take the current name from
+`godot-version-migration` or the class reference of that engine version.
+
+The text was written for Godot 4.7. Examples as of 4.7: typed dictionaries
 (`Dictionary[StringName, int]`), used in several code blocks, need 4.4 or
-later. Use `TileMapLayer` nodes, not the old `TileMap`. If the project uses
-an older 4.x, say in `DONE:` which advice may not apply
-(`godot-version-migration`).
+later, and `TileMapLayer` nodes replace the old `TileMap`. Compare with the
+project's version from step 1. If the project uses an older 4.x, say in
+`DONE:` which advice may not apply.

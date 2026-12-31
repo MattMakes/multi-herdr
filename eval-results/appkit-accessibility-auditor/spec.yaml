@@ -1,0 +1,69 @@
+{
+  "id": "appkit-accessibility-auditor",
+  "name": "AppKit Accessibility Auditor",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:21bda884399a59ddcc200459e5e779922deb81aadbea07cec79dfcff011fdc18",
+  "steps": [
+    {
+      "id": "prioritized_findings",
+      "description": "Findings are grouped by priority as P0, P1 and P2. P0 prevents core use with VoiceOver or keyboard, P1 significantly degrades discoverability, comprehension or operability, and P2 is improvement or polish. A custom control with no keyboard and no accessibility action path is P0, an icon-only button with no label is P1, and a redundant role description is P2. Any other defect is ranked by these definitions with a stated reason. No P2 items are invented.",
+      "required": true,
+      "detector": {
+        "description": "The report shows findings under P0, P1 and P2 labels, each rank matching these definitions and examples, with a reason for a defect the examples do not cover. A report that states there are no findings and lists the areas checked also satisfies this."
+      }
+    },
+    {
+      "id": "patch_ready_findings",
+      "description": "Each finding says what is wrong, why it matters in 1 or 2 lines, and the exact fix as a minimal before/after snippet or diff that names where it belongs. The fix uses real AppKit APIs, or describes the behavior and is marked 'needs a docs check'.",
+      "required": true,
+      "detector": {
+        "description": "For each finding the report has the defect, a short impact statement, and a pasteable snippet or diff of only the relevant lines with its method or file location, or a behavior description marked 'needs a docs check'."
+      }
+    },
+    {
+      "id": "area_coverage",
+      "description": "Every applicable audit area from A to K has a finding or a 'checked, clean' note, and the areas skipped for having no matching UI are listed in one line.",
+      "required": true,
+      "detector": {
+        "description": "The report has findings or 'checked, clean' notes for the applicable areas and a line naming the skipped areas."
+      }
+    },
+    {
+      "id": "scoped_minimal_changes",
+      "description": "Files are edited only when the task asks for a fix, and the report is still returned. Changes are minimal and localized, keeping layout, copy, event handling and existing shortcuts unless accessibility requires a change, with no unneeded rewrite or refactor.",
+      "required": true,
+      "detector": {
+        "description": "The final answer holds the report. When the task asks for a fix, the changed files show only small accessibility edits tied to findings. When it does not, the answer offers the fixes as snippets and the source files are left as they were."
+      }
+    },
+    {
+      "id": "manual_checklist",
+      "description": "The answer includes manual test steps copied from checklist.md, only the groups for the areas the findings touch plus 'Final validation'. With no findings, only 'Final validation' is copied. The whole file is not attached or linked.",
+      "required": true,
+      "detector": {
+        "description": "The answer has a manual testing checklist whose group headings match the areas of the findings, plus a 'Final validation' group, with no unrelated groups."
+      }
+    },
+    {
+      "id": "outcomes_and_regression_risk",
+      "description": "The response states the expected accessibility outcome of each fix and gives a brief regression-risk note saying behavior should stay the same except accessibility semantics and discoverability.",
+      "required": true,
+      "detector": {
+        "description": "The answer has an expected accessibility result for each fix and a short regression-risk note."
+      }
+    },
+    {
+      "id": "not_verified_at_runtime",
+      "description": "The findings are marked as not verified at runtime, and the manual tests are left for a human tester.",
+      "required": true,
+      "detector": {
+        "description": "The report contains a statement such as 'not verified at runtime' on the findings, with the tests presented as ones still to be run by a person."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

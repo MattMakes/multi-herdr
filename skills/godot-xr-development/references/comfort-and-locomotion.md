@@ -2,12 +2,15 @@ Adds comfort-first locomotion: snap turn around the head, teleport that keeps th
 
 # Comfort and locomotion
 
-> proof: not run (needs an XR headset). Comfort also needs a human play test.
+> Not run on a device: this code needs an XR headset, and comfort also needs a person in it. Report both as unverified until they happened (SKILL.md, Done and Verification). GDScript only: port it for a C# project.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
-The SKILL.md thumbstick recipe moves the `XROrigin3D` smoothly. Smooth
-movement makes many players sick. Ship these comfort options with it.
+The thumbstick recipe in [controllers-and-input.md](controllers-and-input.md)
+moves the `XROrigin3D` smoothly. Smooth movement makes many players sick.
+Ship these comfort options with it. The rules are fixed. The numbers in
+the code (turn angle, deadzones, fade time, vignette strength) are
+starting points to tune in a play test.
 
 ## Comfort rules
 

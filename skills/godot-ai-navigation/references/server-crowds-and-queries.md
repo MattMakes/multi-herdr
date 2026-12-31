@@ -1,6 +1,6 @@
 # Crowds on NavigationServer, reused path queries and procedural bakes
 
-Adds avoidance agents created directly on `NavigationServer2D` (no node per agent), path queries that reuse their parameter and result objects, a bake from parsed source geometry for procedural levels, and two version notes (async region updates since 4.5, empty AStar paths from a blocked start since 4.6). Read it when hundreds of agents cost too much as nodes, when path queries allocate in a hot loop, or when a generated level needs a navigation mesh without a region bake in the editor.
+Adds avoidance agents created directly on `NavigationServer2D` (no node per agent), path queries that reuse their parameter and result objects, a bake from parsed source geometry for procedural levels, and version notes (async region updates and the separate 2D server since 4.5, empty AStar paths from a blocked start since 4.6, a normalized closest-point normal since 4.7). Read it when hundreds of agents cost too much as nodes, when path queries allocate in a hot loop, or when a generated level needs a navigation mesh without a region bake in the editor.
 
 All code targets Godot 4.7. The 3D server has the same calls with `3D` names and `Vector3`.
 
@@ -172,3 +172,8 @@ func path_from(start: Vector2i, goal: Vector2i) -> Array[Vector2i]:
                 return grid.get_id_path(next, goal, true)
     return path
 ```
+
+Two more notes come from the base skill and were not part of that check. Confirm them against the upgrade notes and the class reference of the project's engine version before you rely on them:
+
+- Since 4.5, `NavigationServer2D` is its own server; before, it passed its work to the 3D navigation server. No API changed and no code needs a migration. A 2D-only project can disable the `NavigationServer3D` module in **Project Settings → Modules** to reduce export size. This is only safe when the project uses no 3D navigation node (`NavigationRegion3D`, `NavigationAgent3D`).
+- Since 4.7, `NavigationServer3D.map_get_closest_point_normal(map, to_point)` returns a normalized vector ([GH-119022](https://github.com/godotengine/godot/pull/119022)); before, the returned surface normal could be unnormalized. Code that calls `normalized()` on the result keeps working. Code that relied on the unnormalized length breaks.

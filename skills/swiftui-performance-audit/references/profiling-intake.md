@@ -2,23 +2,21 @@
 
 ## Intent
 
-Use this checklist when code review alone cannot explain the SwiftUI performance issue and you need runtime evidence. Record it yourself; message the orchestrator only for what you cannot get.
+Use this checklist when code review alone cannot explain the SwiftUI performance issue and you need runtime evidence. Record it yourself, and ask only for what you cannot get. Who to ask and how: `SKILL.md`, "When blocked".
 
 ## Establish first
 
-- Exact symptom: CPU spike, dropped frames, memory growth, hangs, or excessive view updates.
+The intake of `SKILL.md` section 1 already gives the symptom class, the device or simulator and the build configuration. Add for a capture:
+
 - Exact interaction: scrolling, typing, initial load, navigation push/pop, animation, sheet presentation, or background refresh.
-- Target device and OS version.
-- Whether the issue was reproduced on a real device or only in Simulator.
-- Build configuration: Debug or Release.
+- OS version of the target device.
 - Whether a baseline or before/after comparison already exists.
 
 ## Default capture
 
-- Build the app in a Release build when possible.
-- Record with the SwiftUI template: `xcrun xctrace record --template SwiftUI --device <name|UDID> --time-limit <n>s --output <path>.trace --launch -- <app>` (or `--attach <pid|name>`). It captures the SwiftUI lanes and Time Profiler together.
+- The record and export commands, and the numbers to read from the export, are in `SKILL.md` section 3.
+- The SwiftUI template captures the SwiftUI lanes and Time Profiler together.
 - Reproduce the exact problematic interaction only long enough to capture the issue.
-- Read the trace with `xcrun xctrace export --input <path>.trace --toc`, then `--xpath` for the tables you need.
 
 ## Collect these artifacts
 
@@ -31,8 +29,8 @@ Use this checklist when code review alone cannot explain the SwiftUI performance
 ## When to capture more
 
 - Record a second capture if the first run mixes multiple interactions.
-- Record a before/after pair when you try a fix.
-- Message the orchestrator for a device capture if you have no device and the issue only appears off Simulator or scrolling smoothness matters.
+- Record a before/after pair when you try a fix: 2 baseline captures before the edit, 1 after (`SKILL.md` sections 3 and 6).
+- Ask for a device capture if you have no device and the issue only appears off Simulator or scrolling smoothness matters.
 
 ## Common traps
 

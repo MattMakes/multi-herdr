@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swift-format-style
-source_digest: "sha256:82e7dc46255db4b1fc314ec5d880db9b4281b2fe6f8bcdb4413b894ca33d4c6f"
+source_digest: "sha256:a851fa9994e2a347ae4251bc753b42408b9e82a791528e55768a8f3937748abe"
 kind: reference
 category: apple
 intent: >-
@@ -120,11 +120,11 @@ scenes:
       - id: check-legacy-patterns
         when: "a review starts"
         do: "Scan for String(format:) and Formatter subclasses and replace them with FormatStyle equivalents using references/anti-patterns.md."
-        check: "no String(format:) number formatting and no display Formatter subclass remains, except a fixed wire format"
+        check: "no String(format:) number formatting and no display Formatter subclass remains, except a string a program parses or a case reported as blocked"
         source: {file: references/anti-patterns.md, section: Legacy Formatter subclasses}
       - id: check-numeric-styles
         when: "the code formats numbers, percents or currency"
-        do: "Validate number, percent and currency styles with references/numeric-styles.md."
+        do: "Check number, percent and currency styles against the Check for list of references/numeric-styles.md."
         check: "currency values use Decimal and a currency code, and no style sets a locale without a reason"
         needs: [check-legacy-patterns]
         optional: true
@@ -132,7 +132,7 @@ scenes:
         source: {file: references/numeric-styles.md, section: Currency style}
       - id: check-date-styles
         when: "the code formats dates or times"
-        do: "Validate date and time styles with references/date-styles.md."
+        do: "Check date and time styles against the Check for list of references/date-styles.md."
         check: "every fixed format uses .iso8601 or .verbatim with a POSIX locale and a Gregorian calendar"
         needs: [check-legacy-patterns]
         optional: true
@@ -140,15 +140,15 @@ scenes:
         source: {file: references/date-styles.md, section: Verbatim}
       - id: check-duration-styles
         when: "the code formats durations"
-        do: "Validate Duration styles with references/duration-styles.md."
-        check: "no manual minute and second arithmetic remains and the deployment target is iOS 16+ or macOS 13+"
+        do: "Check Duration styles against the Check for list of references/duration-styles.md."
+        check: "no manual minute and second arithmetic remains, or the case is reported as blocked by deployment target"
         needs: [check-legacy-patterns]
         optional: true
         report_skip_reason: true
         source: {file: references/duration-styles.md, section: Time style}
       - id: check-other-styles
         when: "the code formats measurements, lists, person names, byte counts or URLs"
-        do: "Validate those styles with references/other-styles.md."
+        do: "Check those styles against the Check for list of references/other-styles.md."
         check: "each legacy formatter for these types has a FormatStyle replacement"
         needs: [check-legacy-patterns]
         optional: true
@@ -156,7 +156,7 @@ scenes:
         source: {file: references/other-styles.md, section: Measurement style}
       - id: check-swiftui-text
         when: "the code shows formatted values in SwiftUI"
-        do: "Check Text views with references/swiftui.md."
+        do: "Check Text views against the Core rule of references/swiftui.md."
         check: "each Text uses the format: parameter and none wraps .formatted() in an interpolation"
         needs: [check-legacy-patterns]
         optional: true
@@ -164,7 +164,7 @@ scenes:
         source: {file: references/swiftui.md, section: Core rule}
       - id: write-review-output
         when: "all checks are done"
-        do: "Group findings by file with line, anti-pattern and before/after fix; skip clean files; end with a prioritized summary."
+        do: "Group findings by file with line, anti-pattern and before/after fix; skip clean files; end with a prioritized summary labelled high or medium and the blocked cases; with no finding, say so in one line."
         check: "the output has 1 heading per file with issues and ends with a Summary list"
         needs: [check-legacy-patterns]
         report_skip_reason: true
@@ -183,7 +183,7 @@ scenes:
       - id: build-after-fix
         when: "the formatting edits are made"
         do: "Build the target with xcodebuild build or swift build, and run a test or preview that covers the changed text."
-        check: "the build passes with no new warning on the changed lines, and a covering test or preview shows the expected string"
+        check: "the build passes with no new warning on the changed lines, and a covering test or preview shows the expected string; after 3 failed builds or with no way to build, the report says not built"
         needs: [apply-format-style]
         report_skip_reason: true
         source: {file: SKILL.md, section: Output Format}
@@ -195,8 +195,8 @@ topics:
     source: {file: SKILL.md}
   - id: core-rules
     title: "Core instructions and never-rules"
-    triggers: ["String(format:) never", "DispatchQueue for formatting", "Decimal for currency", "iOS 15 minimum", "Codable and Hashable styles"]
-    summary: "OS minimums, the ban on legacy Formatter subclasses and String(format:), Text(_:format:), Decimal for money, default locale and the wire-format exception."
+    triggers: ["String(format:) never", "DispatchQueue for formatting", "Decimal for currency", "iOS 15 minimum", "blocked by deployment target", "string a program parses"]
+    summary: "Display-text scope, availability by deployment target and what to do when blocked, the ban on legacy Formatter subclasses and String(format:) for display, Text(_:format:), Decimal for money, default locale and the wire-format exception."
     source: {file: SKILL.md, section: Core Instructions}
   - id: output-format
     title: "Review output format"

@@ -1,6 +1,6 @@
 # Flipbook Animation (2D)
 
-Reference for `skills/godot-particles-vfx/SKILL.md` — sprite-sheet animated particles via `ParticleProcessMaterial.AnimSpeed` / `CanvasItemMaterial.ParticlesAnim*`. **GDScript + C# parity** (v1.6.0).
+Reference for `skills/godot-particles-vfx/SKILL.md` - sprite-sheet animated particles via `ParticleProcessMaterial.AnimSpeed` / `CanvasItemMaterial.ParticlesAnim*`.
 
 > ← Back to [SKILL.md](../SKILL.md)
 

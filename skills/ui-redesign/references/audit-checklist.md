@@ -4,7 +4,11 @@ Use this checklist when the `ui-taste` skill is not available. If it is, its `re
 
 For every finding, record: severity (`critical`, `major`, `minor`), the evidence (`file:line`, a screenshot name, or a measurement), and a one-line fix. A check you could not run is `not checked`, never a pass.
 
-A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in `skills/web-platform-guides/references/<category>.md`. It gives the fix.
+**Two kinds of items.** An item marked critical is a defect in any design, and is a hard gate: it must be fixed or reported. The other items are signals that a design reads as generic or unconsidered. The goal they serve: every visible choice looks chosen for this product, not left at a default. Use that goal to judge a pattern that is not on the list. A deliberate, consistent choice of the brand (a black surface, two accents, caps labels) is not a finding: record it in the report under "Preserved" with the reason. The severity of a signal is a starting point; change it when the evidence says so, and say why.
+
+**The fallback score.** The sections 1 to 9 are the axes. The score is the count of findings per severity in each section (`n critical · n major · n minor`). "Did not drop" means: after the redesign, no section has more critical or more major findings than before.
+
+A guide id `<category>/<name>` below is a guide of the skill `web-platform-guides`, in its `references/<category>.md`. It gives the fix. If that skill is not available, the item still applies and you write the fix yourself.
 
 ## 1. Typography
 
@@ -35,7 +39,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 ## 3. Layout and spacing
 
-- [ ] Horizontal scroll at any of 320, 375, 414, 768, 1280, 1440 px. critical
+- [ ] Horizontal scroll at any fixed width (`references/evidence.md`, Widths), or at 320 or 414 px. critical
 - [ ] Hero `min-height: 100vh` with everything centered; the primary action below the fold at 1280 x 800. critical
 - [ ] Three equal icon cards; card inside a card. major
 - [ ] The same section layout repeated; three or more zigzag rows in a row. major
@@ -103,7 +107,7 @@ A guide id `<category>/<name>` below is a guide of the skill `web-platform-guide
 
 ## Fix priority
 
-Order increments by visual impact per unit of risk. Stop when the brief is satisfied.
+Order increments by visual impact per unit of risk. Stop when the brief (the task text you were given) is satisfied. The order is a starting point: move an item when the direction of step 5 or the risk in this project gives a reason, and say so in the plan. Priority 1 always stays first.
 
 1. **Broken and inaccessible.** Contrast failures, horizontal scroll, missing focus, unreadable buttons, dead links. Always first.
 2. **Typography.** Font pairing, scale, measure, leading. The largest visible gain for the lowest risk.

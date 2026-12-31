@@ -1,6 +1,6 @@
 # Detail Customization Patterns
 
-Reference for `IDetailCustomization` and `IPropertyTypeCustomization` in UE 5.8. Every signature below is copied from `Engine/Source/Editor/PropertyEditor/Public`. Module: `PropertyEditor`.
+Reference for `IDetailCustomization` and `IPropertyTypeCustomization` in UE 5.8. Every signature below is copied from `Engine/Source/Editor/PropertyEditor/Public`; on another engine version the project's header wins (see "Version" in SKILL.md). Module: `PropertyEditor`.
 
 Header names to include: `IDetailCustomization.h`, `IPropertyTypeCustomization.h`, `DetailLayoutBuilder.h`, `DetailCategoryBuilder.h`, `IDetailChildrenBuilder.h`, `IDetailPropertyRow.h`, `DetailWidgetRow.h`, `PropertyHandle.h`, `PropertyCustomizationHelpers.h`, `PropertyEditorModule.h`.
 
@@ -470,7 +470,7 @@ Category.AddCustomRow(FText::FromString("Mesh"))
     .AllowedClass(UStaticMesh::StaticClass())
     .AllowClear(true)
     .DisplayThumbnail(true)
-    .ThumbnailPool(CustomizationUtils.GetThumbnailPool())   // in CustomizeDetails: DetailBuilder.GetThumbnailPool() (DetailLayoutBuilder.h:288)
+    .ThumbnailPool(CustomizationUtils.GetThumbnailPool())   // in CustomizeDetails: DetailBuilder.GetThumbnailPool() (DetailLayoutBuilder.h)
 ];
 ```
 
@@ -528,13 +528,9 @@ DECLARE_DELEGATE_RetVal(TSharedRef<IDetailCustomization>, FOnGetDetailCustomizat
 DECLARE_DELEGATE_RetVal(TSharedRef<IPropertyTypeCustomization>, FOnGetPropertyTypeCustomizationInstance);
 ```
 
-Registration and the matching unregistration, with the ordering parameter set:
+The registration and its matching unregistration are in "Editor Module Setup" in SKILL.md. To set the order, pass the struct in place of the default one:
 
 ```cpp
-// StartupModule
-FPropertyEditorModule& PropertyModule =
-    FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
 FRegisterCustomClassLayoutParams LayoutParams;
 LayoutParams.OptionalOrder = 0;   // runs before layouts registered without an order
 
@@ -542,22 +538,6 @@ PropertyModule.RegisterCustomClassLayout(
     UMyDataAsset::StaticClass()->GetFName(),
     FOnGetDetailCustomizationInstance::CreateStatic(&FMyDataAssetCustomization::MakeInstance),
     LayoutParams);
-
-PropertyModule.RegisterCustomPropertyTypeLayout(
-    FMyRange::StaticStruct()->GetFName(),
-    FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMyRangeCustomization::MakeInstance));
-
-PropertyModule.NotifyCustomizationModuleChanged();
-
-// ShutdownModule
-if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
-{
-    FPropertyEditorModule& ShutdownModuleRef =
-        FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-    ShutdownModuleRef.UnregisterCustomClassLayout(UMyDataAsset::StaticClass()->GetFName());
-    ShutdownModuleRef.UnregisterCustomPropertyTypeLayout(FMyRange::StaticStruct()->GetFName());
-    ShutdownModuleRef.NotifyCustomizationModuleChanged();
-}
 ```
 
 Register a type customization for one details panel only, from inside `CustomizeDetails`:

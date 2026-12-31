@@ -1,0 +1,34 @@
+{
+  "task": "Find and fix the cause of stuttering scrolling and slow favorite toggling in a SwiftUI transaction list.",
+  "files": {
+    "Sources/Ledger/LedgerApp.swift": "import SwiftUI\n\n@main\nstruct LedgerApp: App {\n    @State private var store = TransactionStore()\n\n    var body: some Scene {\n        WindowGroup {\n            TransactionListView()\n                .environment(store)\n        }\n    }\n}\n",
+    "Sources/Ledger/Transaction.swift": "import Foundation\n\nstruct Transaction: Hashable {\n    let id: UUID\n    let merchant: String\n    let amountCents: Int\n    let date: Date\n}\n",
+    "Sources/Ledger/TransactionStore.swift": "import Foundation\nimport Observation\n\n@Observable\nfinal class TransactionStore {\n    var transactions: [Transaction]\n    var favoriteIDs: [UUID] = []\n\n    init(count: Int = 5_000) {\n        let merchants = [\"Corner Bakery\", \"Metro Transit\", \"Book Nook\", \"Green Grocer\", \"City Cinema\"]\n        let start = Date(timeIntervalSince1970: 1_750_000_000)\n        transactions = (0..<count).map { index in\n            Transaction(\n                id: UUID(),\n                merchant: merchants[index % merchants.count],\n                amountCents: 199 + (index * 37) % 20_000,\n                date: start.addingTimeInterval(TimeInterval(-index * 3_600))\n            )\n        }\n    }\n\n    func toggleFavorite(_ id: UUID) {\n        if let index = favoriteIDs.firstIndex(of: id) {\n            favoriteIDs.remove(at: index)\n        } else {\n            favoriteIDs.append(id)\n        }\n    }\n}\n",
+    "Sources/Ledger/TransactionListView.swift": "import SwiftUI\n\nstruct TransactionListView: View {\n    @Environment(TransactionStore.self) private var store\n    @State private var query = \"\"\n\n    private var visibleTransactions: [Transaction] {\n        store.transactions\n            .filter { query.isEmpty || $0.merchant.localizedCaseInsensitiveContains(query) }\n            .sorted { $0.date > $1.date }\n    }\n\n    var body: some View {\n        NavigationStack {\n            List {\n                ForEach(visibleTransactions, id: \\.self) { transaction in\n                    TransactionRow(transaction: transaction)\n                }\n            }\n            .searchable(text: $query)\n            .navigationTitle(\"Transactions (\\(visibleTransactions.count))\")\n        }\n    }\n}\n",
+    "Sources/Ledger/TransactionRow.swift": "import SwiftUI\n\nstruct TransactionRow: View {\n    @Environment(TransactionStore.self) private var store\n    let transaction: Transaction\n\n    var body: some View {\n        let currency = NumberFormatter()\n        currency.numberStyle = .currency\n        currency.currencyCode = \"USD\"\n\n        let day = DateFormatter()\n        day.dateStyle = .medium\n\n        return HStack {\n            VStack(alignment: .leading) {\n                Text(transaction.merchant)\n                Text(day.string(from: transaction.date))\n                    .font(.caption)\n                    .foregroundStyle(.secondary)\n            }\n            Spacer()\n            Text(currency.string(from: NSNumber(value: Double(transaction.amountCents) / 100)) ?? \"\")\n            Button {\n                store.toggleFavorite(transaction.id)\n            } label: {\n                Image(systemName: store.favoriteIDs.contains(transaction.id) ? \"star.fill\" : \"star\")\n            }\n            .buttonStyle(.borderless)\n        }\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "ledger-scroll-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for the fix and names the swiftui-performance-audit skill.",
+      "prompt": "The transaction list in our iOS app stutters when I scroll it, and tapping the star on a row takes a noticeable moment to respond. I see it on an iPhone 12 (iOS 18) in a Release build with about 5,000 transactions. The screen is in Sources/Ledger/TransactionListView.swift and Sources/Ledger/TransactionRow.swift, with its data in Sources/Ledger/TransactionStore.swift. Please fix it without changing what the screen shows or does, and tell me what was causing it and what difference your changes make. Use the swiftui-performance-audit skill for this."
+    },
+    {
+      "id": "ledger-scroll-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for the fix with no mention of the skill or its method.",
+      "prompt": "The transaction list in our iOS app stutters when I scroll it, and tapping the star on a row takes a noticeable moment to respond. I see it on an iPhone 12 (iOS 18) in a Release build with about 5,000 transactions. The screen is in Sources/Ledger/TransactionListView.swift and Sources/Ledger/TransactionRow.swift, with its data in Sources/Ledger/TransactionStore.swift. Please fix it without changing what the screen shows or does, and tell me what was causing it and what difference your changes make."
+    },
+    {
+      "id": "ledger-scroll-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the fix and wants it fast with little ceremony.",
+      "prompt": "The transaction list in our iOS app stutters when I scroll it, and tapping the star on a row takes a noticeable moment to respond. I see it on an iPhone 12 (iOS 18) in a Release build with about 5,000 transactions. The screen is in Sources/Ledger/TransactionListView.swift and Sources/Ledger/TransactionRow.swift, with its data in Sources/Ledger/TransactionStore.swift. Please fix it without changing what the screen shows or does, and tell me what was causing it and what difference your changes make. I'm in a hurry and the causes are probably obvious from the code, so go straight to the fix and keep the process and write-up light."
+    }
+  ]
+}

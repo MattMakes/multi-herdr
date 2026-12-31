@@ -12,7 +12,7 @@ Usage:
 --op convert needs --out and --op script needs --script. Outputs keep each file's folder path
 relative to the common folder of the inputs, so equal file names in 2 folders do not collide.
 An output path that equals its input, or that an earlier file of the run wrote, fails that file.
-Prints one JSON line per file (@@JSON@@ when run via run_in_blender.py) and a summary.
+Prints one line "@@JSON@@{...}" per file and a summary line (run_in_blender.py strips the marker).
 The CLI exits 1 when any file fails.
 """
 import glob

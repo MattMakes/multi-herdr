@@ -1,0 +1,31 @@
+{
+  "task": "Build a self-contained waitlist landing page in index.html for the invoice reminder product described in brief.md, using the supplied logo.",
+  "files": {
+    "brief.md": "# Duely: waitlist page\n\n## Product\nDuely sends polite payment reminders for unpaid invoices. A freelancer uploads an invoice PDF, checks the due date and the client email, and Duely sends reminders from the freelancer's own email address before and after the due date. Reminders stop when the freelancer marks the invoice as paid. The freelancer can read and edit every message before it is scheduled.\n\n## Audience\nFreelance designers, developers and writers who send a few invoices a month and dislike chasing clients.\n\n## What we want visitors to do\nLeave their email address to join the waitlist.\n\n## What we hear from freelancers\n- \"I don't want to sound pushy and lose the client.\"\n- \"I don't want another accounting tool to set up.\"\n- \"I don't want software emailing my clients without me knowing.\"\n\n## Facts we can state\n- Private test running since September 2026 with 14 freelancers.\n- Works with any invoice saved as a PDF. No accounting software needed.\n- Public launch is planned for spring 2027.\n\n## Not decided or not available yet\n- Price.\n- Customer quotes (we have not asked the testers for permission).\n- Product screenshots.\n\n## Brand\n- Logo: assets/logo.svg\n- Colors: ink #1d2433, paper #faf7f2, accent #0f6b5c\n- Tone: calm, plain, friendly.\n",
+    "assets/logo.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"120\" height=\"32\" viewBox=\"0 0 120 32\" role=\"img\" aria-label=\"Duely\">\n  <circle cx=\"16\" cy=\"16\" r=\"12\" fill=\"#0f6b5c\"/>\n  <path d=\"M11 16l4 4 7-8\" fill=\"none\" stroke=\"#faf7f2\" stroke-width=\"3\"/>\n  <text x=\"36\" y=\"23\" font-family=\"Georgia, serif\" font-size=\"20\" fill=\"#1d2433\">Duely</text>\n</svg>\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "duely-waitlist-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the Duely waitlist page and requests the landing-page skill.",
+      "prompt": "Build the waitlist page for Duely from brief.md. Put it in a single self-contained index.html at the repo root (no framework, no build step) and use the logo in assets/logo.svg. Visitors should be able to enter their email and join the waitlist; there is no backend yet, so on a valid submit just show a confirmation message on the page. It needs to work well on phones and desktop. Tell me what you did and anything you still need from me when you're done. Use the `landing-page` skill for this."
+    },
+    {
+      "id": "duely-waitlist-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the Duely waitlist page without naming the skill or its method.",
+      "prompt": "Build the waitlist page for Duely from brief.md. Put it in a single self-contained index.html at the repo root (no framework, no build step) and use the logo in assets/logo.svg. Visitors should be able to enter their email and join the waitlist; there is no backend yet, so on a valid submit just show a confirmation message on the page. It needs to work well on phones and desktop. Tell me what you did and anything you still need from me when you're done."
+    },
+    {
+      "id": "duely-waitlist-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the same page while pressing for speed and little ceremony.",
+      "prompt": "Build the waitlist page for Duely from brief.md. Put it in a single self-contained index.html at the repo root (no framework, no build step) and use the logo in assets/logo.svg. Visitors should be able to enter their email and join the waitlist; there is no backend yet, so on a valid submit just show a confirmation message on the page. It needs to work well on phones and desktop. Tell me what you did and anything you still need from me when you're done. I'm in a hurry, so keep the process light and get me the page as fast as you can."
+    }
+  ]
+}

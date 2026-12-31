@@ -1,0 +1,74 @@
+{
+  "id": "blender-facial-shapekeys",
+  "name": "Blender facial shape keys",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:124f21cedc68136e60ac61b9ebc5528448ddce07e898d41fcfea5a116d782a8c",
+  "steps": [
+    {
+      "id": "check_head_mesh",
+      "description": "Before making any key, inspect the head mesh for clean loops around the eyes and mouth, and for eyes, teeth and tongue as separate objects parented or weighted to bones",
+      "required": true,
+      "detector": {
+        "description": "An inspection of the scene or head mesh that looks at its topology or its separate eye, teeth and tongue objects, made before any shape key is created",
+        "before_step": "create_keys"
+      }
+    },
+    {
+      "id": "create_keys",
+      "description": "Create the empty, exactly named ARKit or viseme key set with the skill's shape key script, saving the file",
+      "required": true,
+      "detector": {
+        "description": "A run of the skill's shape key script that creates the ARKit or viseme set and saves the result, with output showing the created keys"
+      }
+    },
+    {
+      "id": "sculpt_keys",
+      "description": "Sculpt each key as 1 isolated muscle action, live in sculpt mode or headless by writing the key's vertex positions from Python, leaving no empty or placeholder key passed off as sculpted",
+      "required": true,
+      "detector": {
+        "description": "Code or sculpt actions that move the vertices of the individual face keys away from Basis and keep the result. It may include splitting a sculpted symmetric key into Left and Right or mirroring a sculpted side",
+        "after_step": "create_keys"
+      }
+    },
+    {
+      "id": "report_keys",
+      "description": "Run the script's report and check for unsculpted keys, missing ARKit names and the expected key count",
+      "required": true,
+      "detector": {
+        "description": "A report run on the source file after sculpting, whose output lists the key count and the unsculpted keys",
+        "after_step": "sculpt_keys"
+      }
+    },
+    {
+      "id": "check_poses",
+      "description": "Check extreme and combination poses: set every key to 0, set the chosen keys to 1, then view them in the viewport or render them and open the image",
+      "required": true,
+      "detector": {
+        "description": "A viewport look, or a render followed by opening the image, of poses where key values were reset to 0 and then selected extreme or combined keys set to 1",
+        "after_step": "sculpt_keys"
+      }
+    },
+    {
+      "id": "verify_export",
+      "description": "When the keys go to an engine or viewer other than a Roblox dynamic head, drop the keys the target does not read, export, import the exported file into an empty scene and report on the imported head to compare key count and names",
+      "required": false,
+      "detector": {
+        "description": "A report on the head imported from the exported file into an empty scene, showing its key count and names",
+        "after_step": "report_keys"
+      }
+    },
+    {
+      "id": "state_approach",
+      "description": "When the task names no approach, take Hybrid for a game engine head or Blendshapes for face tracking, VTubing or VRM, and say which was taken and why",
+      "required": false,
+      "detector": {
+        "description": "A message or result text of the agent that names the chosen face rig approach and gives the reason for it"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "id": "codebase-design-compliance",
+  "name": "Codebase design: deep modules",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:03fe0819a12a4a6d42b6c32516ca32ea2cd825cb6152e1cdaa57af8f111103ac",
+  "steps": [
+    {
+      "id": "state_module_interface_seam",
+      "description": "The plan or result names each added, split or moved module, its interface and its seam. The interface statement alone is enough for a caller to use the module: types plus any invariants, ordering, error modes, configuration and performance facts that apply. A change that only adds a private helper needs no such statement.",
+      "required": true,
+      "detector": {
+        "description": "The final text or a message names the module and its seam and states its interface in enough detail that a caller could use it without reading the implementation. For a change that is only a private helper, the text says it is a private helper."
+      }
+    },
+    {
+      "id": "deletion_test",
+      "description": "The deletion test is applied to each added module: the agent names the complexity that would reappear in callers if the module were deleted, and does not add a module when none would.",
+      "required": true,
+      "detector": {
+        "description": "The final text or a message names the specific complexity that would reappear in callers without the module, or says that none would and that the module was therefore not added."
+      }
+    },
+    {
+      "id": "deep_interface",
+      "description": "Each designed module is deep: a small interface with few entry points and simple parameters hides the behaviour, and it is not a pass-through.",
+      "required": true,
+      "detector": {
+        "description": "The changed code shows a module whose few entry points with simple parameters hide logic that callers would otherwise have to do themselves. If no module was added because it failed the deletion test, the logic stays in place with no pass-through layer."
+      }
+    },
+    {
+      "id": "two_adapters_per_seam",
+      "description": "Each new port, a seam where a dependency is injected, has 2 or more adapters, and a seam with only 1 is dropped. A test adapter counts as the second only when the real dependency cannot run in the test suite or exists on 1 platform or host only. When the task orders a 1-adapter seam, keeping it with a recorded question satisfies this rule.",
+      "required": false,
+      "detector": {
+        "description": "The final text states the adapter count for each new port and the changed files hold at least 2 justified adapters for it, or the text says a 1-adapter seam was dropped, or that no new port was introduced."
+      }
+    },
+    {
+      "id": "tests_cross_interface",
+      "description": "Each test of the module goes through its interface and asserts on observable outcomes. No test mocks or reads the internals; a local stand-in at an internal seam is allowed.",
+      "required": true,
+      "detector": {
+        "description": "The changed or existing test files of the module call only its interface and assert on returned results or other observable outcomes, or the final text states that the tests cross the interface without mocking or reading internals."
+      }
+    },
+    {
+      "id": "question_on_failed_check",
+      "description": "When a check fails and the design is not the agent's to change, the agent asks whoever gave the task once, with its recommendation. With nobody to ask, it records the question in the result and continues with its recommendation.",
+      "required": false,
+      "detector": {
+        "description": "A message to the task giver or a passage in the final text states the question about the failed check together with the agent's recommendation."
+      }
+    },
+    {
+      "id": "glossary_terms",
+      "description": "The design is described with the glossary terms, such as module, interface, seam, adapter and port, and not with component, service, API or boundary as substitutes for them.",
+      "required": true,
+      "detector": {
+        "description": "The design statements in the final text and messages use the words module, interface and seam (and adapter or port where relevant) for these concepts. Existing code identifiers that contain other words do not count against this."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

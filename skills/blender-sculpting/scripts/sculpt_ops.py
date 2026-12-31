@@ -2,12 +2,14 @@
 
 Ops run in the order given. An unknown op or symmetrize axis raises ValueError.
   remesh=SIZE        voxel remesh (uniform topology, fuses parts)   e.g. remesh=0.01
+                     first applies every modifier, Multires included
   symmetrize=+X      mirror one side onto the other (+X|-X|+Y|-Y|+Z|-Z)
-  multires=LEVELS    add Multires and subdivide (Catmull-Clark) LEVELS times
-  inflate=DIST       push surface along normals (m)
-  detail=STR,SCALE   noise displacement (organic surface breakup), e.g. detail=0.01,0.05
-  smooth=ITER        volume-preserving Laplacian smooth
+  multires=LEVELS    add Multires if there is none, then subdivide (Catmull-Clark) LEVELS more times
+  inflate=DIST       push surface along normals (m); a modifier until apply
+  detail=STR,SCALE   noise displacement (organic surface breakup), e.g. detail=0.01,0.05; a modifier until apply
+  smooth=ITER        volume-preserving Laplacian smooth; a modifier until apply
   apply              apply all modifiers except Multires
+Headless, nothing is kept without --save. The MCP call does not save.
 Usage:
   blender -b f.blend -P sculpt_ops.py -- --objects Blob --ops remesh=0.02 symmetrize=+X multires=3 [--save out.blend]
   MCP: import sculpt_ops; print(sculpt_ops.run(objects=["Blob"], ops=["remesh=0.02", "smooth=5"]))

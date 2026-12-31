@@ -158,12 +158,14 @@ job. Bound the budget well below the frame time (1–2 ms at 60 FPS).
 ## 5. Stagger Agent Updates
 
 A hundred agents that all repath on the same frame make a spike every
-second. Give each agent a phase, and update only one slice per frame.
+second. Give each agent a phase, and update only one slice per physics tick.
+The count is in physics ticks, which run at a fixed rate, so the cadence does
+not change with the rendered frame rate. Do not count rendered frames.
 
 ```gdscript
 extends CharacterBody3D
 
-## Repaths every `repath_frames` frames, offset by this agent's id.
+## Repaths every `repath_frames` physics ticks, offset by this agent's id.
 @export var repath_frames: int = 30
 @export var target: Node3D
 @onready var agent: NavigationAgent3D = $NavigationAgent3D

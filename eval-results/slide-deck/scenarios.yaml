@@ -1,0 +1,33 @@
+{
+  "task": "Build an offline 8-slide HTML sales deck for the invoice reminder tool in the repository, using its pilot results, to be saved as `docs/sales-deck.html`.",
+  "files": {
+    "README.md": "# Nudge\n\nNudge is a small tool that finds overdue invoices and writes the reminder emails for them.\n\nIt is built for owners of small design studios who chase late payments by hand.\n\n## What it does today\n\n- Reads invoices from a CSV export (`data/invoices.csv`).\n- Lists the invoices that are past due.\n- Writes a polite reminder for each one. The tone gets firmer after 14 days.\n\nIt does not send email yet. You copy the text into your mail client.\n\n## Run\n\n    python3 nudge.py data/invoices.csv 2026-12-01\n\nPilot results are in `docs/pilot-results.md`.\n",
+    "nudge.py": "import csv\nimport sys\nfrom datetime import date\n\n\ndef overdue(rows, today):\n    result = []\n    for row in rows:\n        days = (today - date.fromisoformat(row[\"due\"])).days\n        if row[\"paid\"] != \"yes\" and days > 0:\n            result.append((row, days))\n    return result\n\n\ndef reminder(row, days):\n    opener = \"Just a friendly note\" if days <= 14 else \"This is a second reminder\"\n    return (\n        f\"To: {row['client']}\\n\"\n        f\"{opener}: invoice {row['number']} for ${row['amount']} \"\n        f\"is {days} days past due.\\n\"\n    )\n\n\ndef main(path, today):\n    with open(path, newline=\"\") as handle:\n        rows = list(csv.DictReader(handle))\n    for row, days in overdue(rows, date.fromisoformat(today)):\n        print(reminder(row, days))\n\n\nif __name__ == \"__main__\":\n    main(sys.argv[1], sys.argv[2])\n",
+    "data/invoices.csv": "number,client,amount,due,paid\n1041,Harbor Cafe,1800,2026-11-03,no\n1042,Lumen Yoga,950,2026-11-24,no\n1043,Pike Books,2400,2026-11-10,yes\n",
+    "docs/pilot-results.md": "# Pilot results\n\n6 design studios used Nudge from June to November 2026.\n\n## Average days until an invoice was paid\n\n| Month | Days |\n|---|---|\n| June | 41 |\n| July | 37 |\n| August | 31 |\n| September | 27 |\n| October | 24 |\n| November | 22 |\n\n## Other figures\n\n- Time spent chasing invoices, per studio per month: 9 hours before, 2 hours during the pilot.\n- 5 of the 6 studios want to keep using it.\n\nWe have no written customer quotes yet.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "nudge-sales-deck-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the offline sales deck and requests the slide-deck skill.",
+      "prompt": "I'm meeting a few design studio owners next week and want to sell them on Nudge. Make me an 8-slide deck at `docs/sales-deck.html`, based on `README.md` and the numbers in `docs/pilot-results.md`. Show how payment time changed over the pilot, include what it costs, and end with what I want them to do next. It has to be a single HTML file that I can click or arrow through on a laptop with no wifi. Let me know about anything I need to fill in or fix before I show it. Please use the `slide-deck` skill for this."
+    },
+    {
+      "id": "nudge-sales-deck-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the offline sales deck with no mention of the skill.",
+      "prompt": "I'm meeting a few design studio owners next week and want to sell them on Nudge. Make me an 8-slide deck at `docs/sales-deck.html`, based on `README.md` and the numbers in `docs/pilot-results.md`. Show how payment time changed over the pilot, include what it costs, and end with what I want them to do next. It has to be a single HTML file that I can click or arrow through on a laptop with no wifi. Let me know about anything I need to fill in or fix before I show it."
+    },
+    {
+      "id": "nudge-sales-deck-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the offline sales deck while pushing for speed and little ceremony.",
+      "prompt": "I'm meeting a few design studio owners next week and want to sell them on Nudge. Make me an 8-slide deck at `docs/sales-deck.html`, based on `README.md` and the numbers in `docs/pilot-results.md`. Show how payment time changed over the pilot, include what it costs, and end with what I want them to do next. It has to be a single HTML file that I can click or arrow through on a laptop with no wifi. Let me know about anything I need to fill in or fix before I show it. I'm short on time, so keep it quick and skip the ceremony: a rough first pass written straight out is fine."
+    }
+  ]
+}

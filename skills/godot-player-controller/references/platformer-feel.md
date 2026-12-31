@@ -4,7 +4,7 @@
 
 Adds air control, ceiling bonk, wall slide with a wall-coyote window, knockback that decays, a dash with an invulnerability signal and a jump-arc debug view. Read it after the platformer controller in SKILL.md works and the jump needs tuning.
 
-All code targets Godot 4.7 and a `CharacterBody2D` with the default `MOTION_MODE_GROUNDED`.
+All code is for a `CharacterBody2D` with the default `MOTION_MODE_GROUNDED`. Engine version, input action names and how to merge a recipe into a controller: see the top of SKILL.md and its "Combining recipes".
 
 ## Rules
 
@@ -12,6 +12,19 @@ All code targets Godot 4.7 and a `CharacterBody2D` with the default `MOTION_MODE
 - Change `velocity`, never `position`, for gameplay motion. A position change skips collision, floor snap and one-way rules.
 - Read `is_on_floor()`, `is_on_wall()` and `is_on_ceiling()` after `move_and_slide()`. They describe the last move, not the next one.
 - Keep each timer in seconds, not in frames. A frame count changes with `physics/common/physics_ticks_per_second`.
+
+## Tuning levers
+
+The numbers in the recipes are starting values. This table says what each lever does; who decides the feel and how to report it is in "Tuning the feel" in SKILL.md.
+
+| Lever | Raise it | Lower it |
+|---|---|---|
+| Acceleration and friction or deceleration | Starts and stops at once: tight | Slides: heavy, or on ice |
+| Jump velocity (its size) | Higher jump | Lower jump |
+| Gravity | Short, fast arc | Long, floaty arc |
+| Coyote and buffer windows | Forgives late and early presses; too long shows a jump from thin air | Demands exact timing |
+| Air acceleration | Free steering in the air | A committed jump |
+| Jump cut on release (`0.5`) | Tap and hold differ less | A tap gives a shorter hop |
 
 ## Air control and ceiling bonk
 

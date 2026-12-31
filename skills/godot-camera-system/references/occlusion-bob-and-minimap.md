@@ -15,8 +15,15 @@ extends Camera3D
 @export var wall_padding: float = 0.3
 @export var follow_rate: float = 10.0
 
+var _wanted: Vector3
 
-func _physics_process(delta: float) -> void:
+
+func _ready() -> void:
+    _wanted = global_position
+
+
+# The ray query runs in the physics step and only stores where the camera should be.
+func _physics_process(_delta: float) -> void:
     if target == null:
         return
     var pivot: Vector3 = target.global_position + Vector3.UP * 1.5
@@ -27,14 +34,19 @@ func _physics_process(delta: float) -> void:
         query.exclude = [(target as CollisionObject3D).get_rid()]
     var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 
-    var wanted: Vector3 = ideal
+    _wanted = ideal
     if not hit.is_empty():
         var p: Vector3 = hit["position"]
-        wanted = p + (pivot - p).normalized() * wall_padding
+        _wanted = p + (pivot - p).normalized() * wall_padding
 
+
+# The visual smoothing runs every rendered frame.
+func _process(delta: float) -> void:
+    if target == null:
+        return
     var weight: float = 1.0 - exp(-follow_rate * delta)
-    global_position = global_position.lerp(wanted, weight)
-    _safe_look_at(pivot)
+    global_position = global_position.lerp(_wanted, weight)
+    _safe_look_at(target.global_position + Vector3.UP * 1.5)
 
 
 func _safe_look_at(point: Vector3) -> void:
@@ -48,7 +60,7 @@ func _safe_look_at(point: Vector3) -> void:
     look_at(point, up)
 ```
 
-- Move the camera toward a hit fast and away from it slowly. A camera that springs back at full speed when the wall ends feels nervous. Use two rates: a high one when `wanted` is closer to the pivot than the camera, a low one otherwise.
+- Move the camera toward a hit fast and away from it slowly. A camera that springs back at full speed when the wall ends feels nervous. Use two rates: a high one when `wanted` is closer to the pivot than the camera, a low one otherwise. These rates, like `follow_rate` and `wall_padding`, are starting points to tune by playing.
 - A thin ray passes through gaps between objects that the camera's near plane still touches. If the near plane clips, sweep a small sphere with `cast_motion` instead (see `references/queries-and-casts.md` in **godot-physics-system**).
 
 ### look_at safety

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-refine
-source_digest: "sha256:c1444458faad10cd30921c9e87b23ba1427e8352df81a97bb420cbb166018a62"
+source_digest: "sha256:921d2d41ca091ebb52445bd1bbd30eddad2799aff6424a26435a4dc20e4d58f5"
 kind: workflow
 category: design
 intent: >-
@@ -12,7 +12,7 @@ intent: >-
   quieter, distill, typeset, layout, colorize, animate, delight, overdrive,
   onboard, harden, clarify, adapt, optimize, extract). It classifies each
   surface as Persuade, Operate, Read or Experience, and every question goes to
-  the orchestrator with a recommended answer.
+  whoever gave the task with a recommended answer.
 triggers:
   - phrase: "scoped visual refinement such as bolder, quieter, typeset or colorize"
     when: "the task names one target and one concern to improve"
@@ -49,7 +49,7 @@ triggers:
   - phrase: "live in-browser variants requested"
     when: "the user asks for live variant mode"
     depth: 1
-    source: {file: SKILL.md, section: "6. Features this version does not have"}
+    source: {file: SKILL.md, section: "7. Requests to decline, and what to offer instead"}
   - phrase: "DESIGN.md already exists when document runs"
     when: "document finds an existing DESIGN.md"
     depth: 2
@@ -100,12 +100,12 @@ scenes:
     steps:
       - id: read-context
         when: "the task starts"
-        do: "Read PRODUCT.md and DESIGN.md if they exist, the target source files, and only the reference of the chosen sub-command; read references/native.md for ios, android or adaptive."
+        do: "Read PRODUCT.md and DESIGN.md if they exist, the target source files, the reference of the chosen sub-command, references/quality-floor.md for any edit and any file that reference points to; read references/native.md for ios, android or adaptive."
         check: "the files read are named in the notes"
         source: {file: SKILL.md, section: "1. Before any work"}
       - id: route
         when: "the context is read"
-        do: "Follow the named sub-command; for a bare call offer 2 or 3 picks and the menu; ask once when 2 fit; send questions to the orchestrator with a recommendation and act on it when no reply comes."
+        do: "Follow the named sub-command; for a bare call offer 2 or 3 picks and the menu; ask once when 2 fit; send questions to whoever gave the task with a recommendation and act on it when no reply comes."
         check: "one sub-command or new work or a scoped refinement is chosen"
         needs: [read-context]
         source: {file: SKILL.md, section: "2. Bare call, questions and routing"}
@@ -151,7 +151,7 @@ scenes:
         source: {file: references/build.md, section: "New work: a fresh screen or a fresh visual world"}
       - id: refine-target
         when: "the sub-command is a scoped improvement or extract"
-        do: "Change only the named target in the vocabulary of the current system, keep content and behavior, meet the floor, and hand off to polish."
+        do: "Change only the named target in the vocabulary of the current system, keep content and behavior, meet the floor, and recommend polish in the reply without running it."
         check: "nothing outside the target changed and no new token was added without approval"
         needs: [classify-surface]
         optional: true
@@ -202,4 +202,10 @@ scenes:
         check: "the saved record matches the delivered report"
         needs: [check-rendered]
         source: {file: references/reviews.md, section: "Saved history"}
+      - id: close-code-change
+        when: "the run changed UI code"
+        do: "Confirm the rendered check ran after the last edit or say none ran, confirm the floor on what was touched, confirm only in-scope files changed, and reply with what changed, what was left alone, assumptions acted on and the next sub-command; stop after 2 failed fix attempts and report."
+        check: "the reply holds the 4 points of SKILL.md section 6"
+        needs: [check-rendered]
+        source: {file: SKILL.md, section: "6. Done when"}
 findings: []

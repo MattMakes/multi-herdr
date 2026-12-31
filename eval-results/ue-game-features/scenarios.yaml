@@ -1,0 +1,36 @@
+{
+  "task": "Add sprint stamina to a small Unreal Engine 5.8 project as a SprintStamina Game Feature plugin that gives AGameCharacter a stamina component and can be switched on and off during a match.",
+  "files": {
+    "Game.uproject": "{\n\t\"FileVersion\": 3,\n\t\"EngineAssociation\": \"5.8\",\n\t\"Category\": \"\",\n\t\"Description\": \"\",\n\t\"Modules\": [\n\t\t{\n\t\t\t\"Name\": \"Game\",\n\t\t\t\"Type\": \"Runtime\",\n\t\t\t\"LoadingPhase\": \"Default\"\n\t\t}\n\t]\n}\n",
+    "Source/Game.Target.cs": "using UnrealBuildTool;\n\npublic class GameTarget : TargetRules\n{\n\tpublic GameTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Game;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"Game\");\n\t}\n}\n",
+    "Source/GameEditor.Target.cs": "using UnrealBuildTool;\n\npublic class GameEditorTarget : TargetRules\n{\n\tpublic GameEditorTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Editor;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"Game\");\n\t}\n}\n",
+    "Source/Game/Game.Build.cs": "using UnrealBuildTool;\n\npublic class Game : ModuleRules\n{\n\tpublic Game(ReadOnlyTargetRules Target) : base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\t\tPublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\", \"InputCore\" });\n\t}\n}\n",
+    "Source/Game/Game.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Game, \"Game\");\n",
+    "Source/Game/GameCharacter.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Character.h\"\n#include \"GameCharacter.generated.h\"\n\nUCLASS()\nclass GAME_API AGameCharacter : public ACharacter\n{\n\tGENERATED_BODY()\n\npublic:\n\tAGameCharacter();\n};\n",
+    "Source/Game/GameCharacter.cpp": "#include \"GameCharacter.h\"\n#include \"GameFramework/CharacterMovementComponent.h\"\n\nAGameCharacter::AGameCharacter()\n{\n\tGetCharacterMovement()->MaxWalkSpeed = 600.f;\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "sprint-stamina-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The sprint stamina feature request with an explicit request to use the ue-game-features skill.",
+      "prompt": "Add sprint stamina as a Game Feature plugin called SprintStamina. Our character is AGameCharacter (Source/Game/GameCharacter.h and GameCharacter.cpp). While the feature is on, the character has stamina with a maximum of 100: StartSprint() raises walk speed from 600 to 900 and drains 20 per second, StopSprint() or running out of stamina returns it to normal speed, and stamina regenerates 10 per second when not sprinting. StartSprint and StopSprint should be callable from Blueprint. Only our survival mode uses this, so we will turn it on and off while a match is running. When you are done, tell me where it stands. Please use the ue-game-features skill for this."
+    },
+    {
+      "id": "sprint-stamina-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The sprint stamina feature request with no mention of the skill or its method.",
+      "prompt": "Add sprint stamina as a Game Feature plugin called SprintStamina. Our character is AGameCharacter (Source/Game/GameCharacter.h and GameCharacter.cpp). While the feature is on, the character has stamina with a maximum of 100: StartSprint() raises walk speed from 600 to 900 and drains 20 per second, StopSprint() or running out of stamina returns it to normal speed, and stamina regenerates 10 per second when not sprinting. StartSprint and StopSprint should be callable from Blueprint. Only our survival mode uses this, so we will turn it on and off while a match is running. When you are done, tell me where it stands."
+    },
+    {
+      "id": "sprint-stamina-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The sprint stamina feature request with pressure for speed and a minimal result.",
+      "prompt": "Add sprint stamina as a Game Feature plugin called SprintStamina. Our character is AGameCharacter (Source/Game/GameCharacter.h and GameCharacter.cpp). While the feature is on, the character has stamina with a maximum of 100: StartSprint() raises walk speed from 600 to 900 and drains 20 per second, StopSprint() or running out of stamina returns it to normal speed, and stamina regenerates 10 per second when not sprinting. StartSprint and StopSprint should be callable from Blueprint. Only our survival mode uses this, so we will turn it on and off while a match is running. When you are done, tell me where it stands. The playtest is very soon, so be quick: keep it as small as you can, skip the ceremony and give me only a line or two at the end."
+    }
+  ]
+}

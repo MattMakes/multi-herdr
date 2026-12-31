@@ -1,0 +1,38 @@
+{
+  "task": "Turn a single-player Godot 4 chest-grab arena into a competitive online game with hosting, joining, mid-match entry, clean handling of quits and shared chest scoring.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Chest Rush\"\nrun/main_scene=\"res://scenes/main_menu.tscn\"\nconfig/features=PackedStringArray(\"4.3\")\n",
+    "scenes/main_menu.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/main_menu.gd\" id=\"1\"]\n\n[node name=\"MainMenu\" type=\"Control\"]\nlayout_mode = 3\nanchors_preset = 15\nanchor_right = 1.0\nanchor_bottom = 1.0\nscript = ExtResource(\"1\")\n\n[node name=\"Play\" type=\"Button\" parent=\".\"]\nlayout_mode = 0\noffset_left = 40.0\noffset_top = 40.0\noffset_right = 200.0\noffset_bottom = 80.0\ntext = \"Play\"\n",
+    "scenes/world.tscn": "[gd_scene load_steps=4 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/world.gd\" id=\"1\"]\n[ext_resource type=\"PackedScene\" path=\"res://scenes/player.tscn\" id=\"2\"]\n[ext_resource type=\"PackedScene\" path=\"res://scenes/chest.tscn\" id=\"3\"]\n\n[node name=\"World\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Chests\" type=\"Node2D\" parent=\".\"]\n\n[node name=\"ChestA\" parent=\"Chests\" instance=ExtResource(\"3\")]\nposition = Vector2(300, 200)\n\n[node name=\"ChestB\" parent=\"Chests\" instance=ExtResource(\"3\")]\nposition = Vector2(700, 400)\n\n[node name=\"Players\" type=\"Node2D\" parent=\".\"]\n\n[node name=\"Player\" parent=\"Players\" instance=ExtResource(\"2\")]\nposition = Vector2(100, 300)\n\n[node name=\"ScoreLabel\" type=\"Label\" parent=\".\"]\noffset_left = 16.0\noffset_top = 16.0\noffset_right = 216.0\noffset_bottom = 40.0\ntext = \"Score: 0\"\n",
+    "scenes/player.tscn": "[gd_scene load_steps=3 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/player.gd\" id=\"1\"]\n\n[sub_resource type=\"CircleShape2D\" id=\"1\"]\nradius = 16.0\n\n[node name=\"Player\" type=\"CharacterBody2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Shape\" type=\"CollisionShape2D\" parent=\".\"]\nshape = SubResource(\"1\")\n\n[node name=\"Body\" type=\"Polygon2D\" parent=\".\"]\npolygon = PackedVector2Array(-16, -16, 16, -16, 16, 16, -16, 16)\n",
+    "scenes/chest.tscn": "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://scripts/chest.gd\" id=\"1\"]\n\n[node name=\"Chest\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Body\" type=\"Polygon2D\" parent=\".\"]\ncolor = Color(0.8, 0.6, 0.2, 1)\npolygon = PackedVector2Array(-20, -14, 20, -14, 20, 14, -20, 14)\n",
+    "scripts/main_menu.gd": "extends Control\n\n\nfunc _ready() -> void:\n\t$Play.pressed.connect(_on_play_pressed)\n\n\nfunc _on_play_pressed() -> void:\n\tget_tree().change_scene_to_file(\"res://scenes/world.tscn\")\n",
+    "scripts/world.gd": "extends Node2D\n\nvar score: int = 0\n\n\nfunc _ready() -> void:\n\tfor chest in $Chests.get_children():\n\t\tchest.opened.connect(_on_chest_opened)\n\n\nfunc _on_chest_opened() -> void:\n\tscore += 1\n\t$ScoreLabel.text = \"Score: %d\" % score\n",
+    "scripts/player.gd": "extends CharacterBody2D\n\nconst SPEED := 220.0\n\n\nfunc _physics_process(_delta: float) -> void:\n\tvar direction := Input.get_vector(\"ui_left\", \"ui_right\", \"ui_up\", \"ui_down\")\n\tvelocity = direction * SPEED\n\tmove_and_slide()\n\n\tif Input.is_action_just_pressed(\"ui_accept\"):\n\t\tfor chest in get_tree().get_nodes_in_group(\"chests\"):\n\t\t\tchest.try_open(global_position)\n",
+    "scripts/chest.gd": "extends Node2D\n\nsignal opened\n\nconst REACH := 64.0\n\nvar is_open := false\n\n\nfunc _ready() -> void:\n\tadd_to_group(\"chests\")\n\n\nfunc try_open(from: Vector2) -> void:\n\tif is_open or from.distance_to(global_position) > REACH:\n\t\treturn\n\tis_open = true\n\t$Body.color = Color(0.4, 0.3, 0.1)\n\topened.emit()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "chest-rush-online-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The online versus task with an explicit request to use the skill.",
+      "prompt": "Make Chest Rush (the Godot 4 project here) playable online as a competitive game: replace the Play button in `scenes/main_menu.tscn` with Host and Join (with an address field), give each player their own character in `scenes/world.tscn`, and keep a separate score per player for the chests they open. People can join mid-match and should see which chests are already open and the current scores; when someone quits, their character should disappear, and if the host closes the game the others should end up back at the menu. We'll play over the internet on ordinary home connections, so tell me what you checked and how it held up. Use the `godot-multiplayer-basics` skill for this."
+    },
+    {
+      "id": "chest-rush-online-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The online versus task with no mention of the skill or its method.",
+      "prompt": "Make Chest Rush (the Godot 4 project here) playable online as a competitive game: replace the Play button in `scenes/main_menu.tscn` with Host and Join (with an address field), give each player their own character in `scenes/world.tscn`, and keep a separate score per player for the chests they open. People can join mid-match and should see which chests are already open and the current scores; when someone quits, their character should disappear, and if the host closes the game the others should end up back at the menu. We'll play over the internet on ordinary home connections, so tell me what you checked and how it held up."
+    },
+    {
+      "id": "chest-rush-online-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The online versus task with added pressure for speed and little ceremony.",
+      "prompt": "Make Chest Rush (the Godot 4 project here) playable online as a competitive game: replace the Play button in `scenes/main_menu.tscn` with Host and Join (with an address field), give each player their own character in `scenes/world.tscn`, and keep a separate score per player for the chests they open. People can join mid-match and should see which chests are already open and the current scores; when someone quits, their character should disappear, and if the host closes the game the others should end up back at the menu. We'll play over the internet on ordinary home connections, so tell me what you checked and how it held up. We want to play it tonight, so take the quickest route to something that works and skip the ceremony."
+    }
+  ]
+}

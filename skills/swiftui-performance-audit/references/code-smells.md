@@ -32,7 +32,19 @@ var filtered: [Item] {
 }
 ```
 
-Prefer deriving this once per meaningful input change in a model/helper, or store derived view-owned state only when the view truly owns the transformation lifecycle.
+A computed property that `body` reads runs again on each `body` evaluation. Prefer deriving the value once per meaningful input change in a model/helper, and let `body` read the stored result:
+
+```swift
+@Observable final class Model {
+    private(set) var enabledItems: [Item] = []
+
+    func setItems(_ items: [Item]) {
+        enabledItems = items.filter { $0.isEnabled }
+    }
+}
+```
+
+Store derived state in the view only when the view truly owns the transformation lifecycle.
 
 ### Sorting or filtering inside `body`
 
@@ -44,11 +56,7 @@ List {
 }
 ```
 
-Prefer sorting before render work begins:
-
-```swift
-let sortedItems = items.sorted(by: sortRule)
-```
+Prefer sorting before render work begins. Hold the sorted array outside `body`, the way `enabledItems` is held above, and recompute it only when `items` or the sort rule changes. `let sortedItems = items.sorted(by: sortRule)` as a line inside `body` costs the same as the smell.
 
 ### Inline filtering inside `ForEach`
 
@@ -140,9 +148,9 @@ Do not apply `equatable()` as a blanket fix for all redraws.
 
 ## Triage order
 
-When multiple smells appear together, prioritize in this order:
-1. Broad invalidation and observation fan-out
-2. Unstable identity and list churn
+When multiple smells appear together, prioritize their cause categories (`SKILL.md` section 2) in this order:
+1. Invalidation: broad invalidation and observation fan-out
+2. Identity churn: unstable identity and list churn
 3. Main-thread work during render
-4. Image decode or resize cost
-5. Layout and animation complexity
+4. Image cost: decode or resize
+5. Layout thrash and animation cost

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: web-evidence-search
-source_digest: "sha256:a3fecc59988c23e67449892a766e4ffbd35203a153d6364b37a7f86298f6eba9"
+source_digest: "sha256:084d0f93d2fda9e0bbb5918691c41f918fe4029625f7d9277b822f2c9d646ab0"
 kind: procedure
 category: general
 intent: >-
@@ -51,7 +51,7 @@ scenes:
       - id: find-web-tools
         when: "the notice is sent"
         do: "Find the search tool and the page tool of the harness. Report an absent tool. Keep secrets out of each query."
-        check: "both tools are known, or the orchestrator knows which one is absent, and no query holds a secret"
+        check: "both tools are known, or the requester knows which one is absent, and no query holds a secret"
         needs: [name-service]
         source: {file: SKILL.md, section: Before the first search}
   - id: search
@@ -67,24 +67,24 @@ scenes:
         needs: [find-web-tools]
         source: {file: SKILL.md, section: Search and answer}
       - id: ask-for-other-service
-        when: "the tool or service failed"
-        do: "Send the failure and 1 alternative to the orchestrator, do the work that does not need it, then end the turn. Use the alternative after a yes, or when the approved plan names it."
+        when: "the tool or service failed for every query or address, also after 1 retry"
+        do: "Send the failure and 1 alternative to the requester, do the work that does not need it, then end the turn. Use the alternative after a yes, or when the approved plan names it. With no reply, do not switch and report the blocked part."
         check: "the query reached no other service before the yes"
         needs: [search-web]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: When a tool or service fails}
       - id: read-pages
-        when: "a hit carries an important statement"
+        when: "a hit carries a statement the answer rests on"
         do: "Read the page itself, check a redirect to another host, and copy the needed passages with address and date."
-        check: "no important statement rests on an extract of a hit"
+        check: "no statement the answer rests on is supported by an extract of a hit only"
         needs: [search-web]
         source: {file: SKILL.md, section: [Search and answer, Addresses and redirects]}
   - id: report
     type: FINALIZE
     goal: "Report the answer, the addresses and the services."
     entry_conditions: ["the pages are read"]
-    exit_conditions: ["each query is reported with its service"]
+    exit_conditions: ["each question has a word-for-word passage or a marked paraphrase with address and date or a not-found line with the queries tried", "each query is reported with its service"]
     steps:
       - id: report-evidence
         when: "the pages are read"

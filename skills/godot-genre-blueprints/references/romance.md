@@ -24,7 +24,7 @@ relationship.
 | Language | translation keys for every line | `godot-localization` |
 | Feedback | heart icons, blush effects, stat change pop-ups | `godot-tween-animation` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Game (Node)

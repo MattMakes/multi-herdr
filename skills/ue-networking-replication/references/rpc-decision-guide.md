@@ -1,6 +1,6 @@
 # RPC Decision Guide
 
-Choosing the RPC type (`Server`, `Client`, `NetMulticast`) and reliability (`Reliable`, `Unreliable`) in UE 5.8. Engine examples are quoted verbatim from `Engine/Source/Runtime/Engine/Classes/GameFramework/PlayerController.h` with line numbers.
+Choosing the RPC type (`Server`, `Client`, `NetMulticast`) and reliability (`Reliable`, `Unreliable`) in UE 5.8. Engine examples are quoted from the 5.8 `Engine/Source/Runtime/Engine/Classes/GameFramework/PlayerController.h`; on another engine version, find each declaration by name in that engine's header.
 
 ---
 
@@ -12,7 +12,7 @@ Choosing the RPC type (`Server`, `Client`, `NetMulticast`) and reliability (`Rel
 | `Client` | server | owning client only | private feedback, UI, connection-scoped setup |
 | `NetMulticast` | server | server + every client the actor is relevant to | shared one-shot cosmetics |
 
-`Reliable` and `Unreliable` are only valid alongside one of the three above (`UObject/ObjectMacros.h`). `WithValidation` requires a `_Validate` body; UHT accepts it on any RPC (the engine even uses it on `Client` RPCs, `Controller.h:198`), but it only earns its keep on `Server` RPCs.
+`Reliable` and `Unreliable` are only valid alongside one of the three above (`UObject/ObjectMacros.h`). `WithValidation` requires a `_Validate` body; UHT accepts it on any RPC (the engine even uses it on `Client` RPCs, `ClientSetLocation` in `Controller.h`), but it only earns its keep on `Server` RPCs.
 
 ---
 
@@ -113,19 +113,19 @@ Returning `false` from `_Validate` closes the calling client's connection, so va
 ### Verbatim engine examples
 
 ```cpp
-// PlayerController.h:1472-1473 — possession handshake must not be lost
+// PlayerController.h: possession handshake must not be lost
 UFUNCTION(reliable, server, WithValidation)
 ENGINE_API void ServerAcknowledgePossession(class APawn* P);
 
-// PlayerController.h:1495-1496 — respawn request
+// PlayerController.h: respawn request
 UFUNCTION(reliable, server, WithValidation)
 ENGINE_API void ServerRestartPlayer();
 
-// PlayerController.h:1499-1500 — spectator position, sent constantly, safe to drop
+// PlayerController.h: spectator position, sent constantly, safe to drop
 UFUNCTION(unreliable, server, WithValidation)
 ENGINE_API void ServerSetSpectatorLocation(FVector NewLoc, FRotator NewRot);
 
-// PlayerController.h:1522-1523 — camera update, superseded every tick
+// PlayerController.h: camera update, superseded every tick
 UFUNCTION(unreliable, server, WithValidation)
 ENGINE_API void ServerUpdateCamera(FVector_NetQuantize CamLoc, int32 CamPitchAndYaw);
 ```
@@ -144,7 +144,7 @@ Note the pattern: handshakes and one-off state transitions are `reliable`; anyth
 
 ## Client RPC
 
-`Client` RPCs rarely need `WithValidation` — the server is already authoritative (a few engine ones use it, e.g. `ClientSetLocation`, `Controller.h:198-199`).
+`Client` RPCs rarely need `WithValidation`: the server is already authoritative (a few engine ones use it, e.g. `ClientSetLocation` in `Controller.h`).
 
 ```cpp
 // MyPlayerController.h
@@ -173,23 +173,23 @@ void AMyPlayerController::ClientShowMatchResult_Implementation(bool bWon, int32 
 ### Verbatim engine examples
 
 ```cpp
-// PlayerController.h:944-945 — mute notification
+// PlayerController.h: mute notification
 UFUNCTION(Reliable, Client)
 ENGINE_API virtual void ClientMutePlayer(FUniqueNetIdRepl PlayerId);
 
-// PlayerController.h:1468-1469 — localized message to one player
+// PlayerController.h: localized message to one player
 UFUNCTION(Reliable, Client)
 ENGINE_API void ClientReceiveLocalizedMessage(TSubclassOf<ULocalMessage> Message, int32 Switch = 0, class APlayerState* RelatedPlayerState_1 = nullptr, class APlayerState* RelatedPlayerState_2 = nullptr, class UObject* OptionalObject = nullptr);
 
-// PlayerController.h:453-454 — spectator state change
+// PlayerController.h: spectator state change
 UFUNCTION(client, reliable, Category=PlayerController)
 ENGINE_API void ClientSetSpectatorWaiting(bool bWaiting);
 
-// PlayerController.h:2334-2335 — network physics timestamp setup
+// PlayerController.h: network physics timestamp setup
 UFUNCTION(Client, Reliable)
 ENGINE_API void ClientSetupNetworkPhysicsTimestamp(FAsyncPhysicsTimestamp Timestamp);
 
-// PlayerController.h:2338-2339 — continuously corrected, safe to drop
+// PlayerController.h: continuously corrected, safe to drop
 UFUNCTION(Client, Unreliable)
 ENGINE_API void ClientAckTimeDilation(float TimeDilation, int32 ServerStep);
 ```
@@ -273,7 +273,7 @@ Use **Reliable** when the call has permanent state consequences, when the receiv
 
 Use **Unreliable** when the next update supersedes this one, when the payload is purely cosmetic, or when the call happens more than once per second.
 
-Reliable bunches are ordered and held until acknowledged. Flooding them — a reliable RPC called every frame — delays everything queued behind a lost packet, and once a channel has more than `RELIABLE_BUFFER` (512, `NetConnection.h:82`) unacked reliable bunches the connection is closed with "Outgoing reliable buffer overflow" (`DataChannel.cpp:1440-1445`). Keep per-tick traffic unreliable.
+Reliable bunches are ordered and held until acknowledged. Flooding them (a reliable RPC called every frame) delays everything queued behind a lost packet, and once a channel has more than `RELIABLE_BUFFER` (512 in 5.8, `NetConnection.h`) unacked reliable bunches the connection is closed with "Outgoing reliable buffer overflow". Keep per-tick traffic unreliable.
 
 ---
 
@@ -291,7 +291,7 @@ Client calls MyWeapon->ServerFireWeapon(...)
   -> routed
 ```
 
-If `GetOwner()` is `nullptr`, or resolves to a different player's controller, the call is dropped on the client with only `LogNet: Warning: UNetDriver::ProcessRemoteFunction: No owning connection for actor …` (`NetDriver.cpp:8274`). Fix it by calling `SetOwner(OwningPlayerController)` on the server after spawning, and by keeping `AActor::SetOwner` in sync when the pawn changes hands.
+If `GetOwner()` is `nullptr`, or resolves to a different player's controller, the call is dropped on the client with only `LogNet: Warning: UNetDriver::ProcessRemoteFunction: No owning connection for actor …`. Fix it by calling `SetOwner(OwningPlayerController)` on the server after spawning, and by keeping `AActor::SetOwner` in sync when the pawn changes hands.
 
 ### Client RPC
 
@@ -305,7 +305,7 @@ if (AMyPlayerController* PC = Cast<AMyPlayerController>(TargetController))
 }
 ```
 
-`AActor::GetNetConnection()` walks the owner chain; `APlayerController` overrides it to return its own `NetConnection` (`PlayerController.h:478`, `PlayerController.h:1891`).
+`AActor::GetNetConnection()` walks the owner chain; `APlayerController` overrides it to return its own `NetConnection`.
 
 ---
 
@@ -317,7 +317,7 @@ It executes locally with no routing. Harmless but misleading; call the plain hel
 
 ### Calling a Client or NetMulticast RPC on a client
 
-It is never sent — it just runs locally on that client (`Actor.cpp:5569-5573`, `5587-5592`), so other machines never see it. Use a `Server` RPC to reach the authority, and have the authority issue the `Client`/`NetMulticast` call.
+It is never sent: it just runs locally on that client, so other machines never see it. Use a `Server` RPC to reach the authority, and have the authority issue the `Client`/`NetMulticast` call.
 
 ### Using NetMulticast for state
 

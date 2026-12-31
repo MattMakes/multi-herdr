@@ -59,6 +59,19 @@ virtual void DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugD
 
 Read-only accessors: `AActor* GetViewTarget() const`, `virtual const FMinimalViewInfo& GetCameraCacheView() const`, `virtual const FMinimalViewInfo& GetLastFrameCameraCacheView() const`, `float GetCameraCacheTime() const`, `float GetLockedFOV() const`. `OnBlendComplete()` returns the `FOnBlendComplete` event fired when `PendingViewTarget` is promoted.
 
+Fades, modifier management and the replicated view-target call:
+
+```cpp
+virtual void StartCameraFade(float FromAlpha, float ToAlpha, float Duration, FLinearColor Color, bool bShouldFadeAudio = false, bool bHoldWhenFinished = false);
+virtual void StopCameraFade();
+virtual void SetManualCameraFade(float InFadeAmount, FLinearColor Color, bool bInFadeAudio);
+virtual UCameraModifier* AddNewCameraModifier(TSubclassOf<UCameraModifier> ModifierClass);
+virtual UCameraModifier* FindCameraModifierByClass(TSubclassOf<UCameraModifier> ModifierClass);
+virtual bool RemoveCameraModifier(UCameraModifier* ModifierToRemove);
+// APlayerController
+UFUNCTION(Reliable, Client) void ClientSetViewTarget(class AActor* A, struct FViewTargetTransitionParams TransitionParams = FViewTargetTransitionParams());
+```
+
 `BlueprintUpdateCamera(AActor* CameraTarget, FVector& NewCameraLocation, FRotator& NewCameraRotation, float& NewCameraFOV)` is the Blueprint hook that short-circuits `UpdateViewTarget` when it returns true.
 
 ## FTViewTarget and FViewTargetTransitionParams
@@ -93,7 +106,7 @@ Setters exist for nearly all of them (`SetFieldOfView`, `SetOrthoWidth`, `SetAsp
 virtual void GetCameraView(float DeltaTime, FMinimalViewInfo& DesiredView);
 ```
 
-Also useful: `void AddOrUpdateBlendable(TScriptInterface<IBlendableInterface> InBlendableObject, float InWeight = 1.0f)`, `void RemoveBlendable(TScriptInterface<IBlendableInterface> InBlendableObject)`, `void AddAdditiveOffset(FTransform const& Transform, float FOV)` / `ClearAdditiveOffset()` / `GetAdditiveOffset(FTransform& OutAdditiveOffset, float& OutAdditiveFOVOffset) const`, `void AddExtraPostProcessBlend(FPostProcessSettings const& PPSettings, float PPBlendWeight)` / `ClearExtraPostProcessBlends()` (stored only — not applied by `GetCameraView`, and only the level-editor viewport reads them, `Camera/CameraComponent.h:323`), and `virtual void NotifyCameraCut()`.
+Also useful: `void AddOrUpdateBlendable(TScriptInterface<IBlendableInterface> InBlendableObject, float InWeight = 1.0f)`, `void RemoveBlendable(TScriptInterface<IBlendableInterface> InBlendableObject)`, `void AddAdditiveOffset(FTransform const& Transform, float FOV)` / `ClearAdditiveOffset()` / `GetAdditiveOffset(FTransform& OutAdditiveOffset, float& OutAdditiveFOVOffset) const`, `void AddExtraPostProcessBlend(FPostProcessSettings const& PPSettings, float PPBlendWeight)` / `ClearExtraPostProcessBlends()` (stored only - not applied by `GetCameraView`, and only the level-editor viewport reads them, `Camera/CameraComponent.h`), and `virtual void NotifyCameraCut()`.
 
 `ACameraActor` wraps one: `TEnumAsByte<EAutoReceiveInput::Type> AutoActivateForPlayer`, `int32 GetAutoActivatePlayerIndex() const`, `class UCameraComponent* GetCameraComponent() const`.
 
@@ -113,7 +126,7 @@ void AMyCharacter::ApplyCinematicLook(UCameraComponent* Camera)
 }
 ```
 
-Camera post-process is blended after all volumes (`LocalPlayer.cpp:970`), so it overrides any `APostProcessVolume` regardless of volume priority. `FWeightedBlendables` inside the settings holds material blendables added by `AddOrUpdateBlendable`.
+Camera post-process is blended after all volumes (`LocalPlayer.cpp`), so it overrides any `APostProcessVolume` regardless of volume priority. `FWeightedBlendables` inside the settings holds material blendables added by `AddOrUpdateBlendable`.
 
 ## UCameraModifier
 
@@ -143,6 +156,15 @@ There is a second, non-virtual-extension overload `virtual void ModifyCamera(flo
 `UCameraShakeBase` (`Camera/CameraShakeBase.h`, `UCLASS(Abstract, Blueprintable, EditInlineNew, MinimalAPI)`) owns a private `RootShakePattern` and exposes `UCameraShakePattern* GetRootShakePattern() const`, `void SetRootShakePattern(UCameraShakePattern* InPattern)` and the template helper `ChangeRootShakePattern<ShakePatternType>()`. Runtime state: `bSingleInstance`, `ShakeScale`, `APlayerCameraManager* GetCameraManager() const`, `ECameraShakePlaySpace GetPlaySpace() const`, `const FMatrix& GetUserPlaySpaceMatrix() const`.
 
 Lifecycle calls the manager makes: `StartShake(APlayerCameraManager* Camera, float Scale, ECameraShakePlaySpace InPlaySpace, FRotator UserPlaySpaceRot = FRotator::ZeroRotator)` or `StartShake(const FCameraShakeBaseStartParams& Params)`, then `UpdateAndApplyCameraShake(float DeltaTime, float Alpha, FMinimalViewInfo& InOutPOV)`, `bool IsFinished() const`, `StopShake(bool bImmediately = true)`, `TeardownShake()`.
+
+Start and stop calls from game code (the source component's own calls are under `UCameraShakeSourceComponent` below):
+
+- `APlayerCameraManager::StartCameraShake(TSubclassOf<UCameraShakeBase> ShakeClass, float Scale=1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator)`
+- `APlayerController::ClientStartCameraShake(TSubclassOf<class UCameraShakeBase> Shake, float Scale = 1.f, ECameraShakePlaySpace PlaySpace = ECameraShakePlaySpace::CameraLocal, FRotator UserPlaySpaceRot = FRotator::ZeroRotator)`
+- `UGameplayStatics::PlayWorldCameraShake(const UObject* WorldContextObject, TSubclassOf<class UCameraShakeBase> Shake, FVector Epicenter, float InnerRadius, float OuterRadius, float Falloff = 1.f, bool bOrientShakeTowardsEpicenter = false)`
+- `APlayerController::ClientStopCameraShake(TSubclassOf<class UCameraShakeBase> Shake, bool bImmediately = true)`
+- `APlayerCameraManager::StopAllCameraShakes(bool bImmediately = true)`
+- `APlayerCameraManager::StopAllCameraShakesFromSource(UCameraShakeSourceComponent* SourceComponent, bool bImmediately = true)`
 
 ### Writing a shake pattern
 
@@ -192,7 +214,7 @@ void UMyShakePattern::UpdateShakePatternImpl(const FCameraShakePatternUpdatePara
 }
 ```
 
-`USimpleCameraShakePattern` (module `"EngineCameras"`) supplies `Duration`, `BlendInTime`, `BlendOutTime` and implements the info/start/finish/stop/teardown hooks, so a subclass usually only writes `UpdateShakePatternImpl`. That override must call `State.Update(Params.DeltaTime)` and scale its output by the returned weight, as the shipped patterns do (`PerlinNoiseCameraShakePattern.cpp:49-50`); `IsFinishedImpl` returns `!State.IsPlaying()`, so a pattern that never updates `State` never finishes. The full protected set on `UCameraShakePattern`:
+`USimpleCameraShakePattern` (module `"EngineCameras"`) supplies `Duration`, `BlendInTime`, `BlendOutTime` and implements the info/start/finish/stop/teardown hooks, so a subclass usually only writes `UpdateShakePatternImpl`. That override must call `State.Update(Params.DeltaTime)` and scale its output by the returned weight, as the shipped patterns do (`PerlinNoiseCameraShakePattern.cpp`); `IsFinishedImpl` returns `!State.IsPlaying()`, so a pattern that never updates `State` never finishes. The full protected set on `UCameraShakePattern`:
 
 ```cpp
 virtual void GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const;
@@ -295,7 +317,7 @@ virtual void SpawnPlayerCameraManager();
 virtual void AutoManageActiveCameraTarget(AActor* SuggestedTarget);
 ```
 
-`APawn` does not declare `CalcCamera` — the inherited `AActor` version runs, which is why `bFindCameraComponentWhenViewTarget` (default true on every actor, `Actor.cpp:320`) usually routes to the camera component instead. A subclass override of `CalcCamera` always runs for a non-`ACameraActor` view target; only calling `Super` brings the component lookup back.
+`APawn` does not declare `CalcCamera` - the inherited `AActor` version runs, which is why `bFindCameraComponentWhenViewTarget` (default true on every actor, `Actor.cpp`) usually routes to the camera component instead. A subclass override of `CalcCamera` always runs for a non-`ACameraActor` view target; only calling `Super` brings the component lookup back.
 
 ## Cinematic cameras
 

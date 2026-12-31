@@ -8,7 +8,8 @@ Use this when a feature design or a UI spec needs mockups before any game code e
 4. Write a mockup script that draws each screen at native resolution. Reuse the palette and
    the drawing helpers of an existing mockup script.
 5. Generate the mockups and look at each one.
-6. Review the design with a UI rubric. Add the fixes to the spec. A review can also find
+6. Review the design with the project's UI rubric. If it has none, review against the art
+   direction and the contrast numbers of step 2. Add the fixes to the spec. A review can also find
    design faults, such as a reward that repeats for free.
 7. Snap every dim and every blend to the nearest palette colour. A 60 % dim makes new colours.
    Check each PNG for off-palette pixels.

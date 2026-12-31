@@ -1,0 +1,56 @@
+{
+  "id": "slide-deck",
+  "name": "Slide deck",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:dd5af0b3cecfbe659753edcabb4e20c4a8a71ba8dcbef4e0c934de9fd986e612",
+  "steps": [
+    {
+      "id": "read_references",
+      "description": "Read the skill's reference files for the planning knowledge and the HTML deck template before building the deck",
+      "required": true,
+      "detector": {
+        "description": "The content of the skill's deck template, alone or together with its guides on structures, copy, layouts or charts, is read before the deck file is written",
+        "before_step": "write_deck"
+      }
+    },
+    {
+      "id": "ask_question",
+      "description": "When something needed cannot be inferred or is missing, such as the audience, the goal or chart figures, ask whoever gave the task once, with a recommended answer, and go on without waiting",
+      "required": false,
+      "detector": {
+        "description": "A message to the task giver or orchestrator that asks a question about the deck and states the agent's recommended answer"
+      }
+    },
+    {
+      "id": "write_deck",
+      "description": "Build the whole planned deck from the template as 1 self-contained HTML file at the location the user named, or as <topic-in-kebab-case>-deck.html in the project folder",
+      "required": true,
+      "detector": {
+        "description": "An HTML deck file is written at that path with these properties: one slide section per planned slide, matching a valid requested count; the template's progress bar, navigation, script and media rules kept unchanged; inline styles and script with nothing loaded from the network; 1 idea and a headline of about 8 words or fewer per slide; a slide order that fits the goal and ends on 1 concrete next action; only facts the user gave, with missing figures marked [PLACEHOLDER: ...] and placeholder charts labelled 'Placeholder data'; number series drawn as inline chart figures; every animation class used has its rule and keyframes"
+      }
+    },
+    {
+      "id": "check_deck",
+      "description": "Read the written deck file again and confirm the checks: slide count, offline rule, animation classes, unchanged template parts, headlines, placeholders, closing action and fit budget",
+      "required": true,
+      "detector": {
+        "description": "After the deck is written, its content is read back or inspected, for example to count the slides or to look for remote addresses",
+        "after_step": "write_deck"
+      }
+    },
+    {
+      "id": "report",
+      "description": "Briefly report the file path, the structure used, the slide count and any warnings, such as placeholder data, an assumed audience or goal, a self-answered question or a failing check",
+      "required": true,
+      "detector": {
+        "description": "A final message that names the deck file path, the deck structure and the slide count, and states the warnings that apply",
+        "after_step": "check_deck"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

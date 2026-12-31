@@ -22,7 +22,7 @@ target → advance.
 | Animation | upper-body aim layer, cover poses | `godot-animation-system` |
 | Netcode | server-validated hits, rewind | `godot-multiplayer-sync` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Player (CharacterBody3D)

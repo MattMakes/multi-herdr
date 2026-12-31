@@ -1,0 +1,69 @@
+{
+  "id": "godot-procedural-generation",
+  "name": "Godot procedural generation",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:8e169f9e0406385f5fddeeb1f129ae1c4119946c7a5a02696933cc6a8d645174",
+  "steps": [
+    {
+      "id": "seeded_generator",
+      "description": "All randomness in generation comes from a seeded RandomNumberGenerator, one per level or chunk and shared by the generation steps. Global randf() and randi() are not used. Chunked worlds derive each chunk's seed from the world seed and the chunk coordinate.",
+      "required": true,
+      "detector": {
+        "description": "Changed code that sets the seed on a dedicated RandomNumberGenerator and draws the generation's random values from it or from a generator passed between steps, with a per-chunk seed built from world seed and coordinate if the world is chunked"
+      }
+    },
+    {
+      "id": "reachability_validation",
+      "description": "Each generated result is validated before use: the spawn is a floor cell, a flood fill or graph check from it reaches every room center, exit and key point, and unreached areas are walled off or connected. Technique-specific checks apply, such as exactly 1 tile per cell for WFC or a lock-and-key check for graph-first layouts.",
+      "required": true,
+      "detector": {
+        "description": "Changed code that checks the spawn is floor and that the key points are in the set reachable from it, with handling for unreachable cells, plus the check of the technique used where the skill names one. For output with no walkable level, the result says why reachability does not apply"
+      }
+    },
+    {
+      "id": "capped_retry",
+      "description": "A failed result is regenerated with a derived seed (such as level_seed + attempt) under an attempt cap. When the cap is reached, a known-good layout given by the task is used, or the failure is reported.",
+      "required": true,
+      "detector": {
+        "description": "Changed code with a bounded retry loop that derives each attempt's seed from the input seed, and at the cap either uses the given fallback layout or reports the seed, technique, parameters and failed check"
+      }
+    },
+    {
+      "id": "determinism_proof",
+      "description": "Determinism is shown: the same seed twice gives equal output and 2 different seeds give different output. For chunks, 2 load orders give the same chunk.",
+      "required": true,
+      "detector": {
+        "description": "A test, script or reported output in the result that compares two runs with the same seed as equal and two different seeds as different, and compares 2 load orders if the world is chunked"
+      }
+    },
+    {
+      "id": "exported_tuned_parameters",
+      "description": "Generation parameters are exported and tuned on several seeds (about 5) against the design goal. The result says what was changed and why. If the design goal was missing, the question and the assumed goal are recorded.",
+      "required": true,
+      "detector": {
+        "description": "@export (or C# export) parameters in the changed code, and a statement in the final text that several seeds were inspected, what was adjusted or kept and why, and the assumed design goal where the task gave none"
+      }
+    },
+    {
+      "id": "no_frame_freeze",
+      "description": "Large generation does not freeze a frame: it is spread across frames or run on a worker thread, with nodes created on the main thread and every WorkerThreadPool task waited on, also in _exit_tree().",
+      "required": false,
+      "detector": {
+        "description": "Changed code that yields between frames or builds plain data on a worker and commits nodes on the main thread, with each started task waited on"
+      }
+    },
+    {
+      "id": "seed_saved",
+      "description": "The seed is stored with save data so the level can be reproduced. Saves of generated worlds hold the world seed, generator version and player changes, not the whole world.",
+      "required": true,
+      "detector": {
+        "description": "Changed code or data structure that puts the seed into save data, with the generator version and player changes where the task has a save of a changeable world"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

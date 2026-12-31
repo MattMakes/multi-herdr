@@ -1,26 +1,34 @@
 # Layouts and visual design
 
-All classes below exist in `deck-template.md`. Every animation class used here
-has its `@keyframes` in the template. Do not invent new animation names
-without also adding their `@keyframes`.
+All classes below exist in `deck-template.md`, each animation class with its
+`@keyframes`. What you may add or change is set in step 4 of `SKILL.md`.
 
 ## 4 design questions, in this order
 
 1. What must the slide achieve? This picks the layout (table below).
 2. What emotion must it trigger? This picks the color emphasis: primary color
-   and gradient for hope, confidence and urgency, muted tones and a thin
-   warning border for frustration and fear, warm neutral for trust.
+   and gradient (`gradient-text`, `glow`, `full-bleed`) for hope, confidence
+   and urgency; the muted body color with the thin warning border
+   (`bordered`) for frustration and fear; plain cards with no gradient for
+   trust, so the proof speaks. For a tone these do not give, add a small
+   class built on the template variables.
 3. What kind of content is it? This picks the type scale: 1 number gets the
    hero size, a quote gets large serif-free display text, lists get body size.
 4. Does its position need a pattern break? This decides whether the slide is
    full-bleed (`full-bleed` class: gradient background, dark text).
 
-In a deck of 6 or more slides, make 1 slide full-bleed near the 1/3 point and
-1 near the 2/3 point. Example: in 9 slides, slides 3 and 6.
+In a deck of 6 or more slides, the usual pattern is 1 full-bleed slide near
+the 1/3 point and 1 near the 2/3 point, so the visual rhythm is interrupted
+twice. Example: in 9 slides, slides 3 and 6. Move one when the content has a
+better place for the break.
 
 ## The 14 layouts
 
-| # | Layout | Use it to | Entrance |
+These are starting points. Change a layout or an entrance, or build a layout
+that is not here, when the content calls for it; what must hold is 1 idea
+per slide and motion that helps the point.
+
+| # | Layout | Use it to | Usual entrance |
 |---|---|---|---|
 | 1 | Title | make the first impression | fade-up |
 | 2 | Problem statement | lay out the pain | stagger |
@@ -139,6 +147,8 @@ Closing call to action (glow and pulse):
   <a class="cta a-pulse">Book a pilot</a>
 </section>
 ```
+Show a contact address as plain text (for example `acme.example/pilot`), not
+as a link: a click anywhere outside the navigation advances the slide.
 
 ## Other treatments
 
@@ -163,13 +173,17 @@ The class adds a dark gradient overlay and lifts the text above it. When the
 user wants a background but has no picture, use `full-bleed` or a plain
 gradient. Never fetch a picture from the internet.
 
-## Screen sizes
+## Fit and screen sizes
 
-The template already handles these. Do not override them.
+You cannot render the file, and on a wide screen the 16:9 stage clips what
+does not fit. So budget each slide. These are starting points, estimated
+from the template's type sizes and not measured in a browser; go under them
+freely, and split a slide that is over:
 
-- Wider than 768px: 16:9 slide area, centered, with black bars when the
-  window shape differs. Round previous and next buttons at the bottom
-  center, counter between them.
-- 768px or less: the slide fills the window, text and padding shrink,
-  3- and 4-column grids become 2 columns, splits become 1 column.
-- 480px or less: every grid is 1 column, and the buttons get smaller.
+- a headline plus at most 3 short points or 1 short paragraph
+- 3 to 6 cards, or 3 to 4 metric figures
+- a comparison table or a timeline of about 5 rows or steps
+- 1 chart, or 1 short quote, or 1 big number
+
+Narrow screens are handled by the `@media` rules of the template. Do not
+override them.

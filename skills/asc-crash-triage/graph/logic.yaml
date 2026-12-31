@@ -1,12 +1,12 @@
 schema_version: 1
 skill: asc-crash-triage
-source_digest: "sha256:e3e337358e0b64def699e09f2430471d056548b8c56a39154fd886eb8071d723"
+source_digest: "sha256:fdba2404f92e5c63cc499b592f7e4ea58a61f4679d86bab40a620ea5957b165a"
 kind: procedure
 category: apple
 intent: >-
   Resolve App Store Connect app and build IDs, fetch TestFlight crash reports,
   beta feedback, or build performance diagnostics (hangs, disk writes, launches)
-  via asc, and present a severity- and frequency-ranked summary. Deeper branches
+  via asc, and present a count- and weight-ranked summary that closes with the issues to look at first. Deeper branches
   cover filtering crashes by device model or OS version, fetching beta feedback
   with screenshots, inspecting diagnostic signature logs, downloading raw build
   metrics JSON, paginating full datasets, and accounting for the 24-48h crash
@@ -43,7 +43,7 @@ triggers:
   - phrase: "full paginated TestFlight crash or feedback analysis"
     when: "the summary must cover all pages instead of only the newest 10 items"
     depth: 1
-    source: {file: SKILL.md, section: Notes}
+    source: {file: SKILL.md, section: Workflow}
   - phrase: "no recent TestFlight crashes shown yet"
     when: "a crash list is empty or misses a recent build because App Store Connect data lags 24-48h"
     depth: 1
@@ -91,7 +91,7 @@ scenes:
     steps:
       - id: check-auth
         when: "triage starts"
-        do: "Run asc auth status --validate; on failure stop and report that auth is not configured."
+        do: "Run asc auth status --validate; if asc is not on PATH or auth fails, stop and report it to whoever gave the task."
         check: "asc auth status --validate exits 0"
         source: {file: SKILL.md, section: Workflow}
       - id: resolve-app-id
@@ -115,7 +115,7 @@ scenes:
     steps:
       - id: fetch-crashes
         when: "the task asks for TestFlight crash reports or a crash summary"
-        do: "Run asc testflight crashes list --app APP_ID --sort -createdDate with --limit, --build-id, --device-model/--os-version, --paginate for full analysis, or --output table for quick review."
+        do: "Run asc testflight crashes list --app APP_ID --sort -createdDate with --paginate for a summary (--limit 10 only for a recent or latest request), --build-id, --device-model/--os-version, or --output table for quick review; on an unknown flag run asc <command> --help and use the current equivalent."
         check: "asc testflight crashes list exits 0 and returns crash records"
         needs: [resolve-app-id]
         optional: true
@@ -128,7 +128,7 @@ scenes:
         optional: true
         source: {file: SKILL.md, section: TestFlight beta feedback}
       - id: fetch-diagnostics
-        when: "the task asks for build performance diagnostics (hangs, disk writes, or launches)"
+        when: "the task asks for build performance diagnostics (hangs, disk writes, or launches), or for the general health of a build after crashes are fetched"
         do: "Run asc performance diagnostics list --build-id BUILD_ID, optionally filtering with --diagnostic-type HANGS, DISK_WRITES, or LAUNCHES."
         check: "asc performance diagnostics list exits 0 and returns diagnostic signatures with weights and IDs"
         needs: [resolve-build-id]
@@ -136,8 +136,8 @@ scenes:
         source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
       - id: inspect-diagnostic-details
         when: "a diagnostic signature needs log inspection or all build metrics must be saved locally"
-        do: "Run asc performance diagnostics view --id SIGNATURE_ID for logs and/or asc performance download --build-id BUILD_ID --output ./metrics.json for full metrics."
-        check: "signature logs print cleanly or ./metrics.json exists on disk"
+        do: "Run asc performance diagnostics view --id SIGNATURE_ID for logs and/or asc performance download --build-id BUILD_ID --output /tmp/metrics.json for full metrics (a file path outside the repository, deleted when done)."
+        check: "signature logs print cleanly or /tmp/metrics.json exists on disk"
         needs: [fetch-diagnostics]
         optional: true
         source: {file: SKILL.md, section: "Performance diagnostics (hangs, disk writes, launches)"}
@@ -149,7 +149,7 @@ scenes:
     steps:
       - id: check-errors-and-empty
         when: "a fetch command finished"
-        do: "Treat a non-zero exit or an errors array as a failure and report it; report an empty data array as 0 results with the 24-48h delay note."
+        do: "Treat a non-zero exit or an errors array as a failure: run the command once more, and on the second failure stop and report it; report an empty data array as 0 results with the 24-48h delay note."
         check: "no summary is built from a failed command, and each empty result is stated with its filter"
         needs: [resolve-app-id]
         source: {file: SKILL.md, section: Verify before you summarize}
@@ -163,26 +163,26 @@ scenes:
         source: {file: SKILL.md, section: Verify before you summarize}
   - id: analyze
     type: REASON
-    goal: "Parse JSON output and rank findings by severity, frequency, or diagnostic weight."
+    goal: "Read the field names from one record, then rank findings by count or diagnostic weight."
     entry_conditions: ["one or more asc fetch commands returned data"]
     exit_conditions: ["counts, top signatures, affected builds, device/OS breakdown, and timeline are computed"]
     steps:
       - id: parse-and-rank
         when: "crash, feedback, or diagnostic data is fetched"
-        do: "Parse the JSON output; group crashes by exception type or crash reason ranked by count across builds, device models, OS versions, and timeline; rank performance diagnostics by highest weight first."
+        do: "Print one record with --pretty and name the fields for reason, build, device, OS and date; group crashes by exception type or crash reason (or by build + device + OS when no reason is available, and say so) ranked by count; rank performance diagnostics by highest weight first, per type."
         check: "ranked signatures, totals, affected builds, device/OS counts, and timeline match the fetched records"
         needs: [check-errors-and-empty]
-        source: {file: SKILL.md, section: Workflow}
+        source: {file: SKILL.md, section: Read the result}
   - id: summarize
     type: FINALIZE
     goal: "Present a structured human-readable triage summary."
     entry_conditions: ["fetched records are parsed and ranked"]
-    exit_conditions: ["the summary follows the 5-part format or weight-ranked diagnostics format"]
+    exit_conditions: ["the summary follows the 5-part crash format, the themed feedback format or the weight-ranked diagnostics format, and closes with the 1-3 issues to look at first"]
     steps:
       - id: present-summary
         when: "the analysis is complete"
-        do: "Present Total count, Top crash signatures, Affected builds, Device & OS breakdown, and Timeline (or highest-weight signatures first for performance diagnostics), noting the 24-48h App Store Connect crash data delay when relevant."
-        check: "the response includes all 5 summary sections for crashes/feedback or weight-ranked signatures for diagnostics"
+        do: "Present Total count, Top crash signatures, Affected builds, Device & OS breakdown, and Timeline (themes with quoted comments for feedback, highest-weight signatures first for performance diagnostics), state the filters and whether the set is full or newest N only, and close with the 1-3 issues to look at first, noting the 24-48h App Store Connect crash data delay when relevant."
+        check: "the response includes all 5 summary sections for crashes, themes for feedback or weight-ranked signatures for diagnostics, and the issues to look at first"
         needs: [parse-and-rank]
         report_skip_reason: true
         source: {file: SKILL.md, section: Summary format}

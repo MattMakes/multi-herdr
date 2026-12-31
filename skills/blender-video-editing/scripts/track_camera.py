@@ -9,7 +9,9 @@ Usage (live/MCP only):
   import track_camera; print(track_camera.run(clip="C:/shots/sh010.mp4", focal=35, sensor=36))
   track_camera.run(clip=..., tripod=True)               # nodal pans: rotation-only solve
   run(clip=None, focal=None, sensor=None, threshold=0.3, min_distance=60, min_frames=10, max_error=2.0,
-      tripod=False, setup_scene=True) -> {"solve_error_px", "tracks", "bundles", ...}
+      tripod=False, setup_scene=True) -> {"solved", "solve_error_px", "tracks", "bundles", "camera", ...}
+Read "solved", "solve_error_px" and "warning" (set when the solve failed or the error is above 1 px).
+"ok" is true even when the solve failed. Done means solved, below 0.5 px and no warning.
 """
 import os
 import sys
@@ -149,7 +151,7 @@ def _setup(ctx, sc, frames):
 
 def _warning(ok, err):
     failed = {"warning": "solve failed: give focal= and sensor=, track more frames, or use tripod=True for pans"}
-    high = {"warning": f"solve error {err:.2f} px: > 0.5 px will slide; refine tracks around the keyframes"}
+    high = {"warning": f"solve error {err:.2f} px: > 1 px will slide; refine tracks around the keyframes"}
     return failed if not ok else (high if err > 1.0 else {})
 
 

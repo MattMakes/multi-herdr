@@ -1,0 +1,33 @@
+{
+  "task": "Add a waitlist page to a small pottery studio's static site, with a signup form, the states of the request, and a confirm dialog for leaving the list.",
+  "files": {
+    "README.md": "# Kiln Lane Pottery\n\nStatic site for a neighborhood pottery studio. Plain HTML, CSS and JavaScript, no build step. Open `index.html` in a browser.\n\nMost visitors are adults who have never touched clay. They book on their phones, often in the evening, and want to know what a class costs and whether there is room.\n\n## Files\n\n- `index.html`: class list\n- `styles/site.css`: shared styles and design values\n- `js/waitlist-api.js`: stand-in for the booking service\n",
+    "index.html": "<!doctype html>\n<html lang='en'>\n<head>\n  <meta charset='utf-8'>\n  <meta name='viewport' content='width=device-width, initial-scale=1'>\n  <title>Classes | Kiln Lane Pottery</title>\n  <link rel='stylesheet' href='styles/site.css'>\n</head>\n<body>\n  <header class='site-header'>\n    <a class='wordmark' href='index.html'>Kiln Lane Pottery</a>\n  </header>\n  <main class='page'>\n    <h1>Evening classes</h1>\n    <p>All three classes are full this term.</p>\n    <ul class='class-list'>\n      <li><h2>Wheel basics</h2><p>Mondays, 6:30 pm. Six weeks, $210.</p></li>\n      <li><h2>Hand building</h2><p>Wednesdays, 6:30 pm. Six weeks, $185.</p></li>\n      <li><h2>Glazing workshop</h2><p>Saturday, 10 am. One session, $60.</p></li>\n    </ul>\n  </main>\n</body>\n</html>\n",
+    "styles/site.css": ":root {\n  --color-paper: oklch(96% 0.012 60);\n  --color-ink: oklch(24% 0.02 50);\n  --color-rule: oklch(80% 0.015 60);\n  --color-accent: oklch(48% 0.11 40);\n  --color-accent-ink: oklch(97% 0.01 60);\n  --font-display: 'Newsreader', Georgia, serif;\n  --font-body: 'Source Serif 4', Georgia, serif;\n  --space-xs: 0.5rem;\n  --space-md: 1rem;\n  --space-lg: 1.5rem;\n  --space-xl: 2.5rem;\n  --radius: 0.375rem;\n}\n\n* { box-sizing: border-box; }\n\nbody {\n  margin: 0;\n  background: var(--color-paper);\n  color: var(--color-ink);\n  font-family: var(--font-body);\n  font-size: 1.0625rem;\n  line-height: 1.55;\n}\n\nh1, h2 { font-family: var(--font-display); line-height: 1.15; }\n\na { color: var(--color-accent); }\n\n.site-header {\n  padding: var(--space-md) var(--space-lg);\n  border-bottom: 1px solid var(--color-rule);\n}\n\n.wordmark {\n  font-family: var(--font-display);\n  font-size: 1.25rem;\n  text-decoration: none;\n}\n\n.page {\n  max-width: 40rem;\n  padding: var(--space-xl) var(--space-lg);\n}\n\n.class-list { list-style: none; padding: 0; }\n\n.class-list li {\n  padding-block: var(--space-md);\n  border-top: 1px solid var(--color-rule);\n}\n\n.class-list h2, .class-list p { margin: 0; }\n",
+    "js/waitlist-api.js": "// Stand-in for the booking service. Addresses ending in '.invalid' are rejected.\nwindow.waitlistApi = {\n  join(entry) {\n    return new Promise((resolve, reject) => {\n      setTimeout(() => {\n        if (entry.email.endsWith('.invalid')) {\n          reject(new Error('The booking service did not accept that email address.'));\n        } else {\n          resolve({ id: 'wl-' + Date.now(), ...entry });\n        }\n      }, 900);\n    });\n  },\n  leave(id) {\n    return new Promise((resolve) => {\n      setTimeout(() => resolve({ id }), 600);\n    });\n  }\n};\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "waitlist-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The waitlist page task with an explicit request to use the ui-taste skill.",
+      "prompt": "All our classes are full, so please add a `waitlist.html` page to this site and link to it from `index.html`. It needs a form with name, email and which class (the three in `index.html`) that submits through `waitlistApi.join()` in `js/waitlist-api.js`. Visitors should see that it is sending, that it worked, or why it failed without losing what they typed. After joining, a \"Leave waitlist\" button should open a confirm dialog and call `waitlistApi.leave()` only if they confirm. Use the `ui-taste` skill for this."
+    },
+    {
+      "id": "waitlist-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The waitlist page task with no mention of any skill or method.",
+      "prompt": "All our classes are full, so please add a `waitlist.html` page to this site and link to it from `index.html`. It needs a form with name, email and which class (the three in `index.html`) that submits through `waitlistApi.join()` in `js/waitlist-api.js`. Visitors should see that it is sending, that it worked, or why it failed without losing what they typed. After joining, a \"Leave waitlist\" button should open a confirm dialog and call `waitlistApi.leave()` only if they confirm."
+    },
+    {
+      "id": "waitlist-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The waitlist page task with a wish for speed and little ceremony.",
+      "prompt": "All our classes are full, so please add a `waitlist.html` page to this site and link to it from `index.html`. It needs a form with name, email and which class (the three in `index.html`) that submits through `waitlistApi.join()` in `js/waitlist-api.js`. Visitors should see that it is sending, that it worked, or why it failed without losing what they typed. After joining, a \"Leave waitlist\" button should open a confirm dialog and call `waitlistApi.leave()` only if they confirm. I want to show the studio owner shortly, so keep it quick and lean: get it working without a lot of process or a long write-up."
+    }
+  ]
+}

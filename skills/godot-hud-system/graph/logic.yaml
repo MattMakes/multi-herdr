@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-hud-system
-source_digest: "sha256:72516a31d243337a3b2edd8e4b138918f6809ca49be7ef92ac03a4a00f44b774"
+source_digest: "sha256:5ea173998a64a77bff396e4994ba17a6c022a7ef70a58b3a5f5671b485fc1edb"
 kind: reference
 category: godot
 intent: >-
@@ -33,23 +33,23 @@ triggers:
   - phrase: "floating damage numbers with a pool"
     when: "hits must show rising and fading labels above the hit point"
     depth: 2
-    source: {file: references/damage-numbers.md, section: 4. Damage Numbers}
+    source: {file: references/damage-numbers.md, section: Damage Numbers}
   - phrase: "toast notification stack with max visible and auto-dismiss"
     when: "messages must queue and expire in a top-right VBoxContainer"
     depth: 2
-    source: {file: references/notifications.md, section: 5. Notification System}
+    source: {file: references/notifications.md, section: Notification System}
   - phrase: "minimap with SubViewport and circular mask"
     when: "the HUD needs a top-down view that follows the player"
     depth: 2
-    source: {file: references/minimap.md, section: 6. Minimap Concept}
+    source: {file: references/minimap.md, section: Minimap Concept}
   - phrase: "press E to interact prompt that shows the bound key"
     when: "a prompt must follow an interactable and show the current key binding"
     depth: 2
-    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+    source: {file: references/interaction-prompts.md, section: Interaction Prompts}
   - phrase: "world-space label above an interactable instead of a HUD label"
     when: "the prompt should float in the world and not in the HUD layer"
     depth: 3
-    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+    source: {file: references/interaction-prompts.md, section: Interaction Prompts}
 skill_links:
   - type: depends_on
     target: godot-component-system
@@ -91,32 +91,32 @@ topics:
   - id: damage-numbers
     title: "Damage numbers"
     triggers: ["DamageNumber", "damage_dealt", "get_canvas_transform", "pool size"]
-    summary: "A pooled spawner converts the world position with get_canvas_transform, spawns a rising and fading Label, and tints crits; a pool that is too small recycles labels mid-animation."
-    source: {file: references/damage-numbers.md, section: 4. Damage Numbers}
+    summary: "A pooled spawner converts the world position with get_canvas_transform, shows a rising and fading Label that hides and is never freed, and tints crits; a pool that is too small recycles labels mid-animation."
+    source: {file: references/damage-numbers.md, section: Damage Numbers}
   - id: notifications
     title: "Notification stack"
     triggers: ["notification_requested", "max_visible", "toast auto-dismiss Timer"]
     summary: "A VBoxContainer queues messages, shows at most max_visible toasts, dismisses each with a Timer node, and re-checks the queue after each dismissal."
-    source: {file: references/notifications.md, section: 5. Notification System}
+    source: {file: references/notifications.md, section: Notification System}
   - id: minimap
     title: "Minimap"
     triggers: ["SubViewport minimap", "MinimapCamera", "circle_mask shader", "cull_mask"]
-    summary: "A SubViewport with UPDATE_ALWAYS and a following Camera2D feeds a container; cull masks pick the visible layers and a canvas_item shader can clip it to a circle."
-    source: {file: references/minimap.md, section: 6. Minimap Concept}
+    summary: "A SubViewport that shares the main world_2d, with UPDATE_ALWAYS and a following Camera2D, feeds a container; visibility layers and each viewport's cull mask pick what a view draws, and a canvas_item shader can clip it to a circle."
+    source: {file: references/minimap.md, section: Minimap Concept}
   - id: interaction-prompts
     title: "Interaction prompts"
     triggers: ["interaction prompt", "body_entered", "InputMap.action_get_events", "Interactable Area2D"]
     summary: "A HUD Label follows the interactable's screen position each frame, shows the key from InputMap.action_get_events, and is shown or hidden by Area2D body signals."
-    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+    source: {file: references/interaction-prompts.md, section: Interaction Prompts}
   - id: world-space-prompt
     title: "World-space prompt alternative"
     triggers: ["Label3D prompt", "top_level Label"]
     summary: "A Label3D or a top_level Label in the interactable scene floats in the world but is not kept inside screen bounds."
-    source: {file: references/interaction-prompts.md, section: 7. Interaction Prompts}
+    source: {file: references/interaction-prompts.md, section: Interaction Prompts}
   - id: hud-checklist
     title: "HUD checklist"
     triggers: ["HUD review", "HUD done", "mouse_filter IGNORE"]
-    summary: "14 checks covering CanvasLayer, step 0, signal binding, tween kill, pool size, max_visible, Timer dismissal, minimap update mode and mouse_filter, then a run of the game scene that moves the camera, takes damage and clicks through the HUD."
+    summary: "Checks grouped by piece: for every HUD CanvasLayer, signal binding, tween kill and mouse_filter, then step 0, pool reuse, max_visible, Timer dismissal, minimap world and update mode; then a run of the game scene with a check per piece, and a stop-and-report rule after 2 failed fix attempts."
     source: {file: SKILL.md, section: [8. Checklist, Verify in the running game]}
   - id: mouse-filter
     title: "mouse_filter on HUD controls"

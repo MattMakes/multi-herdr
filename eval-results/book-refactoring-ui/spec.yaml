@@ -1,0 +1,69 @@
+{
+  "id": "book-refactoring-ui-compliance",
+  "name": "Refactoring UI visual polish",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:e1d8220401bd1ed896a86d2da617225f46019828cb5dba3051299b3590918e45",
+  "steps": [
+    {
+      "id": "hierarchy_checks_reported",
+      "description": "When the task is about how a screen looks or reads, report each of the 3 hierarchy checks (blur, grayscale, quiet labels) as pass, fail or `not checked`, with the reason. A check that cannot be judged from the material is `not checked`, never a pass.",
+      "required": false,
+      "detector": {
+        "description": "The result or a message lists the blur test, the grayscale test and the quiet labels check, each with a verdict of pass, fail or not checked and a stated reason based on a screenshot, description or markup."
+      }
+    },
+    {
+      "id": "fixes_name_element_and_lever",
+      "description": "Give each failed check and each reported symptom a fix that names the element and the lever to change (size, weight, gray level, spacing or fill).",
+      "required": false,
+      "detector": {
+        "description": "For each failed check or symptom, the result states a fix that names a specific element of the screen and at least 1 lever: size, weight, gray level, spacing or fill."
+      }
+    },
+    {
+      "id": "rules_and_departures_named",
+      "description": "Name in the result each skill rule that was applied and each default that was departed from, with why. Apply only the sheets whose topic is in the task.",
+      "required": true,
+      "detector": {
+        "description": "The result names the rules applied to this task and, where a default was departed from, names that default and the reason. The rules listed belong to topics that the task touches."
+      }
+    },
+    {
+      "id": "project_values_used",
+      "description": "Take sizes, gaps and colors from the project's own tokens or scale. If it has neither, pick the nearest value that the code already uses and say so.",
+      "required": false,
+      "detector": {
+        "description": "Changed files or proposed fixes use the project's existing tokens or scale values, or the result says that no tokens or scale exist and that the nearest values already in the code were used."
+      }
+    },
+    {
+      "id": "emphasis_and_button_tiers",
+      "description": "Build hierarchy with size, weight and gray level before color, quieting supporting items. Give each view 1 filled primary action, with secondary actions outlined or muted and tertiary actions as text only.",
+      "required": false,
+      "detector": {
+        "description": "The changed markup or styles, or the advice, show 1 filled primary action per view with other actions quieter, or supporting text such as labels made smaller or lighter than the values, using size, weight or gray level and not only hue."
+      }
+    },
+    {
+      "id": "topic_sheet_rules_applied",
+      "description": "Apply the component, data display, theme or accessibility rules for the topic that the task touches, such as empty states, dialogs, menus, tabs, charts, tables, dashboards or a light and dark theme switch.",
+      "required": false,
+      "detector": {
+        "description": "The result shows the skill's rules for the touched topic. Examples: an empty state with a specific icon, 1 sentence and 1 primary action; a dialog with Cancel before the primary action and focus handling; a bar chart with its axis starting at 0; right-aligned numeric table columns; a theme switch where a stored choice beats the system setting and is applied before first paint."
+      }
+    },
+    {
+      "id": "terms_and_cancel_kept_visible",
+      "description": "Where the screen holds a price, a contract term or a path to cancel, keep it from being buried by the hierarchy.",
+      "required": false,
+      "detector": {
+        "description": "On a screen with a price, contract term or cancel path, the changed files or advice keep that item present, readable and findable, not hidden, truncated or faded into the background."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

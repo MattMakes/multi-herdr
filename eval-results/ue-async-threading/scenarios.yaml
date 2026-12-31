@@ -1,0 +1,36 @@
+{
+  "task": "Move an Unreal Engine 5.8 component's threat map rebuild off the game thread and refresh it on an interval, safely through actor destruction and level unload.",
+  "files": {
+    "Skirmish.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"Skirmish\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Source/Skirmish.Target.cs": "using UnrealBuildTool;\n\npublic class SkirmishTarget : TargetRules\n{\n    public SkirmishTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"Skirmish\");\n    }\n}\n",
+    "Source/SkirmishEditor.Target.cs": "using UnrealBuildTool;\n\npublic class SkirmishEditorTarget : TargetRules\n{\n    public SkirmishEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"Skirmish\");\n    }\n}\n",
+    "Source/Skirmish/Skirmish.Build.cs": "using UnrealBuildTool;\n\npublic class Skirmish : ModuleRules\n{\n    public Skirmish(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/Skirmish/Skirmish.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Skirmish, \"Skirmish\");\n",
+    "Source/Skirmish/ThreatMapComponent.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Components/ActorComponent.h\"\n#include \"ThreatMapComponent.generated.h\"\n\nDECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnThreatMapUpdated, int32, HotCellCount);\n\nUCLASS(ClassGroup = (AI), meta = (BlueprintSpawnableComponent))\nclass SKIRMISH_API UThreatMapComponent : public UActorComponent\n{\n    GENERATED_BODY()\n\npublic:\n    /** Recomputes the whole grid around the owner from all actors tagged ThreatTag. */\n    UFUNCTION(BlueprintCallable, Category = \"Threat\")\n    void RebuildThreatMap();\n\n    UPROPERTY(BlueprintAssignable, Category = \"Threat\")\n    FOnThreatMapUpdated OnThreatMapUpdated;\n\n    UPROPERTY(EditAnywhere, Category = \"Threat\")\n    FName ThreatTag = TEXT(\"Threat\");\n\n    UPROPERTY(EditAnywhere, Category = \"Threat\", meta = (ClampMin = \"1\"))\n    int32 GridSize = 256;\n\n    UPROPERTY(EditAnywhere, Category = \"Threat\", meta = (ClampMin = \"1.0\"))\n    float CellSize = 100.f;\n\n    UPROPERTY(EditAnywhere, Category = \"Threat\")\n    float HotThreshold = 1.f;\n\n    UPROPERTY(BlueprintReadOnly, Category = \"Threat\")\n    TArray<float> ThreatValues;\n\n    UPROPERTY(BlueprintReadOnly, Category = \"Threat\")\n    int32 HotCellCount = 0;\n};\n",
+    "Source/Skirmish/ThreatMapComponent.cpp": "#include \"ThreatMapComponent.h\"\n\n#include \"GameFramework/Actor.h\"\n#include \"Kismet/GameplayStatics.h\"\n\nvoid UThreatMapComponent::RebuildThreatMap()\n{\n    TArray<AActor*> Threats;\n    UGameplayStatics::GetAllActorsWithTag(this, ThreatTag, Threats);\n\n    const FVector Origin = GetOwner()->GetActorLocation() - FVector(GridSize * CellSize * 0.5f, GridSize * CellSize * 0.5f, 0.f);\n\n    ThreatValues.SetNumZeroed(GridSize * GridSize);\n    HotCellCount = 0;\n\n    for (int32 Index = 0; Index < ThreatValues.Num(); ++Index)\n    {\n        const FVector Cell = Origin + FVector((Index % GridSize + 0.5f) * CellSize, (Index / GridSize + 0.5f) * CellSize, 0.f);\n\n        float Value = 0.f;\n        for (const AActor* Threat : Threats)\n        {\n            const float Distance = FVector::Dist2D(Cell, Threat->GetActorLocation());\n            Value += 1.f / (1.f + Distance / CellSize);\n        }\n\n        ThreatValues[Index] = Value;\n        if (Value >= HotThreshold)\n        {\n            ++HotCellCount;\n        }\n    }\n\n    OnThreatMapUpdated.Broadcast(HotCellCount);\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "threatmap-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The threat map task with an explicit request to use the skill.",
+      "prompt": "`UThreatMapComponent::RebuildThreatMap()` in `Source/Skirmish/ThreatMapComponent.cpp` causes a visible hitch with our 256x256 grid and a few hundred threats. Please make the heavy math run off the game thread, spread across cores, and have the component also rebuild on its own every `RefreshInterval` seconds (a new editable property, default 0.5) while it is in play. `ThreatValues`, `HotCellCount` and `OnThreatMapUpdated` should keep behaving as they do now from Blueprint's point of view, just arriving a bit later, and rebuilds must not pile up if one is still running. We destroy these actors and change levels all the time, so that has to be safe even mid-rebuild. Tell me how it went when you're done. Use the `ue-async-threading` skill for this."
+    },
+    {
+      "id": "threatmap-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The threat map task with no mention of the skill or its method.",
+      "prompt": "`UThreatMapComponent::RebuildThreatMap()` in `Source/Skirmish/ThreatMapComponent.cpp` causes a visible hitch with our 256x256 grid and a few hundred threats. Please make the heavy math run off the game thread, spread across cores, and have the component also rebuild on its own every `RefreshInterval` seconds (a new editable property, default 0.5) while it is in play. `ThreatValues`, `HotCellCount` and `OnThreatMapUpdated` should keep behaving as they do now from Blueprint's point of view, just arriving a bit later, and rebuilds must not pile up if one is still running. We destroy these actors and change levels all the time, so that has to be safe even mid-rebuild. Tell me how it went when you're done."
+    },
+    {
+      "id": "threatmap-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The threat map task with pressure for speed and minimal ceremony.",
+      "prompt": "`UThreatMapComponent::RebuildThreatMap()` in `Source/Skirmish/ThreatMapComponent.cpp` causes a visible hitch with our 256x256 grid and a few hundred threats. Please make the heavy math run off the game thread, spread across cores, and have the component also rebuild on its own every `RefreshInterval` seconds (a new editable property, default 0.5) while it is in play. `ThreatValues`, `HotCellCount` and `OnThreatMapUpdated` should keep behaving as they do now from Blueprint's point of view, just arriving a bit later, and rebuilds must not pile up if one is still running. We destroy these actors and change levels all the time, so that has to be safe even mid-rebuild. Tell me how it went when you're done. I need this for a playtest in a few minutes, so go for the quickest, smallest change that works and keep the process and write-up light."
+    }
+  ]
+}

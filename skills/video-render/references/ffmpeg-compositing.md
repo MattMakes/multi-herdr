@@ -1,9 +1,12 @@
 # ffmpeg compositing and publish reference
 
-Commands for Steps 3 and 5 of the video-render skill. `scripts/assemble_master.mjs`
-runs Sections 2 to 6 for you. Read them to understand or debug its filter
-graph. Every command runs from the video project directory. The example film is `60 fps`, `1920x1080`,
-3 scenes:
+Detail for Steps 3 and 5 of the video-render skill. The scripts are the
+source of truth: `scripts/assemble_master.mjs` runs Sections 2 to 6 and
+`render_frames.mjs --package` runs Sections 8 to 10. The hand commands in
+those sections are illustrations to understand or debug a filter graph, not
+steps to run. Sections 3 (a plate that must letterbox), 5 (the overlay page)
+and 7 (verify) hold work that is yours. Every command runs from the video
+project directory. The example film is `60 fps`, `1920x1080`, 3 scenes:
 
 | id | kind | start_sec | duration_sec | transition_out |
 |---|---|---|---|---|
@@ -13,10 +16,31 @@ graph. Every command runs from the video project directory. The example film is 
 
 `meta.duration_sec` is `13.00`, so the master has `780` frames.
 
-The local `ffmpeg` has `overlay`, `xfade`, `concat`, `loudnorm` and `ebur128`.
-All text arrives as Chrome-rendered PNG frames, not through `drawtext`,
-`subtitles` or `ass`: those filters depend on how `ffmpeg` was built, and HTML
-text keeps the fonts and the style of the scenes.
+The scripts use the `ffmpeg` filters `overlay`, `xfade`, `concat` and
+`tmix`, and the loudness gate uses `ebur128`. Check your build with
+`ffmpeg -filters`. All text arrives as
+Chrome-rendered PNG frames (`SKILL.md`, Step 2), never through an `ffmpeg`
+text filter.
+
+## What assemble_master.mjs reads and writes
+
+Paths are relative to the folder of `timeline.json`.
+
+- Scene clip, first match wins: `render/scenes/<scene-id>.mp4` (Step 1),
+  then `captures/<scene-id>.mp4`. Each clip is normalized to `meta.fps`,
+  fitted and padded to `meta.width` x `meta.height`, and trimmed by frame
+  count. A short clip holds its last frame.
+- The pad of a clip that does not fill the frame is black. When a plate must
+  letterbox, normalize it yourself with the background colour (Section 3)
+  and save it as `render/scenes/<scene-id>.mp4`, which wins over `captures/`.
+- Transitions come from each scene's `transition_out` and start at the next
+  scene's `start_sec`, so every clip needs its tail handle (Section 4).
+- Text layers: every `render/overlays/<name>/frame_%06d.png` sequence, frame
+  0 at film time 0, overlaid back to front in name order.
+- `audio/mix.wav`, cut to the exact film length (`encoded-gates.md`, section
+  "Audio length").
+- Output: CFR H.264 High@L4.2, `-crf 16`, `yuv420p`, AAC `320 kbps`,
+  `48 kHz`, stereo, `round(meta.duration_sec x meta.fps)` frames.
 
 ## 1. Frame arithmetic
 
@@ -38,7 +62,7 @@ err = min(|B - b| for b in beats_sec + downbeats_sec)
 pass when err <= 1 / fps          (16.7 ms at 60 fps, 33.3 ms at 30 fps)
 ```
 
-Run it before the first encode:
+`assemble_master.mjs` runs this check. The same check by hand:
 
 ```sh
 node -e '
@@ -52,8 +76,10 @@ for (const s of t.scenes.slice(1)) {
 process.exit(bad ? 1 : 0);'
 ```
 
-A miss goes back to the timeline owner. Do not shift a cut inside the
-compositor. That moves every later scene off its voice-over.
+A miss goes back to the author of `timeline.json`. Do not shift a cut inside
+the compositor. That moves every later scene off its voice-over. After the
+fix, re-run the plan checker of the video-storyboard skill:
+`python3 "$(horch skills path video-storyboard --script scripts/check_timeline.py)" timeline.json`.
 
 The transition starts at the boundary. A `0.30 s` fade from `B = 3.00`
 blends `3.00` to `3.30`. A hero reveal lands on the downbeat at `B`.
@@ -90,8 +116,9 @@ tpad=stop_mode=clone:stop=-1,trim=end_frame=360,setpts=PTS-STARTPTS" \
   -c:v libx264 -preset slow -crf 12 -r 60 -fps_mode cfr render/scenes/s02-demo.mp4
 ```
 
-Use the scene background colour from `DIRECTION.md` for `pad`, not black, so
-a letterboxed plate does not flash.
+Use the scene background colour from `DIRECTION.md` (the film's direction
+file at the project root) for `pad`, not black, so a letterboxed plate does
+not flash.
 
 Check every intermediate before you join:
 
@@ -143,9 +170,21 @@ node "<skill-dir>/scripts/render_frames.mjs" --scene scenes/overlay-captions/ind
   --out render/overlays/captions --fps 60 --duration 13.00 --transparent
 ```
 
-The overlay page must have `html, body { background: transparent }` and no
-full-frame backdrop. Its `__seekToFrame(k, fps)` reads the caption cues for
-`k / fps` from data built into the page. Do not fetch at render time.
+The overlay page is yours to write. Its look is free inside `DIRECTION.md`:
+type, colour, placement and how the words move are your decisions. The
+video-motion skill has the `__seekToFrame` contract and kinetic type. The
+fixed constraints:
+
+- `html, body { background: transparent }` and no full-frame backdrop.
+- Cue text and times are data built into the page, taken from
+  `timeline.json`: `narration` (else `caption`) and `start_sec` of each
+  scene, the source of `captions.srt`. Do not fetch at render time.
+- `__seekToFrame(k, fps)` sets everything from `k / fps`. No
+  `requestAnimationFrame`, no wall clock, no state kept between seeks. `k`
+  is fractional when you render with `--subframes`.
+- Text stays inside the safe zone that the plan checker enforces: the bottom
+  `18%` clear of `critical_regions`, and the right `15%` on `9:16`.
+- `long` format: no caption in the last `meta.end_screen_sec` seconds.
 
 Add it as an image-sequence input with the film frame rate, then overlay:
 
@@ -189,17 +228,12 @@ ffmpeg -y \
 
 Notes:
 
-- `-t 13.00` makes the audio and video streams end together. `assemble_master.mjs`
-  uses `apad,atrim` to make the audio exactly the film length
-  (`encoded-gates.md`, section "Audio length"). That pad closes only the
-  rounding gap. A `mix.wav` shorter than `meta.duration_sec` by more than 1
-  frame is an audio defect. Send it back to video-audio. Do not pad it to hide
-  the gap: `assemble_master.mjs` exits `1` on it. `--pad-mix` is for a film that
-  ends in silence on purpose.
-- Do not run `loudnorm` on the master. `audio/mix.wav` is already mastered to
-  `-14 LUFS` and `-1.0 dBTP`. AAC encoding can raise the true peak by up to
-  `+4 dB` with native `aac`. The scripts prefer macOS `aac_at`. Check the
-  encoded result with `ebur128` (Section 7).
+- `-t 13.00` here makes the audio and video streams end together. The script
+  does not use it: it cuts the audio to the film length, and a short mix is
+  a defect (`encoded-gates.md`, section "Audio length").
+- Do not run `loudnorm` on the master. `audio/mix.wav` is already mastered.
+  Gate the encoded result (`encoded-gates.md`, section "Loudness and true
+  peak").
 - Level 4.2 covers `1920x1080` and `1080x1920` at `60 fps`.
 
 ## 7. Verify the master
@@ -208,7 +242,6 @@ Notes:
 ffprobe -v error -show_entries \
   stream=codec_name,profile,level,pix_fmt,width,height,r_frame_rate,avg_frame_rate,nb_frames,sample_rate,channels,bit_rate \
   -of json render/master.mp4
-ffmpeg -hide_banner -nostats -i render/master.mp4 -map 0:a -af ebur128=peak=true -f null - 2>&1 | tail -n 12
 ```
 
 | Field | Pass |
@@ -218,9 +251,10 @@ ffmpeg -hide_banner -nostats -i render/master.mp4 -map 0:a -af ebur128=peak=true
 | `r_frame_rate`, `avg_frame_rate` | both `60/1` |
 | `nb_frames` | `round(meta.duration_sec x 60)` |
 | audio | `aac`, `48000`, `2`, about `320000` bit/s |
-| `ebur128` integrated / true peak | `-14.0 +-1.0 LUFS`, `<= -1.0 dBTP` |
 
-Then hand `render/master.mp4` to video-qa.
+The sizes and rates in this table are those of the example film: read yours
+from `meta`. Then run the gates of `encoded-gates.md`. The hand-off comes
+after Step 5 (`SKILL.md`, "Order of a round, and done").
 
 ## 8. Aspect exports
 
@@ -289,19 +323,36 @@ line ends.
 The first chapter is always `0:00`. Its title is the scene `title`, else
 `meta.title`. A film of 1 h or more uses `H:MM:SS`.
 
+`long` format (`meta.format`), in place of the rules above:
+
+- `chapters.txt` comes from `meta.chapters`: 1 line per chapter,
+  `M:SS <title>`. The first line is `0:00`.
+- Only the `16x9` export is written. `9x16` and `1x1` are skipped with a
+  warning. A short cut of a long film is a separate `short` production.
+- `cover.jpg` comes from the hero chapter, the last chapter, 75% into it.
+  `--cover-sec` overrides this.
+- The end screen stays clear of captions for the last `meta.end_screen_sec`
+  seconds.
+
+Chapter warnings repeat the YouTube rules: 3 or more chapters, each 10 s or
+longer. Scenes are 2-8 s, so give `title` only to the scene that opens each
+chapter.
+
 ## 10. Cover and previews
 
 ```sh
 ffmpeg -y -ss 2.25 -i render/master.mp4 -frames:v 1 \
   -vf "scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos,pad=1920:1080:(ow-iw)/2:(oh-ih)/2" \
   -q:v 2 render/cover.jpg
-ffmpeg -y -ss 0 -t 5 -i render/master.mp4 -an -vf "scale=1280:-2:flags=lanczos" \
+ffmpeg -y -i render/master.mp4 -an -vf "scale=1280:-2:flags=lanczos" \
   -c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart render/preview.mp4
 ffmpeg -y -ss 0 -t 5 -i render/master.mp4 -an -filter_complex \
   "fps=15,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" \
   -loop 0 render/preview.gif
 ```
 
+- `preview.mp4` is the full film: the frame-count gate fails a shorter one.
+  Only `preview.gif` is a `5 s` cut.
 - Pick `--cover-sec` on a frame where the headline is fully on screen and no
   transition is in progress. The default (75% into the hook scene) is a
   start point. Look at the frame before you ship it.
@@ -317,7 +368,7 @@ ffmpeg -y -ss 0 -t 5 -i render/master.mp4 -an -filter_complex \
 |---|---|---|
 | `xfade` error "First input link ... parameters do not match" | inputs differ in size, rate, `pix_fmt` or SAR | normalize (Section 3) |
 | master is `1-2` frames short | trim by seconds or a missing tail handle | trim by `end_frame`, add the handle |
-| audio ends before video | `mix.wav` too short | return to video-audio |
+| audio ends before video | `mix.wav` too short | send it back to its author (video-audio phase) |
 | text edges are dark | overlay PNGs with premultiplied edges on a non-transparent body | set `background: transparent`, render with `--transparent` |
 | cut lands between beats | boundary not on the grid | fix `timeline.json`, re-run the plan checker `check_timeline.py` of video-storyboard |
 | `9x16` scene is letterboxed | `critical_regions` too wide for a `606 px` crop | re-render the scene at `9x16` |

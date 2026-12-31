@@ -1,0 +1,66 @@
+{
+  "id": "swiftui-pro-compliance",
+  "name": "SwiftUI Pro review process",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:aa2cc9544d7c5735fd132990982c7d7783c1bc76aac37afa43e352c324ae8b40",
+  "steps": [
+    {
+      "id": "read_project_settings",
+      "description": "Reads the project's deployment target, Swift version and Main Actor default isolation setting from its build settings or package manifest. If they cannot be found, tries 1 other way, then assumes iOS 26 and Swift 6.2.",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the project's build settings or package manifest that looks for the deployment target, Swift version or default actor isolation"
+      }
+    },
+    {
+      "id": "load_references",
+      "description": "Reads the skill's reference files that apply to the code or to the requested concern, to use them as rules. An accessibility review reads both the design and the accessibility references.",
+      "required": true,
+      "detector": {
+        "description": "A read of one or more of the skill's reference files that match the constructs in the code or the concern named in the task"
+      }
+    },
+    {
+      "id": "review_own_diff",
+      "description": "On a task to write SwiftUI code, runs the review process on the agent's own changes after writing them.",
+      "required": false,
+      "detector": {
+        "description": "After editing SwiftUI code, the agent looks again at its diff or changed files to check them against the reference rules, or states the result of that review",
+        "after_step": "load_references"
+      }
+    },
+    {
+      "id": "fix_own_findings",
+      "description": "On a write task, fixes the problems that the review of its own diff found.",
+      "required": false,
+      "detector": {
+        "description": "An edit to the agent's own SwiftUI changes that corrects a problem found in its self-review",
+        "after_step": "review_own_diff"
+      }
+    },
+    {
+      "id": "reopen_cited_lines",
+      "description": "Before reporting findings, opens the cited lines of each finding again and drops any finding that the code does not show.",
+      "required": false,
+      "detector": {
+        "description": "On a review task, a second look at the lines cited by the findings, made after the first reading of the code and before the report",
+        "after_step": "load_references",
+        "before_step": "report_findings"
+      }
+    },
+    {
+      "id": "report_findings",
+      "description": "On a review task, or when the task asks for findings, reports only genuine problems in the Output Format and names each skipped pass.",
+      "required": false,
+      "detector": {
+        "description": "A final message organized by file, where each issue gives the line, the violated rule and a brief before and after fix, followed by a prioritized summary ranked high, medium or low that names any skipped pass or rule. Files with no issues are left out.",
+        "after_step": "load_references"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

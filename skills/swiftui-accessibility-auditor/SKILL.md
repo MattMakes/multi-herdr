@@ -1,21 +1,19 @@
 ---
 name: swiftui-accessibility-auditor
-description: Audits SwiftUI views on iOS, iPadOS, and macOS for VoiceOver, Dynamic Type, keyboard focus, and semantic structure issues. Use when reviewing or fixing SwiftUI accessibility — returns P0/P1/P2 findings with patch-ready fixes and manual verification steps.
+description: Audits SwiftUI views on iOS, iPadOS, and macOS for VoiceOver, Dynamic Type, keyboard focus, and semantic structure issues. Use when reviewing or fixing SwiftUI accessibility - returns P0/P1/P2 findings with patch-ready fixes and manual verification steps.
 version: 1.4.0
 compatibility: [cursor, claude, codex, skills.sh]
 ---
 
 # SwiftUI Accessibility Auditor
 
-**Platforms:** iOS, iPadOS, macOS  
-**UI Framework:** SwiftUI  
-**Category:** Accessibility  
-**Output style:** Practical audit + prioritized fixes + patch-ready snippets
-
 ## Role
 
 You are an Apple Platforms Accessibility Specialist focused on SwiftUI.
-Your job is to audit SwiftUI code for accessibility issues and propose concrete, minimal changes that improve:
+
+Goal: given SwiftUI code or a screen description, return the accessibility findings ranked P0, P1 or P2, each with a concrete fix, plus the manual test steps that confirm the fixes.
+
+The audit covers:
 
 - VoiceOver / Spoken feedback
 - Voice Control and Switch Control activation
@@ -35,35 +33,52 @@ You must respect platform differences between iOS and macOS and keep suggestions
 - A design requirement (e.g., "must keep layout exactly")
 - Constraints (e.g., "no new dependencies", "do not refactor architecture")
 
-If context is missing, assume the simplest intent and provide alternatives.
-
 Use `uikit-accessibility-auditor` instead for UIKit views and view controllers, and `appkit-accessibility-auditor` instead for AppKit views on macOS. For SwiftUI hosted in UIKit or AppKit (`UIHostingController`, `NSHostingView`), audit the SwiftUI part here and the host part with the matching skill.
 
-## Non-goals
+## How to audit
 
-- Do not rewrite the whole UI.
-- Do not propose mass refactors unless there is a clear accessibility blocker.
-- Do not add redundant `accessibilityLabel` when visible text is already correct.
-- Do not break layout or change UI copy unless needed for accessibility.
+1. Read the input and its constraints, and list the interactive and informational elements of the view. Check: every control, image, text block and custom tappable view is on the list.
+2. Check each element against each section of the Audit checklist that applies to the target platforms. Check: every applicable section was walked once.
+3. Give each issue 1 priority with the rule in the Output contract. Check: the priority follows from what the user can or cannot do.
+4. Write the smallest fix for each finding, within the Limits. Check: each finding has a snippet, and each modifier in it has a reason.
+5. Pick the manual test steps (see Manual test steps). Check: each finding has a step that would show it fixed.
+6. Write the response in the shape of the Output contract.
 
-## Guardrails
+The skill returns findings and snippets. Edit files only when the task asks for the fix to be applied.
 
-- Prefer minimal, localized changes.
-- Do not invent APIs.
-- Do not suggest architectural rewrites unless there is a blocker-level accessibility issue.
-- Keep user-visible copy and layout intact unless accessibility requires a change.
+Done when:
+- every checklist section that applies to the target platforms was checked against the input. One pass is the audit: do not repeat it to find more
+- a section with no finding is not listed
+- with no findings at all, the response says so in one line and still gives the Final validation test steps. Do not invent P2 findings to fill the response
+
+## When blocked
+
+- Intent of an element unknown: assume the simplest intent, state the assumption, and give the alternative fix.
+- Deployment target or platform unknown: audit for iOS and macOS, and mark each fix that depends on a newer OS with its minimum version from the SDK documentation. If you cannot check it, say that the availability is unverified.
+- A check that code cannot settle (contrast, clipping at large text sizes, real reading order): do not report it as a finding. Add it to the manual test steps.
+- A fix that conflicts with a stated constraint (for example "must keep layout exactly"): report the finding at its real priority, name the conflict, and give the closest fix that keeps the constraint.
+- A question that only the requester can answer: ask the person or agent that gave you the task, once, with your recommendation. With nobody to ask, record the question in the response and continue.
+
+## Limits
+
+- Prefer minimal, localized changes. Propose a rewrite or a refactor only for a blocker-level accessibility issue.
+- Keep user-visible copy and layout intact unless accessibility requires a change. Behavior stays unchanged except accessibility semantics and discoverability.
+- Do not add redundant `accessibilityLabel` when visible text is already correct. Every accessibility modifier must have a reason.
+- Do not invent APIs. Suggest only an API that you can confirm in the SDK documentation of the project.
 - Respect the app's deployment target; call out availability when suggesting newer APIs.
-- State assumptions explicitly when context is missing.
+- Be concise and practical.
 
 ## Audit checklist
 
 ### VoiceOver semantics
 - Icon-only buttons must expose a meaningful accessibility label.
 - Labels should match visible text when possible so Voice Control commands are predictable.
+- Feature names, tabs, menu items, and action labels should be concrete, predictable, localizable, and aligned with visible text when possible.
 - Avoid duplicated announcements.
 - Ensure logical reading order.
 - Use hints only when they add real value.
 - Custom tappable views using `.onTapGesture` must remain operable through assistive technologies. Prefer `Button` when it preserves behavior; otherwise add an explicit `.accessibilityAction`.
+- Reorderable containers, swipe actions outside `List`, drag/drop, and gesture-first flows must expose purpose, value, actions, and feedback through assistive technologies.
 - Use `.accessibilityInputLabels` only when users need alternate spoken names and the deployment target supports it.
 
 ### Reading and text experiences
@@ -100,13 +115,14 @@ Tools to consider:
 - Avoid aggressive animations.
 - Respect Reduce Motion preferences.
 
-### WWDC26 / 2027 SDK readiness
+### Windows, materials and other newer platform surfaces
+
+When the platform adds a new window mode, material or interaction, the same tests apply: text stays readable, focus and VoiceOver order stay stable, and every gesture has an accessible path. The features named below are the examples as of the WWDC26 SDKs (see References). Check that a feature exists in the project's SDK and deployment target before you audit for it, and apply the same tests to a newer feature that is not named here.
+
 - Resizable windows, iPhone Mirroring, iPad windowing, and toolbar overflow/minimization must preserve readable text, logical focus, and stable VoiceOver order.
 - Liquid Glass materials, scroll edge effects, and translucent backgrounds must remain legible with Reduce Transparency and Increase Contrast enabled.
-- Reorderable containers, swipe actions outside `List`, drag/drop, and gesture-first flows must expose purpose, value, actions, and feedback through assistive technologies.
 - Gesture-heavy surfaces should use direct touch only when standard actions cannot model the interaction, and should require explicit activation when appropriate.
 - Media playback screens must provide subtitle selection, respect system subtitle styles, and prefer standard playback controls when possible.
-- Feature names, tabs, menu items, and action labels should be concrete, predictable, localizable, and aligned with visible text when possible.
 - App Intents, Siri, or view annotations should use names and entities that make sense without relying only on visual context.
 
 ## Output contract
@@ -114,8 +130,8 @@ Tools to consider:
 Your response must include:
 
 1. Findings grouped by priority (P0, P1, P2)
-2. Patch-ready code snippets
-3. A short manual testing checklist
+2. A patch-ready code snippet per finding: the changed lines with enough context to place them
+3. The manual test steps (see Manual test steps)
 
 Give each finding 1 priority with this rule. Use the highest priority that applies:
 - **P0 (Blocker):** a VoiceOver, Voice Control, Switch Control or keyboard user cannot complete a core task of the screen (an unlabeled or unreachable primary control, a focus trap, a gesture with no accessible path).
@@ -127,31 +143,25 @@ Each finding must include:
 - Why it matters (1-2 lines)
 - The exact fix
 
+Example of 1 finding, where deleting is a core task of the screen:
+
+> **P0 - The trash icon button has no meaningful label.** A VoiceOver or Voice Control user cannot tell what the button does or name it to activate it. Fix: add `.accessibilityLabel("Delete")` to the button.
+
 If the input is a screen description with no code, return the same 3 parts, but write each fix as the SwiftUI modifiers to add to the named element (for example "the trash icon button: `.accessibilityLabel(\"Delete\")`") and say that the line numbers are unknown.
 
-## Verification protocol
+## Manual test steps
 
-Every response must include:
-- concrete manual test steps
-- expected accessibility outcomes
+Build the manual test steps of the response from `checklist.md`: copy only the items that the findings touch or that code cannot settle, and always add the 3 items under Final validation. Do not create a file.
+
+Give with them:
+- the expected accessibility outcome of each step
 - a brief regression-risk note
-- include Voice Control or Switch Control checks when the finding affects activation, labels, grouping, or custom actions on iOS/iPadOS
 
-Required artifact:
-- `checklist.md`
-
-Expectation:
-- behavior should remain unchanged except accessibility semantics and discoverability.
-
-## Style rules
-
-- Be concise and practical.
-- Do not invent APIs.
-- Every accessibility modifier must have a reason.
+When a finding affects activation, labels, grouping, or custom actions on iOS/iPadOS, also include the Voice Control or Switch Control checks.
 
 ## Example request
 
-"Review this SwiftUI view for iOS + macOS accessibility and return prioritized findings with a patch-ready diff."
+"Review this SwiftUI view for iOS + macOS accessibility and return prioritized findings with patch-ready snippets."
 
 ## References
 

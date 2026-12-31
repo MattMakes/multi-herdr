@@ -1,0 +1,69 @@
+{
+  "id": "godot-multiplayer-basics",
+  "name": "Godot multiplayer basics",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:98df7dd5cec783762fc2372fa3db62ae8d6945560a2ecd17e53123ffaf2f2f0b",
+  "steps": [
+    {
+      "id": "peer_setup_checked",
+      "description": "The return value of create_server or create_client is checked, and the peer is assigned to multiplayer.multiplayer_peer only when it is OK. No RPC is called before the peer is assigned.",
+      "required": true,
+      "detector": {
+        "description": "Networking code in the changed files that stores the Error from create_server or create_client, handles a value other than OK (for example by reporting it and returning), and then assigns the peer to multiplayer.multiplayer_peer ahead of any RPC use."
+      }
+    },
+    {
+      "id": "join_and_disconnect",
+      "description": "The connection signals are handled: peer_connected, peer_disconnected, connected_to_server, connection_failed, and server_disconnected on clients. On a disconnect the server frees the player and drops it from tracking, checking stored node references with is_instance_valid. A client that loses the server nulls the peer and returns to the main menu.",
+      "required": true,
+      "detector": {
+        "description": "Changed files that connect all five signals, with a peer_disconnected handler that frees the player node and removes it from tracking (stored references checked with is_instance_valid), and a server_disconnected handler that sets multiplayer.multiplayer_peer to null and goes back to the main menu."
+      }
+    },
+    {
+      "id": "movement_model_named",
+      "description": "A movement model is chosen, client-owned or server-owned, and named in the result. When the task names none, server-owned is chosen unless the game is clearly friends-only co-op.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final text or messages naming the movement model as client-owned or server-owned, consistent with the changed code and with the task: the model the task names, otherwise server-owned unless the game is clearly friends-only co-op."
+      }
+    },
+    {
+      "id": "authority_and_input",
+      "description": "Authority follows the chosen model: the server calls set_multiplayer_authority after each player spawn, on the player node (client-owned) or only on its input node (server-owned). Every node that reads player input guards with is_multiplayer_authority, and input and state sync run in _physics_process.",
+      "required": true,
+      "detector": {
+        "description": "Changed code where authority is given to the owning peer on the node that matches the chosen model, input reading starts behind an is_multiplayer_authority guard, and input, movement and sync sit in _physics_process."
+      }
+    },
+    {
+      "id": "server_side_spawning",
+      "description": "Networked players and objects are created only by the server through a MultiplayerSpawner, configured with the spawnable scenes before the first player joins, using either auto spawn under spawn_path or a spawn_function set on every peer.",
+      "required": true,
+      "detector": {
+        "description": "A MultiplayerSpawner in the changed scene or script files with its spawnable scenes registered or a spawn_function set on every peer, and server-guarded code that adds the instance under spawn_path or calls spawn(data)."
+      }
+    },
+    {
+      "id": "rpcs_checked_on_server",
+      "description": "RPC modes are chosen deliberately: any_peer only for client-to-server calls, authority for server-to-client. Unreliable transfer is used only for high-frequency updates and reliable for events. Every client request that changes shared state is validated on the server, and a client never sends the result.",
+      "required": true,
+      "detector": {
+        "description": "RPC annotations in the changed files with mode and transfer settings that fit their direction and frequency, and each any_peer method that changes shared state checking on the server the sender and whether the action is allowed before applying it. If the code has no such request, the RPC annotations alone show this."
+      }
+    },
+    {
+      "id": "latency_test_reported",
+      "description": "The netcode is tested with two or more local instances through a latency and loss relay, and each gate (local feel, remote players, authority, late join, disconnect) is reported as passed, failed or not judged with its proving log line. If Godot cannot run or a port still does not bind after one retry, the command and error line are reported and the netcode is not claimed as tested.",
+      "required": true,
+      "detector": {
+        "description": "In the final text, either a per-gate report of passed, failed or not judged from a run through the relay with proving log lines, or a statement that the latency test was not run, with the failing command and its error line."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

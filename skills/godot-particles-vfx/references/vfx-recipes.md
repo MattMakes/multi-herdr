@@ -5,7 +5,12 @@ Reference for `skills/godot-particles-vfx/SKILL.md` — fire (2D), explosion bur
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Common VFX Recipes
+
+The numbers are starting points that give a visible result: tune them by eye against the intent of the task (SKILL.md, work order).
+
+The texture path is a placeholder, and a `preload` of a missing file stops the script from loading. Use the project's own particle texture (a soft white dot with a transparent edge). If there is none, make one (a radial `GradientTexture2D` is one option: check the class in the editor's class reference) and name it in your result. If the art style needs a specific sprite, ask whoever gave you the task.
+
+The one-shot recipes create a node for each burst and free it from `finished`. That is fine for rare effects. For effects fired many times per second, reuse nodes from a pool: [particle-lifecycle-and-pooling.md](particle-lifecycle-and-pooling.md).
 
 ### Fire (2D)
 
@@ -83,7 +88,7 @@ func spawn_explosion(pos: Vector2) -> void:
     particles.texture = preload("res://textures/particles/soft_circle.png")
     add_child(particles)
     particles.finished.connect(particles.queue_free)
-    particles.emitting = true
+    particles.restart()
 ```
 
 ```csharp
@@ -119,11 +124,11 @@ public void SpawnExplosion(Vector2 pos)
     particles.Texture = GD.Load<Texture2D>("res://textures/particles/soft_circle.png");
     AddChild(particles);
     particles.Finished += particles.QueueFree;
-    particles.Emitting = true;
+    particles.Restart();
 }
 ```
 
-A one-shot emits `finished` when its last particle dies, so the node frees itself at the right time whatever `lifetime` and `speed_scale` are. For effects spawned often, reuse nodes from a pool instead: [particle-lifecycle-and-pooling.md](particle-lifecycle-and-pooling.md).
+A one-shot emits `finished` when its last particle dies, so the node frees itself at the right time whatever `lifetime` and `speed_scale` are. `restart()` fires it and sets `emitting` itself.
 
 ### Dust / Footstep Puff
 
@@ -157,7 +162,7 @@ func spawn_dust(pos: Vector2) -> void:
     dust.texture = preload("res://textures/particles/soft_circle.png")
     add_child(dust)
     dust.finished.connect(dust.queue_free)
-    dust.emitting = true
+    dust.restart()
 ```
 
 `color` and `color_ramp` multiply. Here `color` is the dust tint with alpha 0.6, and the white ramp only fades that alpha to 0 over the lifetime.

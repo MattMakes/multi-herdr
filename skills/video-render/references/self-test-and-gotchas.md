@@ -30,7 +30,7 @@ missing inputs.
   timeout. Make `__seekToFrame` synchronous or await only fonts and images.
 - `yuv420p` needs even width and height. Crop windows are rounded to even.
 - `xfade` needs both inputs at the same size, frame rate, pixel format and
-  timebase. `assemble_master.mjs` normalizes every clip first (SKILL.md Step 3, item 1).
+  timebase. `assemble_master.mjs` normalizes every clip first.
 - An `.mp4` from `--scene` needs frames `0..N-1`. Sparse `--frames` lists
   write a directory.
 - Exit codes: `0` success, `1` render or package failure, `2` usage error.

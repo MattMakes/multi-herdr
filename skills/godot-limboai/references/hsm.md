@@ -1,6 +1,59 @@
-# LimboAI — Advanced HSM Patterns
+# LimboAI: Advanced HSM Patterns
 
-> Deep-dive reference for `LimboHSM` + `LimboState` + `BTState`. Load when you need any-state transitions, guard callables, nested HSMs, or HSM + BT bridging via `BTState`.
+> Deep-dive reference for `LimboHSM` + `LimboState` + `BTState`. Load when you need the C# form of the basic setup, any-state transitions, guard callables, nested HSMs, or HSM + BT bridging via `BTState`.
+
+---
+
+## Basic setup in C#
+
+The C# form of both scripts of SKILL.md section 6. C# needs the module build (SKILL.md section 2).
+
+### Scene-tree setup
+
+```csharp
+// Character.cs
+using Godot;
+
+public partial class Character : CharacterBody2D
+{
+    [Export] private LimboHSM _hsm;
+    [Export] private LimboState _idle;
+    [Export] private LimboState _move;
+
+    public override void _Ready()
+    {
+        _hsm.AddTransition(_idle, _move, _idle.EventFinished);
+        _hsm.AddTransition(_move, _idle, _move.EventFinished);
+        _hsm.Initialize(this);
+        _hsm.SetActive(true);
+    }
+}
+```
+
+### State script
+
+```csharp
+// IdleState.cs
+using Godot;
+
+public partial class IdleState : LimboState
+{
+    public override void _Setup() { }
+
+    public override void _Enter()
+    {
+        Agent.GetNode<AnimationPlayer>("AnimationPlayer").Play("idle");
+    }
+
+    public override void _Exit() { }
+
+    public override void _Update(double delta)
+    {
+        if (Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down").Length() > 0.1f)
+            Dispatch(EventFinished);
+    }
+}
+```
 
 ---
 
@@ -56,7 +109,7 @@ public override void _Ready()
 
 ## Fluent (single-file) setup
 
-Create states programmatically without scene-tree nodes — useful for procedural or data-driven characters:
+Create states programmatically without scene-tree nodes: useful for procedural or data-driven characters:
 
 ### GDScript
 
@@ -113,9 +166,9 @@ private void InitHsm()
 
 ---
 
-## BTState — bridging HSM and behavior trees
+## BTState: bridging HSM and behavior trees
 
-`BTState` is a `LimboState` that runs a `BehaviorTree` resource. When the BT returns `SUCCESS` it dispatches `success_event`; on `FAILURE` it dispatches `failure_event`. Use it to embed a BT inside an HSM state slot:
+`BTState` is a `LimboState` that runs a `BehaviorTree` resource (author it first: SKILL.md section 3, "Building the tree"). When the BT returns `SUCCESS` it dispatches `success_event`; on `FAILURE` it dispatches `failure_event`. Use it to embed a BT inside an HSM state slot:
 
 ### GDScript
 
@@ -160,7 +213,7 @@ public override void _Ready()
 
 `LimboHSM` inherits `LimboState`, so a `LimboHSM` can be a child state of another `LimboHSM`. Use this to group states that share exits: for example a `Combat` HSM with `Aim`, `Fire` and `Reload` inside a root HSM with `Idle` and `Combat`. A transition from the `Combat` node leaves whichever substate is active.
 
-Rules (LimboAI v1.8.0 class reference and `hsm/limbo_hsm.cpp`):
+Rules (from the `LimboHSM` class reference and `hsm/limbo_hsm.cpp` of the release named in the SKILL.md header; check them against your release):
 
 - Call `initialize()` and `set_active(true)` only on the root HSM. `initialize()` on a nested HSM fails with "initialize() must be called on the root HSM". The root initializes every child state, nested HSMs included.
 - `update_mode` applies only to the root. The inspector hides it on a nested HSM.
@@ -171,7 +224,6 @@ Rules (LimboAI v1.8.0 class reference and `hsm/limbo_hsm.cpp`):
 
 ```gdscript
 # Scene tree: Character → RootHSM → IdleState, CombatHSM (LimboHSM) → AimState, FireState, ReloadState
-# The nodes are typed Node so the block parses without the addon; each is a LimboHSM or LimboState.
 @onready var root_hsm: Node = $RootHSM
 @onready var idle_state: Node = $RootHSM/IdleState
 @onready var combat_hsm: Node = $RootHSM/CombatHSM
@@ -192,7 +244,6 @@ func _ready() -> void:
 ```csharp
 public override void _Ready()
 {
-    // Without the LimboAI C# classes, call its methods by name.
     var rootHsm = GetNode("RootHSM");
     var idle = GetNode("RootHSM/IdleState");
     var combat = GetNode("RootHSM/CombatHSM");
@@ -208,7 +259,7 @@ public override void _Ready()
 }
 ```
 
-The typed LimboAI C# classes come from the NuGet packages of the module (custom engine) build; the LimboAI docs confirm C# only with that build. With them, the typed calls (`GetNode<LimboHSM>`, `AddTransition`, `InitialState`) do the same.
+Typed is the normal form, as in every other example: in a project, type the nodes as `LimboHSM` and `LimboState`, and in C# use `GetNode<LimboHSM>`, `AddTransition` and `InitialState`. The 2 blocks above use plain `Node` and calls by name only so that they parse where the addon is not installed.
 
 ---
 
@@ -221,7 +272,7 @@ Any state or external code can dispatch events. Events propagate from the leaf s
 ```gdscript
 # From inside a LimboState subclass:
 dispatch(EVENT_FINISHED)           # use per-state shorthand
-dispatch(&"stunned", damage_info)  # named event with cargo
+dispatch(&"stunned", damage_info)  # named event with cargo (an optional value sent with the event)
 
 # From outside (e.g. the agent script):
 hsm.dispatch(&"player_spotted")

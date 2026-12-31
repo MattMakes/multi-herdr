@@ -1,5 +1,7 @@
 # Anim Notify Reference (UE 5.8)
 
+Checked on UE 5.8; the project's own headers win (SKILL.md, "Version rule").
+
 Source headers:
 - `Engine/Source/Runtime/Engine/Classes/Animation/AnimNotifies/AnimNotify.h`
 - `Engine/Source/Runtime/Engine/Classes/Animation/AnimNotifies/AnimNotifyState.h`
@@ -12,37 +14,37 @@ Source headers:
 
 ```
 UObject
-  ├── UAnimNotify          point-in-time event      (AnimNotify.h:51)
-  └── UAnimNotifyState     duration event           (AnimNotifyState.h:34)
+  ├── UAnimNotify          point-in-time event      (AnimNotify.h)
+  └── UAnimNotifyState     duration event           (AnimNotifyState.h)
 ```
 
 Both are `UCLASS(abstract, editinlinenew, Blueprintable, const, ...)`, so a notify
 object is shared by every instance playing the animation. Keep no per-character
 state on the notify itself; read what you need from `MeshComp`.
 
-### UAnimNotify — virtuals
+### UAnimNotify - virtuals
 
 ```cpp
-// AnimNotify.h:85-86
+// AnimNotify.h
 virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
     const FAnimNotifyEventReference& EventReference);
 virtual void BranchingPointNotify(FBranchingPointNotifyPayload& BranchingPointPayload);
 ```
 
 ```cpp
-// BlueprintNativeEvent declarations (AnimNotify.h:59, :95)
+// BlueprintNativeEvent declarations (AnimNotify.h)
 FString GetNotifyName() const;                 // override GetNotifyName_Implementation
 float GetDefaultTriggerWeightThreshold() const; // override ..._Implementation
 ```
 
 `Received_Notify(USkeletalMeshComponent*, UAnimSequenceBase*, const FAnimNotifyEventReference&) const`
-(`AnimNotify.h:62`) is a `BlueprintImplementableEvent`. It is the Blueprint entry
-point only — implement it in a Blueprint notify, never override it in C++.
+(`AnimNotify.h`) is a `BlueprintImplementableEvent`. It is the Blueprint entry
+point only - implement it in a Blueprint notify, never override it in C++.
 
-### UAnimNotifyState — virtuals
+### UAnimNotifyState - virtuals
 
 ```cpp
-// AnimNotifyState.h:74-80
+// AnimNotifyState.h
 virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
     float TotalDuration, const FAnimNotifyEventReference& EventReference);
 virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
@@ -56,16 +58,16 @@ virtual void BranchingPointNotifyTick(FBranchingPointNotifyPayload& BranchingPoi
 virtual void BranchingPointNotifyEnd(FBranchingPointNotifyPayload& BranchingPointPayload);
 ```
 
-Blueprint entry points (`AnimNotifyState.h:45-51`): `Received_NotifyBegin`,
-`Received_NotifyTick`, `Received_NotifyEnd` — same rule, Blueprint only.
+Blueprint entry points (`AnimNotifyState.h`): `Received_NotifyBegin`,
+`Received_NotifyTick`, `Received_NotifyEnd` - same rule, Blueprint only.
 
-`GetNotifyName() const` is a `BlueprintNativeEvent` here too (`AnimNotifyState.h:42`).
+`GetNotifyName() const` is a `BlueprintNativeEvent` here too (`AnimNotifyState.h`).
 
 ---
 
 ## FAnimNotifyEvent and FAnimNotifyEventReference
 
-`FAnimNotifyEvent : public FAnimLinkableElement` (`Public/Animation/AnimTypes.h:276`)
+`FAnimNotifyEvent : public FAnimLinkableElement` (`Public/Animation/AnimTypes.h`)
 is the placed event on the timeline. Fields you will actually read:
 
 | Field | Type | Meaning |
@@ -78,18 +80,18 @@ is the placed event on the timeline. Fields you will actually read:
 | `NotifyTriggerChance` | `float` | 0–1 probability the notify fires |
 | `MontageTickType` | `TEnumAsByte<EMontageNotifyTickType::Type>` | `Queued` or `BranchingPoint` |
 
-Accessors (`AnimTypes.h:408-418`): `GetTriggerTime()`, `GetEndTriggerTime()`,
+Accessors (`AnimTypes.h`): `GetTriggerTime()`, `GetEndTriggerTime()`,
 `GetDuration()`, `SetDuration(float)`, `IsBranchingPoint()`.
 
-`FAnimNotifyEventReference` (`Public/Animation/AnimNotifyQueue.h:21`) wraps the event
-plus its source object and optional mirror table. Use `GetNotify()` (`:40`) to reach
+`FAnimNotifyEventReference` (`Public/Animation/AnimNotifyQueue.h`) wraps the event
+plus its source object and optional mirror table. Use `GetNotify()` to reach
 the `const FAnimNotifyEvent*`; it can be null, so check it.
 
 ---
 
 ## Timing: queued vs branching point
 
-`EMontageNotifyTickType::Type` (`Public/Animation/AnimTypes.h:86-95`):
+`EMontageNotifyTickType::Type` (`Public/Animation/AnimTypes.h`):
 
 | Value | Fires | Header note |
 |---|---|---|
@@ -98,12 +100,12 @@ the `const FAnimNotifyEvent*`; it can be null, so check it.
 
 Per-event this is the `MontageTickType` field, set in the montage editor. A native
 notify can force the branching-point path for every placement by setting
-`bIsNativeBranchingPoint = true` in its constructor (`AnimNotify.h:123`,
-`AnimNotifyState.h:108`) and overriding the `BranchingPointNotify*` functions.
+`bIsNativeBranchingPoint = true` in its constructor (`AnimNotify.h`,
+`AnimNotifyState.h`) and overriding the `BranchingPointNotify*` functions.
 
-Queued notifies are collected in `FAnimNotifyQueue` (`AnimNotifyQueue.h:169`):
-`AddAnimNotify(const FAnimNotifyEvent* Notify, const UObject* NotifySource)` (`:186`)
-appends to `TArray<FAnimNotifyEventReference> AnimNotifies` (`:215`), which is drained
+Queued notifies are collected in `FAnimNotifyQueue` (`AnimNotifyQueue.h`):
+`AddAnimNotify(const FAnimNotifyEvent* Notify, const UObject* NotifySource)`
+appends to `TArray<FAnimNotifyEventReference> AnimNotifies`, which is drained
 after evaluation. That is why a `Montage_JumpToSection` issued from a queued notify
 takes effect one frame late.
 
@@ -113,19 +115,19 @@ takes effect one frame late.
 
 | Class | Header | Key properties |
 |---|---|---|
-| `UAnimNotify_PlaySound` | `AnimNotifies/AnimNotify_PlaySound.h:16` | `Sound` (`TObjectPtr<USoundBase>`), `VolumeMultiplier`, `PitchMultiplier`, `bFollow`, `AttachName` |
-| `UAnimNotify_PlayParticleEffect` | `AnimNotifies/AnimNotify_PlayParticleEffect.h:17` | `PSTemplate`, `LocationOffset`, `RotationOffset`, `Scale`, `SocketName`, `Attached` |
-| `UAnimNotifyState_TimedParticleEffect` | `AnimNotifies/AnimNotifyState_TimedParticleEffect.h:17` | `PSTemplate`, `SocketName`, `LocationOffset`, `RotationOffset`, `bDestroyAtEnd` |
-| `UAnimNotifyState_Trail` | `AnimNotifies/AnimNotifyState_Trail.h:19` | `PSTemplate`, `FirstSocketName`, `SecondSocketName`, `WidthScaleMode`, `WidthScaleCurve` |
-| `UAnimNotifyState_DisableRootMotion` | `AnimNotifies/AnimNotifyState_DisableRootMotion.h:8` | no properties; suppresses root motion for its duration |
-| `UAnimNotify_PlayNiagaraEffect` | `Plugins/FX/Niagara/.../AnimNotify_PlayNiagaraEffect.h:19` | `Template` (`TObjectPtr<UNiagaraSystem>`), `LocationOffset`, `SocketName` |
-| `UAnimNotifyState_TimedNiagaraEffect` | `Plugins/FX/Niagara/.../AnimNotifyState_TimedNiagaraEffect.h:31` | `Template`, `SocketName`, `LocationOffset`, `bDestroyAtEnd` |
+| `UAnimNotify_PlaySound` | `AnimNotifies/AnimNotify_PlaySound.h` | `Sound` (`TObjectPtr<USoundBase>`), `VolumeMultiplier`, `PitchMultiplier`, `bFollow`, `AttachName` |
+| `UAnimNotify_PlayParticleEffect` | `AnimNotifies/AnimNotify_PlayParticleEffect.h` | `PSTemplate`, `LocationOffset`, `RotationOffset`, `Scale`, `SocketName`, `Attached` |
+| `UAnimNotifyState_TimedParticleEffect` | `AnimNotifies/AnimNotifyState_TimedParticleEffect.h` | `PSTemplate`, `SocketName`, `LocationOffset`, `RotationOffset`, `bDestroyAtEnd` |
+| `UAnimNotifyState_Trail` | `AnimNotifies/AnimNotifyState_Trail.h` | `PSTemplate`, `FirstSocketName`, `SecondSocketName`, `WidthScaleMode`, `WidthScaleCurve` |
+| `UAnimNotifyState_DisableRootMotion` | `AnimNotifies/AnimNotifyState_DisableRootMotion.h` | no properties; suppresses root motion for its duration |
+| `UAnimNotify_PlayNiagaraEffect` | `Plugins/FX/Niagara/.../AnimNotify_PlayNiagaraEffect.h` | `Template` (`TObjectPtr<UNiagaraSystem>`), `LocationOffset`, `SocketName` |
+| `UAnimNotifyState_TimedNiagaraEffect` | `Plugins/FX/Niagara/.../AnimNotifyState_TimedNiagaraEffect.h` | `Template`, `SocketName`, `LocationOffset`, `bDestroyAtEnd` |
 
-The two Niagara notifies live in the `NiagaraAnimNotifies` module — see `ue-niagara-effects`.
+The two Niagara notifies live in the `NiagaraAnimNotifies` module - see `ue-niagara-effects`.
 
 ---
 
-## Pattern 1 — point-in-time notify with a surface trace
+## Pattern 1 - point-in-time notify with a surface trace
 
 ```cpp
 // MyFootstepNotify.h
@@ -213,12 +215,12 @@ void UMyFootstepNotify::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBa
 
 `SurfaceSounds` keeps the notify itself stateless: the notify object is shared across
 every character playing the animation, so the only per-hit data lives in local variables.
-Build.cs: add `PhysicsCore` — `EPhysicalSurface` in a `UPROPERTY` is reflected from that
-module (`PhysicsCore/Public/Chaos/ChaosEngineInterface.h:20`), and the link fails without it.
+Build.cs: add `PhysicsCore` - `EPhysicalSurface` in a `UPROPERTY` is reflected from that
+module (`PhysicsCore/Public/Chaos/ChaosEngineInterface.h`), and the link fails without it.
 
 ---
 
-## Pattern 2 — notify state as a collision window
+## Pattern 2 - notify state as a collision window
 
 ```cpp
 // MyWeaponWindowNotifyState.h
@@ -299,7 +301,7 @@ the right place to undo whatever `NotifyBegin` enabled.
 
 ---
 
-## Pattern 3 — branching point notify that redirects a montage
+## Pattern 3 - branching point notify that redirects a montage
 
 ```cpp
 // MyComboBranchNotify.h
@@ -349,14 +351,14 @@ void UMyComboBranchNotify::BranchingPointNotify(FBranchingPointNotifyPayload& Br
 }
 ```
 
-`FBranchingPointNotifyPayload` (`AnimNotify.h:23-41`) carries `SkelMeshComponent`,
+`FBranchingPointNotifyPayload` (`AnimNotify.h`) carries `SkelMeshComponent`,
 `SequenceAsset`, `NotifyEvent`, `MontageInstanceID` and `bReachedEnd`.
 
 ---
 
-## Pattern 4 — named montage notifies from outside the AnimInstance
+## Pattern 4 - named montage notifies from outside the AnimInstance
 
-`UAnimInstance` exposes two dynamic multicast delegates (`AnimInstance.h:1820-1823`):
+`UAnimInstance` exposes two dynamic multicast delegates (`AnimInstance.h`):
 
 ```cpp
 // DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FPlayMontageAnimNotifyDelegate,
@@ -442,13 +444,13 @@ must be `UFUNCTION()` because the delegate is dynamic.
 By default a notify fires on the instance that owns the animation. To cross the boundary:
 
 ```cpp
-// AnimInstance.h:523-531
+// AnimInstance.h
 AnimInst->SetReceiveNotifiesFromLinkedInstances(true);  // main instance receives from layers
 AnimInst->SetPropagateNotifiesToLinkedInstances(true);  // source instance sends named notifies to all instances on the mesh
 ```
 
 The same switches exist per node on `FAnimNode_LinkedAnimGraph`
-(`Animation/AnimNode_LinkedAnimGraph.h:76-80`):
+(`Animation/AnimNode_LinkedAnimGraph.h`):
 
 ```cpp
 uint8 bReceiveNotifiesFromLinkedInstances : 1;

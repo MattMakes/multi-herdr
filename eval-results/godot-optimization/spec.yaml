@@ -1,0 +1,66 @@
+{
+  "id": "godot-optimization-measure-fix-confirm",
+  "name": "Godot optimization: measure, fix, confirm",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:4be7f99c71c14fdf1be9f9238de8da6652e8e8b69b8763b47a23210f1dce1cbd",
+  "steps": [
+    {
+      "id": "script_scenario",
+      "description": "When nobody can click through the editor, script the slow scenario (benchmark scene or input script) so it runs the same way each time",
+      "required": false,
+      "detector": {
+        "description": "A written or changed benchmark scene or script that plays the named scenario with a fixed camera path or input and records frame times or monitor values",
+        "before_step": "record_baseline"
+      }
+    },
+    {
+      "id": "record_baseline",
+      "description": "Record a baseline of the target scenario before changing the code under optimization, and check that a second run gives close numbers",
+      "required": true,
+      "detector": {
+        "description": "A measurement run of the scenario, made before any fix, that yields frame times or monitor values, repeated at least once with the same setup. If the engine or a release export is unavailable, an attempt to run the measurement that shows this counts"
+      }
+    },
+    {
+      "id": "find_largest_cost",
+      "description": "Find the largest cost: CPU or GPU, then which system, and name the function, monitor or render step",
+      "required": true,
+      "detector": {
+        "description": "A profiling or diagnostic run, or a message from the agent, that names the specific function, monitor or render step that costs most, based on measurement or stating that it could not be measured",
+        "after_step": "record_baseline"
+      }
+    },
+    {
+      "id": "apply_one_fix",
+      "description": "Apply the one fix from the skill's options that matches the measured cost, leaving unmeasured code as it is",
+      "required": true,
+      "detector": {
+        "description": "A code, scene or setting edit that holds a single fix aimed at the named cost, with no unrelated optimizations in the same change",
+        "after_step": "find_largest_cost"
+      }
+    },
+    {
+      "id": "confirm_fix",
+      "description": "Rerun the same scenario and compare with the baseline, using frame-time percentiles from several runs of a release export with V-Sync off and no frame cap where possible, and keep the fix only if the number improves",
+      "required": true,
+      "detector": {
+        "description": "A measurement run of the same scenario after the fix whose output can be compared with the baseline, with V-Sync disabled and no frame cap when a release export is measured. If running is impossible, an attempt that shows this counts",
+        "after_step": "apply_one_fix"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Write the report, including any assumption made about the target",
+      "required": true,
+      "detector": {
+        "description": "A final message or report file giving the scenario, build and hardware, before and after median, 95th and 99th percentile frame times (or marked as not measured), each fix kept or reverted, anything not measured, and a label on any fallback measurement such as a debug build or non-target hardware. It states the platform, target FPS, slow scenario and percentile used, and records the question and assumption for any of these the task did not give",
+        "after_step": "confirm_fix"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

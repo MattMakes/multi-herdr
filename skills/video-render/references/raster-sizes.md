@@ -3,7 +3,8 @@
 video-qa check 18 (`raster_upscale`) fails an image drawn 1.2x or more larger
 than its natural size. The video file does not hold image sizes, so the render
 writes them to `render/raster-sizes.json`. The file format and the pass rules
-are in `skills/video-qa/references/motion-checks.md`, check 18.
+are in check 18 of the video-qa skill:
+`horch skills read video-qa references/motion-checks.md`.
 
 ## Who writes it
 

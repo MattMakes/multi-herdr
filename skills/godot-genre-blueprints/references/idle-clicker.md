@@ -21,7 +21,7 @@ for a permanent multiplier) → grow faster than the last run.
 | Click feedback | pooled floating numbers, tweens | `godot-tween-animation` |
 | Mobile battery | low processor mode, background behaviour | `godot-mobile-development` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Game (Node)

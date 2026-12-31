@@ -2,7 +2,9 @@
 
 # FoldableContainer (Godot 4.5+)
 
-`FoldableContainer` is a built-in `Container` node introduced in Godot 4.5, providing accordion-style collapsible sections with a toggle header — eliminating the boilerplate of manually wiring a `Button` to show/hide a child `VBoxContainer`.
+On a project below Godot 4.5 this node does not exist: wire a `Button` to show and hide a `VBoxContainer`.
+
+`FoldableContainer` is a built-in `Container` node introduced in Godot 4.5. It provides accordion-style collapsible sections with a toggle header.
 
 ## Basic Usage
 
@@ -24,8 +26,11 @@ func _ready() -> void:
     foldable.add_child(slider)
 
     add_child(foldable)
+```
 
-# Listen for toggle:
+Listen for the toggle, here on a `FoldableContainer` that is already in the scene:
+
+```gdscript
 func _ready() -> void:
     var foldable := $FoldableContainer
     foldable.folding_changed.connect(_on_section_toggled)
@@ -34,32 +39,7 @@ func _on_section_toggled(is_folded: bool) -> void:
     print("Section is now: ", "folded" if is_folded else "expanded")
 ```
 
-```csharp
-public override void _Ready()
-{
-    var foldable = new FoldableContainer
-    {
-        Title = "Advanced Settings",
-        Folded = false
-    };
-
-    var label = new Label { Text = "This content can be collapsed." };
-    foldable.AddChild(label);
-
-    var slider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Value = 0.5 };
-    foldable.AddChild(slider);
-
-    AddChild(foldable);
-
-    // Listen for toggle:
-    foldable.FoldingChanged += OnSectionToggled;
-}
-
-private void OnSectionToggled(bool isFolded)
-{
-    GD.Print("Section is now: ", isFolded ? "folded" : "expanded");
-}
-```
+C#: the same calls in PascalCase; the signal connects with `foldable.FoldingChanged += OnSectionToggled;`.
 
 ## Key Properties
 
@@ -74,5 +54,3 @@ private void OnSectionToggled(bool isFolded)
 | Signal | Signature | When emitted |
 |--------|-----------|--------------|
 | `folding_changed` | `(folded: bool)` | Emitted whenever the fold state toggles |
-
-> **Replaces boilerplate:** Before Godot 4.5, accordion sections required a `Button` + `VBoxContainer` + signal connection — `FoldableContainer` handles it all in one node.

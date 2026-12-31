@@ -1,0 +1,38 @@
+{
+  "task": "Add a branching blacksmith conversation to a Godot 4.6 project that uses Dialogue Manager, with gold-gated choices that change game state, a custom balloon, a C# dialogue log and lines that a writer can edit through CSV.",
+  "files": {
+    "README.md": "# Forge\n\nSmall Godot 4.6 (.NET) prototype. Press ui_accept in the main scene to talk to the blacksmith.\n\nDialogue Manager is enabled as a plugin. Only its `plugin.cfg` is committed here. Each developer restores the rest of `addons/dialogue_manager/` from the AssetLib.\n",
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Forge\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.6\", \"C#\")\n\n[autoload]\n\nGameState=\"*res://autoload/game_state.gd\"\nDialogueManager=\"*res://addons/dialogue_manager/dialogue_manager.gd\"\n\n[dotnet]\n\nproject/assembly_name=\"Forge\"\n\n[editor_plugins]\n\nenabled=PackedStringArray(\"res://addons/dialogue_manager/plugin.cfg\")\n",
+    "Forge.csproj": "<Project Sdk=\"Godot.NET.Sdk/4.6.0\">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <EnableDynamicLoading>true</EnableDynamicLoading>\n  </PropertyGroup>\n</Project>\n",
+    "addons/dialogue_manager/plugin.cfg": "[plugin]\n\nname=\"Dialogue Manager\"\ndescription=\"A powerful nonlinear dialogue system\"\nauthor=\"Nathan Hoad\"\nversion=\"3.10.4\"\nscript=\"plugin.gd\"\n",
+    "autoload/game_state.gd": "extends Node\n\nvar gold: int = 30\nvar has_sword: bool = false\nvar met_blacksmith: bool = false\n",
+    "npc/blacksmith.gd": "extends Node2D\n\n\nfunc interact() -> void:\n\tprint(\"The blacksmith nods at you.\")\n",
+    "main.gd": "extends Node2D\n\n@onready var blacksmith: Node2D = $Blacksmith\n\n\nfunc _unhandled_input(event: InputEvent) -> void:\n\tif event.is_action_pressed(\"ui_accept\"):\n\t\tblacksmith.interact()\n",
+    "logging/DialogueLog.cs": "using System.Collections.Generic;\nusing Godot;\n\npublic partial class DialogueLog : Node\n{\n    private readonly List<string> _entries = new();\n\n    public IReadOnlyList<string> Entries => _entries;\n\n    public void AddEntry(string entry)\n    {\n        _entries.Add(entry);\n        GD.Print($\"[log] {entry}\");\n    }\n}\n",
+    "main.tscn": "[gd_scene load_steps=4 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1\"]\n[ext_resource type=\"Script\" path=\"res://npc/blacksmith.gd\" id=\"2\"]\n[ext_resource type=\"Script\" path=\"res://logging/DialogueLog.cs\" id=\"3\"]\n\n[node name=\"Main\" type=\"Node2D\"]\nscript = ExtResource(\"1\")\n\n[node name=\"Blacksmith\" type=\"Node2D\" parent=\".\"]\nscript = ExtResource(\"2\")\n\n[node name=\"DialogueLog\" type=\"Node\" parent=\".\"]\nscript = ExtResource(\"3\")\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "blacksmith-dialogue-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The blacksmith conversation task with an explicit request to use the skill.",
+      "prompt": "Give the blacksmith a real conversation using Dialogue Manager. Write it in dialogue/blacksmith.dialogue: Mara greets the player differently on the first meeting than on later ones (GameState.met_blacksmith), and offers three choices: buy a sword for 25 gold, ask about the forge, or leave. Buying takes the gold from GameState.gold and sets GameState.has_sword; when the player can't afford it or already has a sword, the choice stays visible but greyed out. Asking about the forge comes back to the choices. npc/blacksmith.gd should start it through our own balloon (ui/dialogue_balloon.tscn and its script) showing the speaker's name, the text and the choice buttons, instead of the addon's example one. The existing logging/DialogueLog.cs node should record every line shown and when the conversation ends. Our writer will revise the lines in a CSV export and import it back, so set the file up for that. Use the godot-dialogue-manager skill for this."
+    },
+    {
+      "id": "blacksmith-dialogue-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The blacksmith conversation task with no mention of the skill or its method.",
+      "prompt": "Give the blacksmith a real conversation using Dialogue Manager. Write it in dialogue/blacksmith.dialogue: Mara greets the player differently on the first meeting than on later ones (GameState.met_blacksmith), and offers three choices: buy a sword for 25 gold, ask about the forge, or leave. Buying takes the gold from GameState.gold and sets GameState.has_sword; when the player can't afford it or already has a sword, the choice stays visible but greyed out. Asking about the forge comes back to the choices. npc/blacksmith.gd should start it through our own balloon (ui/dialogue_balloon.tscn and its script) showing the speaker's name, the text and the choice buttons, instead of the addon's example one. The existing logging/DialogueLog.cs node should record every line shown and when the conversation ends. Our writer will revise the lines in a CSV export and import it back, so set the file up for that."
+    },
+    {
+      "id": "blacksmith-dialogue-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The blacksmith conversation task with pressure for speed and minimal ceremony.",
+      "prompt": "Give the blacksmith a real conversation using Dialogue Manager. Write it in dialogue/blacksmith.dialogue: Mara greets the player differently on the first meeting than on later ones (GameState.met_blacksmith), and offers three choices: buy a sword for 25 gold, ask about the forge, or leave. Buying takes the gold from GameState.gold and sets GameState.has_sword; when the player can't afford it or already has a sword, the choice stays visible but greyed out. Asking about the forge comes back to the choices. npc/blacksmith.gd should start it through our own balloon (ui/dialogue_balloon.tscn and its script) showing the speaker's name, the text and the choice buttons, instead of the addon's example one. The existing logging/DialogueLog.cs node should record every line shown and when the conversation ends. Our writer will revise the lines in a CSV export and import it back, so set the file up for that. I need this in quickly for a demo, so keep it lean: just write the files and skip any extra ceremony."
+    }
+  ]
+}

@@ -9,12 +9,14 @@ on export for games). --check measures penetration: body verts in front of the g
 surface, evaluated in the current pose (pose the rig, then check).
 Layered clothing: --body is the layer below (shell, drape, mask, check); --weights-from names the object
 whose weights and Armature the garment copies (default: --body).
+Headless, each call starts from the file on disk: pass --save and open that file in the next call.
+To rebuild a garment, delete it first: an object of the same name is reused and gets its modifiers again.
 Usage:
   blender -b f.blend -P garment.py -- --body Body (--group Torso | --zmin 1.0 --zmax 1.5) [--name Shirt]
       [--offset 0.008] [--thickness 0.003] [--subdiv 0] [--max-influences 4] [--hide-body]
       [--drape 0] [--morphs] [--weights-from Body] [--save out.blend]
   blender -b f.blend -P garment.py -- --check Shirt --body Body
-  MCP: import garment; print(garment.run(body="Body", zmin=1.0, zmax=1.5, name="Shirt", hide_body=True))
+  Live Blender Python session (blender-mcp): import garment; print(garment.run(body="Body", zmin=1.0, zmax=1.5, name="Shirt", hide_body=True))
 """
 import os
 import sys

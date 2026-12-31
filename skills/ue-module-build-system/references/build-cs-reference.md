@@ -173,7 +173,7 @@ CppStandard = CppStandardVersion.Cpp20;   // Cpp20, Cpp23, Latest; Default, Engi
 
 | `CppCompileWarningSettings.` | MSVC flags UBT emits | Default |
 |---|---|---|
-| `ShadowVariableWarningLevel` | C4456, C4458, C4459 | Keyed on `BuildSettingsVersion`, not engine vs project: Error at target scope from `V2`, Warning for V1 and module-constructor scope (`CppCompileWarnings.cs:91-93`) |
+| `ShadowVariableWarningLevel` | C4456, C4458, C4459 | Keyed on `BuildSettingsVersion`, not engine vs project: Error at target scope from `V2`, Warning for V1 and module-constructor scope (`CppCompileWarnings.cs`) |
 | `UnsafeTypeCastWarningLevel` | C4244, C4838 | Off for projects |
 | `UndefinedIdentifierWarningLevel` | C4668 | Error from `BuildSettingsVersion.V6` |
 | `DeprecationWarningLevel` | C4996 (`UE_DEPRECATED`) | Warning |

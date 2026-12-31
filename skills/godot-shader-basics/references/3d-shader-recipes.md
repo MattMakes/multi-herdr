@@ -5,7 +5,8 @@ Reference for `skills/godot-shader-basics/SKILL.md` — spatial shader recipes: 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Common 3D Shader Recipes
+
+The recipes are starting points: tune colors, band counts and speeds to the game's art direction.
 
 ### Toon / Cel Shading
 

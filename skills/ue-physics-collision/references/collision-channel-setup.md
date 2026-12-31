@@ -1,12 +1,12 @@
 # Collision Channel and Profile Setup
 
-Target engine: **UE 5.8**. Configuring custom collision channels, object types and collision profiles, and the physics settings that live beside them in `Config/DefaultEngine.ini`.
+Target engine: **UE 5.8**; the project's own headers and ini files are the authority (version rule in SKILL.md). Configuring custom collision channels, object types and collision profiles, and the physics settings that live beside them in `Config/DefaultEngine.ini`.
 
 ---
 
 ## The channel table
 
-`ECollisionChannel` (`Engine/Source/Runtime/Engine/Classes/Engine/EngineTypes.h:1098`) is a fixed 64-slot enum. Eight slots are engine-visible, six are hidden engine trace channels (`ECC_EngineTraceChannel1..6`, one of which is `COLLISION_GIZMO`), and 50 are yours (`ECC_GameTraceChannel1..50`, max enforced at `CollisionProfileDetails.cpp:63`):
+`ECollisionChannel` (`Engine/Source/Runtime/Engine/Classes/Engine/EngineTypes.h`) is a fixed 64-slot enum. Eight slots are engine-visible, six are hidden engine trace channels (`ECC_EngineTraceChannel1..6`, one of which is `COLLISION_GIZMO`), and 50 are yours (`ECC_GameTraceChannel1..50`, max enforced at `CollisionProfileDetails.cpp`):
 
 | Slot | Kind | Set by |
 |---|---|---|
@@ -19,13 +19,13 @@ A slot is a **trace channel** when its ini entry sets `bTraceType=True`, otherwi
 - Object channel — every component has exactly one (`SetCollisionObjectType`). `LineTraceSingleByObjectType`, `SweepSingleByObjectType`, `OverlapMultiByObjectType` and `FCollisionObjectQueryParams::AddObjectTypesToQuery` match against it.
 - Trace channel — never an object type. `LineTraceSingleByChannel` and friends pass it in, and each candidate component's stored response to that channel (`ECR_Ignore` / `ECR_Overlap` / `ECR_Block`) decides the outcome.
 
-Blueprint-facing code uses the parallel enums `ETraceTypeQuery` (`EngineTypes.h:1274`) and `EObjectTypeQuery` (`:1202`). Convert with `UEngineTypes::ConvertToCollisionChannel(ETraceTypeQuery)` (`:4066`), `ConvertToCollisionChannel(EObjectTypeQuery)` (`:4069`), `ConvertToObjectType(ECollisionChannel)` (`:4072`) and `ConvertToTraceType(ECollisionChannel)` (`:4075`). `TraceTypeQuery1`/`2` are `ECC_Visibility`/`ECC_Camera`; custom trace channels follow in slot order (`Collision/CollisionProfile.cpp:373-449`), so `TraceTypeQuery3` is the lowest-slot custom trace channel, not necessarily `ECC_GameTraceChannel1` — always convert rather than assuming the index.
+Blueprint-facing code uses the parallel enums `ETraceTypeQuery` (`EngineTypes.h`) and `EObjectTypeQuery`. Convert with `UEngineTypes::ConvertToCollisionChannel(ETraceTypeQuery)`, `ConvertToCollisionChannel(EObjectTypeQuery)`, `ConvertToObjectType(ECollisionChannel)` and `ConvertToTraceType(ECollisionChannel)`. `TraceTypeQuery1`/`2` are `ECC_Visibility`/`ECC_Camera`; custom trace channels follow in slot order (`Collision/CollisionProfile.cpp`), so `TraceTypeQuery3` is the lowest-slot custom trace channel, not necessarily `ECC_GameTraceChannel1` - always convert rather than assuming the index.
 
 ---
 
 ## DefaultEngine.ini
 
-Everything goes under `[/Script/Engine.CollisionProfile]`, which is `UCollisionProfile` (`Engine/Classes/Engine/CollisionProfile.h:160`, a `UDeveloperSettings`). Its config arrays are `Profiles` (:168), `DefaultChannelResponses` (:172), `EditProfiles` (:176), `ProfileRedirects` (:180) and `CollisionChannelRedirects` (:184).
+Everything goes under `[/Script/Engine.CollisionProfile]`, which is `UCollisionProfile` (`Engine/Classes/Engine/CollisionProfile.h`, a `UDeveloperSettings`). Its config arrays are `Profiles`, `DefaultChannelResponses`, `EditProfiles`, `ProfileRedirects` and `CollisionChannelRedirects`.
 
 ### Declaring channels
 
@@ -39,11 +39,11 @@ Everything goes under `[/Script/Engine.CollisionProfile]`, which is `UCollisionP
 +DefaultChannelResponses=(Channel=ECC_GameTraceChannel4,DefaultResponse=ECR_Ignore,bTraceType=False,bStaticObject=True,Name="HazardZone")
 ```
 
-`FCustomChannelSetup` fields (`CollisionProfile.h:100-118`): `Channel`, `DefaultResponse`, `bTraceType`, `bStaticObject`, `Name`. `DefaultResponse` is what every component responds with until a profile or C++ call overrides it. `bStaticObject=True` puts the channel in the "all static objects" query group.
+`FCustomChannelSetup` fields (`CollisionProfile.h`): `Channel`, `DefaultResponse`, `bTraceType`, `bStaticObject`, `Name`. `DefaultResponse` is what every component responds with until a profile or C++ call overrides it. `bStaticObject=True` puts the channel in the "all static objects" query group.
 
 ### Declaring profiles
 
-`FCollisionResponseTemplate` fields (`CollisionProfile.h:44-90`): `Name`, `CollisionEnabled`, `ObjectTypeName`, `CustomResponses` (array of `FResponseChannel`), `bCanModify`, and editor-only `HelpMessage`.
+`FCollisionResponseTemplate` fields (`CollisionProfile.h`): `Name`, `CollisionEnabled`, `ObjectTypeName`, `CustomResponses` (array of `FResponseChannel`), `bCanModify`, and editor-only `HelpMessage`.
 
 ```ini
 +Profiles=(Name="MyProjectile",CollisionEnabled=QueryAndPhysics,ObjectTypeName="WorldDynamic",CustomResponses=((Channel="WorldStatic",Response=ECR_Block),(Channel="WorldDynamic",Response=ECR_Block),(Channel="Pawn",Response=ECR_Block),(Channel="PhysicsBody",Response=ECR_Block),(Channel="Weapon",Response=ECR_Ignore),(Channel="Interaction",Response=ECR_Ignore)),HelpMessage="Projectiles")
@@ -59,7 +59,7 @@ Channels not listed in `CustomResponses` fall back to that channel's `DefaultRes
 
 ### Patching engine profiles
 
-`+Profiles=` with an existing name replaces the whole template. To change only a few responses on a shipped profile, use `+EditProfiles=` (`FCustomProfile`, `CollisionProfile.h:142-153` — only `Name` and `CustomResponses`):
+`+Profiles=` with an existing name replaces the whole template. To change only a few responses on a shipped profile, use `+EditProfiles=` (`FCustomProfile`, `CollisionProfile.h` - only `Name` and `CustomResponses`):
 
 ```ini
 +EditProfiles=(Name="Pawn",CustomResponses=((Channel="Weapon",Response=ECR_Block)))
@@ -70,7 +70,7 @@ Engine profiles ship with `bCanModify=False` in `Engine/Config/BaseEngine.ini`; 
 
 ### Renaming
 
-`FRedirector` (`Engine/EngineTypes.h:4144`) has only `OldName` and `NewName`. These entries keep already-saved assets pointing at a renamed profile or channel instead of silently falling back to the default:
+`FRedirector` (`Engine/EngineTypes.h`) has only `OldName` and `NewName`. These entries keep already-saved assets pointing at a renamed profile or channel instead of silently falling back to the default:
 
 ```ini
 +ProfileRedirects=(OldName="Interactable",NewName="MyInteractable")
@@ -81,7 +81,7 @@ Engine profiles ship with `bCanModify=False` in `Engine/Config/BaseEngine.ini`; 
 
 ## Engine profiles shipped in 5.8
 
-From `Engine/Config/BaseEngine.ini:3103-3121`:
+From `Engine/Config/BaseEngine.ini`:
 
 | Profile | CollisionEnabled | ObjectType | Note |
 |---|---|---|---|
@@ -104,13 +104,13 @@ From `Engine/Config/BaseEngine.ini:3103-3121`:
 | `UI` | `QueryOnly` | WorldDynamic | blocks Visibility, overlaps the rest |
 | `WaterBodyCollision` | `QueryOnly` | (none) | overlaps dynamic/pawn, ignores Visibility and Camera |
 
-`UCollisionProfile` also exposes these as `FName` constants: `NoCollision_ProfileName`, `BlockAll_ProfileName`, `OverlapAll_ProfileName`, `PhysicsActor_ProfileName`, `BlockAllDynamic_ProfileName`, `Pawn_ProfileName`, `Vehicle_ProfileName`, `DefaultProjectile_ProfileName` (`CollisionProfile.h:189-196`), plus `CustomCollisionProfileName` (:260) — the name a component reports once its responses no longer match any profile.
+`UCollisionProfile` also exposes these as `FName` constants: `NoCollision_ProfileName`, `BlockAll_ProfileName`, `OverlapAll_ProfileName`, `PhysicsActor_ProfileName`, `BlockAllDynamic_ProfileName`, `Pawn_ProfileName`, `Vehicle_ProfileName`, `DefaultProjectile_ProfileName` (`CollisionProfile.h`), plus `CustomCollisionProfileName` - the name a component reports once its responses no longer match any profile.
 
 ---
 
 ## ECollisionEnabled
 
-`Engine/EngineTypes.h:1805`.
+`Engine/EngineTypes.h`.
 
 | Value | Query (traces) | Physics (contacts/forces) | Probe (contact data only) | Typical use |
 |---|---|---|---|---|
@@ -121,7 +121,7 @@ From `Engine/Config/BaseEngine.ini:3103-3121`:
 | `ProbeOnly` | no | no | yes | contact reports without solving |
 | `QueryAndProbe` | yes | no | yes | trace-visible contact probe |
 
-`CollisionEnabledHasPhysics`, `CollisionEnabledHasQuery` and `CollisionEnabledHasProbe` (`EngineTypes.h:1848-1866`) are the helpers the engine uses; the combination matrix at `:1885` decides the effective mode for a pair of components.
+`CollisionEnabledHasPhysics`, `CollisionEnabledHasQuery` and `CollisionEnabledHasProbe` (`EngineTypes.h`) are the helpers the engine uses; a combination matrix in the same header decides the effective mode for a pair of components.
 
 ---
 
@@ -134,21 +134,21 @@ From `Engine/Config/BaseEngine.ini:3103-3121`:
 // One call sets ObjectType, CollisionEnabled and every channel response
 MyMesh->SetCollisionProfileName(TEXT("MyProjectile"));
 MyMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
-const FName Current = MyMesh->GetCollisionProfileName();   // PrimitiveComponent.h:2040
+const FName Current = MyMesh->GetCollisionProfileName();   // PrimitiveComponent.h
 
 // Per-channel overrides go AFTER the profile — the profile resets the container
 MyMesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 // Whole-actor switch, restored to the previous per-component values when re-enabled
-MyActor->SetActorEnableCollision(false);   // GameFramework/Actor.h:1926
+MyActor->SetActorEnableCollision(false);   // GameFramework/Actor.h
 
 // Re-read the ini table after a runtime config change
-UCollisionProfile::Get()->LoadProfileConfig(/*bForceInit=*/true);   // CollisionProfile.h:237
+UCollisionProfile::Get()->LoadProfileConfig(/*bForceInit=*/true);   // CollisionProfile.h
 
 // Resolve a profile name to the channel + responses a query would use
 ECollisionChannel Channel;
 FCollisionResponseParams ResponseParams;
-UCollisionProfile::GetChannelAndResponseParams(TEXT("MyProjectile"), Channel, ResponseParams); // :213
+UCollisionProfile::GetChannelAndResponseParams(TEXT("MyProjectile"), Channel, ResponseParams);
 ```
 
 Custom channels are referenced by their enum slot, never by name, in C++:
@@ -171,12 +171,12 @@ Wrapping the slots in a project header (`static constexpr ECollisionChannel MyGa
 
 ## Shape components
 
-`UShapeComponent` (`Components/ShapeComponent.h:24`) is the `UPrimitiveComponent` base for the three trigger primitives. `ShapeColor` (:44) and `bDrawOnlyIfSelected` (:48) control the editor wireframe; `UpdateBodySetup()` (:131) rebuilds the body after a size change.
+`UShapeComponent` (`Components/ShapeComponent.h`) is the `UPrimitiveComponent` base for the three trigger primitives. `ShapeColor` and `bDrawOnlyIfSelected` control the editor wireframe; `UpdateBodySetup()` rebuilds the body after a size change.
 
 ```cpp
-MyBox->SetBoxExtent(FVector(50.f, 50.f, 100.f));      // Components/BoxComponent.h:39 (half-extents)
-MySphere->SetSphereRadius(120.f);                      // Components/SphereComponent.h:33
-MyCapsule->SetCapsuleSize(34.f, 88.f);                 // Components/CapsuleComponent.h:48 (radius, half-height)
+MyBox->SetBoxExtent(FVector(50.f, 50.f, 100.f));      // Components/BoxComponent.h (half-extents)
+MySphere->SetSphereRadius(120.f);                      // Components/SphereComponent.h
+MyCapsule->SetCapsuleSize(34.f, 88.f);                 // Components/CapsuleComponent.h (radius, half-height)
 ```
 
 Each takes a trailing `bool bUpdateOverlaps = true`; pass `false` when resizing several shapes in one frame and update once afterwards.
@@ -185,7 +185,7 @@ Each takes a trailing `bool bUpdateOverlaps = true`; pass `false` when resizing 
 
 ## Physics settings in DefaultEngine.ini
 
-`[/Script/Engine.PhysicsSettings]` maps to `UPhysicsSettings` (`PhysicsEngine/PhysicsSettings.h:261`), which derives from `UPhysicsSettingsCore` (`PhysicsCore/Public/PhysicsSettingsCore.h`).
+`[/Script/Engine.PhysicsSettings]` maps to `UPhysicsSettings` (`PhysicsEngine/PhysicsSettings.h`), which derives from `UPhysicsSettingsCore` (`PhysicsCore/Public/PhysicsSettingsCore.h`).
 
 ```ini
 [/Script/Engine.PhysicsSettings]
@@ -207,7 +207,7 @@ bTickPhysicsAsync=False
 AsyncFixedTimeStepSize=0.033333
 ```
 
-`DefaultShapeComplexity` takes an `ECollisionTraceFlag` (`PhysicsCore/Public/BodySetupEnums.h:13-20`): `CTF_UseDefault`, `CTF_UseSimpleAndComplex`, `CTF_UseSimpleAsComplex`, `CTF_UseComplexAsSimple`. `FrictionCombineMode` / `RestitutionCombineMode` take an `EFrictionCombineMode::Type`.
+`DefaultShapeComplexity` takes an `ECollisionTraceFlag` (values in SKILL.md, Physics Bodies and Forces). `FrictionCombineMode` / `RestitutionCombineMode` take an `EFrictionCombineMode::Type`.
 
 Physical surfaces live in the same section:
 
@@ -220,12 +220,16 @@ Physical surfaces live in the same section:
 
 ## When collision is not behaving, check in this order
 
+This list is the one home of these rules. Go through it once, in order, and note what each step showed.
+
 1. **Collision enabled** — `GetCollisionEnabled()` is not `NoCollision` on either component, and the pair's combination is not degraded to `NoCollision` (a `QueryOnly` component is invisible to a physics-only interaction, and vice versa).
 2. **Responses are symmetric** — a block needs `ECR_Block` on both sides; an overlap needs both sides non-ignore with at least one `ECR_Overlap`.
 3. **Profile ordering** — `SetCollisionProfileName` wipes manual responses. If the component reports `CustomCollisionProfileName`, something has overridden the profile after it was applied.
-4. **Overlap events flag** — `SetGenerateOverlapEvents(true)` on **both** components; the field is private and cannot be assigned directly.
+4. **Overlap events flag** - `SetGenerateOverlapEvents(true)` on **both** components; the field is private and cannot be assigned directly. Setting it only on the trigger is the most common "my overlap never fires".
 5. **Hit events flag** — `SetNotifyRigidBodyCollision(true)` on the simulating component, plus `bSimulatePhysics` for a non-zero `NormalImpulse`.
 6. **Channel family** — a trace channel cannot be an object type, so `*ByObjectType` never matches it; `*ByChannel` accepts any channel and reads each component's response to it. Check `bTraceType` on the ini entry.
 7. **Trace vs profile mismatch** — `*ByProfile` uses the profile's own object channel and responses, which may differ from the channel you expected.
-8. **Complexity** — a body set to `CTF_UseComplexAsSimple` uses its triangle mesh for every query and can only collide as a static shape; it cannot simulate as a dynamic body (`BodySetupEnums.h:18`).
-9. **Level streaming** — overlaps are not regenerated during streaming unless `bGenerateOverlapEventsDuringLevelStreaming` is set (`GameFramework/Actor.h:551`).
+8. **Complexity** - a body set to `CTF_UseComplexAsSimple` uses its triangle mesh for every query and can only collide as a static shape; it cannot simulate as a dynamic body (`BodySetupEnums.h`).
+9. **Level streaming** - overlaps are not regenerated during streaming unless `bGenerateOverlapEventsDuringLevelStreaming` is set (`GameFramework/Actor.h`).
+
+If all 9 pass and the event or query still fails, stop and report what each step showed to whoever gave you the task. Do not guess.

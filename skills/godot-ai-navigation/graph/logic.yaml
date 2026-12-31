@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-ai-navigation
-source_digest: "sha256:aa66bf16c961861a8443df531157e1158a5f82512b41d1b7ceae86ca62f9c862"
+source_digest: "sha256:84b4c955b8914f1cf26ee6a62c8cae553d18ff73fa3a35c5e727bdd8ff95ae33"
 kind: reference
 category: godot
 intent: >-
@@ -117,7 +117,7 @@ topics:
   - id: patrol
     title: "Patrol patterns"
     triggers: ["Marker2D waypoints", "wait timer"]
-    summary: "Cycle a waypoint index on a Timer timeout and set target_position once is_navigation_finished is true."
+    summary: "Cycle a waypoint index on a Timer timeout, set target_position once is_navigation_finished is true, and skip a waypoint that is_target_reachable rejects."
     source: {file: references/patrol-patterns.md}
   - id: behavior-tree
     title: "Lightweight behavior tree"
@@ -127,22 +127,22 @@ topics:
   - id: chase-attack
     title: "Chase and attack states"
     triggers: ["PATROL CHASE ATTACK", "detect_range", "attack cooldown"]
-    summary: "Three states with range-based transitions, an attack cooldown timer and a hand-off back to patrol when the player escapes."
+    summary: "Three states with range-based transitions, a retarget timer for the chase, an attack cooldown timer and a hand-off back to patrol when the player escapes; the numbers and the set of states are starting values to tune."
     source: {file: references/chase-attack.md}
   - id: navigation-server-2d
-    title: "Dedicated 2D navigation server (4.5+)"
-    triggers: ["NavigationServer2D split", "disable NavigationServer3D module"]
-    summary: "The 2D server is independent from 4.5 with no API change; 2D-only projects may disable the 3D module to shrink exports."
-    source: {file: SKILL.md, section: 8. Dedicated 2D Navigation Server (Godot 4.5+)}
+    title: "Direct server queries"
+    triggers: ["NavigationServer2D.map_get_path", "path query without an agent node"]
+    summary: "Query a path from NavigationServer2D with map_get_path and no agent node, after the map has synced."
+    source: {file: SKILL.md, section: 8. Direct Server Queries}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["avoidance jitter", "empty path on first frame", "recalculation too frequent"]
-    summary: "Eight failure symptoms with fixes, plus a 4.7 note that map_get_closest_point_normal now returns a normalized vector."
+    summary: "Eight failure symptoms, each with its fix."
     source: {file: SKILL.md, section: 9. Common Pitfalls}
   - id: checklist
     title: "Navigation checklist"
     triggers: ["navigation review", "navigation done"]
-    summary: "12 checks: region and baked mesh, matching layers, agent as child, velocity_computed, finish check, throttled retargeting, radius, gravity, async baking, 2D module."
+    summary: "Done when 14 checks pass: 2 proven by a run (a non-empty path, arrival within a set time limit), then region and baked mesh, matching layers, agent as child, velocity_computed, finish check, throttled retargeting, radius, reachable check, gravity, async baking; plus the rule for when blocked."
     source: {file: SKILL.md, section: 10. Checklist}
   - id: region-costs
     title: "Region costs"
@@ -190,9 +190,9 @@ topics:
     summary: "Parse source geometry into data, bake it with the server, and apply the result to a region."
     source: {file: references/server-crowds-and-queries.md, section: Bake a generated level}
   - id: version-notes
-    title: "Version notes 4.5 and 4.6"
-    triggers: ["async region update", "AStar disabled start"]
-    summary: "4.5 updates regions asynchronously; 4.6 AStar returns an empty path from a disabled or solid start point."
+    title: "Version notes 4.5 to 4.7"
+    triggers: ["async region update", "AStar disabled start", "NavigationServer2D split", "disable NavigationServer3D module"]
+    summary: "4.5 updates regions asynchronously and makes the 2D server independent, so 2D-only projects may disable the 3D module; 4.6 AStar returns an empty path from a disabled or solid start point; 4.7 map_get_closest_point_normal returns a normalized vector."
     source: {file: references/server-crowds-and-queries.md, section: "Version notes: async region updates and AStar start points"}
   - id: verify-path
     title: "Verify that a path exists"

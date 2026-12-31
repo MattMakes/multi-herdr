@@ -1,0 +1,57 @@
+{
+  "id": "blender-pipeline-automation",
+  "name": "Blender pipeline automation",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:bce18ef8bac28ea4425a287a9a2175143fb7d8032bb2503db88fa47e72c56f23",
+  "steps": [
+    {
+      "id": "check_version",
+      "description": "Check that Blender runs and that its version is the one the project pins",
+      "required": true,
+      "detector": {
+        "description": "A call that prints the version of Blender or of its Python module, so it can be compared with the pinned version"
+      }
+    },
+    {
+      "id": "inventory",
+      "description": "Run the batch tool's report operation on the same inputs as the real operation, to inventory them",
+      "required": true,
+      "detector": {
+        "description": "A headless batch run of the skill's batch script in report mode over the task's input files, whose output gives the file count and the failed list",
+        "after_step": "check_version"
+      }
+    },
+    {
+      "id": "run_operation",
+      "description": "Run the real batch operation headless, writing into a folder separate from the source",
+      "required": true,
+      "detector": {
+        "description": "A headless run of the skill's batch script that converts the inputs or runs a script on each of them. The inputs are given by absolute path, and the output or save folder is outside the source folder. If the work is split into shards, each shard has its own output folder",
+        "after_step": "inventory"
+      }
+    },
+    {
+      "id": "rerun_failed",
+      "description": "If files failed, rerun only those files, once",
+      "required": false,
+      "detector": {
+        "description": "After a batch run that lists failed files, one further batch run whose inputs are only those failed files. It applies only when at least one file failed",
+        "after_step": "run_operation"
+      }
+    },
+    {
+      "id": "report_outcome",
+      "description": "Report the result of the batch against the completion criteria of the skill",
+      "required": true,
+      "detector": {
+        "description": "A final message or result file that states, from the summary of each process, how many files were processed and either that none failed or each failed file with its error text. For a script operation it also states what the per-file results say. Any open question is recorded there with a recommendation, and the files that passed are delivered",
+        "after_step": "run_operation"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

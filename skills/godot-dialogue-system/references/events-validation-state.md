@@ -1,4 +1,6 @@
-Adds gameplay events fired from lines, a graph validator that finds broken links before a player does, persistent dialogue state (seen lines, flags), and choice analytics with a custom `Logger`. Read it when dialogue changes the game world, when writers edit the graph, or when the game saves mid-story.
+Adds gameplay events fired from lines, a graph validator that finds broken links before a player does, persistent dialogue state (seen lines, flags), and choice analytics with a custom `Logger`. Read it when dialogue changes the game world, when writers edit the graph, or when the game saves mid-story. The validator is part of every build of the system: it is the proof of done. The code is GDScript only; a C# project ports it.
+
+Version note: the typed `Dictionary[K, V]` fields below need a newer Godot 4 minor than 4.3 (4.4 when this was written), and `Logger` needs 4.5. Check the project's engine version (`godot --version`) and the `Dictionary` and `Logger` pages of the class reference for that version. On an older engine, use an untyped `Dictionary` and leave the analytics part out.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -42,7 +44,7 @@ func fire(events: Array[StringName], args: Dictionary) -> void:
             push_warning("DialogueEventRouter: no handler for '%s'" % event_name)
 ```
 
-- **Fire on enter, not on advance.** Call `fire()` where the manager emits `line_displayed`. A player who skips the typewriter still gets the item.
+- **Fire on enter, not on advance.** Call `fire()` where the manager emits `line_displayed` (see "Wiring into the core" below). A player who skips the typewriter still gets the item.
 - **Guard one-shot events with state.** "Give 100 gold" must not repeat when the player talks again. Check a flag (below) in the condition of the line, or let the handler record that it ran.
 - An unknown event name is a content bug. Warn in development; the validator below catches it before release.
 
@@ -50,7 +52,7 @@ func fire(events: Array[StringName], args: Dictionary) -> void:
 
 A typo in `next_line_id` soft-locks the player in the middle of a conversation. Writers make these typos. Check every dialogue file in a test, not by playing.
 
-The validator takes the plain data the manager already uses: line id -> next id, and line id -> choice targets.
+The validator takes plain dictionaries, so a test can call it without a scene: line id -> next id, and line id -> choice targets. "Wiring into the core" below builds them from a `DialogueData`.
 
 ```gdscript
 # dialogue_validator.gd
@@ -104,13 +106,13 @@ static func validate(start_id: String, nexts: Dictionary, choice_targets: Dictio
     return problems
 ```
 
-- Run it over every dialogue file in a GUT or gdUnit4 test, and fail the test on any message. That puts the check in the build, where a fleet worker's `DONE:` already runs tests.
+- Run it over every dialogue file in a GUT or gdUnit4 test, and fail the test on any message, so the project's test run fails on a broken graph.
 - "No path reaches an end" catches a loop with no exit. A deliberate hub loop (a shop menu) has an exit choice, so it passes.
 - Conditions are strings evaluated with `Expression` at run time. Parse each one in the test too: `Expression.new().parse(condition, ["GameState"])` returns an `Error` for a syntax error. This finds a typo that would otherwise only fail when the line is reached.
 
 ## Dialogue state that survives a save
 
-The UI node is freed on a scene change, so it must not own progress. Keep dialogue state in one autoload object and save it with the rest of the game (see `godot-save-load`).
+The UI node is freed on a scene change, so it must not own progress. Keep dialogue state in one object that an autoload holds, and save it with the rest of the game (see `godot-save-load`). `DialogueState` is a `RefCounted`, and an autoload is a `Node`, so an autoload such as `GameState` owns it: `var dialogue := DialogueState.new()`.
 
 ```gdscript
 # dialogue_state.gd
@@ -183,3 +185,41 @@ func _log_error(_function: String, _file: String, _line: int, _code: String,
 ```
 
 Register it once at start-up: `OS.add_logger(choice_logger)`. In the manager's `choose()`: `print("[CHOICE] %s/%s -> %d" % [dialogue_id, line_id, index])`. Log ids, never the player's name or other personal data.
+
+## Wiring into the core
+
+The core of SKILL.md sections 2-4 does not have these parts yet. Add them where you use the feature:
+
+| Feature | Add to the core |
+|---|---|
+| Events | `events` and `event_args` on `DialogueLine`; a `DialogueEventRouter` that the manager holds (a child node, or its own autoload) |
+| Seen lines, analytics | `@export var id: String = ""` on `DialogueData`; a `_current_id: String` field in the manager, set in `_go_to_line()` |
+| Portraits | `mood` on `DialogueLine` (localization-voice-portraits.md) |
+
+In the manager's `_go_to_line()`, directly after `line_displayed.emit(line)`:
+
+<!-- gdscript-check: skip -->
+```gdscript
+    _current_id = id
+    router.fire(line.events, line.event_args)
+    GameState.dialogue.mark_seen(_data.id, id)
+```
+
+The choice log line in `choose()` then uses `_data.id` and `_current_id`.
+
+The test turns each `DialogueData` into the arguments of the validator:
+
+```gdscript
+static func problems_of(data: DialogueData, known_events: Array[StringName]) -> PackedStringArray:
+    var nexts := {}
+    var choice_targets := {}
+    var line_events := {}
+    for id: String in data.lines:
+        var line: DialogueLine = data.lines[id]
+        nexts[id] = line.next_line_id
+        choice_targets[id] = line.choices.map(
+            func(c: Dictionary) -> String: return c.get("next_line_id", ""))
+        line_events[id] = line.events  # leave this line out when lines have no events
+    return DialogueValidator.validate(data.start_line_id, nexts, choice_targets,
+        line_events, known_events)
+```

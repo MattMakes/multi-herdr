@@ -15,7 +15,7 @@
 
 - `meta.duration_sec` is 180 s to 900 s.
 - `meta.aspect` is `16:9`.
-- Write `meta.chapters` and `meta.end_screen_sec`.
+- Write `meta.chapters` and `meta.end_screen_sec` (5 to 20).
 - Use captions only. Do not plan a voice-over.
 
 ### Plan chapter by chapter

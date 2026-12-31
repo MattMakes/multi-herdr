@@ -4,7 +4,7 @@ Adds theme type variations, safe runtime StyleBox changes, theme-aware custom dr
 
 > ← Back to [SKILL.md](../SKILL.md). Base theme setup is in [theme-system.md](theme-system.md).
 
-All code targets Godot 4.7.
+Code was written against Godot 4.7. On an older project, apply the version rule of SKILL.md: check each API in the class reference of the project's version.
 
 ---
 
@@ -76,9 +76,10 @@ When you set many overrides at once, wrap them in
 then sends one theme-changed update, not one per override.
 
 To animate a style (for example a pulsing border), tween a property of the
-duplicated StyleBox, never of the shared one. For a visual-only scale or
-shake that must not move siblings, use the 4.7 `offset_transform_*`
-properties described in [ui-patterns.md](ui-patterns.md#godot-47-additions).
+duplicated StyleBox, never of the shared one. A visual-only scale or shake must
+not change the layout rect, or siblings move: on 4.7+ use the
+`offset_transform_*` properties in [ui-patterns.md](ui-patterns.md#godot-47-additions);
+below 4.7 see SKILL.md section 6.
 
 ## 3. Theme-Aware Custom Drawing
 

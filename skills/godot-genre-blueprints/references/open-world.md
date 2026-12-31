@@ -23,7 +23,7 @@ something to notice every 30 seconds of travel.
 | Day, night and weather | one clock broadcast to groups | `godot-event-bus` |
 | Far AI | sleep or simplify outside the active area | `godot-ai-navigation` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 World (Node3D)

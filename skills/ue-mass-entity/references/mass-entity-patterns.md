@@ -1,8 +1,8 @@
 # Mass Entity Patterns
 
-Copy-ready templates for UE 5.8. Every signature here is taken verbatim from the 5.8 headers in `Engine/Source/Runtime/MassEntity/Public`, `Engine/Source/Runtime/Mass/MassCore/Public/Mass` and the MassGameplay / MassAI plugin modules.
+Copy-ready templates for UE 5.8. Every signature here is taken verbatim from the 5.8 headers in `Engine/Source/Runtime/MassEntity/Public`, `Engine/Source/Runtime/Mass/MassCore/Public/Mass` and the MassGameplay / MassAI plugin modules. On another engine version, confirm each signature in the same headers of that engine before you copy it (SKILL.md, Context). The rule behind each template is in the SKILL.md section of the same topic. `MYGAME_API` stands for your module's export macro.
 
-Build.cs for the samples below: `"MassEntity"`, `"MassCore"`, `"MassSignals"`, plus `"MassCommon"`, `"MassSpawner"`, `"MassMovement"` and `"MassRepresentation"` from the MassGameplay plugin (Experimental in 5.8).
+Build.cs for the samples below (what each module provides: SKILL.md, Modules and Build.cs): `"MassEntity"`, `"MassCore"`, `"MassSignals"`, plus `"MassCommon"`, `"MassSpawner"`, `"MassMovement"` and `"MassRepresentation"` from the MassGameplay plugin (Experimental in 5.8).
 
 ---
 
@@ -168,7 +168,7 @@ void UMyMovementProcessor::Execute(FMassEntityManager& EntityManager, FMassExecu
 }
 ```
 
-**Parallel variant** — safe only when the lambda touches no game-thread-only data:
+**Parallel variant**, only when the check list in SKILL.md (Thread Safety and Parallel Iteration) holds:
 
 ```cpp
 MovementQuery.ParallelForEachEntityChunk(Context,
@@ -179,7 +179,7 @@ MovementQuery.ParallelForEachEntityChunk(Context,
     FMassEntityQuery::EParallelExecutionFlags::AutoBalance);
 ```
 
-**Time-sliced variant** — `Limiter` must be a member so it survives between frames:
+**Time-sliced variant**: `Limiter` must be a member so it survives between frames:
 
 ```cpp
 // In the class body: UE::Mass::FExecutionLimiter Limiter{2000};
@@ -299,7 +299,7 @@ Context.Defer().DestroyEntity(Entity);
 Context.Defer().DestroyEntities(Context.GetEntities());
 ```
 
-Arbitrary deferred work goes through a lambda command (`MassCommands.h:1673`); pick the alias whose bucket matches what the lambda does:
+Arbitrary deferred work goes through a lambda command (`FMassDeferredCommand` in `MassCommands.h`); pick the alias whose bucket matches what the lambda does:
 
 ```cpp
 Context.Defer().PushCommand<FMassDeferredSetCommand>([Entity](FMassEntityManager& Manager)
@@ -311,7 +311,7 @@ Context.Defer().PushCommand<FMassDeferredSetCommand>([Entity](FMassEntityManager
 
 For a reusable typed command, derive from `FMassBatchedCommand`, override `Run(FMassEntityManager&)` (const `Execute` is `UE_DEPRECATED(5.7)`) and push it with `PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&&)`.
 
-Flush order by `EMassCommandOperationType` bucket (`MassCommandBuffer.cpp:110-119`): `Create`, `Add`, `ChangeComposition`, `Set`, then `Remove` and `Destroy` together (push order), and finally the unclassified `None` bucket.
+The flush order of the buckets is in SKILL.md (Deferred Commands).
 
 ---
 
@@ -500,6 +500,6 @@ struct TMassExternalSubsystemTraits<UMyMassSubsystem> final
 };
 ```
 
-`TMassExternalSubsystemTraits` defaults `GameThreadOnly = true`, so any subsystem safe off the game thread must opt out explicitly. `TMassSharedFragmentTraits` defaults `GameThreadOnly = false`; specialise it only to force a shared fragment back onto the game thread. `TMassFragmentTraits` carries no threading flag, only `AuthorAcceptsItsNotTriviallyCopyable` (`Mass/ExternalSubsystemTraits.h:57-66`).
+The defaults of the trait templates and the check list for going parallel are in SKILL.md (Thread Safety and Parallel Iteration). Specialise `TMassSharedFragmentTraits` only to force a shared fragment back onto the game thread.
 
 Queries bind subsystems with `AddSubsystemRequirement<T>(EMassFragmentAccess)`, and the processor reads them with `Context.GetSubsystem<T>()` / `Context.GetMutableSubsystem<T>()` (plus `*Checked` variants).

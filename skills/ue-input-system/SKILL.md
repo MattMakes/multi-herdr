@@ -8,13 +8,24 @@ metadata:
 
 # UE Input System
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: the mapping context is applied and each bound handler fires on the intended trigger event, with no API that is deprecated in the project's engine.
 
-Enhanced Input is the engine's only supported input path. It lives in the `EnhancedInput` plugin (`Engine/Plugins/EnhancedInput`, enabled by default in 5.8); add `"EnhancedInput"` to `PublicDependencyModuleNames` in your `Build.cs`, plus `"InputCore"` if you touch `FKey`/`EKeys` directly and `"GameplayTags"` if you use input-mode filtering or the user-settings failure-reason containers. The runtime pieces are `UEnhancedPlayerInput`, `UEnhancedInputComponent`, `UEnhancedInputLocalPlayerSubsystem`, the data assets `UInputAction` / `UInputMappingContext`, and `UEnhancedInputUserSettings` for player rebinding.
+Written against **UE 5.8**. The project's own engine headers are the authority. Read the project's engine version first (the `.uproject`, or `.agents/ue-project-context.md`). Where it is not 5.8, open the header that this skill names, under `Engine/Plugins/EnhancedInput`, and trust it over this text.
+
+Enhanced Input is the engine's only supported input path. It lives in the `EnhancedInput` plugin (enabled by default in 5.8). The runtime pieces are `UEnhancedPlayerInput`, `UEnhancedInputComponent`, `UEnhancedInputLocalPlayerSubsystem`, the data assets `UInputAction` and `UInputMappingContext` (IMC), and `UEnhancedInputUserSettings` for player rebinding.
+
+## Done when
+
+1. The module builds with the dependencies of [Setup](#setup). `ue-build-verify` owns the build steps.
+2. The change uses nothing from the [Deprecated](#deprecated--do-not-use) table.
+3. Every `UInputAction` and IMC pointer that the code reads is assigned, or your result lists each asset still to create ([Input Assets](#input-assets)).
+4. In Play In Editor (PIE), the context is listed at the expected priority and the action reaches `Triggered` on the key press ([Debugging](#debugging)).
+
+If you cannot run the editor for check 4, inject the input in an automation test with `InjectInputForAction` (`ue-testing-debugging`), or report check 4 as "not verified" with the manual steps. If a check still fails after 2 fix attempts, stop and report what you tried and the failing output to whoever gave you the task. Ask that same person or agent your questions: once, with your recommendation. With nobody to ask, record the question in your result and continue.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (the `ue-project-context` skill writes it: engine version, module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). Do not stop if it is missing.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -39,12 +50,14 @@ Full per-class parameter tables live in [references/input-action-reference.md](r
 
 ## Setup
 
+1. Always: the module's `Build.cs` lists `"EnhancedInput"`, plus `"InputCore"` if you touch `FKey`/`EKeys` directly and `"GameplayTags"` if you use input-mode filtering or the user-settings failure-reason containers. Check: the module builds.
+
 ```csharp
 // Build.cs
 PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 ```
 
-`DefaultInput.ini` — point the engine's default classes at Enhanced Input:
+2. Read `Config/DefaultInput.ini`. Add the two lines below only if they are absent or name another class. Check: both keys name the Enhanced Input classes.
 ```ini
 [/Script/Engine.InputSettings]
 DefaultPlayerInputClass=/Script/EnhancedInput.EnhancedPlayerInput
@@ -55,31 +68,19 @@ Enhanced Input project settings live on `UEnhancedInputDeveloperSettings` (Proje
 
 ## Input Assets
 
-`UInputAction : UDataAsset` — one per logical player action. Properties that change C++ behaviour:
+Actions and mapping contexts are data assets, normally created in the editor and assigned to `UPROPERTY` pointers (as in the example below) on the Blueprint subclass or the class defaults. C++ alone does not create them: until they are assigned, the code compiles and no handler fires. If you can script the editor, create and assign them with `ue-editor-scripting`. If not, list in your result each asset to create: name, `ValueType`, keys with their triggers and modifiers, and the property it is assigned to.
+
+`UInputAction : UDataAsset`: one per logical player action. The properties that decide the code (all properties: [reference](references/input-action-reference.md)):
 
 | Property | Default | Meaning |
 |---|---|---|
 | `ValueType` | `EInputActionValueType::Boolean` | `Boolean`, `Axis1D` (float), `Axis2D` (`FVector2D`), `Axis3D` (`FVector`) |
-| `AccumulationBehavior` | `TakeHighestAbsoluteValue` | Or `Cumulative` — all mappings sum, so W + S cancel |
+| `AccumulationBehavior` | `TakeHighestAbsoluteValue` | Or `Cumulative`: all mappings sum, so W + S cancel |
 | `bConsumeInput` | `true` | Blocks lower-priority Enhanced Input mappings on the same keys |
-| `bConsumesActionAndAxisMappings` | `false` | Also blocks legacy Action/Axis mappings on those keys |
-| `bReserveAllMappings` | `false` | Mappings are not overridden by higher-priority contexts |
-| `bTriggerWhenPaused` | `false` | Action fires while the game is paused |
 | `Triggers` / `Modifiers` | empty | Action-level, applied **after** the per-mapping ones |
-| `PlayerMappableKeySettings` | `nullptr` | `UPlayerMappableKeySettings` — makes the action rebindable |
+| `PlayerMappableKeySettings` | `nullptr` | `UPlayerMappableKeySettings`: makes the action rebindable |
 
-`UInputMappingContext : UDataAsset` — key-to-action bindings, added and removed as a set.
-
-| Member | Notes |
-|---|---|
-| `DefaultKeyMappings` | `FInputMappingContextMappingData`; read the array with `GetMappings()` |
-| `MappingProfileOverrides` | `TMap<FString, FInputMappingContextMappingData>` — per key-profile overrides |
-| `RegistrationTrackingMode` | `Untracked` (default) or `CountRegistrations` |
-| `InputModeFilterOptions` | `UseProjectDefaultQuery` (default), `UseCustomQuery`, `DoNotFilter` |
-| `MapKey(Action, Key)` / `UnmapKey(Action, Key)` | Editor/config-screen helpers, **not** a runtime rebinding API |
-| `HasMappingForInputAction(Action)` | Search default and profile-override mappings |
-
-Each `FEnhancedActionKeyMapping` carries `Action`, `Key`, per-mapping `Triggers`, `Modifiers`, a `SettingBehavior` (`EPlayerMappableKeySettingBehaviors`: `InheritSettingsFromAction`, `OverrideSettings`, `IgnoreSettings`) and an optional `PlayerMappableKeySettings` override. Reach them with `GetPlayerMappableKeySettings()` and `GetMappingName()`.
+`UInputMappingContext : UDataAsset` (IMC): key-to-action bindings, added and removed as a set. Read its mappings with `GetMappings()`. Each `FEnhancedActionKeyMapping` carries `Action`, `Key`, per-mapping `Triggers` and `Modifiers`, and the rebinding settings ([Runtime Key Rebinding](#runtime-key-rebinding)). Member tables: [reference](references/input-action-reference.md).
 
 ## Binding Actions in C++
 
@@ -166,6 +167,8 @@ void AMyCharacter::StartJump() { Jump(); }
 void AMyCharacter::StopJump() { StopJumping(); }
 ```
 
+`Started` plus `Completed` on one action, as for Jump here, is safe while the action has no trigger that can report `Ongoing` (see [Common Mistakes](#common-mistakes)).
+
 ### Handler signatures
 
 `UEnhancedInputComponent::BindAction` returns `FEnhancedInputActionEventBinding&` and accepts a member function matching one of three native delegate signatures, or a `UFUNCTION` by name:
@@ -177,7 +180,7 @@ void AMyCharacter::StopJump() { StopJumping(); }
 | `FEnhancedInputActionHandlerInstanceSignature` | `void Handler(const FInputActionInstance& Instance)` |
 | `FEnhancedInputActionHandlerDynamicSignature` | `BindAction(Action, Event, Object, FName("OnFirePressed"))` |
 
-`FInputActionInstance` exposes `GetValue()`, `GetTriggerEvent()`, `GetElapsedTime()` (Started + Ongoing + Triggered), `GetTriggeredTime()` (Triggered only), `GetLastTriggeredWorldTime()`, `GetTriggers()`, `GetModifiers()` and `GetSourceAction()`.
+`FInputActionInstance` exposes `GetValue()`, `GetTriggerEvent()`, `GetElapsedTime()`, `GetTriggeredTime()` and more (see the reference).
 
 Lambdas and pollable values:
 ```cpp
@@ -196,7 +199,7 @@ Removing bindings:
 ```cpp
 FEnhancedInputActionEventBinding& Binding =
 	EIC->BindAction(JumpAction, ETriggerEvent::Started, this, &AMyCharacter::StartJump);
-const uint32 BindingHandle = Binding.GetHandle(); // uint32, EnhancedInputComponent.h:165
+const uint32 BindingHandle = Binding.GetHandle(); // uint32
 
 EIC->RemoveBindingByHandle(BindingHandle);   // one binding, later
 EIC->ClearBindingsForObject(this);           // every binding owned by this object; ClearActionBindings() drops all
@@ -204,21 +207,21 @@ EIC->ClearBindingsForObject(this);           // every binding owned by this obje
 
 ## Trigger Events
 
-`ETriggerEvent` is a bitmask (`ENUM_CLASS_FLAGS`) describing the trigger-state transitions seen this tick.
+`ETriggerEvent` is a bitmask describing the trigger-state transitions seen this tick; the reference lists the transitions per event.
 
-| Event | Bit | State transition | Bind it for |
-|---|---|---|---|
-| `Triggered` | `1 << 0` | None→Triggered, Ongoing→Triggered, Triggered→Triggered | Every active frame; continuous movement |
-| `Started` | `1 << 1` | None→Ongoing, None→Triggered | First frame of evaluation; press-once actions |
-| `Ongoing` | `1 << 2` | Ongoing→Ongoing | Held but not yet triggered (charge build-up) |
-| `Canceled` | `1 << 3` | Ongoing→None | Released before the trigger condition was met |
-| `Completed` | `1 << 4` | Triggered→None | Release after triggering; stop continuous actions |
+| Event | Bind it for |
+|---|---|
+| `Triggered` | Every active frame; continuous movement |
+| `Started` | First frame of evaluation; press-once actions |
+| `Ongoing` | Held but not yet triggered (charge build-up) |
+| `Canceled` | Released before the trigger condition was met |
+| `Completed` | Release after triggering; stop continuous actions |
 
-`Started` always fires before `Triggered` when both occur on the same tick. `Completed` does **not** fire on a tick where any trigger on the action reports `Ongoing` — split press and release into two actions if you need both reliably.
+`Started` always fires before `Triggered` when both occur on the same tick. `Completed` does **not** fire on a tick where any trigger on the action reports `Ongoing`: see [Common Mistakes](#common-mistakes).
 
 ## Built-in Triggers
 
-Per-class properties and defaults: [references/input-action-reference.md](references/input-action-reference.md).
+Per-class properties and defaults: [reference](references/input-action-reference.md).
 
 | Class | Display name | Behavior |
 |---|---|---|
@@ -232,7 +235,7 @@ Per-class properties and defaults: [references/input-action-reference.md](refere
 | `UInputTriggerPulse` | Pulse | Every `Interval` seconds while held; `TriggerLimit` caps the count |
 | `UInputTriggerChordAction` | Chorded Action | Only while `ChordAction` is triggered; injects a `UInputTriggerChordBlocker` into lower-priority mappings of the same key |
 
-`ETriggerType` decides how triggers combine on one action: `Explicit` (at least one must fire), `Implicit` (all must fire), `Blocker` (blocks everything while `IsBlocking` returns true). `ETriggerEventsSupported` (`None`, `Instant`, `Uninterruptible`, `Ongoing`, `All`) declares which `ETriggerEvent`s a trigger can ever produce.
+`ETriggerType` decides how triggers combine on one action: `Explicit` (at least one must fire), `Implicit` (all must fire), `Blocker` (blocks everything while it is blocking). `ETriggerEventsSupported` declares which `ETriggerEvent`s a trigger can ever produce.
 
 ## Built-in Modifiers
 
@@ -240,13 +243,13 @@ Per-mapping modifiers run first, then the action-level `Modifiers` array; each g
 
 | Class | Display name | Effect |
 |---|---|---|
-| `UInputModifierDeadZone` | Dead Zone | Zero below `LowerThreshold`, remap to 1 at `UpperThreshold`; `Type` = `Axial`, `Radial`, `UnscaledRadial` |
+| `UInputModifierDeadZone` | Dead Zone | Zero below `LowerThreshold`, remap to 1 at `UpperThreshold` |
 | `UInputModifierScalar` | Scalar | Multiply per axis by `FVector Scalar` |
 | `UInputModifierScaleByDeltaTime` | Scale By Delta Time | Multiply by frame DeltaTime |
 | `UInputModifierNegate` | Negate | Invert the axes selected by `bX` / `bY` / `bZ` |
 | `UInputModifierSwizzleAxis` | Swizzle Input Axis Values | Reorder axes; `Order` defaults to `EInputAxisSwizzle::YXZ` |
 | `UInputModifierSmooth` | Smooth | Rolling average over recent samples |
-| `UInputModifierSmoothDelta` | Smooth Delta | Smoothed normalized delta; `SmoothingMethod`, `Speed`, `EasingExponent` |
+| `UInputModifierSmoothDelta` | Smooth Delta | Smoothed normalized delta |
 | `UInputModifierResponseCurveExponential` | Response Curve - Exponential | `sign(x) * pow(abs(x), CurveExponent)` per axis |
 | `UInputModifierResponseCurveUser` | Response Curve - User Defined | One `UCurveFloat` per axis |
 | `UInputModifierFOVScaling` | FOV Scaling | Scale by camera FOV for constant angular speed across zoom |
@@ -258,8 +261,11 @@ Per-mapping modifiers run first, then the action-level `Modifiers` array; each g
 - `D`: none → X = +1
 - `A`: `Negate (bX)` → X = −1
 
-**Gamepad stick**: `Dead Zone (Radial, LowerThreshold = 0.2)` on each stick mapping.
-**Mouse look**: `Scalar(0.4, 0.4, 1.0)`, then `Smooth`, then `FOV Scaling` on the mapping.
+**Gamepad stick**: `Dead Zone (Radial)` on every stick mapping. A stick mapped as two 1D axis keys also needs `Swizzle Input Axis Values (YXZ)` after the dead zone on the Y key, for the same reason as W and S. A single 2D stick key does not.
+
+**Mouse look**: `Scalar`, then `Smooth`, then `FOV Scaling` on the mapping. Keep this order.
+
+**You choose the values.** `LowerThreshold = 0.2` (the class default) and `Scalar(0.4, 0.4, 1.0)` are starting points. Tune per game and device toward: no drift at rest, full range reachable, look speed that feels the same across zoom. A feel that the requester states wins. Report your values and why.
 
 ## Mapping Contexts and Priority
 
@@ -280,21 +286,19 @@ const bool bActive = Subsystem->HasMappingContext(GameplayContext, FoundPriority
 const FInputActionValue Current = Subsystem->GetPlayerInput()->GetActionValue(MoveAction);
 ```
 
-`FModifyContextOptions` defaults: `bIgnoreAllPressedKeysUntilRelease = true`, `bForceImmediately = false`, `bNotifyUserSettings = false`. The first one already suppresses ghost inputs from keys held across a context switch — do not set it explicitly thinking it is opt-in; set it to `false` only when you deliberately want a held key to carry into the new context.
+Both options above default to `false`. The third option of `FModifyContextOptions`, `bIgnoreAllPressedKeysUntilRelease`, defaults to `true`: see [Common Mistakes](#common-mistakes).
 
-`bConsumeInput = true` on a `UInputAction` (the default) means a higher-priority context mapping the same physical key blocks every lower-priority binding of that key. Use priority plus `bConsumeInput` to keep modes apart — a vehicle context consuming Spacebar stops the character's Jump action firing while driving.
+With `bConsumeInput = true` (the default), a higher-priority context that maps the same physical key blocks every lower-priority binding of that key. Use it to keep modes apart: a vehicle context consuming Spacebar stops the character's Jump while driving.
 
-`RegistrationTrackingMode` on the IMC: `Untracked` (the first `RemoveMappingContext` wins, whatever the add count) or `CountRegistrations` (stays applied until removed as many times as it was added — use it when several systems share one IMC).
+`RegistrationTrackingMode` on the IMC: `Untracked` (the first `RemoveMappingContext` wins) or `CountRegistrations` (removed as many times as added: use it when several systems share one IMC).
 
-Each local player owns a separate `UEnhancedInputLocalPlayerSubsystem`, so split-screen contexts never leak between players. Fetch a specific player's subsystem with `ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer)` or `ULocalPlayer::GetSubsystemFromController<UEnhancedInputLocalPlayerSubsystem>(PlayerController)`. Simulate input without a device with `InjectInputForAction(Action, RawValue, Modifiers, Triggers)` or `InjectInputVectorForAction(Action, Value, Modifiers, Triggers)`.
+Each local player owns a separate `UEnhancedInputLocalPlayerSubsystem`, so split-screen contexts never leak between players. Fetch a specific player's subsystem with `ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer)`, or from its controller as in the example above. Simulate input without a device with `InjectInputForAction(Action, RawValue, Modifiers, Triggers)` or `InjectInputVectorForAction(Action, Value, Modifiers, Triggers)`.
 
 ## Input Mode Filtering
 
 Gate whole mapping contexts on a gameplay-tag state instead of adding and removing them. Requires `bEnableInputModeFiltering` on `UEnhancedInputDeveloperSettings`.
 
-- The subsystem holds the current mode: `GetInputMode()`, `SetInputMode(Tags, Options)`, `AppendTagsToInputMode`, `AddTagToInputMode`, `RemoveTagsFromInputMode`, `RemoveTagFromInputMode` — all take an optional `FModifyContextOptions`.
-- Each `UInputMappingContext` chooses how it is matched via `InputModeFilterOptions`: `UseProjectDefaultQuery` (the project's `DefaultMappingContextInputModeQuery`), `UseCustomQuery` (the IMC's own `InputModeQueryOverride`), or `DoNotFilter`.
-- `UEnhancedInputDeveloperSettings::DefaultInputMode` seeds the mode on every new `UEnhancedPlayerInput`.
+- The subsystem holds the current mode (`GetInputMode()`, `SetInputMode(Tags, Options)`), and each IMC is matched as its `InputModeFilterOptions` says. Calls and options: [reference](references/input-action-reference.md).
 - Contexts whose query fails stay registered but stop producing input, so priorities and registration counts are untouched.
 
 ```cpp
@@ -333,9 +337,9 @@ void UMyRebindWidget::RebindKey(FName MappingName, const FKey& NewKey)
 }
 ```
 
-Register any IMC the settings UI must list — even one never added to the subsystem — with `RegisterInputMappingContext(IMC)`; adding a context with `bNotifyUserSettings = true` does it for you. Read mappings back with `FindMappingsInRow(MappingName)` and `FindCurrentMappingForSlot(MappingName, Slot)`, reset with `ResetAllPlayerKeysInRow` or `ResetKeyProfileIdToDefault`, and persist with `SaveSettings()` / `AsyncSaveSettings()`. Profile identifiers are `FString`, not `FGameplayTag` — `ProfileIdString`, `GetProfileIdString()`, `GetActiveKeyProfileId()`, `GetKeyProfileWithId()`, `SetActiveKeyProfile()`.
+Register any IMC the settings UI must list, even one never added to the subsystem, with `RegisterInputMappingContext(IMC)`; adding a context with `bNotifyUserSettings = true` does it for you. Profile identifiers are `FString`, not `FGameplayTag` (old and new names: Deprecated table). The calls that read mappings back, reset them and switch profiles are under "UEnhancedInputUserSettings" in the [reference](references/input-action-reference.md).
 
-An action or mapping is only rebindable if it carries a `UPlayerMappableKeySettings` (`Name`, `DisplayName`, `DisplayCategory`, `Metadata`, `SupportedKeyProfileIds`) — either on the `UInputAction` or on the `FEnhancedActionKeyMapping` with `SettingBehavior = OverrideSettings`. Full API and struct tables: [references/input-action-reference.md](references/input-action-reference.md).
+An action or mapping is only rebindable if it carries a `UPlayerMappableKeySettings`: either on the `UInputAction` or on the `FEnhancedActionKeyMapping` with `SettingBehavior = OverrideSettings`.
 
 ## Input Without a PlayerController
 
@@ -369,11 +373,11 @@ void AMyDoor::BeginPlay()
 }
 ```
 
-Pair every `AddActorInputComponent` with `RemoveActorInputComponent` on `EndPlay`. The subsystem implements the same `IEnhancedInputSubsystemInterface` as the local-player one, so `AddMappingContext`, `InjectInputForAction` and friends behave identically — but it has no user settings and no local player.
+Pair every `AddActorInputComponent` with `RemoveActorInputComponent` on `EndPlay`. Its `AddMappingContext`, `InjectInputForAction` and the other calls behave as on the local-player subsystem, but it has no user settings and no local player.
 
 ## Per-Platform Input Data
 
-`UEnhancedInputPlatformSettings` (`UPlatformSettings`, `UEnhancedInputPlatformSettings::Get()`) holds an `InputData` array of `UEnhancedInputPlatformData` subclasses. Each one defines `MappingContextRedirects`, a `TMap` swapping one `UInputMappingContext` for another on that platform; `GetContextRedirect(Context)` returns the replacement or the original. Use it to substitute a touch or console context without branching in gameplay code. Calling `Get()` needs `DeveloperSettings` in Build.cs (it inlines a `UPlatformSettingsManager` call).
+`UEnhancedInputPlatformSettings::Get()` holds `UEnhancedInputPlatformData` subclasses. Each one defines `MappingContextRedirects`, which swaps one IMC for another on that platform; `GetContextRedirect(Context)` returns the replacement or the original. Use it to substitute a touch or console context without branching in gameplay code. Calling `Get()` needs `DeveloperSettings` in Build.cs. Members: [reference](references/input-action-reference.md).
 
 ## Custom Triggers
 
@@ -430,7 +434,7 @@ private:
 };
 ```
 
-`IsActuated(Value)` is `Value.GetMagnitudeSq() >= ActuationThreshold * ActuationThreshold`. For time-based triggers derive from `UInputTriggerTimedBase`, which transitions to `Ongoing` on actuation and gives you `HeldDuration` plus `CalculateHeldDuration(PlayerInput, DeltaTime)` and `bAffectedByTimeDilation`. Override `IsBlocking(const ETriggerState State) const` for blockers and `GetDebugState() const` for the debug HUD. If your trigger keeps state across mapping rebuilds, override `ReceiveTriggerReinstanced_Implementation(const UInputTrigger* OldTrigger)` and call `Super`.
+For time-based triggers derive from `UInputTriggerTimedBase`, which transitions to `Ongoing` on actuation and gives you `HeldDuration`. If your trigger keeps state across mapping rebuilds, override `ReceiveTriggerReinstanced_Implementation` and call `Super`. The other overrides (blockers, debug text) are under "Custom Trigger Interface" in the [reference](references/input-action-reference.md).
 
 ## Custom Modifiers
 
@@ -440,7 +444,7 @@ virtual FInputActionValue ModifyRaw_Implementation(
 	const UEnhancedPlayerInput* PlayerInput, FInputActionValue CurrentValue, float DeltaTime) override;
 ```
 
-The returned value is converted back to the action's `ValueType` before further processing, so you may return any shape internally — `FInputActionValue(CurrentValue.GetValueType(), Vector)` preserves it. Override `GetVisualizationColor_Implementation(FInputActionValue SampleValue, FInputActionValue FinalValue) const` to control the debug overlay colour. Worked example: [references/input-action-reference.md](references/input-action-reference.md).
+The returned value is converted back to the action's `ValueType` before further processing, so you may return any shape internally: `FInputActionValue(CurrentValue.GetValueType(), Vector)` preserves it. Override `GetVisualizationColor_Implementation` to control the debug overlay colour. Worked example: [reference](references/input-action-reference.md).
 
 ## UI Input Mode
 
@@ -452,33 +456,35 @@ CommonUI routes input through `UCommonActivatableWidget` stacks and removes most
 
 `ShowDebug EnhancedInput` prints the applied mapping contexts, each action's value and trigger state, and each trigger's `GetDebugState()`. `ShowDebug WorldSubsystemInput` does the same for `UEnhancedInputWorldSubsystem`; `ShowDebug InputSettings` dumps the developer settings; `LogWorldSubsystemInput` at `VeryVerbose` logs every key the world subsystem processes.
 
-**Verify a binding:** after you add a mapping context and bind an action, run PIE and enter `ShowDebug EnhancedInput`. Check that the context is listed with the expected priority, then press the key and check that the action value changes and the trigger state reaches `Triggered`. If the context is missing, check where it is added (see Common Mistakes). If the value changes but the handler does not run, check the `ETriggerEvent` in `BindAction`.
+**Verify a binding** (check 4 of [Done when](#done-when)): after you add a mapping context and bind an action, run PIE and enter `ShowDebug EnhancedInput`. Check that the context is listed with the expected priority, then press the key and check that the action value changes and the trigger state reaches `Triggered`. If the context is missing, check where it is added (see Common Mistakes). If the value changes but the handler does not run, check the `ETriggerEvent` in `BindAction`.
 
 ## Deprecated — do not use
 
-| Do not emit | Use in 5.8 | Source |
+To check a row on the project's engine, search the named header for `UE_DEPRECATED`. A row newer than that engine does not apply there yet: use what the header declares.
+
+| Do not emit | Use instead | Deprecated in, header |
 |---|---|---|
-| `UInputTriggerCombo` | No replacement — build the sequence from `UInputTriggerChordAction`, timers, or a state machine | `UE_DEPRECATED(5.8)` in `InputTriggers.h:571` |
-| `FInputComboStepData`, `FInputCancelAction` | No replacement | `UE_DEPRECATED(5.8)` in `InputTriggers.h:530,551` |
-| `FEnhancedInputKeys::ComboKey` | No replacement | `UE_DEPRECATED(5.8)` in `EnhancedInputModule.h:20` |
-| `UInputMappingContext::Mappings` | `DefaultKeyMappings` / `GetMappings()` | `UE_DEPRECATED(5.7)` in `InputMappingContext.h:93` |
-| `UEnhancedInputPlatformSettings::LoadInputDataClasses()`, `InputDataClasses` | `GetInputData()` / `ForEachInputData()` | `UE_DEPRECATED(5.7)` in `EnhancedInputPlatformSettings.h:77,88` |
-| `UEnhancedPlayerInput::GetAppliedInputContexts()` | `GetAppliedInputContextData()` | `UE_DEPRECATED(5.6)` in `EnhancedPlayerInput.h:175` |
-| `FMapPlayerKeyArgs::ProfileId` (`FGameplayTag`), `SetKeyProfile(FGameplayTag)`, `GetCurrentKeyProfile()`, `GetCurrentKeyProfileIdentifier()`, `GetAllSavedKeyProfiles()`, `GetKeyProfileWithIdentifier()`, `ResetKeyProfileToDefault(FGameplayTag)`, `GetProfileIdentifer()` | `ProfileIdString` (`FString`), `SetActiveKeyProfile(FString)`, `GetActiveKeyProfile()`, `GetActiveKeyProfileId()`, `GetAllAvailableKeyProfiles()`, `GetKeyProfileWithId()`, `ResetKeyProfileIdToDefault(FString)`, `GetProfileIdString()` | `UE_DEPRECATED(5.6)` in `UserSettings/EnhancedInputUserSettings.h:86,706,730,722,754,776,673,327` |
-| `UPlayerMappableKeySettings::SupportedKeyProfiles` | `SupportedKeyProfileIds` (`TArray<FString>`) | `UE_DEPRECATED(5.6)` in `PlayerMappableKeySettings.h:62` |
-| `UEnhancedInputDeveloperSettings::bShouldLogAllWorldSubsystemInputs` | `LogWorldSubsystemInput` at `VeryVerbose` | `UE_DEPRECATED(5.6)` in `EnhancedInputDeveloperSettings.h:150` |
-| `UPlayerMappableInputConfig` | `UEnhancedInputUserSettings` | `UE_DEPRECATED(5.3)` in `PlayerMappableInputConfig.h:23` |
-| `UInputComponent::BindAxis`, `BindAction(FName, EInputEvent, Object, Func)`, `BindAxisKey`, `BindVectorAxis`, `BindKey`, `BindTouch`, `BindGesture` | `UEnhancedInputComponent::BindAction(UInputAction*, ETriggerEvent, Object, Func)` | `= delete` on `UEnhancedInputComponent`, `EnhancedInputComponent.h:613-634` |
+| `UInputTriggerCombo` | No replacement: build the sequence from `UInputTriggerChordAction`, timers, or a state machine | `UE_DEPRECATED(5.8)` in `InputTriggers.h` |
+| `FInputComboStepData`, `FInputCancelAction` | No replacement | `UE_DEPRECATED(5.8)` in `InputTriggers.h` |
+| `FEnhancedInputKeys::ComboKey` | No replacement | `UE_DEPRECATED(5.8)` in `EnhancedInputModule.h` |
+| `UInputMappingContext::Mappings` | `DefaultKeyMappings` / `GetMappings()` | `UE_DEPRECATED(5.7)` in `InputMappingContext.h` |
+| `UEnhancedInputPlatformSettings::LoadInputDataClasses()`, `InputDataClasses` | `GetInputData()` / `ForEachInputData()` | `UE_DEPRECATED(5.7)` in `EnhancedInputPlatformSettings.h` |
+| `UEnhancedPlayerInput::GetAppliedInputContexts()` | `GetAppliedInputContextData()` | `UE_DEPRECATED(5.6)` in `EnhancedPlayerInput.h` |
+| `FMapPlayerKeyArgs::ProfileId` (`FGameplayTag`), `SetKeyProfile(FGameplayTag)`, `GetCurrentKeyProfile()`, `GetCurrentKeyProfileIdentifier()`, `GetAllSavedKeyProfiles()`, `GetKeyProfileWithIdentifier()`, `ResetKeyProfileToDefault(FGameplayTag)`, `GetProfileIdentifer()` | `ProfileIdString` (`FString`), `SetActiveKeyProfile(FString)`, `GetActiveKeyProfile()`, `GetActiveKeyProfileId()`, `GetAllAvailableKeyProfiles()`, `GetKeyProfileWithId()`, `ResetKeyProfileIdToDefault(FString)`, `GetProfileIdString()` | `UE_DEPRECATED(5.6)` in `UserSettings/EnhancedInputUserSettings.h` |
+| `UPlayerMappableKeySettings::SupportedKeyProfiles` | `SupportedKeyProfileIds` (`TArray<FString>`) | `UE_DEPRECATED(5.6)` in `PlayerMappableKeySettings.h` |
+| `UEnhancedInputDeveloperSettings::bShouldLogAllWorldSubsystemInputs` | `LogWorldSubsystemInput` at `VeryVerbose` | `UE_DEPRECATED(5.6)` in `EnhancedInputDeveloperSettings.h` |
+| `UPlayerMappableInputConfig` | `UEnhancedInputUserSettings` | `UE_DEPRECATED(5.3)` in `PlayerMappableInputConfig.h` |
+| `UInputComponent::BindAxis`, `BindAction(FName, EInputEvent, Object, Func)`, `BindAxisKey`, `BindVectorAxis`, `BindKey`, `BindTouch`, `BindGesture` | `UEnhancedInputComponent::BindAction(UInputAction*, ETriggerEvent, Object, Func)` | `= delete` on `UEnhancedInputComponent`, `EnhancedInputComponent.h` |
 
 ## Common Mistakes
 
 **Adding the mapping context in `SetupPlayerInputComponent`:** that call can run before the controller and local player are resolved. Add contexts in `BeginPlay`, `OnPossess`/`PossessedBy`, or a `PlayerControllerChanged` handler.
 
-**Setting `bIgnoreAllPressedKeysUntilRelease = true` "to be safe":** it is already the default on `FModifyContextOptions`. Only touch it to set `false`.
+**Setting `bIgnoreAllPressedKeysUntilRelease = true` "to be safe":** it is already the default on `FModifyContextOptions`, and it is what suppresses ghost inputs from keys held across a context switch. Set it to `false` only when you want a held key to carry into the new context.
 
 **Binding `Triggered` for a button press:** `Triggered` fires every active frame. Use `Started` for press-once and `Completed` for release.
 
-**Expecting `Completed` alongside `Ongoing`:** `Completed` is suppressed on any tick where a trigger reports `Ongoing`. Split into two actions with their own triggers.
+**Expecting `Completed` alongside `Ongoing`:** `Completed` is suppressed on any tick where a trigger reports `Ongoing`. With no trigger (the implicit Down) or an instant one, `Started` plus `Completed` on one action is safe. With Hold, Hold And Release, Tap, Repeated Tap or Pulse, split press and release into two actions with their own triggers.
 
 **No dead zone on sticks:** analog sticks rest at non-zero. Add `Dead Zone (Radial)` to every stick mapping.
 
@@ -492,12 +498,12 @@ CommonUI routes input through `UCommonActivatableWidget` stacks and removes most
 
 ## Related Skills
 
-- `ue-gameplay-framework` — `APlayerController`, possession, `SetupPlayerInputComponent` lifecycle
-- `ue-ui-umg-slate` — CommonUI activatable-widget stacks, input configs, cursor and focus
-- `ue-character-movement` — consuming `FInputActionValue` through `AddMovementInput`
-- `ue-gameplay-abilities` — activating abilities from input, `UAbilitySystemComponent` input IDs
-- `ue-actor-component-architecture` — `UActorComponent`/`UInputComponent` ownership, `EnableInput`, component-owned input
-- `ue-cpp-foundations` — `UFUNCTION` handlers bound by name, `TObjectPtr<UInputAction>` properties
-- `ue-game-features` — mapping contexts added when a Game Feature plugin activates
-- `ue-gameplay-cameras` — look input and FOV scaling that drive the camera
-- `ue-mover` — feeding input to a Mover component instead of `AddMovementInput`
+- `ue-gameplay-framework`: `APlayerController`, possession, `SetupPlayerInputComponent` lifecycle
+- `ue-ui-umg-slate`: CommonUI widget stacks, input configs, cursor and focus
+- `ue-character-movement`: consuming `FInputActionValue` through `AddMovementInput`
+- `ue-gameplay-abilities`: activating abilities from input, input IDs
+- `ue-actor-component-architecture`: `UInputComponent` ownership, `EnableInput`, component-owned input
+- `ue-cpp-foundations`: `UFUNCTION` handlers bound by name, `TObjectPtr` properties
+- `ue-game-features`: mapping contexts added when a Game Feature plugin activates
+- `ue-gameplay-cameras`: look input and FOV scaling that drive the camera
+- `ue-mover`: feeding input to a Mover component instead of `AddMovementInput`

@@ -1,12 +1,12 @@
 schema_version: 1
 skill: asc-cli-usage
-source_digest: "sha256:e88b78cd89516f032402a8c58ce744342be87a959eb0e720544841513fe9ce4b"
+source_digest: "sha256:3e203314b3d873b2de498d8cbd494be3364bffdcb6321f48161184d534f6b0b4"
 kind: reference
 category: apple
 intent: >-
-  Guide asc command discovery, canonical verbs, flags, output, authentication,
+  Guide what may be run, asc command discovery, verbs, flags, output, authentication,
   pagination and timeouts. Explain availability bootstrap, public API limits,
-  the fleet handoff for App Store Connect mutations and the local Xcode edit exception.
+  the handoff for App Store Connect mutations and the local Xcode edit exception.
 triggers:
   - phrase: "run or design asc commands for App Store Connect"
     when: "a task uses the asc CLI to interact with App Store Connect"
@@ -23,15 +23,15 @@ triggers:
   - phrase: "bootstrap pricing availability before edit"
     when: "app availability must be initialized before an update"
     depth: 1
-    source: {file: SKILL.md, section: Canonical verbs (current asc)}
+    source: {file: SKILL.md, section: Verbs}
   - phrase: "hand off App Store Connect state changes"
     when: "an asc command would change App Store Connect state"
     depth: 1
-    source: {file: SKILL.md, section: Flag conventions}
+    source: {file: SKILL.md, section: What you may run}
   - phrase: "asc xcode version edit local project files"
     when: "an Xcode version edit changes local project files"
     depth: 1
-    source: {file: SKILL.md, section: Flag conventions}
+    source: {file: SKILL.md, section: What you may run}
   - phrase: "asc upload timeout environment variables"
     when: "a request or upload needs a timeout override"
     depth: 1
@@ -50,30 +50,35 @@ skill_links:
     target: asc-submission-health
     reason: "Submission health checks use App Store Connect command discovery and read-only output."
 topics:
+  - id: what-you-may-run
+    title: What you may run and the state-change handoff
+    triggers: ["App Store Connect mutation", "asc --dry-run", "asc xcode version edit", "propose asc command"]
+    summary: "Run read-only, local-only and dry-run commands. Never run a command that changes anything stored at Apple; the verb list is examples, and an unclear command counts as state-changing. Hand it to the requester with the exact command, resolved IDs and dry-run or read-only evidence; a human runs it. Done when the question is answered or the proposal is sent."
+    source: {file: SKILL.md, section: What you may run}
   - id: discovery
     title: Command discovery
     triggers: ["asc --help", "asc search", "asc schema", "asc capabilities"]
-    summary: "Use help for commands and flags, search for local command paths, schema for endpoint fields, and capabilities for workflow coverage and API limits."
+    summary: "Use help for commands and flags, search for local command paths, schema for endpoint fields, and capabilities first to learn whether the CLI can do the task; report web-session and not-public-api workflows."
     source: {file: SKILL.md, section: Command discovery}
   - id: canonical-verbs
-    title: Canonical verbs and availability bootstrap
+    title: Verbs and availability bootstrap
     triggers: ["asc view vs get", "availability create before edit", "asc set"]
-    summary: "Prefer view for reads and edit for update-only surfaces. Initialize availability with create before edit; report Apple public API bootstrap rejection for human configuration. Retain set where help defines it as canonical."
-    source: {file: SKILL.md, section: Canonical verbs (current asc)}
-  - id: flags-and-handoff
-    title: Flags and state-change handoff
-    triggers: ["asc --confirm", "asc --paginate", "App Store Connect mutation", "asc xcode version edit"]
-    summary: "Use explicit long flags and paginate for all pages. Destructive commands require confirm. Fleet workers hand App Store Connect mutations to the orchestrator with exact command, resolved IDs and read-only or dry-run evidence; xcode version edit changes local files."
+    summary: "Use the verb that help shows as primary: view for reads, edit for updates. Availability needs create before edit; the proposal says Apple can reject this first-time setup through its API, and a human then uses the web site. Use set only where help shows it as primary."
+    source: {file: SKILL.md, section: Verbs}
+  - id: flags
+    title: Flag conventions
+    triggers: ["asc --confirm", "asc --paginate", "explicit long flags"]
+    summary: "Use explicit long flags and pass every field. Destructive commands require confirm, which the worker never passes. Paginate when the task needs all pages, for example when resolving an ID or stating that something does not exist."
     source: {file: SKILL.md, section: Flag conventions}
   - id: output
     title: Output formats
     triggers: ["asc --output", "asc --pretty", "TTY output"]
-    summary: "The default is table on a TTY and JSON otherwise. Table and markdown are for human-readable output; pretty applies only to JSON."
+    summary: "The default is table on a TTY and JSON otherwise. Parse JSON; table and markdown are for text pasted into a result; pretty applies only to JSON."
     source: {file: SKILL.md, section: Output formats}
   - id: authentication
     title: Authentication and defaults
     triggers: ["asc auth login", "ASC_KEY_ID", "ASC_APP_ID"]
-    summary: "Prefer keychain login. The skill lists fallback key, issuer and private-key environment variables and ASC_APP_ID as an optional default."
+    summary: "Credentials come from the keychain or from key, issuer and private-key environment variables. Prove auth with the first read-only command; on an auth error or a missing asc, do not log in or set keys: retry once, report the exact error and stop. Never print a private key. ASC_APP_ID is an optional default."
     source: {file: SKILL.md, section: Authentication and defaults}
   - id: timeouts
     title: Request and upload timeouts

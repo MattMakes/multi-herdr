@@ -21,7 +21,7 @@ self-contained; progression, if any, is cosmetic and lives outside the match.
 | Drop sequence | plane → freefall → glide → grounded states | `godot-state-machine` |
 | Release builds | server and client export presets | `godot-export-pipeline` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Match (Node3D)

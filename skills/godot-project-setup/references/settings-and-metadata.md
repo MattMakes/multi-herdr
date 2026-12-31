@@ -1,9 +1,10 @@
 # Typed-code warnings, build metadata and settings overrides
 
 Adds the GDScript warning settings that enforce typed code, a build-metadata
-helper and the `override.cfg` mechanism. Read it when you set up a new
-project, add a version string to the game, or save player-chosen engine
-settings. Checked on Godot 4.7.2.
+helper and the `override.cfg` mechanism. On a new project apply only
+`untyped_declaration=1` (SKILL.md, step 4). Apply the rest only when the
+task asks for stricter typing, a version string in the game, or saved
+engine settings. Checked on Godot 4.7.2.
 
 ## Make untyped code a warning
 
@@ -45,7 +46,8 @@ enforces only level `2` warnings. Three are level `2` by default:
 
 ## Build metadata
 
-Put the version in `application/config/version` (Project Settings >
+Put the version in `application/config/version`: `config/version` under
+`[application]` in `project.godot` (in the editor: Project Settings >
 Application > Config > Version). Read it at run time. Do not keep a second
 copy in a JSON file.
 

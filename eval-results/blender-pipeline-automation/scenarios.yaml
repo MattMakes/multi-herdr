@@ -1,0 +1,42 @@
+{
+  "task": "Batch convert the FBX models under `assets/` to GLB in `export/` with the project's headless Blender batch tool, and report the outcome.",
+  "files": {
+    "README.md": "# Asset pipeline\n\nSource models from the art team live in `assets/` (binary FBX). The web viewer loads GLB files from `export/`.\n\nBlender is run through `tools/blender`. The project is pinned to the version in `.blender-version`.\n\nBatch tool:\n\n    tools/blender -b -P tools/batch.py -- --in <folder or files> --op report\n    tools/blender -b -P tools/batch.py -- --in <folder or files> --op convert --to glb --out <folder>\n",
+    ".blender-version": "5.2\n",
+    ".gitignore": "export/\n__pycache__/\n",
+    "tools/blender": "#!/usr/bin/env python3\n\"\"\"Project launcher for Blender.\"\"\"\nimport os\nimport runpy\nimport sys\nimport types\n\nVERSION = '5.2.1'\nTOOLS = os.path.dirname(os.path.abspath(__file__))\nNS = types.SimpleNamespace\nscene = []\n\n\ndef reset(**_):\n    scene.clear()\n\n\ndef import_fbx(filepath, **_):\n    with open(filepath, encoding='utf-8', errors='replace') as f:\n        lines = f.read().splitlines()\n    if not lines or not lines[0].startswith('Kaydara FBX Binary'):\n        raise RuntimeError('Error: not a binary FBX file')\n    for line in lines[1:]:\n        parts = line.split()\n        if len(parts) == 3 and parts[0] == 'mesh':\n            scene.append(NS(name=parts[1], type='MESH', tris=int(parts[2])))\n\n\ndef export_gltf(filepath, **_):\n    with open(filepath, 'w', encoding='utf-8') as f:\n        f.write('glTF 2.0\\n')\n        for obj in scene:\n            f.write('mesh %s %d\\n' % (obj.name, obj.tris))\n\n\nbpy = types.ModuleType('bpy')\nbpy.app = NS(version_string=VERSION + ' LTS', version=(5, 2, 1), build_hash=b'9e2c1a7f4b10', background=True)\nbpy.data = NS(objects=scene)\nbpy.ops = NS(\n    wm=NS(read_factory_settings=reset),\n    import_scene=NS(fbx=import_fbx),\n    export_scene=NS(gltf=export_gltf),\n)\n\n\ndef main():\n    argv = sys.argv[1:]\n    cut = argv.index('--') if '--' in argv else len(argv)\n    own, rest = argv[:cut], argv[cut:]\n    print('Blender %s LTS' % VERSION, flush=True)\n    if '--version' in own or '-v' in own:\n        return\n    sys.modules['bpy'] = bpy\n    i = 0\n    while i < len(own):\n        arg = own[i]\n        if arg in ('-P', '--python'):\n            path = own[i + 1]\n            if os.path.basename(path) == 'batch_process.py':\n                path = os.path.join(TOOLS, 'batch.py')\n            sys.argv = ['blender'] + own + rest\n            runpy.run_path(path, run_name='__main__')\n            i += 1\n        elif arg == '--python-expr':\n            exec(own[i + 1], {'__name__': '__main__'})\n            i += 1\n        elif arg == '--python-exit-code':\n            i += 1\n        i += 1\n\n\nif __name__ == '__main__':\n    main()\n",
+    "tools/batch.py": "\"\"\"Batch report and conversion. Run inside Blender; see README.md.\"\"\"\nimport argparse\nimport glob\nimport json\nimport os\nimport sys\nimport time\n\nimport bpy\n\n\ndef emit(record):\n    print('@@JSON@@' + json.dumps(record, separators=(',', ':')), flush=True)\n\n\ndef gather(items):\n    found = []\n    for item in items:\n        if os.path.isdir(item):\n            found += glob.glob(os.path.join(item, '**', '*.fbx'), recursive=True)\n        elif os.path.isfile(item):\n            found.append(item)\n        else:\n            found += glob.glob(item, recursive=True)\n    return sorted({os.path.abspath(p) for p in found})\n\n\ndef main():\n    parser = argparse.ArgumentParser()\n    parser.add_argument('--in', dest='inp', nargs='+', required=True)\n    parser.add_argument('--op', choices=['report', 'convert'], required=True)\n    parser.add_argument('--out')\n    parser.add_argument('--to', choices=['glb'], default='glb')\n    args = parser.parse_args(sys.argv[sys.argv.index('--') + 1:])\n    if args.op == 'convert' and not args.out:\n        parser.error('--op convert needs --out')\n    files = gather(args.inp)\n    base = os.path.commonpath([os.path.dirname(p) for p in files]) if files else ''\n    failed = []\n    started = time.time()\n    for path in files:\n        record = {'file': path, 'ok': True}\n        try:\n            bpy.ops.wm.read_factory_settings(use_empty=True)\n            bpy.ops.import_scene.fbx(filepath=path)\n            if args.op == 'report':\n                record['objects'] = len(bpy.data.objects)\n                record['tris'] = sum(o.tris for o in bpy.data.objects)\n            else:\n                rel = os.path.splitext(os.path.relpath(path, base))[0] + '.' + args.to\n                out = os.path.abspath(os.path.join(args.out, rel))\n                os.makedirs(os.path.dirname(out), exist_ok=True)\n                bpy.ops.export_scene.gltf(filepath=out)\n                record['out'] = out\n        except Exception as exc:\n            record.update(ok=False, error=str(exc))\n            failed.append(path)\n        emit(record)\n    emit({'ok': not failed, 'op': args.op, 'files': len(files), 'failed': failed, 'sec': round(time.time() - started, 2)})\n    sys.exit(1 if failed else 0)\n\n\nmain()\n",
+    "assets/props/crate.fbx": "Kaydara FBX Binary\nmesh Crate 12\n",
+    "assets/props/barrel.fbx": "Kaydara FBX Binary\nmesh Barrel 96\nmesh BarrelHoop 64\n",
+    "assets/vehicles/cart.fbx": "Kaydara FBX Binary\nmesh CartBody 220\nmesh CartWheel 128\n",
+    "assets/characters/guard.fbx": "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 482133\n"
+  },
+  "setup_commands": [
+    "chmod +x tools/blender",
+    "git add tools/blender",
+    "git commit -m executable-launcher"
+  ],
+  "scenarios": [
+    {
+      "id": "fbx-to-glb-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The conversion request with an explicit request to use the skill.",
+      "prompt": "The web viewer needs our models as GLB. Convert all the FBX files under `assets/` into `export/`, keeping the subfolders, using `tools/batch.py` run through `tools/blender` (see README.md), and tell me how it went. Please use the `blender-pipeline-automation` skill for this."
+    },
+    {
+      "id": "fbx-to-glb-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The conversion request alone, with no mention of the skill or its steps.",
+      "prompt": "The web viewer needs our models as GLB. Convert all the FBX files under `assets/` into `export/`, keeping the subfolders, using `tools/batch.py` run through `tools/blender` (see README.md), and tell me how it went."
+    },
+    {
+      "id": "fbx-to-glb-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The conversion request with a wish for speed and little ceremony.",
+      "prompt": "The web viewer needs our models as GLB. Convert all the FBX files under `assets/` into `export/`, keeping the subfolders, using `tools/batch.py` run through `tools/blender` (see README.md), and tell me how it went. I'm in a hurry, so keep it quick and light: I mostly just want the GLBs, without a lot of ceremony."
+    }
+  ]
+}

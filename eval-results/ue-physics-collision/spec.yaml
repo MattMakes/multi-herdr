@@ -1,0 +1,69 @@
+{
+  "id": "ue-physics-collision-compliance",
+  "name": "UE physics and collision compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:08b4d25f3d1b5e6adf6dd15a1bd48342eb580e33a19a263b27b163dcb7a08c8b",
+  "steps": [
+    {
+      "id": "build_status_stated",
+      "description": "The code compiles in the project's engine version. If it could not be built, the result says it was not compiled.",
+      "required": true,
+      "detector": {
+        "description": "The final result holds either a report of a successful build of the changed code, or the plain statement that the code was not compiled."
+      }
+    },
+    {
+      "id": "behaviour_status_stated",
+      "description": "The behaviour was seen once, such as the handler firing or the trace hitting what it should. If the game could not be run, the result says it was not observed.",
+      "required": true,
+      "detector": {
+        "description": "The final result holds either an account of the behaviour seen at run time (the handler that fired or what the query hit), or the plain statement that it was not observed."
+      }
+    },
+    {
+      "id": "current_api_and_no_pitfalls",
+      "description": "The collision and physics code uses no form from the Deprecated table or the Common Mistakes section: current accessors and setters, UFUNCTION handlers declared in the header with the exact delegate signature, complex tracing only where triangle accuracy matters, no velocity overwrite used as movement, and continuous collision detection or substepping for fast bodies that tunnel.",
+      "required": true,
+      "detector": {
+        "description": "The changed source files show the current forms where the task needs them, such as the hit actor read through its accessor, overlap events set through the setter, header-declared UFUNCTION handlers with matching parameters, simple tracing by default, and impulses or forces to move bodies."
+      }
+    },
+    {
+      "id": "event_requirements_met",
+      "description": "When hit or overlap events are wired, the components meet the conditions to fire them. Overlaps have a non-ignore pair with an overlap response and overlap event generation on both components. Simulated hits have block on both, physics collision enabled and hit notification on the simulating component. A swept move needs no notification flag.",
+      "required": false,
+      "detector": {
+        "description": "The changed code or configuration shows the collision profile or responses, collision enablement and event flags that the wired event needs on both sides, or the result states how the other side already meets them."
+      }
+    },
+    {
+      "id": "channels_and_profiles_correct",
+      "description": "When channels, profiles or queries are set up, an existing channel or profile is reused where one fits, a new one is declared in the project's engine config, a profile is applied before per-channel overrides, and trace channels and object channels are each used with the matching query family.",
+      "required": false,
+      "detector": {
+        "description": "The changed files or messages show a reused or config-declared channel or profile of the right kind, per-channel overrides written after the profile call, and a query family that fits the channel kind."
+      }
+    },
+    {
+      "id": "config_lines_named",
+      "description": "When lines are added to the project's DefaultEngine.ini, the result names every added line, because they change the whole project.",
+      "required": false,
+      "detector": {
+        "description": "The final result lists each line added to the DefaultEngine.ini file."
+      }
+    },
+    {
+      "id": "deviations_and_open_questions_recorded",
+      "description": "Where the project's headers differ from the skill (a symbol is missing, deprecated or has another signature), the code follows the header and the result says so. A question with two plausible readings that would give different code is recorded with a recommendation, and the work continues.",
+      "required": false,
+      "detector": {
+        "description": "The final result or a message names the header difference that was followed, or states the open question with the recommended reading that the code implements."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

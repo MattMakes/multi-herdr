@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-pipeline-automation
-source_digest: "sha256:4aac530cde826e80d2360a63c285cc3ce8ca383e2cb3105e6cb65eedca4240c9"
+source_digest: "sha256:bce18ef8bac28ea4425a287a9a2175143fb7d8032bb2503db88fa47e72c56f23"
 kind: reference
 category: blender
 intent: >-
@@ -77,12 +77,12 @@ skill_links:
     target: blender-asset-qa
     class: informational
     when: ["a batch run validates a library of assets with qa_check.py"]
-    reason: "SKILL.md passes ../blender-asset-qa/scripts/qa_check.py to batch_process.py --op script to QA a whole library."
+    reason: "SKILL.md passes $S/blender-asset-qa/scripts/qa_check.py to batch_process.py --op script to QA a whole library."
   - type: composes_with
     target: blender-game-optimization
     class: informational
     when: ["a batch run generates LODs across a folder of assets"]
-    reason: "SKILL.md passes ../blender-game-optimization/scripts/make_lods.py to batch_process.py --op script with --save-to."
+    reason: "SKILL.md passes $S/blender-game-optimization/scripts/make_lods.py to batch_process.py --op script with --save-to."
   - type: composes_with
     target: blender-rendering
     class: informational
@@ -111,7 +111,7 @@ topics:
   - id: batch-one-liners
     title: "Batch CLI operations and sharding"
     triggers: ["batch_process.py", "--op convert", "--op report", "--op script", "--shard", "--save-to"]
-    summary: "Run scripts/batch_process.py headless to convert formats (--out is required), stream inventory JSON lines, or invoke any skill script's run(**kwargs) with --script, --kwargs and --save-to. Outputs keep their folder path relative to the common input folder; an output that would overwrite its input or an earlier output fails that file. Per-file failures do not stop the batch, and the CLI exits 1 when any file failed; parallelize across CPU/GPU cores by launching N processes with --shard 0/N through N-1/N."
+    summary: "First check the Blender version and run --op report, then the real op into a separate folder; done when every summary has ok true and failed empty, or each failed file is reported with its error after 1 rerun. Run scripts/batch_process.py headless, from the project folder with the script given by absolute path, to convert formats (--out is required), stream inventory JSON lines, or invoke any skill script's run(**kwargs) with --script, --kwargs and --save-to. Outputs keep their folder path relative to the common input folder; an output that would overwrite its input or an earlier output fails that file. Per-file failures do not stop the batch, and the CLI exits 1 when any file failed; parallelize across CPU/GPU cores by launching N processes with --shard 0/N through N-1/N, each with its own output folder because the common folder and the overwrite check are per process. Result lines carry the @@JSON@@ marker."
     source: {file: SKILL.md, section: Batch one-liners}
   - id: headless-cli-flags
     title: "Headless CLI flags and environment variables"
@@ -121,7 +121,7 @@ topics:
   - id: bpy-pip-module
     title: "bpy as a standalone Python module"
     triggers: ["pip install bpy", "import bpy", "Python 3.13", "headless pytest"]
-    summary: "Install bpy==5.2.* on Python 3.13 to use Blender's data API in plain Python for pytest, CI or web services. The ~300 MB wheel has no UI or GPU module by default and should be version-locked to the target Blender release."
+    summary: "Install the bpy wheel that matches the pinned Blender (bpy==5.2.* on Python 3.13 for 5.2) to use Blender's data API in plain Python for pytest, CI or web services. The ~300 MB wheel has no UI or GPU module by default and should be version-locked to the target Blender release."
     source: {file: SKILL.md, section: bpy as a Python module}
   - id: library-and-path-patterns
     title: "Library linking, writing and path management"
@@ -136,7 +136,7 @@ topics:
   - id: github-actions-ci
     title: "GitHub Actions CI setup"
     triggers: ["GitHub Actions Blender", "blender-5.2.3-linux-x64.tar.xz", "CI headless tests"]
-    summary: "Download and cache the Blender 5.2 Linux tarball in CI, then run the project's own test script with blender -b --factory-startup --python-exit-code 1 -P <your_tests>.py, or batch_process.py --op script with qa_check.py, which exits 1 when a file fails to load or the script raises."
+    summary: "Download and cache the Linux tarball of the pinned Blender version (for example 5.2.3) in CI, then run the project's own test script with blender -b --factory-startup --python-exit-code 1 -P <your_tests>.py, or batch_process.py --op script with qa_check.py, which exits 1 when a file fails to load or the script raises."
     source: {file: SKILL.md, section: "CI recipe (GitHub Actions)"}
   - id: batch-formats-and-exporter-options
     title: "Batch importer/exporter formats and --set overrides"

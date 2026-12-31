@@ -4,13 +4,13 @@
 
 ## Reloading a plugin in the editor
 
-The fastest way to reload plugin code without restarting Godot:
+This is step 3 of "Testing Plugins" in SKILL.md, which has the goal, the checks and the rule for when you are blocked. Two ways to reload plugin code without restarting Godot:
 
 1. **Project → Project Settings → Plugins** → untick the plugin → tick it again.
-2. Alternatively, run this from **Editor → Execute Script** or the editor console:
+2. Run this as an `EditorScript`:
 
 ```gdscript
-# EditorScript — run with File → Run in the script editor.
+# EditorScript: run with File → Run in the script editor.
 @tool
 extends EditorScript
 
@@ -22,12 +22,12 @@ func _run() -> void:
     print("Plugin %s reloaded." % plugin_name)
 ```
 
-> Do **not** reload by writing `editor_plugins/enabled` through `ProjectSettings` — that key holds
+> Do **not** reload by writing `editor_plugins/enabled` through `ProjectSettings` - that key holds
 > *every* enabled plugin, so overwriting it disables all of them and re-enables none.
 
-For quicker iteration, save the plugin script — Godot hot-reloads `@tool` scripts automatically. Complex changes (new class registrations, dock changes) require a full disable/enable cycle.
+For quicker iteration, save the plugin script - Godot hot-reloads `@tool` scripts automatically. Complex changes (new class registrations, dock changes) require a full disable/enable cycle.
 
-**C#** has a dedicated editor API for the same disable/enable cycle, so you do not have to go through `ProjectSettings`:
+The **C#** version uses the same call:
 
 ```csharp
 #if TOOLS
@@ -46,7 +46,7 @@ public partial class PluginReloader : EditorScript
 #endif
 ```
 
-> **C# plugin reload caveat:** unlike GDScript, C# plugins require recompilation. After editing C# plugin source the editor must rebuild the assembly before re-enabling. If the plugin fails to load with `Could not find type "Plugin"`, the C# project failed to compile — check the **MSBuild Panel** at the bottom of the editor for compilation errors.
+> **C# plugin reload caveat:** unlike GDScript, C# plugins require recompilation. After editing C# plugin source the editor must rebuild the assembly before re-enabling. If the plugin fails to load with `Could not find type "Plugin"`, the C# project failed to compile - check the **MSBuild Panel** at the bottom of the editor for compilation errors.
 
 ## Debugging with print
 
@@ -60,7 +60,7 @@ func _enter_tree() -> void:
 ```
 
 ```csharp
-// C# equivalent — same Output panel, same OS console.
+// C# equivalent - same Output panel, same OS console.
 #if TOOLS
 public override void _EnterTree()
 {

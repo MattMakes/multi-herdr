@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-workflow-recipes
-source_digest: "sha256:25dbe3b00904062e9aa8920441c1e8cc5a312c5da9126ab1dcfb81a31e054fdf"
+source_digest: "sha256:d28b8b51d26e69fd05ef903c55ca2639d08a462a09792c3f80c77f34bc2b445e"
 kind: workflow
 category: blender
 intent: >-
@@ -92,7 +92,7 @@ skill_links:
     reason: "every recipe gates on qa_check.py, scene_audit.py and the look tool."
   - type: composes_with
     target: blender-export-pipelines
-    reason: "every recipe ends with export_asset.py; its references/roblox.md is read first for an avatar."
+    reason: "every recipe ends with export_asset.py; its references/roblox.md is read first for recipe 4."
   - type: composes_with
     target: blender-rigging
     when: ["the recipe is a game character"]
@@ -140,7 +140,7 @@ scenes:
     steps:
       - id: pick-recipe
         when: "the request is received"
-        do: "Match the request to recipe 1 to 9 and read the target platform and budget."
+        do: "Match the request to recipe 1 to 9 by its deliverable and read the target platform and budget; for a generated, scanned or downloaded source mesh run recipe 5 first."
         check: "the notes name 1 recipe number and 1 target platform"
         source: {file: SKILL.md}
       - id: set-runner
@@ -264,15 +264,15 @@ scenes:
         source: {file: SKILL.md, section: "4. Roblox"}
       - id: roblox-layered-clothing
         when: "the asset is layered clothing"
-        do: "Start from the official cage template, build <Name>_InnerCage and _OuterCage without changing cage vertex count, order or UVs, skin to R15 bones with 4 influences or fewer and no weights on Root."
-        check: "the cage vertex counts match the template and the Accessory Fitting Tool accepts the asset"
+        do: "Import the official cage templates, model the garment (4k tris or fewer), build <Name>_InnerCage and _OuterCage without changing cage vertex count, order or UVs, skin to R15 bones with 4 influences or fewer and no weights on Root."
+        check: "qa_check.py --profile roblox and rig_check.py --profile roblox pass, mesh_stats.py --budget roblox --kind accessory has no over entry and each cage keeps its template's vertex count; the Accessory Fitting Tool check in Studio is listed as open in the report"
         needs: [set-runner]
         optional: true
         source: {file: SKILL.md, section: "4. Roblox"}
       - id: roblox-avatar
         when: "the asset is an avatar body"
-        do: "Read blender-export-pipelines/references/roblox.md first, then build 15 _Geo parts, the R15 skeleton, attachments and outer cages within 10,742 tris."
-        check: "the avatar has 15 _Geo parts and is within 10,742 tris"
+        do: "Read blender-export-pipelines/references/roblox.md first, then build 15 _Geo parts, the R15 skeleton, the _Att attachments and an outer cage per part within 10,742 tris."
+        check: "15 _Geo objects exist, qa_check.py --profile roblox and rig_check.py --profile roblox pass, mesh_stats.py --budget roblox has no over entry and the total is 10,742 tris or fewer"
         needs: [set-runner]
         optional: true
         source: {file: SKILL.md, section: "4. Roblox"}
@@ -373,7 +373,7 @@ scenes:
         source: {file: SKILL.md, section: "1. Game prop, mid-poly (fast, no bake)"}
       - id: bake-gate
         when: "recipe 2 has baked maps"
-        do: "Run bake_maps.py --low SM_X --high X_high --maps normal ao curvature id --pack-orm (add --directx for Unreal), build the material with build_pbr_material.py, and look in material shading."
+        do: "Run bake_maps.py --low SM_X --high X_high --maps normal ao curvature id --pack-orm (add --directx for Unreal; use the blender-baking helpers instead when the asset goes through blender-ue-pipeline), build the material with build_pbr_material.py, and look in material shading."
         check: "look shows no seams or waviness"
         needs: [low-poly]
         optional: true
@@ -408,7 +408,7 @@ scenes:
       - id: export-asset
         when: "the asset is ready to ship"
         do: "Run export_asset.py --preset <engine> (unity_skeletal, unreal_skeletal, roblox, roblox_gltf, web or usd) with the object list; for web run gltf-transform optimize --texture-compress ktx2 if wanted; for iOS AR use --preset usd --out x.usdz."
-        check: "the re-imported dimensions or the GLB/FBX summary shows all skins and clips, and a web GLB is under 5 MB"
+        check: "the script returns ok, the GLB summary matches the scene and shows all skins and clips, a re-imported FBX or USD has the source dimensions and armature scale 1, and a web export is under 5 MB"
         needs: [budget-and-lods]
         optional: true
         report_skip_reason: true

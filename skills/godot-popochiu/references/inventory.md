@@ -1,12 +1,12 @@
-# Popochiu — Inventory Items
+# Popochiu - Inventory Items
 
-> Deep dive for [../SKILL.md](../SKILL.md) §5. Source: `addons/popochiu/engine/objects/inventory_item/popochiu_inventory_item.gd` (`PopochiuInventoryItem extends Node` — **not** a `PopochiuClickable`) and `addons/popochiu/engine/interfaces/i_inventory.gd` (`I` singleton).
+> Deep dive for [../SKILL.md](../SKILL.md) §5. Read from v2.1.1. Check against the project's addon: `addons/popochiu/engine/objects/inventory_item/popochiu_inventory_item.gd` (`PopochiuInventoryItem extends Node` - **not** a `PopochiuClickable`) and `addons/popochiu/engine/interfaces/i_inventory.gd` (`I` singleton).
 
 ## Item creation
 
 Dock "Create inventory item" button generates `res://game/inventory_items/<name>/inventory_item_<name>.gd` (+ `.tscn`, + `inventory_item_<name>_state.gd` extending `PopochiuInventoryItemData`), registered in `popochiu_data.cfg` under `inventory_items`.
 
-**Gotcha:** `PopochiuInventoryItem` extends `Node`, not `Area2D` via `PopochiuClickable` — even though it shares the same virtual-method *names* as Props/Hotspots/Characters (`_on_click`, `_on_right_click`, `_on_middle_click`, `_on_item_used`) by convention, plus its own `_on_added_to_inventory()` / `_on_discard()`. Don't treat it as a `PopochiuClickable` subtype when writing generic clickable-handling code.
+**Gotcha:** `PopochiuInventoryItem` extends `Node`, not `Area2D` via `PopochiuClickable` - even though it shares the same virtual-method *names* as Props/Hotspots/Characters (`_on_click`, `_on_right_click`, `_on_middle_click`, `_on_item_used`) by convention, plus its own `_on_added_to_inventory()` / `_on_discard()`. Don't treat it as a `PopochiuClickable` subtype when writing generic clickable-handling code.
 
 ## `I` (`PopochiuIInventory`) API
 
@@ -24,21 +24,21 @@ func deselect_active() -> void
 
 State: `I.active: PopochiuInventoryItem` (currently selected/cursor item), `I.clicked`, `I.items: Array`, `I.items_states: Dictionary`.
 
-Signals: `item_added`, `item_add_done`, `item_removed`, `item_remove_done`, `item_replaced`, `item_replace_done`, `item_discarded`, `item_selected`, `inventory_show_requested`, `inventory_shown`, `inventory_hide_requested`.
+Signals (lookup only, no use is shown here): `item_added`, `item_add_done`, `item_removed`, `item_remove_done`, `item_replaced`, `item_replace_done`, `item_discarded`, `item_selected`, `inventory_show_requested`, `inventory_shown`, `inventory_hide_requested`.
 
 ## Add / remove / combine (`PopochiuInventoryItem` instance API)
 
 ```gdscript
 func add(animate := true) -> void                       # queue_add() twin
-func add_as_active(animate := true) -> void               # queue_add_as_active() twin — adds AND makes it the active cursor item
+func add_as_active(animate := true) -> void               # queue_add_as_active() twin - adds AND makes it the active cursor item
 func remove(animate := false) -> void                      # queue_remove() twin
-func replace(new_item: PopochiuInventoryItem) -> void       # queue_replace() twin — item-combining primitive
-func discard(animate := false) -> void                       # queue_discard() twin — removes without destroying the instance
+func replace(new_item: PopochiuInventoryItem) -> void       # queue_replace() twin - item-combining primitive
+func discard(animate := false) -> void                       # queue_discard() twin - removes without destroying the instance
 ```
 
 ## Combining items
 
-Pattern adapted from the addon's doc comment on `queue_replace` — this is the script of `InventoryItemHook.gd`, i.e. the item reachable as `I.Hook`. The doc comment in v2.1.1 still defines the public `on_item_used()`. Override `_on_item_used()` instead: the public `on_item_used()` awaits `_on_item_used()` and then clears `I.active`, so an override of the public method leaves the used item on the cursor.
+Pattern adapted from the addon's doc comment on `queue_replace` - this is the script of `InventoryItemHook.gd`, i.e. the item reachable as `I.Hook`. The doc comment in v2.1.1 still defines the public `on_item_used()`. Override `_on_item_used()` instead: the public `on_item_used()` awaits `_on_item_used()` and then clears `I.active`, so an override of the public method leaves the used item on the cursor.
 
 ```gdscript
 func _on_item_used(item: PopochiuInventoryItem) -> void:
@@ -63,7 +63,7 @@ func _on_item_used(item: PopochiuInventoryItem) -> void:
 
 ## Item virtual lifecycle
 
-`_on_click()`, `_on_right_click()`, `_on_middle_click()`, `_on_item_used(item)` (item-on-item combining), `_on_added_to_inventory()`, `_on_discard()` — the latter two call `super()` to preserve default GUI feedback when overridden.
+`_on_click()`, `_on_right_click()`, `_on_middle_click()`, `_on_item_used(item)` (item-on-item combining), `_on_added_to_inventory()`, `_on_discard()`. In an override of `_on_added_to_inventory()` or `_on_discard()`, call `super()` so that the default GUI feedback stays.
 
 ## Prop `link_to_item`
 

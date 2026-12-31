@@ -23,7 +23,7 @@ repeat until one side's base falls.
 | Enemy commander | build orders, attack waves | `godot-limboai` or `godot-beehave` |
 | Mass rendering | MultiMesh for large armies | `godot-optimization`, `godot-multithreading` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Battle (Node3D)

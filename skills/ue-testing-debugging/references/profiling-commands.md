@@ -6,11 +6,7 @@ Target engine: **UE 5.8**. Companion to `SKILL.md`. Macros come from `Runtime/Co
 
 ## Triage order
 
-1. `stat unit` — which of Game, Draw, RHIT or GPU owns the frame?
-2. Drill into that thread with the matching `stat <group>`.
-3. Capture with Insights (`-trace=cpu,frame` or `Trace.File`) and read the flame chart.
-4. Add `SCOPE_CYCLE_COUNTER` / `TRACE_CPUPROFILER_EVENT_SCOPE` around the suspect and re-measure.
-5. Keep a CSV baseline (`-csvCaptureFrames=600`) so the improvement is provable.
+The 5 steps are under "Triage order" in `SKILL.md`. This table serves steps 1 and 2. RHIT is the RHI thread.
 
 At 30 Hz a frame budget is 33 ms; at 60 Hz it is 16.6 ms. `stat unit` > budget on:
 
@@ -185,7 +181,7 @@ SCOPED_NAMED_EVENT_FSTRING(DebugName, FColor::Green);      // FString
 SCOPED_NAMED_EVENT_F(TEXT("Item %d"), FColor::Cyan, Index);
 ```
 
-Named events appear in Insights and in external profilers (PIX, Razor, Superluminal). They always emit a `TRACE_CPUPROFILER_EVENT_SCOPE*` too; when `ENABLE_NAMED_EVENTS` is 0 that is all they emit (`HAL/PlatformMisc.h:44,204-211`).
+Named events appear in Insights and in external profilers (PIX, Razor, Superluminal). They always emit a `TRACE_CPUPROFILER_EVENT_SCOPE*` too; when `ENABLE_NAMED_EVENTS` is 0 that is all they emit (`HAL/PlatformMisc.h`).
 
 ### Bookmarks and regions
 
@@ -197,7 +193,7 @@ TRACE_BEGIN_REGION(TEXT("WaveSpawn"));
 TRACE_END_REGION(TEXT("WaveSpawn"));
 ```
 
-The format argument must be a `const TCHAR` array literal — a `static_assert` enforces it, so `TRACE_BOOKMARK(*SomeFString)` does not compile. The whole macro is skipped unless the `bookmark` channel is enabled.
+The format argument must be a `const TCHAR` array literal - a `static_assert` enforces it, so `TRACE_BOOKMARK(*SomeFString)` does not compile. The whole macro is skipped unless the `bookmark` channel is enabled.
 
 ### Counters
 
@@ -407,4 +403,4 @@ Console platforms expose their own capture tools through platform extensions; `S
 | `-csvGpuStats` | include GPU stats in the CSV |
 | `-NetTrace=<verbosity>` | enable network tracing |
 | `-AttachRenderDoc` | load the RenderDoc plugin at startup |
-| `-ExecCmds="a, b, c"` | run console commands after startup |
+| `-ExecCmds="a, b, c"` | run console commands after startup, separated by `,` (the `;` inside an `Automation` command is a different level: "Running tests" in `automation-test-patterns.md`) |

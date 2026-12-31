@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-limboai
-source_digest: "sha256:69770459888171c75fde62722368d777389572926bcb43a71df252fa9f4eb8d0"
+source_digest: "sha256:62ddf2bd3aaa37ffc8ae23787dca2eb72b473d23024812d9289e6cc898dc9758"
 kind: reference
 category: godot
 intent: >-
@@ -9,7 +9,8 @@ intent: >-
   module build), BTPlayer behavior trees, custom BTAction and BTCondition
   tasks, the Blackboard and BlackboardPlan, and LimboHSM state machines.
   Deep branches in references/hsm.md cover any-state transitions, guard
-  callables, fluent single-file setup, nested HSMs, BTState bridging and event dispatch.
+  callables, fluent single-file setup, nested HSMs, BTState bridging, event dispatch
+  and the C# form of the basic HSM setup.
 triggers:
   - phrase: "LimboAI behavior tree or hierarchical state machine"
     when: "the project uses or plans the LimboAI addon"
@@ -38,7 +39,7 @@ triggers:
   - phrase: "run a behavior tree inside a state with BTState"
     when: "an HSM state slot must run a BehaviorTree resource"
     depth: 2
-    source: {file: references/hsm.md, section: BTState — bridging HSM and behavior trees}
+    source: {file: references/hsm.md, section: "BTState: bridging HSM and behavior trees"}
   - phrase: "states built in code without scene nodes"
     when: "states are procedural or data-driven"
     depth: 2
@@ -67,23 +68,23 @@ skill_links:
 topics:
   - id: when-to-use
     title: "When to use LimboAI"
-    triggers: ["LimboAI vs Beehave", "BT and HSM together", "Godot 4.6+ only"]
-    summary: "Use LimboAI for a behavior tree with an HSM, the visual debugger or C++ speed; use the core FSM for under 5 states and Beehave for a GDScript-only tree."
+    triggers: ["LimboAI vs Beehave", "BT and HSM together", "behavior tree, HSM or BTState"]
+    summary: "Use LimboAI for a behavior tree with an HSM, the visual debugger or C++ speed; use the core FSM for under 5 states and Beehave for a GDScript-only tree. Inside LimboAI: an HSM for a few distinct modes, a behavior tree for prioritized decisions inside a mode, an HSM of BTStates for both; the worker decides and reports why."
     source: {file: SKILL.md, section: 1. When to use LimboAI}
   - id: install-gdextension
     title: "GDExtension install"
-    triggers: ["install LimboAI", "AssetLib", ".gdextension manifest"]
-    summary: "Install from AssetLib or GitHub Releases into res://addons/limboai/, enable the plugin; the shipped manifest keeps compatibility_minimum 4.2, which is the lowest loadable API and not the supported range (Godot 4.6+); the GDExtension lacks doc tooltips and the BBParam editor."
-    source: {file: SKILL.md, section: GDExtension (recommended — no custom engine)}
+    triggers: ["install LimboAI", "AssetLib", "supported Godot version"]
+    summary: "Install from AssetLib or GitHub Releases into res://addons/limboai/, enable the plugin in the editor and check that BTPlayer parses; the supported Godot version is the one in the upstream README of the release (version rule in the header), not compatibility_minimum of the manifest; the GDExtension lacks doc tooltips and the BBParam editor."
+    source: {file: SKILL.md, section: "GDExtension (recommended, no custom engine)"}
   - id: install-module
     title: "Module build for C#"
     triggers: ["LimboAI C#", "NuGet package", "custom engine export"]
-    summary: "C# needs the module build (Godot 4.7 based) with its own export templates and a local NuGet source."
+    summary: "C# needs the module build with its own export templates; add its NuGet package as a local source and follow the upstream C# setup page before any C# example compiles; write only the language the project uses."
     source: {file: SKILL.md, section: Module version (C# or full editor integration)}
   - id: behavior-trees
     title: "Behavior trees and BTPlayer"
-    triggers: ["BTPlayer", "BehaviorTree resource", "update mode"]
-    summary: "BTPlayer under the agent runs a BehaviorTree each physics frame by default; connect updated(status) to react, and use MANUAL mode to tick it yourself."
+    triggers: ["BTPlayer", "BehaviorTree resource", "update mode", "sequence, selector, decorator"]
+    summary: "Defines agent, tick and status. A tree is sequences, selectors and decorators over leaf tasks, authored in the editor panel or in code, with class names read from the upstream class reference. BTPlayer under the agent runs it each physics frame by default; connect updated(status) to react, and use MANUAL mode to tick it yourself."
     source: {file: SKILL.md, section: 3. Behavior trees}
   - id: custom-tasks
     title: "Custom BTAction and BTCondition tasks"
@@ -98,13 +99,18 @@ topics:
   - id: limbo-hsm
     title: "LimboHSM state machines"
     triggers: ["LimboHSM", "LimboState", "add_transition", "dispatch EVENT_FINISHED"]
-    summary: "Wire every transition with add_transition before initialize(), then set_active(true); states dispatch events to move."
+    summary: "Wire every transition with add_transition before initialize(), then set_active(true); states dispatch events to move, and EVENT_FINISHED is the event every state has. The C# form is in references/hsm.md."
     source: {file: SKILL.md, section: 6. Hierarchical state machine (LimboHSM)}
   - id: implementation-checklist
     title: "Implementation checklist"
-    triggers: ["LimboAI review", "LimboAI done"]
-    summary: "11 checks: BTPlayer assigned, @tool on tasks, _tick status, _var keys, C# casts and module build, updated signal, HSM wiring order and exhaustive transitions."
+    triggers: ["LimboAI review", "LimboAI done", "LimboAI blocked"]
+    summary: "Done when 12 checks hold: BTPlayer assigned, @tool on tasks, _tick status, _var keys, C# casts and module build, updated signal, HSM wiring order and exhaustive transitions, and a runtime check of each requested behavior. When blocked (addon, Godot version, module build or editor access missing, classes not found, or 2 failed tries): stop, report to whoever gave the task, ask once."
     source: {file: SKILL.md, section: Implementation checklist}
+  - id: hsm-csharp-basics
+    title: "Basic HSM setup in C#"
+    triggers: ["LimboHSM C#", "LimboState C# script"]
+    summary: "The C# form of the scene-tree setup and the state script of SKILL.md section 6; C# needs the module build."
+    source: {file: references/hsm.md, section: Basic setup in C#}
   - id: any-state
     title: "Any-state transitions"
     triggers: ["ANYSTATE", "stunned from any state"]
@@ -124,7 +130,7 @@ topics:
     title: "BTState bridge"
     triggers: ["BTState", "behavior tree inside a state"]
     summary: "BTState runs a BehaviorTree in an HSM slot and dispatches success_event or failure_event; call set_scene_root_hint before initialize()."
-    source: {file: references/hsm.md, section: BTState — bridging HSM and behavior trees}
+    source: {file: references/hsm.md, section: "BTState: bridging HSM and behavior trees"}
   - id: dispatching
     title: "Dispatching events"
     triggers: ["hsm.dispatch", "event cargo"]
@@ -133,6 +139,6 @@ topics:
   - id: nested-hsm
     title: "Nested HSMs"
     triggers: ["LimboHSM inside LimboHSM", "sub-state machine", "initialize must be called on the root HSM"]
-    summary: "A LimboHSM can be a child state of another; initialize and activate only the root, update_mode applies only to the root, a nested HSM re-enters its initial_state each time, and the innermost transition for an event wins."
+    summary: "A LimboHSM can be a child state of another; initialize and activate only the root, update_mode applies only to the root, a nested HSM re-enters its initial_state each time, and the innermost transition for an event wins. Typed LimboHSM and LimboState is the normal form of the example."
     source: {file: references/hsm.md, section: Nested HSMs}
 findings: []

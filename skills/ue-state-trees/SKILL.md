@@ -1,6 +1,6 @@
 ---
 name: ue-state-trees
-description: "Use when writing or debugging State Tree logic in Unreal Engine C++ — tasks, conditions, evaluators, considerations, schemas, transitions, events or Mass behaviours. Also use when the user mentions 'StateTree', 'state tree', 'FStateTreeTaskBase', 'FStateTreeExecutionContext', 'GetInstanceDataType', 'FInstanceDataType', 'UStateTreeComponent', 'UStateTreeAIComponent', 'FStateTreeReference', 'SendStateTreeEvent', 'EStateTreeRunStatus', 'StateTree schema', 'utility selection', 'scheduled tick', 'FinishTask', or 'Mass StateTree'. For behaviour trees, perception and navigation, see ue-ai-navigation; for Mass processors and fragments, see ue-mass-entity; for USTRUCT basics, see ue-cpp-foundations."
+description: "Use when writing or debugging State Tree logic in Unreal Engine C++ - tasks, conditions, evaluators, considerations, schemas, transitions, events or Mass behaviours. Also use when the user mentions 'StateTree', 'state tree', 'FStateTreeTaskBase', 'FStateTreeExecutionContext', 'GetInstanceDataType', 'FInstanceDataType', 'UStateTreeComponent', 'UStateTreeAIComponent', 'FStateTreeReference', 'SendStateTreeEvent', 'EStateTreeRunStatus', 'StateTree schema', 'utility selection', 'scheduled tick', 'FinishTask', or 'Mass StateTree'. For behaviour trees, perception and navigation, see ue-ai-navigation; for Mass processors and fragments, see ue-mass-entity; for USTRUCT basics, see ue-cpp-foundations."
 metadata:
   version: "2.0.0"
   engine: "5.8"
@@ -8,7 +8,7 @@ metadata:
 
 # UE State Trees
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Written against the **UE 5.8** headers. The installed engine's own headers are the authority. Find the project's engine version (`EngineAssociation` in the `.uproject`, or the project context file); when it is not 5.8, or a signature here fails to compile, search the header named next to it for the symbol and use what it declares. The rules that hold across versions are in [Common Mistakes](#common-mistakes).
 
 State Tree is a data-driven hierarchical state machine authored as a `UStateTree` data asset and executed from C++ through an execution context. Runtime types live in the `StateTreeModule` (plugin `StateTree`); actor-facing components and schemas live in `GameplayStateTreeModule` (plugin `GameplayStateTree`). Mass-entity behaviours add `MassAIBehavior` (plugin `MassAI`, Experimental in 5.8) plus `MassEntity`, `MassCore` and `MassSignals`. Add the modules you use to `PublicDependencyModuleNames` in your `.Build.cs`.
 
@@ -16,7 +16,11 @@ State Tree is a data-driven hierarchical state machine authored as a `UStateTree
 
 Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Your job is the C++ side: nodes, schemas, runners and component setup. The state hierarchy, transitions and property bindings are set in the State Tree editor on the binary asset. When the task needs an asset change that you cannot make (`ue-editor-scripting` is the scripted route), write the nodes, then list the editor steps in your result: state name, tasks, transition trigger and target, bindings.
+
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
+
+Terms: **Mass** is the engine's data-oriented framework for many entities. **GAS** is the Gameplay Ability System. A **binding** makes the editor copy a value from one node's property into another's before the node runs. **Context data** is the named objects a schema always supplies (such as `Actor`); **external data** is the typed objects a node asks for in `Link`.
 
 | Request is about… | Go to |
 |---|---|
@@ -33,6 +37,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Reducing tick cost / sleeping trees | [Scheduled Tick](#scheduled-tick) |
 | Thousands of entities | [Mass Entity Integration](#mass-entity-integration) |
 | Finishing work from a callback or another thread | [Async Completion](#async-completion) |
+| Something is broken: node missing from the picker, crash in `GetInstanceData`, state never entered, Shipping-only build error | [Common Mistakes](#common-mistakes), then [Debugging](references/state-tree-patterns.md#debugging) |
 | Proving a finished State Tree change works | [Verify](#verify) |
 
 ## Architecture
@@ -54,27 +59,12 @@ Nodes are `USTRUCT`s, not `UObject`s, and every node virtual is `const`. Mutable
 | Type | Role |
 |---|---|
 | `UStateTree` | The compiled asset. `IsReadyToRun()` reports link success |
-| `FStateTreeInstanceData` | Persistent runtime storage — hold this, not the context |
+| `FStateTreeInstanceData` | Persistent runtime storage - hold this, not the context |
 | `FStateTreeExecutionContext` | Full read/write context; construct per tick |
 | `FStateTreeReference` | `UStateTree*` plus overridden global parameters |
 | `EStateTreeRunStatus` | `Running`, `Stopped`, `Succeeded`, `Failed`, `Unset` |
 
-```cpp
-// MyTreeRunner.h — persistent storage on the owner
-UPROPERTY(Transient)
-FStateTreeInstanceData InstanceData;
-
-// .cpp — one context per tick over the same instance data
-FStateTreeExecutionContext Context(*this, *StateTreeAsset, InstanceData);
-Context.SetCollectExternalDataCallback(
-    FOnCollectStateTreeExternalData::CreateUObject(this, &UMyTreeRunner::CollectExternalData));
-
-FStateTreeExecutionContext::FStartParameters StartParams;
-StartParams.RandomSeed = 1234;
-Context.Start(StartParams);
-// later frames
-Context.Tick(DeltaTime);
-```
+The owner holds `FStateTreeInstanceData` as a `UPROPERTY(Transient)`, builds a context over it each tick, calls `Start(FStartParameters)` once and `Tick(DeltaTime)` on later frames. Full runner: [Running a tree yourself](references/state-tree-patterns.md#running-a-tree-yourself).
 
 `Tick` can be split when transitions must be evaluated after other systems have run: call `TickUpdateTasks(DeltaTime)` first and `TickTriggerTransitions()` afterwards.
 
@@ -90,7 +80,7 @@ Context.Tick(DeltaTime);
 | `FStateTreeWeakExecutionContext` | weak handles captured for later | lambdas, latent actions, timers |
 | `FStateTreeStrongExecutionContext` | resolved access from a weak context | inside the callback, via `MakeStrongExecutionContext()` |
 
-`FStateTreeMinimalExecutionContext` derives from `FStateTreeReadOnlyExecutionContext`, and `FStateTreeExecutionContext` from `FStateTreeMinimalExecutionContext`, so a node method taking the full context can call anything above it.
+The first 3 rows are one inheritance chain, so a node method taking the full context can call anything above it.
 
 ### Async Completion
 
@@ -148,11 +138,11 @@ protected:
 };
 ```
 
-`AllowEnterConditions`, `AllowUtilityConsiderations`, `AllowEvaluators`, `AllowMultipleTasks`, `AllowGlobalParameters`, `AllowTasksCompletion` and `AllowQueuedCompilation` are declared inside `#if WITH_EDITOR` (`StateTreeSchema.h:96-138`) — they only drive the editor/compiler, so your overrides must be guarded the same way or game builds fail with "does not override". `IsStructAllowed`, `IsClassAllowed`, `IsExternalItemAllowed`, `IsScheduledTickAllowed`, `IsStateSelectionAllowed`, `IsStateTypeAllowed` and `GetContextDataDescs` are runtime virtuals (`StateTreeSchema.h:36-79`).
+`AllowEnterConditions`, `AllowUtilityConsiderations`, `AllowEvaluators`, `AllowMultipleTasks`, `AllowGlobalParameters`, `AllowTasksCompletion` and `AllowQueuedCompilation` are declared inside `#if WITH_EDITOR` in `StateTreeSchema.h` - they only drive the editor/compiler, so your overrides must be guarded the same way or game builds fail with "does not override". `IsStructAllowed`, `IsClassAllowed`, `IsExternalItemAllowed`, `IsScheduledTickAllowed`, `IsStateSelectionAllowed`, `IsStateTypeAllowed` and `GetContextDataDescs` are runtime virtuals in the same header.
 
 ## Tasks
 
-Every task overrides the virtuals it needs **and** `GetInstanceDataType()`. The `using FInstanceDataType = …;` alias alone allocates nothing; `FStateTreeNodeBase::GetInstanceDataType()` returns `nullptr` by default (`StateTreeNodeBase.h:94`) and the compiler reserves no storage, so `Context.GetInstanceData(*this)` then hits `check(Memory != nullptr)` (`PropertyBindingDataView.h:116`).
+Every task overrides the virtuals it needs **and** `GetInstanceDataType()`. The `using FInstanceDataType = …;` alias alone allocates nothing; `FStateTreeNodeBase::GetInstanceDataType()` returns `nullptr` by default (`StateTreeNodeBase.h`) and the compiler reserves no storage, so `Context.GetInstanceData(*this)` then hits `check(Memory != nullptr)` (`PropertyBindingDataView.h`).
 
 | Virtual (verbatim signature) | Returns |
 |---|---|
@@ -242,32 +232,13 @@ Set these in the task constructor.
 
 Conditions also receive `EnterState`, `ExitState` and `StateCompleted` (all no-ops by default) so they can cache work across the state's lifetime.
 
-Stock conditions: `FStateTreeCompareIntCondition`, `FStateTreeCompareFloatCondition`, `FStateTreeCompareBoolCondition`, `FStateTreeCompareEnumCondition`, `FStateTreeCompareNameCondition`, `FStateTreeCompareDistanceCondition`, `FStateTreeRandomCondition` (`Conditions/StateTreeCommonConditions.h`), `FStateTreeObjectIsValidCondition` (`Conditions/StateTreeObjectConditions.h`) and the gameplay-tag family in `Conditions/StateTreeGameplayTagConditions.h`. The comparison ones take `UE::StateTree::EComparisonOperator`.
+Stock conditions to bind instead of writing your own: [Condition template](references/state-tree-patterns.md#condition-template).
 
 ## Considerations
 
 Considerations score a state so a parent can choose between children. The API is marked experimental in the header, so keep custom considerations small.
 
-```cpp
-USTRUCT(meta = (DisplayName = "My Threat Score"))
-struct FMyThreatConsideration : public FStateTreeConsiderationCommonBase
-{
-    GENERATED_BODY()
-
-    using FInstanceDataType = FMyThreatConsiderationInstanceData;
-
-    virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-
-protected:
-    virtual float GetScore(FStateTreeExecutionContext& Context) const override
-    {
-        const FInstanceDataType& Data = Context.GetInstanceData(*this);
-        return FMath::Clamp(Data.ThreatLevel / 100.f, 0.f, 1.f);
-    }
-};
-```
-
-`GetScore` is `protected`; the framework calls the public `GetNormalizedScore`. `Operand` and `DeltaIndent` combine sibling considerations (`And` = min, `Or` = max, `Multiply` = product). Scores only matter for the two utility selection behaviours, and the schema must return true from `AllowUtilityConsiderations()`.
+Template: [Consideration template](references/state-tree-patterns.md#consideration-template). `GetScore` is `protected`; the framework calls the public `GetNormalizedScore`. `Operand` and `DeltaIndent` combine sibling considerations (`And` = min, `Or` = max, `Multiply` = product). Scores only matter for the two utility selection behaviours, and the schema must return true from `AllowUtilityConsiderations()`.
 
 ## Evaluators
 
@@ -280,22 +251,22 @@ virtual void Tick(FStateTreeExecutionContext& Context, const float DeltaTime) co
 virtual FString GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const;
 ```
 
-`DeltaTime` is `0` when the evaluator is ticked during state pre-selection. Evaluators need `GetInstanceDataType()` exactly like tasks — the full template is in [state-tree-patterns.md](references/state-tree-patterns.md).
+`DeltaTime` is `0` when the evaluator is ticked during state pre-selection. Evaluators need `GetInstanceDataType()` like tasks; template: [state-tree-patterns.md](references/state-tree-patterns.md#evaluator-template).
 
 ## Transitions
 
-`EStateTreeTransitionTrigger` is a bitmask (`ENUM_CLASS_FLAGS`).
+`EStateTreeTransitionTrigger` is a bitmask (`ENUM_CLASS_FLAGS`). Which trigger a state uses is your design decision; [Transition design](references/state-tree-patterns.md#transition-design) matches each situation (reactive, callback, polled, sequential, interrupt) to one.
 
 | Trigger | Value | Fires when |
 |---|---|---|
 | `OnStateSucceeded` | `0x1` | The state completed with Succeeded |
 | `OnStateFailed` | `0x2` | The state completed with Failed |
 | `OnStateCompleted` | `0x1｜0x2` | Either of the above |
-| `OnTick` | `0x4` | Every tick — always gate with conditions |
+| `OnTick` | `0x4` | Every tick - always gate with conditions |
 | `OnEvent` | `0x8` | A queued event matches the tag |
 | `OnDelegate` | `0x10` | A bound delegate was broadcast |
 
-`EStateTreeTransitionPriority`: `Low`, `Normal`, `Medium`, `High`, `Critical`. The first triggered transition of the highest priority wins. Transition types (`EStateTreeTransitionType`): `None`, `Succeeded`, `Failed`, `GotoState`, `Parent`, `NextState`, `NextSelectableState`, `NextParent`, `NextSelectableParent` (`StateTreeTypes.h:76`). Per-transition flags `bTransitionEnabled` and `bConsumeEventOnSelect` both default to `true`.
+`EStateTreeTransitionPriority`: `Low`, `Normal`, `Medium`, `High`, `Critical`. The first triggered transition of the highest priority wins. Transition types (`EStateTreeTransitionType`): `None`, `Succeeded`, `Failed`, `GotoState`, `Parent`, `NextState`, `NextSelectableState`, `NextParent`, `NextSelectableParent` (`StateTreeTypes.h`). Per-transition flags `bTransitionEnabled` and `bConsumeEventOnSelect` both default to `true`.
 
 From C++, request a transition with `Context.RequestTransition(TargetState, Priority, Fallback)` where `Fallback` is an `EStateTreeSelectionFallback`.
 
@@ -308,24 +279,22 @@ Delegates replace polling when an external system can tell the tree exactly when
 UPROPERTY(EditAnywhere, Category = "Input")
 FStateTreeDelegateListener ArrivedListener;
 
-// EnterState — bind
+// EnterState - bind
 Context.BindDelegate(Data.ArrivedListener, FSimpleDelegate::CreateLambda([]()
 {
     UE_LOG(LogMyGame, Verbose, TEXT("Arrived"));
 }));
 
-// ExitState — always unbind
+// ExitState - always unbind
 Context.UnbindDelegate(Data.ArrivedListener);
 
 // On the dispatching node
 Context.BroadcastDelegate(Data.ArrivedDispatcher);
 ```
 
-A transition with the `OnDelegate` trigger fires when the bound dispatcher is broadcast, evaluated with the rest of the transitions.
-
 ## State Types and Selection
 
-`EStateTreeStateType`: `State`, `Group`, `Linked`, `LinkedAsset`, `Subtree`. `LinkedAsset` states are the sharing mechanism — override them per instance with `FStateTreeReferenceOverrides`.
+`EStateTreeStateType`: `State`, `Group`, `Linked`, `LinkedAsset`, `Subtree`. `LinkedAsset` states are the sharing mechanism - override them per instance with `FStateTreeReferenceOverrides`.
 
 `EStateTreeStateSelectionBehavior`:
 
@@ -353,11 +322,11 @@ StateTreeComp->SendStateTreeEvent(MyTag_AiAlert, FConstStructView::Make(AlertDat
 Context.SendEvent(MyTag_AiAlert, FConstStructView::Make(ResultData), TEXT("MyTask"));
 ```
 
-`FStateTreeEventQueue::MaxActiveEvents = 64` per instance. Iterate with `Context.ForEachEvent(Lambda)`, whose lambda returns `EStateTreeLoopEvents` (`Next`, `Break`, `Consume` — `StateTreeEvents.h:35`) and remove one with `Context.ConsumeEvent(SharedEvent)` (returns `void`). `Context.HasEventToProcess(Tag)` is a cheap existence check. For where gameplay tags are declared, see `ue-gameplay-tags-messaging`.
+`FStateTreeEventQueue::MaxActiveEvents = 64` per instance. Iterate with `Context.ForEachEvent(Lambda)`, whose lambda returns `EStateTreeLoopEvents` (`Next`, `Break`, `Consume`, in `StateTreeEvents.h`) and remove one with `Context.ConsumeEvent(SharedEvent)` (returns `void`). `Context.HasEventToProcess(Tag)` is a cheap existence check. For where gameplay tags are declared, see `ue-gameplay-tags-messaging`.
 
 ## External Data
 
-External data gives a node a typed reference to an object or struct supplied by the schema's owner — subsystems, the owning actor, components.
+External data gives a node a typed reference to an object or struct supplied by the schema's owner - subsystems, the owning actor, components.
 
 ```cpp
 TStateTreeExternalDataHandle<UMyWorldSubsystem> SubsystemHandle;
@@ -375,7 +344,7 @@ UMyWorldSubsystem& Subsystem = Context.GetExternalData(SubsystemHandle);
 AActor* Actor = Context.GetExternalDataPtr(ActorHandle);
 ```
 
-`Link` returns `bool` (`[[nodiscard]]` on the base, `StateTreeNodeBase.h:116`); return `true` on success, `false` fails linking.
+`Link` returns `bool` (`[[nodiscard]]` on the base, `StateTreeNodeBase.h`); return `true` on success, `false` fails linking.
 
 `UStateTreeComponentSchema::IsExternalItemAllowed` accepts `AActor`, `UActorComponent` and `UWorldSubsystem` subclasses only. The owning actor is published separately as *context data* named `Actor` (and `AIController` for the AI schema); the idiomatic way to reach it is an instance-data property the editor binds automatically:
 
@@ -384,14 +353,14 @@ UPROPERTY(EditAnywhere, Category = "Context")
 TObjectPtr<AActor> Actor = nullptr;
 ```
 
-There is no `FStateTreeActorContext` type in the engine — use the above.
+There is no `FStateTreeActorContext` type in the engine - use the above.
 
 ## Component and AI Setup
 
-`UStateTreeComponent : UBrainComponent, IGameplayTaskOwnerInterface, IStateTreeSchemaProvider` runs one tree on an actor. `UStateTreeAIComponent` derives from it and returns `UStateTreeAIComponentSchema`, which guarantees an `AAIController` context value — use it on AI controllers.
+`UStateTreeComponent : UBrainComponent, IGameplayTaskOwnerInterface, IStateTreeSchemaProvider` runs one tree on an actor. `UStateTreeAIComponent` derives from it and returns `UStateTreeAIComponentSchema`, which guarantees an `AAIController` context value - use it on AI controllers.
 
 ```cpp
-// MyAIController.h — inside the AMyAIController class body
+// MyAIController.h - inside the AMyAIController class body
 UPROPERTY(VisibleAnywhere, Category = "AI")
 TObjectPtr<UStateTreeAIComponent> StateTreeComp;
 
@@ -405,18 +374,9 @@ AMyAIController::AMyAIController()
 
 `bStartLogicAutomatically` is `protected`; write it through `SetStartLogicAutomatically(const bool)`. Public surface: `SetStateTree`, `SetStateTreeReference`, `AddLinkedStateTreeOverrides(FGameplayTag, FStateTreeReference)`, `RemoveLinkedStateTreeOverrides(FGameplayTag)`, `SendStateTreeEvent`, `GetStateTreeRunStatus`, and the `BlueprintAssignable` `OnStateTreeRunStatusChanged`. `StartLogic`, `StopLogic`, `PauseLogic` and `ResumeLogic` come from `UBrainComponent`.
 
-Subclass and override the protected `SetContextRequirements(FStateTreeExecutionContext& Context, bool bLogErrors)` / `CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> Descs, TArrayView<FStateTreeDataView> OutDataViews) const` to publish extra context or external data.
+Subclass and override the protected `SetContextRequirements` / `CollectExternalData` (signatures in `Components/StateTreeComponent.h`) to publish extra context or external data.
 
-### FStateTreeReference
-
-```cpp
-FStateTreeReference TreeRef;
-TreeRef.SetStateTree(MyStateTreeAsset);          // also calls SyncParameters()
-TreeRef.GetMutableParameters().SetValueFloat(TEXT("AggroRange"), 1500.f);
-StateTreeComp->SetStateTreeReference(TreeRef);
-```
-
-`GetParameters()` returns `const FInstancedPropertyBag&` — mutating needs `GetMutableParameters()`.
+To set a tree with overridden global parameters, build an `FStateTreeReference` and pass it to `SetStateTreeReference`. `GetParameters()` returns `const FInstancedPropertyBag&`, so mutating needs `GetMutableParameters()`. Example: [FStateTreeReference and runtime overrides](references/state-tree-patterns.md#fstatetreereference-and-runtime-overrides).
 
 ## Scheduled Tick
 
@@ -428,66 +388,69 @@ For per-instance descriptions and custom tick scheduling on your own runner, imp
 
 Mass behaviours use `UMassStateTreeSchema` and the `FMassStateTreeTaskBase`, `FMassStateTreeConditionBase` and `FMassStateTreeEvaluatorBase` node types, which add `GetDependencies(UE::MassBehavior::FStateTreeDependencyBuilder&) const` so the dynamically created `UMassStateTreeProcessor` (a `UMassSignalProcessorBase`) can build the right fragment query. Full setup, fragment table, signal names and processor flow are in [state-tree-mass-integration.md](references/state-tree-mass-integration.md). For Mass architecture itself, see `ue-mass-entity`.
 
-## Deprecated — do not use
+## Deprecated - do not use
 
-| Do not emit | Use in 5.8 | Source |
-|---|---|---|
-| `Start(const FInstancedPropertyBag*, int32 RandomSeed)` | `Start(FStartParameters)` | `UE_DEPRECATED(5.8)` in `StateTreeExecutionContext.h:492` |
-| `AppendDebugInfoString(FString&, const FStateTreeExecutionContext&)` | `GetDebugInfo(const FStateTreeReadOnlyExecutionContext&)` | `UE_DEPRECATED(5.8)` in `StateTreeEvaluatorBase.h:44` |
-| `EGenericAICheck` operator on the compare conditions | `UE::StateTree::EComparisonOperator` | `UE_DEPRECATED(5.8)` in `Conditions/StateTreeCommonConditions.h:47` |
-| `STATETREE_POD_INSTANCEDATA(Type)` | `UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type)` (or the `_CONSTRUCTED_` variant) | `UE_DEPRECATED_MACRO(5.8)` in `StateTreeTypes.h:1388` |
-| `FStateTreePropertyRefExternalHandle` | `FStateTreePropertyRef` read through the execution context | `UE_DEPRECATED(5.8)` in `StateTreePropertyRef.h:295` |
-| `AddDelegateListener(Listener, Delegate)` | `BindDelegate(Listener, Delegate)` | `UE_DEPRECATED(5.6)` in `StateTreeExecutionContext.h:530` |
-| `RemoveDelegateListener(Listener)` | `UnbindDelegate(Listener)` | `UE_DEPRECATED(5.6)` in `StateTreeExecutionContext.h:541` |
-| `FinishTask(const UE::StateTree::FFinishedTask&, EStateTreeFinishTaskType)` | `FinishTask(const FStateTreeTaskBase&, EStateTreeFinishTaskType)` | `UE_DEPRECATED(5.6)` in `StateTreeExecutionContext.h:790` |
-| `FStateTreeWeakTaskRef` / `FStateTreeStrongTaskRef` | `FStateTreeWeakExecutionContext` | `UE_DEPRECATED(5.6)` in `StateTreeNodeRef.h:15,51` |
-| `OnBindingChanged(…, const FStateTreePropertyPath&, …)` | the `FPropertyBindingPath` overload | `UE_DEPRECATED(5.6)` in `StateTreeNodeBase.h:186` |
-| `TrySelectChildrenAtUniformRandom` | `TrySelectChildrenAtRandom` | `UE_DEPRECATED(all)` in `StateTreeTypes.h:196` |
-| `TrySelectChildrenBasedOnRelativeUtility` | `TrySelectChildrenAtRandomWeightedByUtility` | `UE_DEPRECATED(all)` in `StateTreeTypes.h:197` |
-| `Compile(FStateTreeDataView, TArray<FText>&)` | `Compile(UE::StateTree::ICompileNodeContext&)` | `UE_DEPRECATED(5.6)` `final` stub in `StateTreeNodeBase.h:141` |
-| `StateTreeComp->bStartLogicAutomatically = true;` | `StateTreeComp->SetStartLogicAutomatically(true);` | `protected` in `Components/StateTreeComponent.h:187` |
-| `TreeRef.GetParameters().SetValueFloat(…)` | `TreeRef.GetMutableParameters().SetValueFloat(…)` | const accessor in `StateTreeReference.h:61` |
-| `FStateTreeActorContext` | `TStateTreeExternalDataHandle<AActor>` or a `Category = "Context"` instance-data property | no such type in the engine |
+To check a row on the project's engine, search its header for `UE_DEPRECATED`. On an engine older than the row's version the replacement may not exist: use what the header declares.
+
+| Do not emit | Use in 5.8 | Deprecated in | Header |
+|---|---|---|---|
+| `Start(const FInstancedPropertyBag*, int32 RandomSeed)` | `Start(FStartParameters)` | 5.8 | `StateTreeExecutionContext.h` |
+| `AppendDebugInfoString(FString&, const FStateTreeExecutionContext&)` | `GetDebugInfo(const FStateTreeReadOnlyExecutionContext&)` | 5.8 | `StateTreeEvaluatorBase.h` |
+| `EGenericAICheck` operator on the compare conditions | `UE::StateTree::EComparisonOperator` | 5.8 | `Conditions/StateTreeCommonConditions.h` |
+| `STATETREE_POD_INSTANCEDATA(Type)` | `UE_STATETREE_ZEROED_TRIVIALLY_COPIED_NO_DESTRUCTOR_INSTANCEDATA(Type)` (or the `_CONSTRUCTED_` variant) | 5.8 | `StateTreeTypes.h` |
+| `FStateTreePropertyRefExternalHandle` | `FStateTreePropertyRef` read through the execution context | 5.8 | `StateTreePropertyRef.h` |
+| `AddDelegateListener(Listener, Delegate)` | `BindDelegate(Listener, Delegate)` | 5.6 | `StateTreeExecutionContext.h` |
+| `RemoveDelegateListener(Listener)` | `UnbindDelegate(Listener)` | 5.6 | `StateTreeExecutionContext.h` |
+| `FinishTask(const UE::StateTree::FFinishedTask&, EStateTreeFinishTaskType)` | `FinishTask(const FStateTreeTaskBase&, EStateTreeFinishTaskType)` | 5.6 | `StateTreeExecutionContext.h` |
+| `FStateTreeWeakTaskRef` / `FStateTreeStrongTaskRef` | `FStateTreeWeakExecutionContext` | 5.6 | `StateTreeNodeRef.h` |
+| `OnBindingChanged(…, const FStateTreePropertyPath&, …)` | the `FPropertyBindingPath` overload | 5.6 | `StateTreeNodeBase.h` |
+| `TrySelectChildrenAtUniformRandom` | `TrySelectChildrenAtRandom` | all | `StateTreeTypes.h` |
+| `TrySelectChildrenBasedOnRelativeUtility` | `TrySelectChildrenAtRandomWeightedByUtility` | all | `StateTreeTypes.h` |
+| `Compile(FStateTreeDataView, TArray<FText>&)` | `Compile(UE::StateTree::ICompileNodeContext&)` | 5.6 (`final` stub) | `StateTreeNodeBase.h` |
 
 ## Common Mistakes
 
-**Omitting `GetInstanceDataType()`:** the single most common State Tree bug. `using FInstanceDataType = …;` documents the type; only the override registers storage.
-```cpp
-using FInstanceDataType = FMyTaskInstanceData;
-virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
-```
+**Failed `check(Memory != nullptr)` in `GetInstanceData` - `GetInstanceDataType()` omitted:** `using FInstanceDataType = …;` documents the type; only the override registers storage ([Tasks](#tasks)).
 
 **Storing the execution context:** it is a per-tick view over `FStateTreeInstanceData`. Keep the instance data as a `UPROPERTY(Transient)` on the owner and rebuild the context each tick, or capture `FStateTreeWeakExecutionContext` if you need it later.
 
-**Mutating the node struct:** every node virtual is `const`, so `Timer += DeltaTime;` on a member will not compile. Write to `Context.GetInstanceData(*this)`.
+**`Timer += DeltaTime;` on a node member does not compile - mutating the node struct:** every node virtual is `const`, so the node cannot change itself. Write to `Context.GetInstanceData(*this)`.
 
-**Deriving from `FStateTreeTaskBase` directly:** stock schemas only allow `FStateTreeTaskCommonBase` and siblings, so the node never appears in the editor picker. Derive from the `*CommonBase` struct (or the Mass/AI base) that your schema accepts.
+**Node missing from the editor picker - deriving from `FStateTreeTaskBase` directly:** stock schemas only allow `FStateTreeTaskCommonBase` and siblings. Derive from the `*CommonBase` struct (or the Mass/AI base) that your schema accepts.
 
-**Not guarding schema `Allow*` overrides with `#if WITH_EDITOR`:** the base declares them editor-only (`StateTreeSchema.h:96`), so an unguarded `override` compiles in the editor and fails in Game/Shipping targets.
+**Build fails only in Game/Shipping with "does not override" - schema `Allow*` overrides not guarded with `#if WITH_EDITOR`:** the base declares them editor-only ([Schemas](#schemas)), so an unguarded `override` compiles only in the editor.
 
-**Side effects in `TestCondition`:** selection may test the same condition several times in a frame. Keep it pure; cache in the condition's `EnterState` instead.
+**An effect runs several times per frame - side effects in `TestCondition`:** selection may test the same condition several times in a frame. Keep it pure; cache in the condition's `EnterState` instead.
 
-**Leaving delegates bound:** `BindDelegate` in `EnterState` requires `UnbindDelegate` in `ExitState`, otherwise the listener fires against a state that is no longer active.
+**A listener fires for a state that is no longer active - delegates left bound:** `BindDelegate` in `EnterState` requires `UnbindDelegate` in `ExitState`.
 
-**Exceeding `MaxStates`:** the active state path is capped at 8. Deeper hierarchies fail selection rather than warning loudly.
+**A deep state is never entered - exceeding `MaxStates`:** the active state path is capped at 8. Deeper hierarchies fail selection rather than warning loudly.
 
-**Assuming `Tick` runs:** with `bShouldCallTick = false`, or when a scheduled tick puts the tree to sleep, tasks do not tick and bound properties are not copied. Drive those tasks from events or delegates.
+**A task never ticks or reads stale bound values - assuming `Tick` runs:** with `bShouldCallTick = false`, or when a scheduled tick puts the tree to sleep, tasks do not tick and bound properties are not copied. Drive those tasks from events or delegates.
 
 ## Verify
 
-1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
+Goal: prove that the change builds, the asset compiles with it, and the tree runs the states it targets. Done when the 3 checks hold. Report a check you could not run as "not verified" with its reason; step 1 alone is not done.
+
+1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors; your result gives the tests run, passed and failed as the run prints them, with 0 failed; each new task, condition or evaluator has at least 1 test that fails without it (`ue-testing-debugging`).
 2. Open the State Tree asset in the editor and compile it. Check: the compile reports 0 errors, and every new node shows in the node picker of the asset's schema.
 3. Run Play In Editor and watch the instance in the Gameplay Debugger or the Visual Logger, with `GetDebugInfo` overridden on new tasks and evaluators ([Debugging](references/state-tree-patterns.md)). Check: the tree enters, ticks and leaves the states that the change targets.
 
+With no interactive editor: replace step 3 with an automation test that starts the tree and asserts the run status or the active state names (accessors: [Debugging](references/state-tree-patterns.md#debugging)), run in step 1. Step 2 has no substitute here: report it "not verified" and give the editor steps in your result.
+
+When a step fails, fix the cause and rerun it. After 3 failed attempts at one step, stop and report the step, the command, the last output and what you tried to whoever gave you the task.
+
 ## Related Skills
 
-- `ue-ai-navigation` — behaviour trees, perception, EQS, navigation and Smart Objects
-- `ue-mass-entity` — Mass processors, fragments, traits, entity queries
-- `ue-gameplay-abilities` — abilities and effects that drive or react to state changes
-- `ue-gameplay-framework` — controllers, pawns and game-mode lifecycle around the tree
-- `ue-actor-component-architecture` — component ownership, ticking and replication setup
-- `ue-cpp-foundations` — `USTRUCT` rules, delegates, subsystem access
-- `ue-gameplay-tags-messaging` — declaring gameplay tags used by State Tree events and transitions
-- `ue-async-threading` — thread-safety rules for a task that Async Completion finishes from another thread
-- `ue-build-verify` — builds the target and runs the automation tests in Verify
-- `ue-testing-debugging` — automation tests, the Gameplay Debugger and the Visual Logger for a State Tree regression
+- `ue-ai-navigation` - behaviour trees, perception, EQS, navigation and Smart Objects
+- `ue-mass-entity` - Mass processors, fragments, traits, entity queries
+- `ue-gameplay-abilities` - abilities and effects that drive or react to state changes
+- `ue-gameplay-framework` - controllers, pawns and game-mode lifecycle around the tree
+- `ue-actor-component-architecture` - component ownership, ticking and replication setup
+- `ue-cpp-foundations` - `USTRUCT` rules, delegates, subsystem access
+- `ue-gameplay-tags-messaging` - declaring gameplay tags used by State Tree events and transitions
+- `ue-async-threading` - thread-safety rules for a task that Async Completion finishes from another thread
+- `ue-project-context` - writes `.agents/ue-project-context.md`
+- `ue-editor-scripting` - scripted changes to the State Tree asset
+- `ue-build-verify` - builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` - automation tests, the Gameplay Debugger and the Visual Logger for a State Tree regression

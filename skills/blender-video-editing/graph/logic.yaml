@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-video-editing
-source_digest: "sha256:c300c7ea71e2b84077635562b33c2c9728a507b57b91cd940395f226c456447e"
+source_digest: "sha256:8dffe64b25979235ed3ffaf4d8c0ccd38b2baeb26b88eb017c7ea9c066fed046"
 kind: workflow
 category: blender
 intent: >-
@@ -9,7 +9,7 @@ intent: >-
   music bed with fade-out, H.264/AAC MP4 or PNG frames), and match-move a
   camera with scripts/track_camera.py in a live session (feature detection,
   two-way tracking, solve, tripod solve). Deep branches cover frame-rate
-  matching, proxies, per-strip color space, 5.2 stream and strip API changes,
+  matching, proxies, per-strip color space, strip timing names and stream choice,
   scene orientation after a solve, plane tracks, 2D stabilization and
   shooting tips for solvable footage.
 triggers:
@@ -32,19 +32,19 @@ triggers:
   - phrase: "mixed frame rates drift the audio"
     when: "source clips have a frame rate that differs from the edit rate"
     depth: 1
-    source: {file: SKILL.md, section: Editing rules pros follow}
+    source: {file: SKILL.md, section: vse_edit.py}
   - phrase: "proxies for heavy footage"
     when: "playback of large clips in the sequencer is slow"
     depth: 1
-    source: {file: SKILL.md, section: Editing rules pros follow}
+    source: {file: SKILL.md, section: "By hand, outside the script"}
   - phrase: "per-strip color space for 8-bit video or EXR renders"
     when: "footage colors look wrong or EXR renders enter the edit"
     depth: 2
-    source: {file: SKILL.md, section: Editing rules pros follow}
+    source: {file: SKILL.md, section: "By hand, outside the script"}
   - phrase: "pick a stream from a multi-track file"
     when: "a movie file holds several video or audio streams"
     depth: 2
-    source: {file: SKILL.md, section: Editing rules pros follow}
+    source: {file: SKILL.md, section: "By hand, outside the script"}
   - phrase: "nodal pan or tripod solve"
     when: "the camera only rotates and a normal solve fails for lack of parallax"
     depth: 1
@@ -92,9 +92,9 @@ scenes:
     steps:
       - id: match-frame-rate
         when: "the task cuts clips together"
-        do: "Set --fps to the footage or render rate; re-render or retime with a SPEED effect when source rates differ."
+        do: "Find the footage or render rate and pass it as --fps (default 30); when one clip differs, re-render it or retime it with a SPEED effect before the edit."
         check: "every clip has the same rate as --fps or a retime step is planned"
-        source: {file: SKILL.md, section: Editing rules pros follow}
+        source: {file: SKILL.md, section: vse_edit.py}
       - id: check-inputs
         when: "the clip list is known"
         do: "Confirm each clip is a movie, a still, a folder of contiguous frames or a #### pattern, and that the file exists."
@@ -120,7 +120,7 @@ scenes:
         needs: [run-vse-edit]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Editing rules pros follow}
+        source: {file: SKILL.md, section: "By hand, outside the script"}
       - id: set-strip-colorspace
         when: "the clips mix 8-bit video and EXR renders"
         do: "Set strip.colorspace_settings.name to sRGB for 8-bit video and Linear Rec.709 for EXR renders; grade with strip modifiers, not the view transform."
@@ -128,7 +128,7 @@ scenes:
         needs: [run-vse-edit]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Editing rules pros follow}
+        source: {file: SKILL.md, section: "By hand, outside the script"}
   - id: render-edit
     type: ACT
     goal: "Write the edit as H.264/AAC video or PNG frames."
@@ -150,20 +150,20 @@ scenes:
       - id: run-track-camera
         when: "the task needs a match-move camera"
         do: "Import track_camera and run it with clip, focal and sensor when known; add tripod=True for nodal pans."
-        check: "the result has solved true and solve_error_px below 0.5"
+        check: "the result has solved true, solve_error_px below 0.5 and no warning key; ok is not the check"
         source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
       - id: orient-scene
         when: "the solve is valid and the scene needs real scale and up"
-        do: "In a live session, in the Clip Editor or under the Clip Editor override that track_camera.run builds (area switched to CLIP_EDITOR, its WINDOW region, space_data, edit_movieclip), select 3 floor tracks and call clip.set_plane, 1 track and call clip.set_origin, 2 tracks a known distance apart and call clip.set_scale; restore the area after."
-        check: "the floor is level and a measured distance matches the scene"
+        do: "Ask whoever gave the task which tracks lie on the floor (or to run the operators in the Clip Editor); then in a live session, under the Clip Editor override that track_camera.run builds (area switched to CLIP_EDITOR, its WINDOW region, space_data, edit_movieclip), select 3 floor tracks and call clip.set_plane, 1 track and call clip.set_origin, 2 tracks a known distance apart and call clip.set_scale; restore the area after. With nobody to ask, leave the scene unoriented and report it."
+        check: "the solved camera sits above the floor plane and the distance between the 2 scale tracks equals the distance passed"
         needs: [run-track-camera]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "Motion tracking (track_camera.py, live session)"}
       - id: other-track-jobs
         when: "the shot needs a screen replacement, stabilization or modeling points"
-        do: "No script does these: in a live session with the same Clip Editor context, call clip.create_plane_track on 4 or more planar tracks, enable tracking.stabilization.use_2d_stabilization, or call clip.bundles_to_mesh."
-        check: "the plane track, stabilization or bundle mesh exists"
+        do: "No script does these, and the skill gives pointers only: in a live session with the same Clip Editor context, call clip.create_plane_track on 4 or more planar tracks, enable tracking.stabilization.use_2d_stabilization, or call clip.bundles_to_mesh, after confirming each name on the running version."
+        check: "the plane track, stabilization or bundle mesh exists and a render shows the result"
         needs: [run-track-camera]
         optional: true
         report_skip_reason: true
@@ -175,15 +175,15 @@ scenes:
     exit_conditions: ["the cause is fixed and the step reruns cleanly"]
     steps:
       - id: recover-solve
-        when: "the solve fails or the error is above 1 px"
-        do: "Pass focal= and sensor= to track_camera.run, track more frames, use tripod=True for pans, or reshoot with parallax and a fast shutter."
-        check: "a rerun gives solved true and a lower solve_error_px"
+        when: "the solve fails or the error is 0.5 px or above"
+        do: "In order, one re-run each: pass focal= and sensor= to track_camera.run, track more frames, use tripod=True for pans, then lower max_error or raise min_frames. After 3 re-runs without a pass, stop and report the best solve_error_px as it is. With only a headless Blender, report that tracking needs a live session and stop the tracking part."
+        check: "a rerun gives solved true and solve_error_px below 0.5, or the best number is reported as not done"
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Shooting/footage tips that make solves work}
+        source: {file: SKILL.md, section: When it does not work}
       - id: recover-render
         when: "the render is black or empty"
-        do: "Turn on scene.render.use_sequencer, render the scene that holds the strips, and fill any gap in the image sequence."
+        do: "Turn on scene.render.use_sequencer, render the scene that holds the strips, and fill any gap in the image sequence. When decode_ok is false, report whether decoded.frames or decoded.size differs, render once more, and report a second failure as failed."
         check: "the rendered frames show the strips"
         optional: true
         report_skip_reason: true
@@ -196,7 +196,7 @@ scenes:
     steps:
       - id: check-output
         when: "the render finished"
-        do: "Compare the reported duration_s and frame_end with the expected edit length (each crossfade shortens the edit by --crossfade frames), and read decoded and decode_ok for a video, or count the PNG frames."
+        do: "Compare the reported duration_s and frame_end with the expected edit length (each crossfade shortens the edit by --crossfade frames), and read decoded and decode_ok for a video, or count the PNG frames, for which ok proves nothing."
         check: "ok and decode_ok are true: decoded.frames equals frame_end and decoded.size equals --resolution, or the PNG count equals frame_end"
         needs: [render-output]
         report_skip_reason: true

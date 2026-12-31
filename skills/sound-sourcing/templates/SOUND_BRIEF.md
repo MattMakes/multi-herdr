@@ -7,7 +7,7 @@ Delete the example rows (marked `e.g.`) when you fill it in.
 
 - Video: `{{VIDEO}}`, {{DURATION}} s, {{FPS}} fps.
 - Grid: {{BPM}} BPM in {{BEATS_PER_BAR}}/4. One beat is {{BEAT_S}} s. One bar is {{BAR}} s.
-- Cue file: `{{CUES}}` (frames come from the picture code, never typed by hand).
+- Cue file: `{{CUES}}` (frames come from the picture code; a frame measured from a video is marked as measured).
 
 The soundtrack uses recorded or produced audio only:
 

@@ -52,7 +52,7 @@ func collapse() -> bool:
         if cell.is_empty():
             return false  # contradiction — no valid tiles
         var chosen: int = cell[rng.randi() % cell.size()]
-        grid[min_cell.y][min_cell.x] = [chosen]
+        grid[min_cell.y][min_cell.x] = [chosen] as Array[int]
 
         # Propagate constraints to neighbors
         _propagate(min_cell)
@@ -90,6 +90,28 @@ func _dir_to_name(dir: Vector2i) -> String:
     if dir == Vector2i(0, 1):  return "down"
     if dir == Vector2i(-1, 0): return "left"
     return "right"
+```
+
+### Rules and the Check After `collapse()`
+
+`rules` must be filled before `collapse()`. An example for 3 tiles (0 water, 1 sand, 2 grass) where water never touches grass; the tile set and the rules of a real level are yours to design:
+
+```gdscript
+var wfc := SimpleWFC.new()
+var beside := {0: [0, 1], 1: [0, 1, 2], 2: [1, 2]}
+for tile in beside:
+    wfc.rules[tile] = {"up": beside[tile], "down": beside[tile], "left": beside[tile], "right": beside[tile]}
+```
+
+`collapse()` returning `true` is not proof of success: the `count > 1` test skips a cell that propagation reduced to 0 tiles. After it, require exactly 1 tile in every cell, and treat anything else as a contradiction: retry as in "Validate and retry" of SKILL.md.
+
+```gdscript
+func is_solved(grid: Array) -> bool:
+    for row in grid:
+        for cell in row:
+            if cell.size() != 1:
+                return false
+    return true
 ```
 
 ### C#

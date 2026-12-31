@@ -24,7 +24,7 @@ the next area pushes back.
 | Persistence | character, stash, unlocked areas | `godot-save-load` |
 | Damage numbers and juice | pooled labels, hit flash, shake | `godot-tween-animation`, `godot-camera-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 World (Node2D or Node3D)
