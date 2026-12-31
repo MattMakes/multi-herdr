@@ -718,7 +718,7 @@ impl HcApp {
         }
         if let Ok(pane) = self.pane_get(pane_id) {
             if let Some(tab_id) = pane.tab_id.as_deref().filter(|t| !t.trim().is_empty()) {
-                self.tab_focus(tab_id)?;
+                let _ = self.tab_focus(tab_id);
             }
         }
         match self.agent_focus(pane_id) {
@@ -1315,6 +1315,41 @@ printf '{"ok":true}\n'"#,
         assert!(calls.contains("pane.focus"), "{calls}");
         assert!(calls.contains("term-7"), "{calls}");
         assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_ignores_tab_focus_failure() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/app_calls"
+case "$1 $2" in
+"do tab.select")
+  printf 'tab not found\n' >&2
+  exit 1;;
+"do pane.focus")
+  printf '{"ok":true}\n';;
+esac"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("app_calls")).unwrap();
+        assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
+        assert!(calls.contains("pane.focus"), "{calls}");
+        assert!(calls.contains("term-7"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_error_names_workspace_and_pane() {
+        let (_dir, hc) = hc_and_app_scripts(
+            "exit 1",
+            r#"printf 'not found\n' >&2
+exit 1"#,
+        );
+        let err = hc.focus_pane("ws-9", "pane-99").unwrap_err().to_string();
+        assert!(err.contains("ws-9"), "{err}");
+        assert!(err.contains("pane-99"), "{err}");
     }
 
     #[cfg(unix)]
