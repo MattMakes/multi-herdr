@@ -492,6 +492,9 @@ fn wrap(value: &str, indent: &str) -> Vec<String> {
     while columns(&line) > MAX_WIDTH {
         let boundary = width_boundary(&line, MAX_WIDTH);
         let split = wrap_boundary(&line, boundary);
+        if split == line.len() {
+            break;
+        }
         lines.push(line[..split].trim_end().to_string());
         line = format!("{indent}{}", line[split..].trim_start());
     }
@@ -502,8 +505,14 @@ fn wrap(value: &str, indent: &str) -> Vec<String> {
 fn wrap_boundary(line: &str, boundary: usize) -> usize {
     let prefix = &line[..boundary];
     let text = prefix.trim_start();
-    text.rfind(' ')
-        .map_or(boundary, |space| prefix.len() - text.len() + space)
+    text.rfind(char::is_whitespace)
+        .map(|space| prefix.len() - text.len() + space)
+        .or_else(|| {
+            line[boundary..]
+                .find(char::is_whitespace)
+                .map(|space| boundary + space)
+        })
+        .unwrap_or(line.len())
 }
 
 fn render_choices(rows: &[Vec<String>], selected: usize, marker_column: usize) -> String {
@@ -798,6 +807,19 @@ mod tests {
     }
 
     #[test]
+    fn warning_puts_an_overwide_path_on_its_own_line() {
+        let path = format!("/scratch/{}/config.toml", "é".repeat(MAX_WIDTH));
+        let warning = WarningItem {
+            message: format!("Read {path} before restarting."),
+            fix: None,
+        };
+        assert_eq!(
+            format_warnings(&[warning]),
+            format!("Warnings:\n  ! Read\n    {path}\n    before restarting.")
+        );
+    }
+
+    #[test]
     fn conversation_size_formats_tokens_or_falls_back_to_bytes() {
         assert_eq!(
             format_conversation_size(&conversation(Some(142_000), Some(200_000), 1000)),
@@ -928,17 +950,20 @@ mod tests {
 
     #[test]
     fn static_start_bounds_wide_text_and_clears_terminal_controls() {
-        let run = format!("\x1b[31m{}", "界".repeat(60));
+        let wide_word = "界".repeat(60);
+        let run = format!("\x1b[31m{wide_word}");
         let warning = WarningItem {
-            message: "界".repeat(60),
+            message: wide_word.clone(),
             fix: Some("repair ".repeat(20)),
         };
         let output = format_static_start(&header(), &[session(&run)], now(), &[warning]);
         assert!(!output.contains('\x1b'));
         assert!(output.contains("..."));
         assert_eq!(output.matches("repair").count(), 20);
+        assert!(output.lines().any(|line| line.trim() == wide_word));
         assert!(output
             .lines()
+            .filter(|line| line.trim() != wide_word)
             .all(|line| line.chars().count() + line.matches('界').count() <= 80));
     }
 

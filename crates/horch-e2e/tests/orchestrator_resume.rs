@@ -165,7 +165,7 @@ fn non_tty_fleet_start_emits_plain_80_column_summary_once_and_starts_without_pro
 
     assert_eq!(stdout.matches("last 5 of 6").count(), 1, "{stdout}");
     assert!(!stdout.contains('\x1b'), "{stdout}");
-    assert_eq!(fleet_workspace_roots(&h), [runs::root_key(&h.project)]);
+    assert_eq!(fleet_workspace_roots(&h), [h.project.to_str().unwrap()]);
     let wide: Vec<_> = stdout
         .lines()
         .filter(exceeds_80_columns)

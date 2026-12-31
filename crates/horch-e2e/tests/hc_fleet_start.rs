@@ -538,6 +538,8 @@ fn setup_fake_pi(
 ) -> std::path::PathBuf {
     let agent_dir = h.home.join(".pi/agent");
     std::fs::create_dir_all(&agent_dir).unwrap();
+    let settings = serde_json::json!({ "defaultProvider": provider, "defaultModel": model_id });
+    std::fs::write(agent_dir.join("settings.json"), settings.to_string()).unwrap();
     std::fs::write(
         agent_dir.join("models.json"),
         serde_json::json!({
