@@ -264,3 +264,8 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   because an agent that does not know them would write a file in the data
   folder by hand. It asks for the instructions of an imported file to be shown
   first, because another person wrote them.
+- Combined orchestrator briefing. The merge put the measured workflow-list
+  rule in the existing core loop and kept the workflow gate instructions.
+  It also retained the instructions for a paused solo run, an orchestrator
+  step, and a worktree group with files from a cancelled member. The golden
+  follows that single briefing.
