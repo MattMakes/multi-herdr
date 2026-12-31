@@ -1,16 +1,15 @@
 use std::cell::OnceCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::Result;
 use rusqlite::{params, Connection, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use super::model::{Actor, EventKind, RunStatus, TaskStatus, WorkerKind};
+use super::model::{Actor, EventKind, RunStatus, TaskStatus, WorkerKind, WorkerStatus};
 use super::session_liveness::{self, Evidence, Reason, State};
-use super::store::optional;
 use super::workers::Worker;
 use crate::clock::{
     self,
@@ -18,7 +17,10 @@ use crate::clock::{
 };
 use crate::procid::Identity;
 use crate::runtime::Backend;
-use crate::telemetry::{context, readers::Unreadable};
+use crate::telemetry::{
+    context,
+    readers::{self, Located, Unreadable},
+};
 use crate::usage::Locations;
 use crate::workspace::model::Pane;
 
@@ -73,6 +75,10 @@ pub struct ListQuery<'a> {
     pub cache_dir: &'a Path,
 }
 
+impl ListQuery<'_> {
+    const TOKEN_READ_LIMIT: usize = 10;
+}
+
 pub fn list(
     conn: &Connection,
     query: &ListQuery<'_>,
@@ -88,10 +94,12 @@ pub fn list(
         herdr: OnceCell::new(),
         hc: OnceCell::new(),
     };
+    let workers = candidates(conn, root.as_deref(), None)?;
+    let legacy = LegacySessions::for_candidates(conn, &workers)?;
     let mut seen = HashSet::new();
     let mut summaries = Vec::new();
-    for mut worker in candidates(conn, root.as_deref(), None)? {
-        worker.session_id = resolved_session_id(conn, &worker)?;
+    for mut worker in workers {
+        legacy.resolve(&mut worker);
         if worker
             .session_id
             .as_ref()
@@ -103,9 +111,12 @@ pub fn list(
         if older_than(&activity, cutoff) {
             continue;
         }
-        summaries.push(summarize(conn, worker, activity, query, &evidence)?);
+        summaries.extend(summarize(conn, worker, activity, query, &evidence)?);
     }
     summaries.sort_by(session_order);
+    for summary in summaries.iter_mut().take(ListQuery::TOKEN_READ_LIMIT) {
+        read_tokens(summary, query);
+    }
     Ok(summaries)
 }
 
@@ -118,14 +129,24 @@ pub fn find_by_session_id(
     if session_id.is_empty() {
         return Ok(None);
     }
-    for mut worker in candidates(conn, None, Some(session_id))? {
-        worker.session_id = resolved_session_id(conn, &worker)?;
-        if worker.session_id.as_deref() == Some(session_id) {
-            let activity = last_activity(conn, &worker)?;
-            return summarize(conn, worker, activity, query, evidence).map(Some);
-        }
+    let workers = candidates(conn, None, Some(session_id))?;
+    let legacy = LegacySessions::for_candidates(conn, &workers)?;
+    let found = workers
+        .into_iter()
+        .map(|mut worker| {
+            legacy.resolve(&mut worker);
+            worker
+        })
+        .find(|worker| worker.session_id.as_deref() == Some(session_id));
+    let Some(worker) = found else {
+        return Ok(None);
+    };
+    let activity = last_activity(conn, &worker)?;
+    let mut summary = summarize(conn, worker, activity, query, evidence)?;
+    if let Some(summary) = &mut summary {
+        read_tokens(summary, query);
     }
-    Ok(None)
+    Ok(summary)
 }
 
 fn candidates(
@@ -134,7 +155,10 @@ fn candidates(
     session_id: Option<&str>,
 ) -> Result<Vec<Worker>> {
     let mut stmt = conn.prepare(
-        "SELECT w.*, COALESCE(p.root, w.project_root) AS resolved_root
+        "SELECT w.*, COALESCE(p.root, w.project_root) AS resolved_root,
+             CASE WHEN NULLIF(w.session_id, '') IS NOT NULL AND (w.harness IS NULL OR w.model IS NULL)
+                  THEN (SELECT record_json FROM session_records WHERE record_id = w.legacy_record_id)
+             END AS linked_metadata
          FROM workers w
          LEFT JOIN runs r ON r.run_id = w.run_id
          LEFT JOIN projects p ON p.project_id = r.project_id
@@ -153,51 +177,147 @@ fn candidates(
 fn candidate_from_row(row: &Row<'_>) -> rusqlite::Result<Worker> {
     let mut worker = Worker::from_row(row)?;
     worker.project_root = row.get("resolved_root")?;
+    let metadata = row
+        .get_ref("linked_metadata")?
+        .as_str()
+        .ok()
+        .and_then(|json| serde_json::from_str::<LegacyMetadata>(json).ok());
+    if let Some(metadata) = metadata {
+        metadata.fill(&mut worker);
+    }
     Ok(worker)
 }
 
-fn resolved_session_id(conn: &Connection, worker: &Worker) -> Result<Option<String>> {
-    match worker.session_id.as_ref().filter(|id| !id.is_empty()) {
-        Some(id) => Ok(Some(id.clone())),
-        None => legacy_session_id(conn, worker),
+#[derive(Default)]
+struct LegacySessions {
+    by_id: HashMap<String, LegacySession>,
+    by_workspace: HashMap<String, String>,
+}
+
+struct LegacySession {
+    session_id: String,
+    metadata: LegacyMetadata,
+}
+
+#[derive(Deserialize)]
+struct LegacyMetadata {
+    #[serde(rename = "agent")]
+    harness: Option<String>,
+    model: Option<String>,
+}
+
+impl LegacyMetadata {
+    fn fill(&self, worker: &mut Worker) {
+        worker.harness = worker.harness.take().or_else(|| self.harness.clone());
+        worker.model = worker.model.take().or_else(|| self.model.clone());
     }
 }
 
-fn legacy_session_id(conn: &Connection, worker: &Worker) -> Result<Option<String>> {
-    if worker.legacy_record_id.is_none() && worker.workspace_id.is_none() {
-        return Ok(None);
+impl LegacySessions {
+    fn for_candidates(conn: &Connection, workers: &[Worker]) -> Result<Self> {
+        if workers.iter().any(needs_legacy_record) {
+            return legacy_sessions(conn);
+        }
+        Ok(Self::default())
     }
-    optional(conn.query_row(
-        "WITH records AS (
-             SELECT rowid, updated_at,
+
+    fn resolve(&self, worker: &mut Worker) {
+        if !missing_session_id(worker) {
+            return;
+        }
+        let record_id = worker.legacy_record_id.as_ref().or_else(|| {
+            worker
+                .workspace_id
+                .as_ref()
+                .and_then(|workspace| self.by_workspace.get(workspace))
+        });
+        let legacy = record_id.and_then(|id| self.by_id.get(id));
+        worker.session_id = legacy.map(|record| record.session_id.clone());
+        if let Some(record) = legacy {
+            record.metadata.fill(worker);
+        }
+    }
+
+    fn add_row(&mut self, row: &Row<'_>) -> rusqlite::Result<()> {
+        let id: String = row.get(0)?;
+        if let Some(workspace) = text_field(row, 1)? {
+            self.by_workspace
+                .entry(workspace)
+                .or_insert_with(|| id.clone());
+        }
+        self.by_id.insert(
+            id,
+            LegacySession {
+                session_id: row.get(2)?,
+                metadata: LegacyMetadata {
+                    harness: text_field(row, 3)?,
+                    model: text_field(row, 4)?,
+                },
+            },
+        );
+        Ok(())
+    }
+}
+
+fn text_field(row: &Row<'_>, column: usize) -> rusqlite::Result<Option<String>> {
+    Ok(row.get_ref(column)?.as_str().ok().map(str::to_owned))
+}
+
+fn missing_session_id(worker: &Worker) -> bool {
+    worker.session_id.as_deref().is_none_or(str::is_empty)
+}
+
+fn needs_legacy_record(worker: &Worker) -> bool {
+    missing_session_id(worker)
+        && (worker.legacy_record_id.is_some() || worker.workspace_id.is_some())
+}
+
+fn legacy_sessions(conn: &Connection) -> Result<LegacySessions> {
+    let mut statement = conn.prepare(
+        "WITH legacy_records AS (
+             SELECT record_id, rowid, updated_at,
                     CASE WHEN json_valid(record_json) THEN record_json END AS record
              FROM session_records
-             WHERE ?1 IS NULL OR record_id = ?1
          )
-         SELECT json_extract(record, '$.session_id') FROM records
-         WHERE json_type(record, '$.session_id') = 'text'
+         SELECT record_id,
+                CASE WHEN json_extract(record, '$.kind') = ?1
+                     THEN json_extract(record, '$.workspace_id') END,
+                json_extract(record, '$.session_id'),
+                json_extract(record, '$.agent'),
+                json_extract(record, '$.model')
+         FROM legacy_records
+         WHERE (json_extract(record, '$.kind') = ?1 OR record_id IN (
+                    SELECT legacy_record_id FROM workers WHERE kind = ?1
+                      AND legacy_record_id IS NOT NULL
+                ))
+           AND json_type(record, '$.session_id') = 'text'
            AND json_extract(record, '$.session_id') <> ''
-           AND (?1 IS NOT NULL OR (json_extract(record, '$.kind') = ?3
-               AND json_extract(record, '$.workspace_id') = ?2))
-         ORDER BY updated_at DESC, rowid DESC
-         LIMIT 1",
-        params![
-            worker.legacy_record_id,
-            worker.workspace_id,
-            WorkerKind::Orchestrator.as_str()
-        ],
-        |row| row.get(0),
-    ))
+         ORDER BY updated_at DESC, rowid DESC",
+    )?;
+    let mut rows = statement.query([WorkerKind::Orchestrator.as_str()])?;
+    let mut sessions = LegacySessions::default();
+    while let Some(row) = rows.next()? {
+        sessions.add_row(row)?;
+    }
+    Ok(sessions)
 }
 
 fn last_activity(conn: &Connection, worker: &Worker) -> Result<String> {
     let at: Option<String> = conn
         .prepare_cached(
-            "SELECT MAX(at) FROM events
-         WHERE (worker_id = ?1 OR run_id IN (
-             SELECT run_id FROM runs WHERE orchestrator_worker_id = ?1 OR run_id = ?2
-         ))
-         AND actor <> ?3 AND NOT (actor = ?4 AND kind IN (?5, ?6, ?7))",
+            "SELECT MAX(at) FROM (
+                SELECT at, actor, kind FROM events e WHERE e.worker_id = ?1
+                  AND NOT EXISTS (
+                    SELECT 1 FROM runs r WHERE r.run_id = e.run_id
+                      AND r.orchestrator_worker_id <> ?1
+                  )
+                UNION ALL
+                SELECT at, actor, kind FROM events WHERE run_id IN (
+                    SELECT run_id FROM runs
+                    WHERE orchestrator_worker_id = ?1
+                       OR (orchestrator_worker_id IS NULL AND run_id = ?2)
+                )
+             ) WHERE actor <> ?3 AND NOT (actor = ?4 AND kind IN (?5, ?6, ?7))",
         )?
         .query_row(
             params![
@@ -229,17 +349,20 @@ fn summarize(
     last_activity_at: String,
     query: &ListQuery<'_>,
     evidence: &dyn Evidence,
-) -> Result<SessionSummary> {
+) -> Result<Option<SessionSummary>> {
     super::store::assert_no_open_write("session liveness and conversation");
+    let conversation = conversation(&worker, query.locations);
+    let can_resume = matches!(conversation, ConversationState::Available { .. });
+    if worker.status == WorkerStatus::LaunchFailed.as_str() && !can_resume {
+        return Ok(None);
+    }
     let GroupedRuns {
         slugs,
         active_ids,
         tasks,
     } = grouped_runs(conn, &worker)?;
     let state = session_liveness::of(&worker, evidence);
-    let conversation = conversation(&worker, query);
-    let can_resume = matches!(conversation, ConversationState::Available { .. });
-    Ok(SessionSummary {
+    Ok(Some(SessionSummary {
         worker_id: worker.worker_id,
         project_root: worker.project_root.unwrap_or_default(),
         harness: worker.harness,
@@ -255,7 +378,7 @@ fn summarize(
         last_activity_at,
         conversation,
         can_resume,
-    })
+    }))
 }
 
 struct GroupedRuns {
@@ -273,14 +396,16 @@ struct RunFacts {
 
 fn grouped_runs(conn: &Connection, worker: &Worker) -> Result<GroupedRuns> {
     let mut stmt = conn.prepare_cached(
-        "SELECT r.run_id, r.slug, r.status = ?3,
+        "SELECT r.run_id, r.slug, r.status = ?3
+                    AND (r.orchestrator_worker_id = ?1 OR r.orchestrator_worker_id IS NULL),
                 COUNT(CASE WHEN t.status = ?4 THEN 1 END),
                 COUNT(CASE WHEN t.status IN (?5, ?6) THEN 1 END),
                 COUNT(CASE WHEN t.status = ?7 THEN 1 END)
          FROM runs r LEFT JOIN tasks t ON t.run_id = r.run_id
+              AND (r.orchestrator_worker_id = ?1 OR r.orchestrator_worker_id IS NULL)
          WHERE r.orchestrator_worker_id = ?1 OR r.run_id = ?2
          GROUP BY r.run_id
-         ORDER BY r.status = ?3 DESC, r.started_at DESC, r.rowid DESC",
+         ORDER BY 3 DESC, r.started_at DESC, r.rowid DESC",
     )?;
     let rows = stmt.query_map(
         params![
@@ -334,7 +459,7 @@ impl GroupedRuns {
     }
 }
 
-fn conversation(worker: &Worker, query: &ListQuery<'_>) -> ConversationState {
+fn conversation(worker: &Worker, locations: &Locations) -> ConversationState {
     let harness = worker.harness.as_deref().unwrap_or("unknown");
     if !matches!(harness, "claude" | "codex") {
         return ConversationState::UnsupportedHarness(harness.into());
@@ -342,15 +467,12 @@ fn conversation(worker: &Worker, query: &ListQuery<'_>) -> ConversationState {
     let Some(id) = worker.session_id.as_deref() else {
         return ConversationState::NoId;
     };
-    match context::read_current(query.locations, query.cache_dir, harness, Some(id)) {
-        Ok(reading) => ConversationState::Available {
-            tokens: reading.tokens,
-            window: reading.window,
-            bytes: std::fs::metadata(&reading.transcript)
-                .map(|meta| meta.len())
-                .unwrap_or(0),
-            transcript: reading.transcript,
-        },
+    match readers::locate(locations, harness, id) {
+        Ok(Located::Files(files)) => files.into_iter().next().map_or_else(
+            || ConversationState::Unreadable(format!("no {harness} context reader")),
+            transcript_size,
+        ),
+        Ok(Located::OpenCode(_)) => ConversationState::UnsupportedHarness(harness.into()),
         Err(Unreadable::NoTranscript(message)) => {
             recorded_transcript(worker).unwrap_or(ConversationState::Missing(message))
         }
@@ -358,6 +480,48 @@ fn conversation(worker: &Worker, query: &ListQuery<'_>) -> ConversationState {
             ConversationState::Unreadable(message)
         }
         Err(error @ Unreadable::NoSessionId) => ConversationState::Unreadable(error.to_string()),
+    }
+}
+
+fn transcript_size(transcript: PathBuf) -> ConversationState {
+    match std::fs::metadata(&transcript) {
+        Ok(meta) => ConversationState::Available {
+            tokens: None,
+            window: None,
+            bytes: meta.len(),
+            transcript,
+        },
+        Err(error) => {
+            ConversationState::Unreadable(format!("reading {}: {error}", transcript.display()))
+        }
+    }
+}
+
+fn read_tokens(summary: &mut SessionSummary, query: &ListQuery<'_>) {
+    let ConversationState::Available {
+        transcript,
+        tokens,
+        window,
+        ..
+    } = &mut summary.conversation
+    else {
+        return;
+    };
+    let Some(harness) = summary.harness.as_deref() else {
+        return;
+    };
+    let reading = context::read_current(
+        query.locations,
+        query.cache_dir,
+        harness,
+        summary.session_id.as_deref(),
+    );
+    if let Some(reading) = reading
+        .ok()
+        .filter(|reading| reading.transcript == *transcript)
+    {
+        *tokens = reading.tokens;
+        *window = reading.window;
     }
 }
 
@@ -465,14 +629,15 @@ enum ReasonValue {
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
-    use std::time::SystemTime;
+    use std::time::{Instant, SystemTime};
 
     use rusqlite::params;
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
 
     use super::*;
     use crate::clock;
     use crate::procid::Identity;
-    use crate::taskledger::model::{Origin, WorkerStatus};
+    use crate::taskledger::model::Origin;
     use crate::taskledger::schema;
     use crate::workspace::model::Pane;
 
@@ -836,5 +1001,219 @@ mod tests {
         ).unwrap();
         assert_eq!(worker_ids(&fixture.list(false)), ["replacement"]);
         assert_eq!(worker_ids(&fixture.list(true)), ["other-project"]);
+    }
+
+    fn legacy_with_metadata() -> Fixture {
+        let fixture = legacy_worker();
+        fixture
+            .conn
+            .execute("UPDATE workers SET harness = NULL", [])
+            .unwrap();
+        fixture.conn.execute(
+            "UPDATE session_records SET record_json = ?1",
+            [r#"{"kind":"orchestrator","session_id":"old-sid-1","agent":"claude","model":"sonnet"}"#],
+        ).unwrap();
+        create_legacy_transcript(&fixture);
+        fixture
+    }
+
+    #[test]
+    fn legacy_record_supplies_harness_and_model() {
+        let fixture = legacy_with_metadata();
+        let rows = fixture.list(false);
+        assert_eq!(rows[0].harness.as_deref(), Some("claude"));
+        assert_eq!(rows[0].model.as_deref(), Some("sonnet"));
+        assert!(rows[0].can_resume);
+    }
+
+    fn transferred_run() -> Fixture {
+        let fixture = Fixture::new();
+        fixture.insert_worker("old", OLD);
+        fixture.insert_worker("done-only", RECENT);
+        done_run(&fixture);
+        fixture
+            .conn
+            .execute("UPDATE runs SET status = ?1", [RunStatus::Active.as_str()])
+            .unwrap();
+        fixture
+            .conn
+            .execute(
+                "UPDATE workers SET run_id = 'run' WHERE worker_id = 'old'",
+                [],
+            )
+            .unwrap();
+        fixture
+            .conn
+            .execute(
+                "INSERT INTO events (at, run_id, worker_id, actor, kind)
+             VALUES (?1, 'run', 'old', ?2, ?3)",
+                params![NOW, Actor::Worker.as_str(), EventKind::Progress.as_str()],
+            )
+            .unwrap();
+        fixture
+    }
+
+    #[test]
+    fn transferred_run_stays_visible_but_only_owner_gets_tasks_and_activity() {
+        let rows = transferred_run().list(true);
+        assert_eq!(worker_ids(&rows), ["done-only", "old"]);
+        let [owner, previous] = rows.as_slice() else {
+            panic!("expected both sessions")
+        };
+        assert_eq!(owner.active_run_ids, ["run"]);
+        assert_eq!(owner.tasks.done, 3);
+        assert_eq!(owner.last_activity_at, NOW);
+        assert_eq!(previous.runs, ["finished"]);
+        assert!(previous.active_run_ids.is_empty());
+        assert_eq!(
+            previous.tasks,
+            TaskCounts {
+                done: 0,
+                active: 0,
+                open: 0
+            }
+        );
+        assert_eq!(previous.last_activity_at, OLD);
+    }
+
+    #[test]
+    fn failed_launch_requires_available_conversation() {
+        let fixture = legacy_worker();
+        create_legacy_transcript(&fixture);
+        fixture.insert_worker("failed", RECENT);
+        fixture
+            .conn
+            .execute(
+                "UPDATE workers SET status = ?1",
+                [WorkerStatus::LaunchFailed.as_str()],
+            )
+            .unwrap();
+        assert_eq!(worker_ids(&fixture.list(true)), ["old"]);
+    }
+
+    #[test]
+    fn linked_record_supplies_metadata_when_worker_already_has_session_id() {
+        let fixture = legacy_with_metadata();
+        fixture
+            .conn
+            .execute("UPDATE workers SET session_id = 'old-sid-1'", [])
+            .unwrap();
+        let rows = fixture.list(false);
+        assert_eq!(rows[0].harness.as_deref(), Some("claude"));
+        assert!(rows[0].can_resume);
+    }
+
+    fn sessions_with_tokens() -> Fixture {
+        let fixture = Fixture::new();
+        let dir = fixture.locations.claude_projects.join("repo");
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = r#"{"type":"assistant","message":{"usage":{"input_tokens":100}}}"#;
+        for sequence in 0..11 {
+            let session = format!("session-{sequence}");
+            fixture.insert_worker(&session, RECENT);
+            std::fs::write(dir.join(format!("{session}.jsonl")), format!("{line}\n")).unwrap();
+        }
+        fixture
+    }
+
+    fn token_count(row: &SessionSummary) -> Option<u64> {
+        match &row.conversation {
+            ConversationState::Available { tokens, .. } => *tokens,
+            other => panic!("expected an available conversation, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn machine_list_reads_tokens_for_only_the_first_ten_rows() {
+        let rows = sessions_with_tokens().list(true);
+        assert_eq!(
+            rows.iter().map(token_count).collect::<Vec<_>>(),
+            [Some(100); 10]
+                .into_iter()
+                .chain([None])
+                .collect::<Vec<_>>()
+        );
+        assert!(rows[10].can_resume);
+    }
+
+    thread_local! {
+        static LEGACY_SCANS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn count_legacy_scan(event: TraceEvent<'_>) {
+        let TraceEvent::Stmt(statement, _) = event else {
+            return;
+        };
+        if statement
+            .expanded_sql()
+            .is_some_and(|sql| sql.starts_with("WITH legacy_records AS"))
+        {
+            LEGACY_SCANS.set(LEGACY_SCANS.get() + 1);
+        }
+    }
+
+    fn volume_fixture() -> Fixture {
+        let fixture = Fixture::new();
+        let conn = &fixture.conn;
+        conn.execute(
+            "WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n < 170)
+             INSERT INTO workers (worker_id, kind, persona, status, host, project_root, started_at, workspace_id)
+             SELECT 'w-' || n, ?1, ?1, ?2, 'host',
+                    CASE WHEN n <= 85 THEN ?3 ELSE '/other-repo' END, ?4, 'workspace-' || n
+             FROM seq",
+            params![WorkerKind::Orchestrator.as_str(), WorkerStatus::Working.as_str(), PROJECT, RECENT],
+        ).unwrap();
+        conn.execute(
+            "WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+             INSERT INTO session_records (record_id, project_root, slug, record_json, updated_at)
+             SELECT 'rec-' || n, ?1, 'repo', json_object('session_id', 'sid-' || n,
+                    'workspace_id', 'workspace-' || n, 'agent', 'claude',
+                    'kind', CASE WHEN n <= 170 THEN ?2 ELSE ?3 END, 'padding', ?4), ?5
+             FROM seq",
+            params![
+                PROJECT,
+                WorkerKind::Orchestrator.as_str(),
+                WorkerKind::Worker.as_str(),
+                "x".repeat(2500),
+                RECENT
+            ],
+        )
+        .unwrap();
+        populate_volume_events(conn);
+        fixture
+    }
+
+    fn populate_volume_events(conn: &Connection) {
+        conn.execute(
+            "WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n < 350000)
+             INSERT INTO events (at, worker_id, actor, kind)
+             SELECT ?1, CASE WHEN n <= 170 THEN 'w-' || n ELSE 'other' END, ?2, ?3 FROM seq",
+            params![RECENT, Actor::Worker.as_str(), EventKind::Progress.as_str()],
+        )
+        .unwrap();
+    }
+
+    fn assert_volume_list(fixture: &Fixture, include_all: bool, expected: usize) {
+        LEGACY_SCANS.set(0);
+        let started = Instant::now();
+        let rows = fixture.list(include_all);
+        eprintln!(
+            "session list include_all={include_all}: {:.3} s",
+            started.elapsed().as_secs_f64()
+        );
+        assert_eq!(rows.len(), expected);
+        assert!(rows.iter().all(|row| row.session_id.is_some()));
+        assert_eq!(LEGACY_SCANS.get(), 1);
+    }
+
+    #[test]
+    fn volume_list_scans_legacy_records_once_per_call() {
+        let mut fixture = volume_fixture();
+        fixture
+            .conn
+            .trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(count_legacy_scan))
+            .unwrap();
+        assert_volume_list(&fixture, false, 85);
+        assert_volume_list(&fixture, true, 170);
     }
 }
