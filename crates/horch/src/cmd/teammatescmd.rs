@@ -630,7 +630,10 @@ mod tests {
         )
         .unwrap();
         let text_remote = super::roster_text(&ctx, &roster);
-        assert!(text_remote.contains("cloudbox/m2 (remote)"), "{text_remote}");
+        assert!(
+            text_remote.contains("cloudbox/m2 (remote)"),
+            "{text_remote}"
+        );
         let row_remote = super::matrix_row_in(&ctx, roster.require("pi").unwrap());
         assert_eq!(row_remote.locality.as_deref(), Some("remote"));
         assert!(super::row_notes(&row_remote).contains(&"remote".to_string()));

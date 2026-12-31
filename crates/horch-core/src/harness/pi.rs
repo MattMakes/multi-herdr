@@ -373,7 +373,10 @@ pub fn resolve_model_order(
 }
 
 pub(crate) fn agent_dir(home: &Path, override_dir: Option<&Path>) -> PathBuf {
-    match override_dir.and_then(|p| p.to_str()).filter(|s| !s.is_empty()) {
+    match override_dir
+        .and_then(|p| p.to_str())
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => crate::roster::expand_home(raw, Some(home)),
         None => home.join(".pi").join("agent"),
     }
@@ -411,8 +414,11 @@ fn parse_semver_token(token: &str) -> Option<(u64, u64, u64)> {
 
 fn default_model(ctx: &RuntimeContext) -> Option<String> {
     let dir = agent_dir(&ctx.paths.home, ctx.inherited.pi_agent_dir.as_deref());
-    default_model_in_settings(&dir)
-        .or_else(|| list_models(ctx).ok().and_then(|models| models.into_iter().next()))
+    default_model_in_settings(&dir).or_else(|| {
+        list_models(ctx)
+            .ok()
+            .and_then(|models| models.into_iter().next())
+    })
 }
 
 fn default_model_in_settings(dir: &Path) -> Option<String> {
@@ -484,7 +490,10 @@ pub(crate) fn list_models(ctx: &RuntimeContext) -> Result<Vec<String>, String> {
     crate::runtime::process::scrub_child_env(&mut cmd);
     let (status, out, err) = run_command_with_deadline(cmd, LIST_MODELS_TIMEOUT)?;
     if !status.success() {
-        let detail = err.lines().chain(out.lines()).find(|l| !l.trim().is_empty());
+        let detail = err
+            .lines()
+            .chain(out.lines())
+            .find(|l| !l.trim().is_empty());
         return Err(match detail {
             Some(line) => format!("pi --list-models failed: {}", line.trim()),
             None => format!("pi --list-models exited with {status}"),
@@ -525,7 +534,9 @@ fn run_command_with_deadline(
     ))
 }
 
-fn drain_pipe(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+fn drain_pipe(
+    pipe: Option<impl std::io::Read + Send + 'static>,
+) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut buf = String::new();
         if let Some(mut p) = pipe {
@@ -1770,7 +1781,8 @@ console.log(JSON.stringify({ out, told }));
             )
             .unwrap();
         assert!(
-            !cmd.get_envs().any(|(k, v)| k == "CUSTOM_HDR_KEY" && v.is_none()),
+            !cmd.get_envs()
+                .any(|(k, v)| k == "CUSTOM_HDR_KEY" && v.is_none()),
             "provider key variable must not be removed from the pi child"
         );
     }

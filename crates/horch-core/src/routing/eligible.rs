@@ -107,7 +107,8 @@ fn verdict(reason: Option<ExclusionReason>) -> Verdict {
 }
 
 pub fn eligible_fallbacks(req: &Teammate, roster: &Roster, view: &QuotaView) -> Vec<EligibleEntry> {
-    let req_pool = view.pool_for_model(req.agent.as_str(), req.model.as_deref().unwrap_or_default());
+    let req_pool =
+        view.pool_for_model(req.agent.as_str(), req.model.as_deref().unwrap_or_default());
     let mut out = Vec::new();
     if let Some(mut e) = entry(req, view, None) {
         e.verdict = verdict(

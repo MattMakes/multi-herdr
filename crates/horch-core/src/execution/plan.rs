@@ -884,7 +884,10 @@ mod tests {
             },
         );
         assert_eq!(plan_with(None, None).launch.model, "localbox/overlay");
-        assert_eq!(plan_with(Some(step.clone()), None).launch.model, "localbox/step");
+        assert_eq!(
+            plan_with(Some(step.clone()), None).launch.model,
+            "localbox/step"
+        );
         assert_eq!(
             plan_with(Some(step), Some("localbox/spawn")).launch.model,
             "localbox/spawn"

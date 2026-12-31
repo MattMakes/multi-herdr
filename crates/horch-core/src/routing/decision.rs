@@ -1212,23 +1212,27 @@ mod agy_model_gate {
         let entries = eligible_fallbacks(&local_mate, &r, &qv);
         for fb in ["remote-pi", "unknown-pi"] {
             let entry = entries.iter().find(|e| e.teammate.as_str() == fb).unwrap();
-            assert_eq!(entry.verdict, Verdict::Excluded(ExclusionReason::RemoteModel));
+            assert_eq!(
+                entry.verdict,
+                Verdict::Excluded(ExclusionReason::RemoteModel)
+            );
         }
 
-        let d = decide(&local_mate, &r, &qv, BalanceMode::Auto, GateFlags::default());
+        let d = decide(
+            &local_mate,
+            &r,
+            &qv,
+            BalanceMode::Auto,
+            GateFlags::default(),
+        );
         assert!(matches!(d, Decision::Refuse { .. }), "{d:?}");
 
         let explicit = decide(&remote_pi, &r, &qv, BalanceMode::Auto, GateFlags::default());
         assert!(matches!(explicit, Decision::Spawn { .. }), "{explicit:?}");
-        let prov = RoutingProvenance::from_decision(
-            &remote_pi,
-            &r,
-            &qv,
-            &explicit,
-            RoutingMode::Auto,
-        )
-        .unwrap()
-        .unwrap();
+        let prov =
+            RoutingProvenance::from_decision(&remote_pi, &r, &qv, &explicit, RoutingMode::Auto)
+                .unwrap()
+                .unwrap();
         assert_eq!(prov.pool, POOL_REMOTE);
     }
 }

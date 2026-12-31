@@ -530,7 +530,12 @@ fn hcb_12_e2e_spawn_refuses_opencode_on_hc_before_any_pane_and_channel_refuses_w
 }
 
 #[cfg(unix)]
-fn setup_fake_pi(h: &Harness, provider: &str, base_url: &str, model_id: &str) -> std::path::PathBuf {
+fn setup_fake_pi(
+    h: &Harness,
+    provider: &str,
+    base_url: &str,
+    model_id: &str,
+) -> std::path::PathBuf {
     let agent_dir = h.home.join(".pi/agent");
     std::fs::create_dir_all(&agent_dir).unwrap();
     std::fs::write(
@@ -601,9 +606,22 @@ fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
     let terms_before = h.hc_state()["terminals"].as_array().unwrap().len();
 
     let refused = h.run(&["spawn", "pi", "--model", "nosuch/missing-model"]);
-    assert!(!refused.status.success(), "{}{}", out(&refused), err(&refused));
-    assert!(err(&refused).contains("nosuch/missing-model"), "{}", err(&refused));
-    assert!(err(&refused).contains("localbox/test-local-1"), "{}", err(&refused));
+    assert!(
+        !refused.status.success(),
+        "{}{}",
+        out(&refused),
+        err(&refused)
+    );
+    assert!(
+        err(&refused).contains("nosuch/missing-model"),
+        "{}",
+        err(&refused)
+    );
+    assert!(
+        err(&refused).contains("localbox/test-local-1"),
+        "{}",
+        err(&refused)
+    );
     assert_eq!(
         h.hc_state()["terminals"].as_array().unwrap().len(),
         terms_before,
@@ -625,7 +643,10 @@ fn hc_spawn_pi_uses_models_json_provider_and_refuses_unknown_model() {
     let records = ExecutionStore::in_db(&h.state, &h.state.join(STATE_DB), &cwd(&h))
         .read()
         .unwrap();
-    let worker = records.iter().find(|r| r.role == "pi-1").expect("pi-1 record");
+    let worker = records
+        .iter()
+        .find(|r| r.role == "pi-1")
+        .expect("pi-1 record");
     assert_eq!(worker.backend, Backend::Hc);
     assert_eq!(worker.model, "localbox/test-local-1");
     assert_eq!(worker.pane_id.as_deref(), Some(worker_term.as_str()));

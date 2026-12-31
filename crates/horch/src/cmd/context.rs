@@ -201,17 +201,15 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
         .or_else(|| model_spec.map(|s| s.window))
         .or(decision.tokens)
         .or_else(|| window::model_window(kind.as_str(), &model, caps.trigger));
-    let native = model_spec
-        .map(|s| s.native_trigger)
-        .or_else(|| {
-            window::native_trigger(
-                caps.trigger,
-                kind.as_str(),
-                &model,
-                decision.tokens,
-                transcript_window,
-            )
-        });
+    let native = model_spec.map(|s| s.native_trigger).or_else(|| {
+        window::native_trigger(
+            caps.trigger,
+            kind.as_str(),
+            &model,
+            decision.tokens,
+            transcript_window,
+        )
+    });
     let compact_at = launched_teammate(src, &record).and_then(|t| t.compact_at);
     let threshold = match (compact_at, model_spec) {
         (Some(at), _) => window::threshold(at, native),
