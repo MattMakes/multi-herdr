@@ -623,7 +623,9 @@ Run horch quota before you spawn a batch of workers. It shows each pool: claude,
 Treat NOTE:, SUBSTITUTED: and REFUSED: lines from horch spawn as facts. Adjust the plan to them.
 Use horch route <teammate> to see the decision before you spawn.
 When 2 teammates fit the work equally, choose the one whose pool has more headroom per hour.
-Use opencode-* only for public or open-source work. Use pi for private, simple work when the local pool is ok.
+Use opencode-* only for public or open-source work.
+For confidential work, use only the model in the pi row of horch teammates --matrix --json with "locality": "local".
+Ask the operator before dispatch if Pi's locality is remote or unknown.
 If your own pool becomes tight, write a handoff with horch:handoff and tell the operator.
 ```
 

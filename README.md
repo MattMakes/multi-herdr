@@ -563,7 +563,7 @@ registry to update.
 | `sonnet` `opus` `codex-sol` | | | medium | Generic fallbacks |
 | `codex-terra` `codex-luna` | Codex | Terra / Luna | low | Cheap generics: grunt work, mechanical runs |
 | `opencode-ultra` `opencode-pickle` `opencode-lightning` | OpenCode | free tier | - | Free workers, for public/OSS work |
-| `pi`                   | pi     | local  | low    | Runs on your own hardware; nothing leaves the machine |
+| `pi`                   | Pi     | configured local or remote model | low | For confidential work, use only the model marked `"locality": "local"` in Pi's `horch teammates --matrix --json` row. Ask the operator if locality is remote or unknown. |
 | `prime`                | Prime Agent | Opus 5.5 | medium | One persistent Python kernel; long, exploratory runs |
 | `spec-writer`          | Antigravity | Neon | medium | Rough idea to a spec with test seams; falls back to Opus |
 | `ticket-writer`        | Antigravity | Neon | medium | Resolved spec to 1 ticket file each plus `MAP.md`; falls back to Opus |

@@ -269,3 +269,7 @@ text of that day ([ADR 0127](0127-test-goldens-and-oracles-are-frozen-captures-o
   It also retained the instructions for a paused solo run, an orchestrator
   step, and a worktree group with files from a cancelled member. The golden
   follows that single briefing.
+- Pi model locality (orchestrator briefing): Pi now uses the operator's local
+  or remote model. The old instruction could send confidential work to a
+  remote provider. The briefing requires the locality reported for the
+  selected model before dispatch.

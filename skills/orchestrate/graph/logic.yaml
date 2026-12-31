@@ -1,6 +1,6 @@
 schema_version: 1
 skill: orchestrate
-source_digest: "sha256:603c9fe8529461ce5038c0c10f1476f854dd1d82769d124e14b445b7e2fd5c39"
+source_digest: "sha256:28171605ab4506ac79073731d4b2bad363b33785cb93a8eda1df835d40feac0c"
 kind: workflow
 category: fleet
 intent: >-
@@ -234,8 +234,13 @@ scenes:
         source: {file: SKILL.md, section: 3. Choose the teammate}
       - id: pick-generic-ladder
         when: "no specialist fits"
-        do: "Choose by confidentiality, then capability, then cost, with the members of each ladder from horch teammates --json: paid, free-and-trains-on-input (public work only), or local; give a complete mechanical plan to the cheapest paid teammate that can follow it."
-        check: "no proprietary source, credential or unreleased plan goes to a teammate with trains_on_input true"
+        do: >-
+          Choose by confidentiality, capability, then cost. Find generics in horch teammates --json.
+          Give a complete mechanical plan to the cheapest paid teammate that can follow it and may see the work.
+          Give teammates that train on input only public or open-source work. For confidential work, check the pi
+          row of horch teammates --matrix --json. Use only the listed model if locality is local.
+          Ask the operator before dispatch if locality is remote or unknown.
+        check: "teammates that train on input receive only public or open-source work, and confidential Pi assignments use the model whose locality is local"
         needs: [read-roster]
         source: {file: SKILL.md, section: 3. Choose the teammate}
       - id: set-effort-and-phase
