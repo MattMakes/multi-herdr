@@ -201,9 +201,12 @@ const MERGE_METHOD_ENV: &str = "HORCH_MERGE_METHOD";
 fn resolve_cwd(ctx: &RuntimeContext, cwd: Option<&str>) -> Result<String> {
     let dir = requested_dir(ctx, cwd)?;
     let git = taskledger::git::Git::new(&ctx.bins.harness.git);
-    let root = git
-        .main_root(&dir)
-        .unwrap_or_else(|| dir.canonicalize().unwrap_or(dir));
+    let root = match git.main_root(&dir) {
+        Some(root) if dir.is_absolute() && dir.canonicalize().is_ok_and(|path| path == root) => dir,
+        Some(root) => root,
+        None if dir.is_absolute() => dir,
+        None => dir.canonicalize().unwrap_or(dir),
+    };
     Ok(root.to_string_lossy().into_owned())
 }
 
@@ -1851,6 +1854,32 @@ mod tests {
         assert_eq!(
             resolve_cwd(&ctx, subdir.to_str()).unwrap(),
             dir.path().canonicalize().unwrap().to_str().unwrap()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_cwd_preserves_a_symlinked_project_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        let subdir = root.join("subdir");
+        std::fs::create_dir_all(&subdir).unwrap();
+        let ctx = ledger_ctx(&root);
+        assert!(std::process::Command::new(&ctx.bins.harness.git)
+            .args(["init", "--quiet"])
+            .current_dir(&root)
+            .status()
+            .unwrap()
+            .success());
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        assert_eq!(
+            resolve_cwd(&ctx, alias.to_str()).unwrap(),
+            alias.to_str().unwrap()
+        );
+        assert_eq!(
+            resolve_cwd(&ctx, alias.join("subdir").to_str()).unwrap(),
+            root.canonicalize().unwrap().to_str().unwrap()
         );
     }
 
