@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-motion-match
-source_digest: "sha256:2b1c27acd9c4374f1495e1476c8707aff95b00ab3ce39571bbb74ce72d49d4c4"
+source_digest: "sha256:7c1be6d7fd6540c85813844923a6abfad03a2b240b2bb9b55137281f3d91ed2a"
 kind: workflow
 category: video
 intent: >-
