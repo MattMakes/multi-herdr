@@ -23,7 +23,7 @@ set a new goal. The player writes the goals; the game supplies the rules.
 | Saves | compressed chunk data, only changed chunks | `godot-save-load` |
 | Multiplayer | server validates every edit | `godot-multiplayer-sync` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 World (Node3D)

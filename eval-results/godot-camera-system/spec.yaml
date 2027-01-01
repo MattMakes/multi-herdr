@@ -1,0 +1,69 @@
+{
+  "id": "godot-camera-system-compliance",
+  "name": "Godot camera system compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:afd1af5c0b9e1069de42b1eca3635019d1208942ffacde113c563fe3d40c4d50",
+  "steps": [
+    {
+      "id": "one_writer_per_property",
+      "description": "Each camera property has one writer. Follow writes `global_position`. Shake writes `offset` and `rotation` (3D: `h_offset` and `v_offset`), never `position`. Zones write the limits. One director or owner calls `make_current()`.",
+      "required": true,
+      "detector": {
+        "description": "Camera code in the changed files where each of these properties is assigned in only one place, matched to its owner. If shake is built, it is applied through the offset properties (and 2D roll through rotation), apart from the position that follow writes."
+      }
+    },
+    {
+      "id": "exponential_smoothing",
+      "description": "Visual smoothing of follow, look-ahead or zoom uses a frame-rate independent weight, `1.0 - exp(-rate * delta)`, never `rate * delta`, and runs in `_process`. Ray queries for the camera run in `_physics_process`. Applies when the task builds smoothing or ray occlusion.",
+      "required": false,
+      "detector": {
+        "description": "Smoothing code inside `_process` that uses an exponential weight of the form `1.0 - exp(-rate * delta)`, with any camera ray query placed inside `_physics_process`."
+      }
+    },
+    {
+      "id": "shake_clamp_and_reset",
+      "description": "Screen shake is trauma-based. `add_trauma()` clamps to 1.0, the offset scales with trauma squared, and `offset` and `rotation` (3D: `h_offset` and `v_offset`) return to zero when trauma reaches 0.0. Applies when the task builds shake.",
+      "required": false,
+      "detector": {
+        "description": "Shake code showing a clamp of trauma to 1.0, a squared trauma factor on the shake amount, and a reset of the shake properties to zero once trauma is 0.0."
+      }
+    },
+    {
+      "id": "motion_comfort_setting",
+      "description": "Screen shake and head bob have a player setting that scales them down to 0. Applies when the task builds either effect.",
+      "required": false,
+      "detector": {
+        "description": "An exported or settings-driven scale factor that multiplies the shake or head bob amplitude and can be set to 0."
+      }
+    },
+    {
+      "id": "limits_and_zone_bounds",
+      "description": "`Camera2D` limits match the level, tilemap or room bounds in world pixels, not tiles. Camera zone `Area2D` collision layers or filtering let only the player trigger them. Applies when the task builds limits or zones.",
+      "required": false,
+      "detector": {
+        "description": "Limit values or code that derives them from the level or room size in pixels (tile counts converted by tile size). For zones, collision layer or mask settings that restrict triggering to the player."
+      }
+    },
+    {
+      "id": "feel_named",
+      "description": "When the requester did not state the intended feel (calm, tight, heavy), the agent picks one and names it in its result.",
+      "required": false,
+      "detector": {
+        "description": "A sentence in the final message naming the camera feel the agent chose, such as calm, tight or heavy."
+      }
+    },
+    {
+      "id": "run_check_reported",
+      "description": "The agent plays the scene to do the run check (no outside edge shows, no jitter or flip, same motion at low and high frame rate caps for follow or zoom). If it cannot run the game, it says so and reports the run check as not done.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final message giving either the outcome of an actual run of the scene, or that the game could not be run and the run check was not done."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

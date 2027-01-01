@@ -5,7 +5,6 @@ Reference for `skills/godot-shader-basics/SKILL.md` — enabling steps and the w
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 11. Shader Baker — Export-time Pre-compilation (Godot 4.5+)
 
 The Shader Baker pre-compiles all your project's shaders for the target platform at export time rather than at runtime. This eliminates the stutter players experience the first time a new material renders in-game, which is especially severe on macOS/Apple Silicon (Metal) and D3D12 (Windows) where shader translation is expensive.
 
@@ -26,6 +25,6 @@ Shader baking is configured per export preset:
 | First material use in game | Stutter (compiles shader on GPU) | Instant (pre-compiled) |
 | Subsequent loads | Cached after first run | Always cached |
 
-> **When to use:** Enable Shader Baker for all release builds targeting desktop (macOS, Windows/D3D12) or mobile. The extra export time is worth the stutter-free player experience. For development builds, leave it off to keep iteration fast.
+> **When to use:** When the task asks for release export settings, enable Shader Baker for release builds targeting desktop (macOS, Windows/D3D12) or mobile. The extra export time is worth the stutter-free player experience. For development builds, leave it off to keep iteration fast.
 
-Shader Baker operates at the Godot export pipeline level — see the **godot-export-pipeline** skill for how to configure export presets.
+Result: the Shader Baker option is on in that preset, which is stored in `export_presets.cfg`. The **godot-export-pipeline** skill owns the preset edit: follow that skill for it.

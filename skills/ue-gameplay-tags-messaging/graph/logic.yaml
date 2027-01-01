@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-tags-messaging
-source_digest: "sha256:8c944350b47474c437b08ca3d07d83a50888ad960f46f38ccc722e39d0bc89a9"
+source_digest: "sha256:3af24ff0af03454e69c37f67c2b13a6dd16a4a4830213734c48c484c45ac2351"
 kind: reference
 category: unreal
 intent: >-
@@ -107,6 +107,11 @@ skill_links:
     target: ue-ai-navigation
     reason: "Smart Object and behaviour tag filtering use tags from this skill."
 topics:
+  - id: done-when
+    title: "Done when and when blocked"
+    triggers: ["not built", "signature differs from the engine header", "experimental plugin not allowed"]
+    summary: "Done is a build or a stated not built, a registered source per tag, no Do Not Emit name, a redirect per rename and an unbind per listener; when blocked, follow the engine header, fall back to the subsystem delegate, and stop after 2 failed fixes."
+    source: {file: SKILL.md, section: Done When}
   - id: tag-sources
     title: "Tag sources"
     triggers: ["native tag", "DefaultGameplayTags.ini", "Config/Tags", "data table tags"]
@@ -115,7 +120,7 @@ topics:
   - id: native-tags
     title: "Native tag definitions"
     triggers: ["UE_DECLARE_GAMEPLAY_TAG_EXTERN", "UE_DEFINE_GAMEPLAY_TAG_COMMENT", "AddNativeGameplayTag"]
-    summary: "Declare in a header and define in exactly 1 .cpp; pass bare string literals; register late tags from CallOrRegister_OnAddNativeTagsDelegate."
+    summary: "Declare in a header and define in exactly 1 .cpp; pass bare string literals; register late tags from CallOrRegister_OnAddNativeTagsDelegate and consume them from CallOrRegister_OnDoneAddingNativeTagsDelegate."
     source: {file: SKILL.md, section: Native Tag Definitions}
   - id: ini-sources
     title: "Ini and data table tag sources"
@@ -165,8 +170,8 @@ topics:
   - id: deprecated-apis
     title: "Deprecated and nonexistent APIs"
     triggers: ["OnLastChanceToAddNativeTags", "DEFINE_GAMEPLAY_TAG without UE_", "Container.MatchesAll", "MakeQuery_MatchAnyTagsExact"]
-    summary: "A 14-row table maps each removed or invented call to its 5.8 replacement."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    summary: "A table maps each deprecated, removed or never-existing call to its 5.8 replacement."
+    source: {file: SKILL.md, section: Do Not Emit}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["tag request during static init", "duplicate native tag symbol", "BuildQuery per frame"]

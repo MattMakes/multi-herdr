@@ -5,19 +5,26 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::ThisComputer;
 use horch_core::runtime::{ProcessEnv, RuntimeContext};
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::evidence::{self, NewRunFile};
 use horch_core::taskledger::finish;
 use horch_core::taskledger::git::Git;
-use horch_core::taskledger::map::{self, workflow_fields::silent_reviewer};
+use horch_core::taskledger::map::{
+    self, runs_on,
+    team_fields::{member_problems, shared_own_problem},
+    workflow_fields::silent_reviewer,
+};
 use horch_core::taskledger::model::{
     Actor, RunFileKind, SearchFollowVia, SearchKind, SearchSource, TaskKind, WorkerKind,
     WorktreeMode,
 };
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::searches::{self, Caller, NewHit, NewSearch, TeammateFollowUp};
+use horch_core::taskledger::status::unshown_approvals;
 use horch_core::taskledger::stop;
+use horch_core::taskledger::tasks::approval::Approval;
 use horch_core::taskledger::tasks::{self, EmptyWorktreeRemoval, NewTask, ONE_OFF_TICKET};
 use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
@@ -25,13 +32,14 @@ use horch_core::workspace::paneshell::shell_word;
 use rusqlite::Connection;
 
 use super::finish_cmd::{print_stopped, stop_holders, tools, Stopper};
-use super::map_cmd::{selector, LandedTicket, RunBranchCopy};
+use super::map_cmd::{selector, this_computer, LandedTicket, RunBranchCopy};
 use super::run_cmd::{insert_run, report_created, run_branches};
 use super::{
     json, orchestrator_only, project_root, resolve_run, worker_id_opt, HerdrPanes, RunArg,
 };
-use crate::cmd::taskledger_claim::{self, run_to_change};
+use crate::cmd::taskledger_claim::{self, is_worker, run_to_change};
 use crate::cmd::taskledger_spawn::follow_teammate_offer;
+use crate::cmd::workflow::shown_approvals;
 use crate::cmd::{load_roster_unwarned, sessionscmd, taskledger_wake};
 use crate::output;
 
@@ -358,6 +366,14 @@ pub(super) fn refresh_cmd(
         true => Some(LandedTicket::read(ctx, &r, &queued)?),
         false => None,
     };
+    let computer = this_computer(ctx);
+    let text = match &landed {
+        Some(landed) => landed.text.clone(),
+        None => tasks::ticket_text(store.conn(), &queued)?,
+    };
+    if runs_on::is_named(&text) {
+        ThisComputer::force(&computer);
+    }
     let t = store.immediate(|tx| {
         let t = tasks::resolve(tx, &r.run_id, task)?;
         let t = match &landed {
@@ -368,6 +384,13 @@ pub(super) fn refresh_cmd(
             t.task_file.as_deref(),
             t.ticket_snapshot.as_deref(),
             &roster,
+        )?;
+        refuse_bad_choice(
+            (t.task_file.as_deref(), t.ticket_snapshot.as_deref()),
+            t.primary_persona.as_deref().unwrap_or_default(),
+            t.fallback_persona.as_deref(),
+            &roster,
+            &computer,
         )?;
         record_ticket(tx, &r, &t, landed.as_ref().map(|landed| &landed.copy))?;
         Ok(t)
@@ -382,6 +405,7 @@ pub(super) fn refresh_cmd(
         &sha[..sha.len().min(12)],
         t.title
     ));
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -578,6 +602,22 @@ fn refuse_bad_skills(ctx: &RuntimeContext, new: &NewTask) -> Result<()> {
     }
 }
 
+fn refuse_bad_format(ctx: &RuntimeContext, root: &Path, new: &NewTask) -> Result<()> {
+    let text = new.ticket_snapshot.as_deref().unwrap_or_default();
+    let catalog = SkillCatalog::installed(&ctx.paths.data_root)?;
+    let problems: Vec<String> = map::queue_problems(text, &catalog, root)
+        .into_iter()
+        .map(|(line, problem)| format!("{}:{line}: {problem}", new.task_file))
+        .collect();
+    if !problems.is_empty() {
+        bail!("{}\nNothing was queued.", problems.join("\n"));
+    }
+    match shared_own_problem(text, &new.own) {
+        Some(problem) => bail!("{problem}\nNothing was queued."),
+        None => Ok(()),
+    }
+}
+
 fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roster) -> Result<()> {
     let (Some(file), Some(text)) = (file, text) else {
         return Ok(());
@@ -585,6 +625,42 @@ fn refuse_silent_reviewer(file: Option<&str>, text: Option<&str>, roster: &Roste
     match silent_reviewer(text, roster) {
         Some((line, problem)) => bail!("{file}:{line}: {problem}"),
         None => Ok(()),
+    }
+}
+
+fn refuse_bad_choice(
+    (file, text): (Option<&str>, Option<&str>),
+    primary: &str,
+    fallback: Option<&str>,
+    roster: &Roster,
+    computer: &ThisComputer,
+) -> Result<()> {
+    let (Some(file), Some(text)) = (file, text) else {
+        return Ok(());
+    };
+    let of_the_ticket = map::ticket_facts(text).fallback;
+    let fallback = fallback.or(of_the_ticket.as_deref());
+    let problem = member_problems(text, roster, computer)
+        .into_iter()
+        .next()
+        .or_else(|| runs_on::problem(text, primary, fallback, roster, computer));
+    match problem {
+        Some((line, problem)) => bail!("{file}:{line}: {problem}"),
+        None => Ok(()),
+    }
+}
+
+pub(super) fn refuse_approval_by_a_worker<'a>(
+    ctx: &RuntimeContext,
+    store: &Store,
+    new: impl IntoIterator<Item = &'a NewTask>,
+) -> Result<()> {
+    let approval = new.into_iter().flat_map(Approval::of_a_new_task).next();
+    match approval {
+        Some(approval) if is_worker(ctx, store)? => bail!(
+            "the ticket {approval}. Nothing was queued. Send the orchestrator a QUESTION: horch tell orchestrator \"QUESTION: ...\""
+        ),
+        _ => Ok(()),
     }
 }
 
@@ -608,12 +684,21 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
     let _ = a.parallel;
     let check_timeout = a.check_timeout;
     let new = new_task(&root, file, text, a);
+    refuse_approval_by_a_worker(ctx, store, [&new])?;
     refuse_bad_skills(ctx, &new)?;
+    refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;
     refuse_silent_reviewer(
         Some(&new.task_file),
         new.ticket_snapshot.as_deref(),
         &roster,
+    )?;
+    refuse_bad_choice(
+        (Some(&new.task_file), new.ticket_snapshot.as_deref()),
+        &new.primary,
+        new.fallback.as_deref(),
+        &roster,
+        &this_computer(ctx),
     )?;
     let t = add_with_ticket(store, &run, &new)?;
     follow_queued_persona(ctx, store, &t);
@@ -630,8 +715,19 @@ pub(super) fn add(ctx: &RuntimeContext, store: &mut Store, a: AddArgs) -> Result
         t.claimable_by.as_deref().unwrap_or("?"),
         t.title
     ));
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     Ok(ExitCode::SUCCESS)
+}
+
+pub(super) fn note_choices(ctx: &RuntimeContext, queued: &[tasks::Task], roster: &Roster) {
+    for line in queued.iter().flat_map(|task| task.losses(roster)) {
+        output::println(&line);
+    }
+    let shown = shown_approvals(ctx, &queued.iter().collect::<Vec<_>>());
+    if let Some(note) = unshown_approvals(queued, &shown) {
+        output::println(&note);
+    }
 }
 
 pub(super) fn warn_missing_reviews(run: &Run, queued: &[tasks::Task]) {
@@ -671,12 +767,21 @@ pub(super) fn queue_one_off_in(
         bail!("horch ledger task needs a herdr workspace. Run it in a herdr pane, or queue the task with horch ledger add --run <slug>");
     };
     let new = one_off_task(ctx, &root, a)?;
+    refuse_approval_by_a_worker(ctx, store, [&new])?;
     refuse_bad_skills(ctx, &new)?;
+    refuse_bad_format(ctx, &root, &new)?;
     let roster = load_roster_unwarned(ctx, None)?;
     refuse_silent_reviewer(
         Some(&new.task_file),
         new.ticket_snapshot.as_deref(),
         &roster,
+    )?;
+    refuse_bad_choice(
+        (Some(&new.task_file), new.ticket_snapshot.as_deref()),
+        &new.primary,
+        new.fallback.as_deref(),
+        &roster,
+        &this_computer(ctx),
     )?;
     refuse_superseding_without_a_run(store, &root, &workspace, &new)?;
     let run = solo_run(ctx, store, &root, &workspace, &new.title)?;
@@ -692,6 +797,7 @@ pub(super) fn queue_one_off_in(
     let shortlist = one_off_shortlist(&selector, &new);
     output::println(&shortlist.line(&t.short()));
     record_shortlist(ctx, store, &t, &shortlist.hits);
+    note_choices(ctx, std::slice::from_ref(&t), &roster);
     warn_missing_reviews(&run, std::slice::from_ref(&t));
     if new.land_check.is_none() && !new.check_none {
         eprintln!(
@@ -1162,6 +1268,7 @@ mod tests {
             seq: 1,
             default_check: None,
             part: finish::group::Part::Alone,
+            passed_check: &Default::default(),
         };
         let check = finish::check::check(&cx, StepName::Check).unwrap();
         let land = finish::land::land(store, &cx).unwrap();

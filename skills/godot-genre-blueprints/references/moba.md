@@ -22,7 +22,7 @@ minutes.
 | Fog of war | team vision, grid or texture mask | `godot-shader-basics` |
 | Gold and items | shop, bounties | `godot-economy-system`, `godot-inventory-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Match (Node3D)

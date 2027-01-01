@@ -55,12 +55,12 @@ fn cursor_of<'c>(cursors: &'c mut Cursors, agent: &str, sid: &str, path: &Path) 
     cursor
 }
 
-pub(crate) enum Located {
+pub enum Located {
     Files(Vec<PathBuf>),
     OpenCode(PathBuf),
 }
 
-pub(crate) fn locate(loc: &Locations, agent: &str, sid: &str) -> Result<Located, Unreadable> {
+pub fn locate(loc: &Locations, agent: &str, sid: &str) -> Result<Located, Unreadable> {
     match agent {
         "claude" => {
             let main = crate::usage::find_claude_transcript(&loc.claude_projects, sid);

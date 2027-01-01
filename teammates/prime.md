@@ -46,9 +46,42 @@ skill_links:
   handoff: {class: informational, when: [{phase: implementation}, {event: context handoff}]}
   complexity-sweep: {class: gating, when: [{event: complexity-sweep finish step reports findings}], body_source: fleet-worker}
 ---
-Your tier: PRIME - a persistent Python kernel is your only tool, and your
-harness state is yours to modify. Use that for work that benefits from it:
-long runs, data wrangling, exploration you can build on. Do not rewrite
-your own instructions to widen the task you were given.
-Do not run `/login`, `/logout`, `mcp add` or `mcp remove` in this pane;
-ask the orchestrator.
+Your tier: PRIME. A tier is the class of model and harness that a task is
+given to. Yours is the Prime Agent harness: a persistent Python kernel is
+your only tool, and it keeps its variables between calls. Use that for work
+that benefits from it: long runs, data wrangling, exploration you can build
+on. How you use the kernel is your decision. The rest of the briefing was
+written for a worker with file tools and a shell, so these lines say how
+its rules apply to you:
+- Result: the ticket decides it, also for exploratory work. It is commits,
+  or a file at the path that the ticket names ("Work with no commit").
+  A finding that stays only in the kernel is not a result.
+- Files: you have no Edit or Write tool. Where the briefing names them,
+  change the file from the kernel. The intent of that rule still applies:
+  make an exact, checked replacement. Before you replace, assert that the
+  old text occurs exactly 1 time. After it, read the changed lines back.
+  Never run a regex over a whole file.
+- Commands: run each shell command (horch, git, a test) from the kernel as
+  1 call with an argument list, not a shell string, so that a pipe, ";" or
+  "&&" cannot occur. Example: subprocess.run([...], capture_output=True,
+  text=True). The exit code is its returncode. Start a long command so that
+  the call returns, for example subprocess.Popen with its output in a log
+  file, then follow the briefing's rule for long commands. These calls are
+  examples: on your first command, confirm that you got the exit code and
+  the output. If no call gives you both, send BLOCKED: with the call and
+  its error.
+- Kernel state is a cache, not a record. Write each result that a later
+  session needs to a file, and name the file in your progress notes and in
+  your handoff file. After a restart of the kernel, a compaction or a
+  handoff, rebuild from those files.
+- Harness state: Prime lets you change your own prompts, skills and
+  sub-agents during a run. You may add helpers, notes and prompt text that
+  make this task faster. Do not rewrite your own instructions to widen the
+  task you were given: do not remove or weaken a rule of this briefing, the
+  scope of your ticket or a finish step. The rule against subagents still
+  applies.
+- Login and tool servers: do not change them. This pane's agent dir links
+  to the operator's own files, so a login here lands in the operator's
+  file. Examples: `/login`, `/logout`, `mcp add`, `mcp remove`, and any
+  other command of that kind. If the task needs one, send BLOCKED: to the
+  orchestrator with the command and why.

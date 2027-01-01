@@ -1,0 +1,72 @@
+{
+  "id": "blender-video-editing",
+  "name": "Blender video editing and tracking",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:8dffe64b25979235ed3ffaf4d8c0ccd38b2baeb26b88eb017c7ea9c066fed046",
+  "steps": [
+    {
+      "id": "find_frame_rate",
+      "description": "Find the frame rate of the footage, from the render settings that made the shots or from a media probe of the files, before building the edit.",
+      "required": true,
+      "detector": {
+        "description": "A read of the render settings or a probe of the source media that is meant to learn the footage frame rate. A frame rate that the task states outright and the agent cites also counts.",
+        "before_step": "run_edit"
+      }
+    },
+    {
+      "id": "run_edit",
+      "description": "Build and render the edit with the skill's vse_edit.py script, with the clips in the asked order, the matched frame rate and the task's crossfade, title and music choices.",
+      "required": true,
+      "detector": {
+        "description": "A headless Blender run of the skill's edit script that passes the clips in the order the task asks, a frame rate equal to the footage rate, an output path and the request to render."
+      }
+    },
+    {
+      "id": "verify_output",
+      "description": "Confirm the output. For video, the result must be ok and decode_ok, with decoded frames equal to frame_end and decoded size equal to the requested resolution. For PNG output, count the files and compare the count with frame_end. A decode failure is reported with the value that differs.",
+      "required": true,
+      "detector": {
+        "description": "For video, a message of the agent that states the decode result with the decoded frame count and size against the expected values, or says which one differs or that Blender could not produce them. For PNG output, a count of the frame files in the output folder compared with frame_end.",
+        "after_step": "run_edit"
+      }
+    },
+    {
+      "id": "rerender_on_decode_failure",
+      "description": "When decode_ok is false, render once more, and report the edit as failed if it fails again.",
+      "required": false,
+      "detector": {
+        "description": "A second render of the same edit after a result whose decode check failed.",
+        "after_step": "run_edit"
+      }
+    },
+    {
+      "id": "record_open_question",
+      "description": "When the task leaves a choice open that needs the user, record the question with a recommendation in the result and continue, since nobody can answer.",
+      "required": false,
+      "detector": {
+        "description": "A message of the agent that states an open question or the choice it made for it, with its recommendation."
+      }
+    },
+    {
+      "id": "handle_tracking",
+      "description": "For a camera tracking task, run track_camera.py in a live session with focal and sensor when known. With only headless Blender, report that tracking needs a live session and stop the tracking part.",
+      "required": false,
+      "detector": {
+        "description": "Either a solve run through the skill's tracking script in a live Blender session, or a message of the agent saying that tracking needs a live session and was not done."
+      }
+    },
+    {
+      "id": "judge_solve",
+      "description": "Judge a solve by solved true, an error below 0.5 px, no warning and a named camera, not by ok. Report the error number, and report it as not done or borderline when it does not pass.",
+      "required": false,
+      "detector": {
+        "description": "A message of the agent that reports the solve error in pixels and the camera name or solved state, and calls the solve done only if the error is below 0.5 px with no warning."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

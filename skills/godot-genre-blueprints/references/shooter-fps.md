@@ -25,7 +25,7 @@ In arena games add: pick up weapons and health → keep moving.
 | Netcode | server authority, lag compensation | `godot-multiplayer-sync` |
 | HUD | crosshair, ammo, hit markers | `godot-hud-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Player (CharacterBody3D, capsule)

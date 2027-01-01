@@ -1,11 +1,13 @@
 ---
 name: godot-ability-system
-description: Use when building character abilities — Resource-based abilities with cost/cooldown/cast, buffs/debuffs, stat modifiers, gameplay tags, and HUD binding. Fleet additions cover a global cooldown, shared cooldown groups, ability charges, combo finishers, per-caster state in shared Resources, saving cooldowns in game or real time, a capped experience curve, level-up rewards, skill trees with prerequisites, ranks and respec, derived stats and one damage formula.
+description: Use when building character abilities - Resource-based abilities with cost/cooldown/cast, buffs/debuffs, stat modifiers, gameplay tags, and HUD binding. Optional extensions cover a global cooldown, shared cooldown groups, ability charges, combo finishers, per-caster state in shared Resources, saving cooldowns in game or real time, a capped experience curve, level-up rewards, skill trees with prerequisites, ranks and respec, derived stats and one damage formula.
 ---
 
 # Ability System
 
 Build a data-driven ability system from Godot-native parts: abilities are `Resource`s, an `AbilityComponent` node owns and runs them, and effects/stats/tags compose on top. No third-party addon required.
+
+**Scope.** Build only the layers the task needs: sections 2-3 are the base, each reference is optional. The core rule below is fixed. Class names, field names, numbers and formulas are examples: fit them to the game's design and existing code, and say where you departed. If the project already has an ability or stat system, extend it; do not add a second one. Use the language the project uses: the C# blocks mirror the GDScript, and the optional extensions are GDScript only (port them by the same pattern).
 
 > **Related skills:** **godot-resource-pattern** for the `Resource` data containers, **godot-component-system** for the component node pattern, **godot-event-bus** for cross-system ability events, **godot-state-machine** for caster states (e.g. casting/stunned), **godot-hud-system** for cooldown UI.
 
@@ -13,13 +15,11 @@ Build a data-driven ability system from Godot-native parts: abilities are `Resou
 
 ## 1. Architecture overview
 
-An ability system in Godot 4.x is built from three collaborating layers:
+An ability system in Godot 4.x has three layers (code in sections 2-3):
 
-- **Data layer — `Ability` (Resource):** Each ability is a `Resource` subclass with exported fields (`ability_name`, `cost`, `cooldown`, `cast_time`) and two methods: `can_activate(caster) -> bool` to validate preconditions, and `activate(caster) -> void` to execute the effect. Storing abilities as Resources lets designers create and balance them in the Godot editor without touching code.
-
-- **Behaviour layer — `AbilityComponent` (Node):** A single node added to any entity that should use abilities. It holds the granted ability set, enforces cost/cooldown, and drives the `Ability.activate()` call. Four signals keep the rest of the game informed without coupling: `ability_activated(ability)`, `ability_failed(ability, reason)`, `cooldown_started(ability, duration)`, and `cooldown_finished(ability)`. Grant new abilities at runtime with `grant(ability)` and trigger them with `try_activate(ability_name)`.
-
-- **Effects layer — stat modifiers, buffs/debuffs, and gameplay tags:** Abilities can read from and write to a caster's `StatSet` (a Resource that owns a dictionary of named `StatModifier` entries) to apply temporary or permanent stat changes. A `GameplayTagContainer` node (a child of the caster) gates activation — for example, a "stunned" tag can prevent any ability from firing. These three deep-dives are covered in the reference documents:
+- **Data layer - `Ability` (Resource):** exported fields plus `can_activate(caster)` to validate preconditions and `activate(caster)` to execute. Designers create and balance abilities in the editor without touching code.
+- **Behaviour layer - `AbilityComponent` (Node):** one node on any entity that uses abilities. It holds the granted set (`grant()`), enforces cost and cooldown, runs `try_activate()`, and reports through four signals so nothing couples to it.
+- **Effects layer - stat modifiers, buffs/debuffs, gameplay tags:** abilities change a caster's `StatSet` (a Resource of named `StatModifier` entries). Gameplay tags are runtime labels such as `status.stunned`, kept in a `GameplayTagContainer` child node; they gate activation. Deep-dives:
   - [Stat modifiers and StatSet](references/stat-modifiers.md)
   - [Gameplay tags and conditions](references/tags-and-conditions.md)
   - [HUD binding for cooldowns and resource bars](references/ui-binding.md)
@@ -62,7 +62,7 @@ signal ability_failed(ability: Ability, reason: String)
 signal cooldown_started(ability: Ability, duration: float)
 signal cooldown_finished(ability: Ability)
 
-@export var resource_pool: float = 100.0
+@export var resource_pool: float = 100.0  # mana/energy, not a Godot Resource
 
 var _granted: Dictionary = {}        # ability_name -> Ability
 var _cooldowns: Dictionary = {}      # ability_name -> seconds remaining
@@ -218,7 +218,7 @@ public partial class AbilityComponent : Node
 
 ## 3. Buffs & debuffs (timed effects)
 
-Effects are `Resource` subclasses — designers create them in the editor and abilities apply them. An `EffectHolder` node owns the runtime: it tracks elapsed time, calls periodic ticks, and removes effects when they expire.
+Effects are `Resource` subclasses: designers create them in the editor and abilities apply them. An `EffectHolder` node owns the runtime: it tracks elapsed time, calls periodic ticks, and removes effects when they expire.
 
 ### GDScript
 
@@ -279,84 +279,7 @@ func _process(delta: float) -> void:
 
 ### C#
 
-```csharp
-// Effect.cs
-using Godot;
-
-[GlobalClass]
-public partial class Effect : Resource
-{
-    [Export] public string EffectName { get; set; } = "";
-    [Export] public float Duration { get; set; } = 5.0f;     // <= 0 = instant
-    [Export] public float TickInterval { get; set; } = 0.0f; // 0 = no tick
-
-    public virtual void OnApply(Node target) { }
-    public virtual void OnTick(Node target) { }
-    public virtual void OnExpire(Node target) { }
-}
-```
-
-```csharp
-// EffectHolder.cs
-using Godot;
-using System.Collections.Generic;
-
-public partial class EffectHolder : Node
-{
-    [Signal] public delegate void EffectAppliedEventHandler(Effect effect);
-    [Signal] public delegate void EffectExpiredEventHandler(Effect effect);
-
-    private readonly Dictionary<Effect, (float Elapsed, float TickAccum)> _active = new();
-
-    public void ApplyEffect(Effect effect)
-    {
-        if (_active.TryGetValue(effect, out var running))
-        {
-            _active[effect] = (0f, running.TickAccum); // refresh: the same Effect resource restarts its duration
-            EmitSignal(SignalName.EffectApplied, effect);
-            return;
-        }
-        effect.OnApply(GetParent());
-        EmitSignal(SignalName.EffectApplied, effect);
-        if (effect.Duration <= 0f)
-        {
-            effect.OnExpire(GetParent());
-            EmitSignal(SignalName.EffectExpired, effect);
-            return;
-        }
-        _active[effect] = (0f, 0f);
-    }
-
-    public override void _Process(double delta)
-    {
-        var toRemove = new List<Effect>();
-        foreach (var effect in new List<Effect>(_active.Keys))
-        {
-            var (elapsed, tickAccum) = _active[effect];
-            elapsed += (float)delta;
-            if (effect.TickInterval > 0f)
-            {
-                tickAccum += (float)delta;
-                if (tickAccum >= effect.TickInterval)
-                {
-                    tickAccum -= effect.TickInterval;
-                    effect.OnTick(GetParent());
-                }
-            }
-            if (effect.Duration > 0f && elapsed >= effect.Duration)
-                toRemove.Add(effect);
-            else
-                _active[effect] = (elapsed, tickAccum); // still active — write back updated elapsed and tick accumulator
-        }
-        foreach (var effect in toRemove)
-        {
-            _active.Remove(effect);
-            effect.OnExpire(GetParent());
-            EmitSignal(SignalName.EffectExpired, effect);
-        }
-    }
-}
-```
+`Effect.cs` and `EffectHolder.cs` are printed once, in [references/tags-and-conditions.md](references/tags-and-conditions.md) section 3. They are these two classes plus the immunity lines, which are named there; leave those lines out if the game has no tags.
 
 > **Refresh or stack by source:** `_active` is keyed by the `Effect` object. Re-applying the same resource (one ability re-casting its own buff) refreshes the duration without a second `on_apply`. A different resource (another source, or `effect.duplicate()` for one stack per hit) gets its own entry, so the two stack. This is the same rule as `StatSet` sources in [references/stat-modifiers.md](references/stat-modifiers.md) section 3.
 
@@ -366,6 +289,8 @@ public partial class EffectHolder : Node
 
 ## Implementation checklist
 
+Structure, for the parts you built:
+
 - [ ] Abilities are `Resource`s; behavior lives in `AbilityComponent`, not in the data.
 - [ ] Activation validates cost, cooldown, and `can_activate()` before spending resources.
 - [ ] Cooldowns tick in `_process`/`_Process` and emit start/finish signals.
@@ -373,9 +298,20 @@ public partial class EffectHolder : Node
 - [ ] An ability with `cast_time > 0` fires only when the cast timer ends, and no other ability starts during the cast.
 - [ ] Stat modifiers recompute deterministically (ADD → MULTIPLY → OVERRIDE) and clamp.
 - [ ] Ability gating uses the gameplay-tag container; immunities block effects.
-- [ ] HUD binds to component signals — no per-frame polling of cooldown state.
+- [ ] The HUD learns state only from signals and never reads `_cooldowns`/`_active`; animating between two signals is fine ([ui-binding](references/ui-binding.md) section 1).
 
-## Fleet additions
+**Prove it.** Done when every check below that applies was run and seen to pass, as tests (**godot-testing**) or in a scratch scene:
 
-- [references/cooldown-rules-charges-and-combos.md](references/cooldown-rules-charges-and-combos.md) — global cooldown, cooldown groups, charges, combo finishers, per-caster state, saving cooldowns.
-- [references/progression-and-formulas.md](references/progression-and-formulas.md) — experience curve and levels, skill tree with prerequisites and respec, derived stats, damage formula.
+1. `try_activate()` on cooldown returns false and emits `ability_failed` with `"on_cooldown"`.
+2. During a `cast_time` cast a second `try_activate()` fails with `"casting"`; `activate()` runs only when the timer ends.
+3. The same `Effect` applied twice calls `on_apply` once and restarts its duration; its `duplicate()` stacks.
+4. A stunned caster fails with `"conditions_unmet"` ([tags](references/tags-and-conditions.md) section 4).
+5. Two casters granted the same `.tres` do not share a cooldown.
+6. One check per optional extension built, such as: a 2-charge ability fires twice, then fails; a saved cooldown loads with its time left.
+
+If a check fails, fix and re-run it. After 3 failed attempts, or if it cannot be run, leave it unticked and report which check, what you saw and what you tried to whoever gave you the task. With nobody to ask, record it in your result and continue.
+
+## Optional extensions
+
+- [references/cooldown-rules-charges-and-combos.md](references/cooldown-rules-charges-and-combos.md): global cooldown, cooldown groups, charges, combo finishers, per-caster state, saving cooldowns, and the changed `AbilityComponent` lines that wire them in.
+- [references/progression-and-formulas.md](references/progression-and-formulas.md): experience curve and levels, skill tree with prerequisites and respec (refund all points), derived stats, damage formula.

@@ -2,6 +2,13 @@
 
 Covers measurement, list, person name, byte count, URL, and custom FormatStyle.
 
+Check for (each is a finding):
+
+- A `MeasurementFormatter`, `PersonNameComponentsFormatter` or `ByteCountFormatter` for text shown to the user.
+- Measurement output that was checked on 1 locale only: the default usage converts to the locale's preferred unit.
+- A custom unit formatted with a usage other than `.asProvided`.
+- An API marked "Xcode 14+" below (the Measurement byte count variant, the URL style) in a project whose deployment target is below its `@available` annotation. The Xcode number names the SDK; the deployment target decides.
+
 ## Measurement style
 
 Formats any `Measurement<UnitType>` with locale-aware unit conversion.

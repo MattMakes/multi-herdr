@@ -1,6 +1,11 @@
 # Duration styles
 
-Requires Xcode 14+ (iOS 16+). Two styles: `TimeFormatStyle` and `UnitsFormatStyle`.
+Requires iOS 16+ / macOS 13+ (the Xcode 14 SDK). Two styles: `TimeFormatStyle` and `UnitsFormatStyle`.
+
+Check for (each is a finding):
+
+- Minutes, seconds or hours split by hand with division and `String(format:)`, or a `DateComponentsFormatter`, for a duration shown to the user (the pairs are in `anti-patterns.md`).
+- A `Duration` style in a project whose deployment target is below the `@available` annotation of `Duration`: report it as "blocked by deployment target".
 
 ## Time style
 
@@ -22,7 +27,7 @@ Duration.seconds(1_000).formatted(.time(pattern: .hourMinute(padHourToLength: 3,
 // "000:17"
 
 Duration.seconds(1_000).formatted(.time(pattern: .hourMinute(padHourToLength: 1, roundSeconds: .down)))
-// "000:16"
+// "0:16"
 ```
 
 **hourMinuteSecond() / minuteSecond():** `padHourToLength`/`padMinuteToLength`, `fractionalSecondsLength`, `roundFractionalSeconds`

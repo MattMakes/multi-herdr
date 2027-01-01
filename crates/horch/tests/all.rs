@@ -32,10 +32,18 @@ mod fleet_compete_briefing;
 mod hook_cli;
 #[path = "hook_ledger_cli.rs"]
 mod hook_ledger_cli;
+#[path = "hook_record_cli.rs"]
+mod hook_record_cli;
 #[path = "hook_run_exit.rs"]
 mod hook_run_exit;
 #[path = "hook_workflow_cli.rs"]
 mod hook_workflow_cli;
+#[path = "install_cli.rs"]
+mod install_cli;
+#[path = "hooks_cli.rs"]
+mod hooks_cli;
+#[path = "journal_cli.rs"]
+mod journal_cli;
 #[path = "ledger_cli.rs"]
 mod ledger_cli;
 #[path = "ledger_facts.rs"]
@@ -44,6 +52,8 @@ mod ledger_facts;
 mod ledger_step_back;
 #[path = "named_workflow_cli.rs"]
 mod named_workflow_cli;
+#[path = "orchestrator_steps_cli.rs"]
+mod orchestrator_steps_cli;
 #[path = "parallel_map_cli.rs"]
 mod parallel_map_cli;
 #[path = "printed_commands_cli.rs"]
@@ -106,6 +116,9 @@ mod w3_ledger_cli_pins;
 mod w4_145_usage_pins;
 #[path = "w4_145_worktree_list_pins.rs"]
 mod w4_145_worktree_list_pins;
+#[cfg(unix)]
+#[path = "../../horch-core/tests/common/warm.rs"]
+mod warm;
 #[path = "workflow_cli.rs"]
 mod workflow_cli;
 #[path = "workflow_old_reports_cli.rs"]

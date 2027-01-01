@@ -1,6 +1,6 @@
 # The 15 styles
 
-Each entry gives the look, the motion signature and features that can be tested on rendered frames. Colours are starting points: a brand colour of the same role replaces them. `Renderer` names the cheapest route that reaches the look.
+Each entry gives the look, the motion signature and features that can be tested on rendered frames. Colours are starting points: a brand colour of the same role replaces them. `Renderer` names the cheapest route that reaches the look. An entry with no `Seat` uses the default seat of its renderer (the table in `SKILL.md`).
 
 ## 1. Frame-by-frame with line boil
 
@@ -116,7 +116,7 @@ Each entry gives the look, the motion signature and features that can be tested 
 - Look: vertical frame (1080 by 1920). Heavy rounded type in 3 layers: a gradient fill, a thick white stroke, a coloured outer stroke or shadow. Pink, yellow and cyan.
 - Motion: a word pops from 0 to 1.15 to 1.0 in about 8 frames, 2 or 3 frames after the sound it marks. Letters bounce with a 2 frame stagger. A slight tilt, and a wiggle while the word holds.
 - Decoration: burst lines, sweat drops, sparkles, a stamp. Under it, photos or footage with a slow push, a small shake and punch-ins.
-- Test: every caption follows its sound by 2 or 3 frames; text stays out of the platform's interface zones (top 14 %, bottom 25 %, right 14 %).
+- Test: every caption follows its sound by 2 or 3 frames; text stays clear of the target platform's own interface. Check the platform's current safe zone; when you cannot, start from top 14 %, bottom 25 %, right 14 %.
 - Renderer: html.
 
 ## Choosing between them

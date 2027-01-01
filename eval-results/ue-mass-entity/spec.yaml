@@ -1,0 +1,69 @@
+{
+  "id": "ue-mass-entity-compliance",
+  "name": "UE Mass Entity compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:e8dd12e5cfedf1c05258ea0ed8dea9e93fb4b7410ab6ecb913c27988c641b741",
+  "steps": [
+    {
+      "id": "deferred_structural_changes",
+      "description": "Inside chunk iteration, every composition change (adding, removing or swapping fragments or tags, or destroying entities) is queued on the execution context's command buffer and is not made directly through the entity manager.",
+      "required": false,
+      "detector": {
+        "description": "Changed code in which a change of composition inside a chunk lambda goes through Context.Defer(). This applies only when the task changes composition during iteration."
+      }
+    },
+    {
+      "id": "query_declarations",
+      "description": "Each query is registered with its processor and declares its requirements in ConfigureQueries. It covers every fragment and subsystem the processor reads or writes, with the true access.",
+      "required": true,
+      "detector": {
+        "description": "Changed code where the query is built with *this (or passed to RegisterQuery) and ConfigureQueries has requirement lines whose ReadOnly or ReadWrite access matches the views and subsystem getters used in Execute."
+      }
+    },
+    {
+      "id": "safe_threading_choice",
+      "description": "Iteration stays serial unless all the parallel conditions hold: all accessed data is declared, no UObject or game-thread-only data is touched, subsystems are declared with truthful thread-safety traits, and structural changes are deferred. A processor that must touch UObjects requires the game thread.",
+      "required": true,
+      "detector": {
+        "description": "Changed code that iterates with ForEachEntityChunk, or uses ParallelForEachEntityChunk with all four conditions visibly met, or sets bRequiresGameThreadExecution to true where the processor touches a UObject."
+      }
+    },
+    {
+      "id": "current_api_forms",
+      "description": "Mass code uses the API of the project's engine version. On 5.8 it uses no deprecated form, and on another version the forms are confirmed against that engine's headers. Observers use ObservedTypes with ObservedOperations, using the Add or Remove composites unless ignoring entity creation or destruction is deliberate.",
+      "required": true,
+      "detector": {
+        "description": "Changed code with current forms, such as ConfigureQueries taking the entity manager reference, ForEachEntityChunk(Context, ...) and Mass/ include paths. A message naming the engine version or a header difference also counts when the project is not on 5.8."
+      }
+    },
+    {
+      "id": "modules_and_plugins",
+      "description": "The needed modules are listed in Build.cs and the needed gameplay plugins are enabled in the .uproject. No MassEntity plugin is added, because MassEntity and MassCore are runtime modules.",
+      "required": false,
+      "detector": {
+        "description": "A Build.cs dependency list that covers the Mass modules the changed code includes, with any required MassGameplay, MassAI or MassCrowd plugin enabled in the .uproject. This applies when the task needs new modules or plugins."
+      }
+    },
+    {
+      "id": "processor_automation_test",
+      "description": "A new processor or observer gets an automation test that creates entities through FMassEntityManager, runs the processor and asserts on fragment values.",
+      "required": false,
+      "detector": {
+        "description": "A changed or new test file that creates entities through the entity manager, runs the new processor or observer and asserts on fragment values."
+      }
+    },
+    {
+      "id": "verification_and_editor_report",
+      "description": "The result reports each verification check (build and tests, the new test failing before and passing after, Play In Editor entity count and log) as passed with its evidence or as not verified with a reason. Editor steps that could not be performed are written out exactly.",
+      "required": true,
+      "detector": {
+        "description": "Final text that gives a status for the checks, with error and test counts or a 'not verified' reason, and lists the exact editor steps (such as adding a trait to a config asset and referencing it from an AMassSpawner) when the change needs them."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

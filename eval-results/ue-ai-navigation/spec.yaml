@@ -1,0 +1,69 @@
+{
+  "id": "ue-ai-navigation",
+  "name": "Unreal Engine C++ AI and navigation",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:0d8c1439735940ee576b9a732df4b7cc7ee6d073c8dbe566e8cb3421043abcee",
+  "steps": [
+    {
+      "id": "node_memory_state",
+      "description": "Per-AI runtime state of a behavior tree node is kept in a plain struct in node memory, not in members of the shared node.",
+      "required": false,
+      "detector": {
+        "description": "A plain memory struct for the node's per-AI state, a GetInstanceMemorySize override that returns its size, and access through CastInstanceNodeMemory. No per-AI runtime value is held as a node member."
+      }
+    },
+    {
+      "id": "latent_and_notify_wiring",
+      "description": "Behavior tree nodes are wired so that overridden virtuals are called and every latent task ends.",
+      "required": false,
+      "detector": {
+        "description": "The constructor of a node that overrides tick, task-finished or activation hooks calls the matching INIT_*_NODE_NOTIFY_FLAGS macro or sets the bNotify flags by hand (a service's default tick and search flags also count). Every path of a task that returns InProgress reaches FinishLatentTask or FinishLatentAbort."
+      }
+    },
+    {
+      "id": "blackboard_key_selector",
+      "description": "Behavior tree nodes take blackboard keys from an exposed FBlackboardKeySelector instead of hard-coded key names.",
+      "required": false,
+      "detector": {
+        "description": "A FBlackboardKeySelector UPROPERTY on the node, whose SelectedKeyName or selected key ID is what the node uses to read or write the blackboard."
+      }
+    },
+    {
+      "id": "current_engine_api",
+      "description": "The code follows the project's engine version and uses no API that the installed headers or the skill's Deprecated table mark as deprecated.",
+      "required": true,
+      "detector": {
+        "description": "AI and navigation calls in the changed files whose signatures match the skill's 5.8 ones, or the installed headers where the project is on another version or a signature fails to compile. Replacement APIs appear where a deprecated one would apply, such as RequestBranchEvaluation or FNavTileRef overloads."
+      }
+    },
+    {
+      "id": "module_dependencies",
+      "description": "The modules that the new code uses are listed in the project's Build.cs.",
+      "required": true,
+      "detector": {
+        "description": "PublicDependencyModuleNames in the .Build.cs holds the modules the code needs, such as AIModule, NavigationSystem or GameplayTasks, whether added by the agent or already there."
+      }
+    },
+    {
+      "id": "state_design_choices",
+      "description": "The agent says which design choices and tuning values it picked, such as tree shape, senses, EQS scoring and example numbers.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final text or messages that names the choices or values the agent decided on itself."
+      }
+    },
+    {
+      "id": "report_unverified",
+      "description": "Where the editor or engine cannot be used, the result says what was not verified instead of claiming it.",
+      "required": false,
+      "detector": {
+        "description": "The final text says \"not checked in editor\" and lists what a person should look at. With no engine to build against, it also reports that the build and the remaining steps were not verified, with what was tried."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

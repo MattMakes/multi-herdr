@@ -1,41 +1,72 @@
 ---
 name: godot-camera-system
-description: Use when implementing cameras — smooth follow, screen shake, camera zones, and transitions for 2D and 3D. Fleet additions cover frame-rate independent exponential smoothing and zoom, RemoteTransform2D/3D decoupled rigs, multi-target framing, a priority camera director, ray-based 3D occlusion, look_at up-vector safety, first-person head bob and weapon sway, and minimap SubViewports with throttled updates.
+description: Use when implementing cameras - smooth follow, screen shake, camera zones, and transitions for 2D and 3D. Also covers frame-rate independent exponential smoothing and zoom, RemoteTransform2D/3D decoupled rigs, multi-target framing, a priority camera director, ray-based 3D occlusion, look_at up-vector safety, first-person head bob and weapon sway, and minimap SubViewports with throttled updates.
 ---
 
 # Camera Systems in Godot
 
-Target engine: **Godot 4.7** (every file); no deprecated APIs. GDScript is shown first, then C#.
+**Goal:** the player always sees what matters, camera motion is equally smooth at any frame rate, and camera effects (follow, shake, zones, transitions) never overwrite each other.
+
+Written for **Godot 4.7**. On another engine version, check each property and method you use against that version's class reference (the editor's built-in help) before you rely on it. Code is GDScript; C# is given where the source had it.
 
 > **Related skills:** **godot-player-controller** for first-person camera setup, **godot-state-machine** for camera state transitions, **godot-optimization** for camera culling and performance, **godot-physics-system** for physics interpolation and camera smoothing, **godot-2d-essentials** for canvas layers, parallax scrolling, and coordinate conversion, **godot-math-essentials** for smoothstep and lerp-based interpolation, **godot-tween-animation** for camera shake and cinematic transitions, **godot-phantom-camera** for a Cinemachine-style camera addon.
 
 ---
 
+## Pick your pattern
+
+Start with the first option of the row. Use the second only when the first does not meet the need.
+
+| Need | Start with | When that is not enough |
+|---|---|---|
+| 2D follow | built-in smoothing and limits (section 1) | manual follow with look-ahead (section 2); zoom in [follow-rigs-and-framing.md](references/follow-rigs-and-framing.md) |
+| Camera spins or jitters with the player | decoupled rig in [follow-rigs-and-framing.md](references/follow-rigs-and-framing.md) | |
+| Feedback on a hit or explosion | screen shake (section 3) | |
+| Rooms | camera zones (section 4) | |
+| 3D third person or orbit | `SpringArm3D` (section 5) | ray occlusion, `look_at` guard in [occlusion-bob-and-minimap.md](references/occlusion-bob-and-minimap.md) |
+| First person | **godot-player-controller** | head bob and weapon sway in [occlusion-bob-and-minimap.md](references/occlusion-bob-and-minimap.md) |
+| Several players | one camera that frames all targets, in [follow-rigs-and-framing.md](references/follow-rigs-and-framing.md) | split screen (section 7) |
+| Cutscene or camera switch | transition (section 6) | priority director in [follow-rigs-and-framing.md](references/follow-rigs-and-framing.md), or the **godot-phantom-camera** addon |
+| Minimap | throttled `SubViewport` in [occlusion-bob-and-minimap.md](references/occlusion-bob-and-minimap.md) | |
+
+### One owner per property
+
+A camera node takes one script, and sections 2 and 3 are each a full script. Merge them into one script or split them over separate nodes, whichever the project already does. Either way, each property has one writer:
+
+- follow writes `global_position`
+- shake writes `offset` and `rotation` (3D: `h_offset` and `v_offset`), never `position`
+- zones write the limits
+- one director calls `make_current()`
+
+Why: "Decouple the camera from the body" in follow-rigs-and-framing.md.
+
+### Feel
+
+Every number in the code is a starting point. You choose the values by playing the scene. Whoever gave you the task chooses the intended feel (calm, tight, heavy) and whether an effect exists at all; if the feel was not stated, pick one and name it in your result.
+
+- `follow_speed`: about 5 is soft, 15 is tight.
+- `look_ahead_distance`: larger shows more of the path ahead, and moves the view more when the player turns.
+- Shake: the offset scales with `trauma^2`, so small amounts stay subtle. The `0.6` in the example is an explosion; a light hit needs less. A higher `decay_rate` ends the shake sooner.
+- Shake and head bob make some players sick. Give both a player setting that scales them down to 0.
+
+---
+
 ## 1. Camera2D Basics
 
-### Key Properties
+| Property | Rule |
+|---|---|
+| `position_smoothing_enabled`, `position_smoothing_speed` | Built-in follow smoothing (speed default `5.0`) |
+| `drag_horizontal_enabled`, `drag_vertical_enabled` | Drag zone: the camera moves only when the target leaves the zone |
+| `limit_left`, `limit_right`, `limit_top`, `limit_bottom` | `int`, in world pixels, not tiles |
+| `zoom` | `Vector2(2, 2)` zooms in 2x, `Vector2(0.5, 0.5)` zooms out |
 
-| Property | Type | Description |
-|---|---|---|
-| `position_smoothing_enabled` | `bool` | Enables built-in position smoothing (lerp toward target) |
-| `position_smoothing_speed` | `float` | Speed of built-in smoothing (default `5.0`) |
-| `drag_horizontal_enabled` | `bool` | Enables a horizontal drag zone; camera only moves when target exits zone |
-| `drag_vertical_enabled` | `bool` | Enables a vertical drag zone |
-| `limit_left` | `int` | Left pixel boundary — camera will not scroll past this |
-| `limit_right` | `int` | Right pixel boundary |
-| `limit_top` | `int` | Top pixel boundary |
-| `limit_bottom` | `int` | Bottom pixel boundary |
-| `zoom` | `Vector2` | Zoom level; `Vector2(2, 2)` = 2× zoom in, `Vector2(0.5, 0.5)` = zoom out |
-
-Set limits to match your tilemap or level bounds so the camera never shows outside the world. Limits are in world pixels, not tiles.
+Set limits to match your tilemap or level bounds so the camera never shows outside the world.
 
 ---
 
 ## 2. Smooth Follow
 
-A manual follow camera gives more control than the built-in smoothing — you can add look-ahead, offset, and custom easing.
-
-### GDScript
+A manual follow camera gives more control than the built-in smoothing: you can add look-ahead, offset, and custom easing.
 
 ```gdscript
 extends Camera2D
@@ -56,7 +87,7 @@ var _look_ahead_offset: Vector2 = Vector2.ZERO
 var _previous_target_pos: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
-    # Disable built-in smoothing — we handle it manually
+    # Disable built-in smoothing; this script does it
     position_smoothing_enabled = false
     if target:
         _previous_target_pos = target.global_position
@@ -78,64 +109,16 @@ func _process(delta: float) -> void:
     global_position = global_position.lerp(desired_pos, 1.0 - exp(-follow_speed * delta))
 ```
 
-> Why: [references/follow-rigs-and-framing.md](references/follow-rigs-and-framing.md).
-
-### C#
-
-```csharp
-using Godot;
-
-public partial class SmoothFollowCamera : Camera2D
-{
-    [Export] public Node2D Target { get; set; }
-    [Export] public float FollowSpeed { get; set; } = 8.0f;
-    [Export] public float LookAheadDistance { get; set; } = 80.0f;
-    [Export] public float LookAheadSpeed { get; set; } = 4.0f;
-
-    private Vector2 _lookAheadOffset = Vector2.Zero;
-    private Vector2 _previousTargetPos = Vector2.Zero;
-
-    public override void _Ready()
-    {
-        PositionSmoothingEnabled = false;
-        if (Target != null)
-        {
-            _previousTargetPos = Target.GlobalPosition;
-            GlobalPosition = Target.GlobalPosition;
-        }
-    }
-
-    public override void _Process(double delta)
-    {
-        if (Target == null)
-            return;
-
-        float dt = (float)delta;
-
-        Vector2 moveDelta = Target.GlobalPosition - _previousTargetPos;
-        _previousTargetPos = Target.GlobalPosition;
-
-        Vector2 desiredAhead = moveDelta.Length() > 0.5f
-            ? moveDelta.Normalized() * LookAheadDistance
-            : Vector2.Zero;
-
-        _lookAheadOffset = _lookAheadOffset.Lerp(desiredAhead, 1.0f - Mathf.Exp(-LookAheadSpeed * dt));
-
-        Vector2 desiredPos = Target.GlobalPosition + _lookAheadOffset;
-        GlobalPosition = GlobalPosition.Lerp(desiredPos, 1.0f - Mathf.Exp(-FollowSpeed * dt));
-    }
-}
-```
+> Why this weight, and the C# version: [references/follow-rigs-and-framing.md](references/follow-rigs-and-framing.md).
 
 ---
 
 ## 3. Screen Shake
 
-A trauma-based system produces more natural-looking shake than a simple sine wave. High trauma = violent shake; trauma decays over time; offset scales with `trauma^2` so small trauma values feel subtle.
-
-### GDScript
+A trauma-based system produces more natural-looking shake than a simple sine wave. High trauma = violent shake; trauma decays over time.
 
 ```gdscript
+class_name ScreenShakeCamera
 extends Camera2D
 
 ## Maximum pixel offset during maximum trauma
@@ -196,69 +179,7 @@ func on_explosion() -> void:
         cam.add_trauma(0.6)
 ```
 
-### C#
-
-```csharp
-using Godot;
-
-public partial class ScreenShakeCamera : Camera2D
-{
-    [Export] public Vector2 MaxOffset { get; set; } = new Vector2(20f, 15f);
-    [Export] public float MaxRoll { get; set; } = 3.0f;
-    [Export] public float DecayRate { get; set; } = 1.5f;
-    [Export] public bool UseNoise { get; set; } = true;
-    [Export] public float NoiseSpeed { get; set; } = 60.0f;
-
-    private float _trauma = 0f;
-    private float _noiseTime = 0f;
-    private FastNoiseLite _noise;
-
-    public override void _Ready()
-    {
-        _noise = new FastNoiseLite();
-        _noise.NoiseType = FastNoiseLite.NoiseTypeEnum.Simplex;
-        _noise.Seed = (int)GD.Randi();
-    }
-
-    public void AddTrauma(float amount)
-    {
-        _trauma = Mathf.Min(_trauma + amount, 1.0f);
-    }
-
-    public override void _Process(double delta)
-    {
-        if (_trauma <= 0f)
-        {
-            Offset = Vector2.Zero;
-            Rotation = 0f;
-            return;
-        }
-
-        float dt = (float)delta;
-        _trauma = Mathf.Max(_trauma - DecayRate * dt, 0f);
-        _noiseTime += dt * NoiseSpeed;
-
-        float shake = _trauma * _trauma;
-
-        if (UseNoise)
-        {
-            Offset = new Vector2(
-                MaxOffset.X * shake * _noise.GetNoise2D(_noiseTime, 0f),
-                MaxOffset.Y * shake * _noise.GetNoise2D(0f, _noiseTime)
-            );
-            Rotation = Mathf.DegToRad(MaxRoll) * shake * _noise.GetNoise2D(_noiseTime, _noiseTime);
-        }
-        else
-        {
-            Offset = new Vector2(
-                MaxOffset.X * shake * (float)GD.RandRange(-1.0, 1.0),
-                MaxOffset.Y * shake * (float)GD.RandRange(-1.0, 1.0)
-            );
-            Rotation = Mathf.DegToRad(MaxRoll) * shake * (float)GD.RandRange(-1.0, 1.0);
-        }
-    }
-}
-```
+> C# version: [references/follow-rigs-and-framing.md](references/follow-rigs-and-framing.md).
 
 ---
 
@@ -280,7 +201,7 @@ Three canonical 3D camera setups: **third-person follow** with `SpringArm3D` (ha
 
 ## 6. Camera Transitions
 
-Async camera transitions via `Tween` + `await ToSignal`. The pattern: tween the next camera's position/zoom from the current camera's, then call `make_current()` on the next camera. Works for both 2D and 3D.
+Async camera transitions with a `Tween`. The pattern: tween the current camera's position and zoom (3D: FOV) to the next camera's values, await the tween, then call `make_current()` on the next camera. Works for both 2D and 3D.
 
 > See [references/transitions.md](references/transitions.md) for the full `CameraTransitionManager` implementation (2D and 3D).
 
@@ -296,20 +217,24 @@ Render multiple cameras to separate `SubViewport`s, then arrange `SubViewportCon
 
 ## 8. Implementation Checklist
 
-- [ ] `Camera2D` limits match level/tilemap bounds so no out-of-world edges are visible
-- [ ] Smooth follow uses `_process` (visual interpolation), not `_physics_process`
+**Done when** the run check passes and every item below for a feature you built is true. Skip the items of features you did not build.
+
+**Run check:** play the scene. No edge outside the world shows, and the camera does not jitter or flip. For follow or zoom, the motion looks the same at a low and a high frame rate cap (for example 30 and 144).
+
+- [ ] `Camera2D` limits match level/tilemap bounds
+- [ ] Visual smoothing runs in `_process`; ray queries run in `_physics_process`
+- [ ] Smoothing weights are `1.0 - exp(-rate * delta)`, never `rate * delta`
 - [ ] Screen shake resets `offset` and `rotation` to zero when `_trauma` reaches `0.0`
-- [ ] `add_trauma()` clamps to `1.0`; it does not exceed maximum shake
+- [ ] `add_trauma()` clamps to `1.0`
+- [ ] A rig that must not spin with the player is outside the player's subtree (`RemoteTransform2D`/`3D`)
 - [ ] Camera zone `Area2D` collision layers are set so only the player triggers them
-- [ ] `SpringArm3D` collision mask includes all environment layers for wall avoidance
-- [ ] Camera transition awaits tween completion before calling `make_current()`
+- [ ] `SpringArm3D` collision mask includes all environment layers; a rig without one guards occlusion with a ray
+- [ ] `look_at` never gets an up vector parallel to the view direction; orbit pitch stays below 90 degrees
+- [ ] Camera transition awaits tween completion before calling `make_current()`; one director owns `make_current()`
+- [ ] Multi-target framing has a `min_zoom`
 - [ ] Split screen `SubViewport` sizes are updated on window resize (`get_tree().root.size_changed` signal)
 - [ ] Only one `SubViewport` has `audio_listener_enable_2d` or `audio_listener_enable_3d` set to `true`
-- [ ] Smoothing weights are `1.0 - exp(-rate * delta)`; a non-spinning rig is outside the target's subtree (`RemoteTransform2D`/`3D`)
-- [ ] Multi-target framing has a `min_zoom`; one director owns `make_current()`
-- [ ] 3D: a ray guards occlusion, `look_at` never gets a parallel up vector, head bob scales to 0, the minimap renders below the frame rate
+- [ ] Head bob and shake have a player setting that scales them to 0
+- [ ] A minimap `SubViewport` renders at its own lower rate, not every frame
 
-## Fleet additions
-
-- [references/follow-rigs-and-framing.md](references/follow-rigs-and-framing.md) — exponential smoothing and zoom, decoupled rigs, multi-target framing, priority camera director.
-- [references/occlusion-bob-and-minimap.md](references/occlusion-bob-and-minimap.md) — ray-based 3D occlusion, look_at safety, head bob and weapon sway, throttled minimap SubViewport.
+**When blocked:** if you cannot run the game, say so in your result and report the run check as not done. If a pattern still does not fit after 2 attempts, use the first option of its row in "Pick your pattern", and report what did not fit and which related skill covers it. For a question only the requester can answer, ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question in your result and continue.

@@ -1,65 +1,78 @@
 # Hand Tracking
 
-Reference for `skills/godot-xr-development/SKILL.md` — hand-tracking node setup, joint sampling, gesture-driven interactions.
+Joint sampling from `XRHandTracker`, a pinch with start and end signals, and the fallback to controllers. GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
----
-## 3. Hand Tracking
-
-OpenXR hand tracking provides skeletal hand data without controllers.
+OpenXR hand tracking provides skeletal hand data without controllers. The tracker comes from `XRServer` under the name `/user/hand_tracker/left` or `/user/hand_tracker/right` (`left_hand` is the controller tracker); no extra node is needed to read joints.
 
 ```gdscript
 extends XROrigin3D
 
-@onready var left_hand: XRController3D = $LeftController
-@onready var right_hand: XRController3D = $RightController
+signal pinch_started
+signal pinch_ended
+
+## Thumb tip to index tip, in meters. A starting point: tune it on the device.
+@export var pinch_distance: float = 0.02
+
+var _pinching: bool = false
 
 func _process(_delta: float) -> void:
-    # Check if hand tracking is active (vs controller tracking)
-    var xr_interface: XRInterface = XRServer.find_interface("OpenXR")
-    if not xr_interface:
-        return
+    var pinching: bool = _is_pinching(XRServer.get_tracker("/user/hand_tracker/left") as XRHandTracker)
+    if pinching == _pinching:
+        return  # Act on the change, not on every frame.
+    _pinching = pinching
+    if pinching:
+        pinch_started.emit()
+    else:
+        pinch_ended.emit()
 
-    # Hand tracking data is accessed through the XRHandTracker
-    var left_tracker: XRHandTracker = XRServer.get_tracker("left_hand") as XRHandTracker
-    if left_tracker:
-        # Check for pinch gesture
-        if left_tracker.get_hand_joint_flags(XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP) & XRHandTracker.HAND_JOINT_FLAG_POSITION_TRACKED:
-            var thumb_tip: Vector3 = left_tracker.get_hand_joint_transform(XRHandTracker.HAND_JOINT_THUMB_TIP).origin
-            var index_tip: Vector3 = left_tracker.get_hand_joint_transform(XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP).origin
-            var pinch_distance: float = thumb_tip.distance_to(index_tip)
-            if pinch_distance < 0.02:  # 2cm threshold
-                _on_pinch_detected()
+func _is_pinching(tracker: XRHandTracker) -> bool:
+    if tracker == null:
+        return false  # No hand tracker: the controller path handles input.
+    if not (tracker.get_hand_joint_flags(XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP) & XRHandTracker.HAND_JOINT_FLAG_POSITION_TRACKED):
+        return false
+    var thumb_tip: Vector3 = tracker.get_hand_joint_transform(XRHandTracker.HAND_JOINT_THUMB_TIP).origin
+    var index_tip: Vector3 = tracker.get_hand_joint_transform(XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP).origin
+    return thumb_tip.distance_to(index_tip) < pinch_distance
 ```
 
 ```csharp
 public partial class XRHandTrackingOrigin : XROrigin3D
 {
+    [Signal] public delegate void PinchStartedEventHandler();
+    [Signal] public delegate void PinchEndedEventHandler();
+
+    [Export] public float PinchDistance { get; set; } = 0.02f; // Starting point: tune on the device.
+
+    private bool _pinching;
+
     public override void _Process(double delta)
     {
-        var xrInterface = XRServer.FindInterface("OpenXR");
-        if (xrInterface == null)
-            return;
+        bool pinching = IsPinching(XRServer.GetTracker("/user/hand_tracker/left") as XRHandTracker);
+        if (pinching == _pinching)
+            return; // Act on the change, not on every frame.
+        _pinching = pinching;
+        EmitSignal(pinching ? SignalName.PinchStarted : SignalName.PinchEnded);
+    }
 
-        var leftTracker = XRServer.GetTracker("left_hand") as XRHandTracker;
-        if (leftTracker != null)
-        {
-            var flags = leftTracker.GetHandJointFlags(XRHandTracker.HandJoint.IndexFingerTip);
-            if (flags.HasFlag(XRHandTracker.HandJointFlags.PositionTracked))
-            {
-                Vector3 thumbTip = leftTracker.GetHandJointTransform(XRHandTracker.HandJoint.ThumbTip).Origin;
-                Vector3 indexTip = leftTracker.GetHandJointTransform(XRHandTracker.HandJoint.IndexFingerTip).Origin;
-                float pinchDistance = thumbTip.DistanceTo(indexTip);
-                if (pinchDistance < 0.02f) // 2cm threshold
-                    OnPinchDetected();
-            }
-        }
+    private bool IsPinching(XRHandTracker tracker)
+    {
+        if (tracker == null)
+            return false; // No hand tracker: the controller path handles input.
+        var flags = tracker.GetHandJointFlags(XRHandTracker.HandJoint.IndexFingerTip);
+        if (!flags.HasFlag(XRHandTracker.HandJointFlags.PositionTracked))
+            return false;
+        Vector3 thumbTip = tracker.GetHandJointTransform(XRHandTracker.HandJoint.ThumbTip).Origin;
+        Vector3 indexTip = tracker.GetHandJointTransform(XRHandTracker.HandJoint.IndexFingerTip).Origin;
+        return thumbTip.DistanceTo(indexTip) < PinchDistance;
     }
 }
 ```
 
-> **Note:** Hand tracking availability depends on the XR headset. Meta Quest, Apple Vision Pro, and some SteamVR setups support it. Always fall back to controller input.
+## Fallback to controllers
 
----
+Hand tracking depends on the headset and the runtime, so do not decide from the device name. Test at run time and keep exactly one input path per hand:
 
+- `XRServer.get_tracker("/user/hand_tracker/left")` returns no `XRHandTracker` (the runtime has no hand tracking), or its `has_tracking_data` is false (the hand is not tracked now): use the controller path ([controllers-and-input.md](controllers-and-input.md)).
+- The controller is not active (`get_is_active()` is false): use the hand path. The stick is gone, so give hand users another way to move, such as a teleport that a pinch starts.

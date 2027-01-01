@@ -152,9 +152,9 @@ public partial class AggroZone : Area2D
 ```
 
 ```gdscript
-# Use raycasts only when you need directionality or line-of-sight checks,
-# and cache the RayCast2D/3D node — do NOT create PhysicsRayQueryParameters
-# every frame unless necessary.
+# A cached RayCast2D/3D node suits a ray that is read every physics tick.
+# For many rays that are read now and then, query the space directly:
+# scaling-techniques.md section 3.
 @onready var _ray: RayCast3D = $RayCast3D
 
 func _physics_process(_delta: float) -> void:
@@ -165,7 +165,7 @@ func _physics_process(_delta: float) -> void:
 **C#:**
 
 ```csharp
-// Cache the RayCast3D node — do NOT create PhysicsRayQueryParameters every frame
+// A cached RayCast3D node suits a ray that is read every physics tick (see the GDScript note)
 private RayCast3D _ray;
 
 public override void _Ready()

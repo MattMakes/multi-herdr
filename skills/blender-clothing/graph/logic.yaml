@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-clothing
-source_digest: "sha256:630768af34032c6f862aff90f9beccaa16516a2e58a6fb8e293d0962eb115970"
+source_digest: "sha256:03c98f28667fced504c6b319e9b3b143baf87f063758af246ea3e1ef8fe7e307"
 kind: procedure
 category: blender
 intent: >-
@@ -124,9 +124,9 @@ scenes:
     steps:
       - id: prepare-body
         when: "starting a garment build on a character body"
-        do: "Apply the body's scale so offsets and thickness are in meters, set the rig to rest pose (A/T), verify the region vertex group (weight > 0.5) or world Z band (--zmin/--zmax), and decimate a collision proxy if draping over a body > 50k verts."
-        check: "body scale is (1, 1, 1), armature is in rest pose and the selected region is non-empty"
-        source: {file: SKILL.md, section: Gotchas}
+        do: "Confirm the body has vertex groups and an Armature modifier, apply the body's scale so offsets and thickness are in meters, set the rig to rest pose (A/T), verify the region vertex group (weight > 0.5) or world Z band (--zmin/--zmax), and decimate a collision proxy if draping over a body > 50k verts."
+        check: "body has vertex groups and an Armature modifier, body scale is (1, 1, 1), armature is in rest pose and the selected region is non-empty"
+        source: {file: SKILL.md, section: Before you start}
       - id: pick-garment-params
         when: "body preconditions are confirmed"
         do: "Pick ease --offset (5-10 mm fitted cotton, 10-20 mm jackets, 15-30 mm armor), Solidify --thickness (2-4 mm fabric, 5-10 mm leather/armor), --max-influences (default 4) and optional flags (--subdiv, --drape 30-60, --morphs, --hide-body); order multi-layer outfits from the skin out."
@@ -142,7 +142,7 @@ scenes:
       - id: run-garment-script
         when: "building a fitted or draped garment from a body region"
         do: "Run scripts/garment.py via Blender CLI (`blender -b f.blend -P scripts/garment.py -- --body <Body> ...`) or MCP `garment.run(...)` to extract the offset shell, transfer/limit/normalize/clean weights, optionally subdivide, drape, bake morphs, add Solidify thickness, parent to the armature and optionally mask covered body faces."
-        check: "the @@JSON@@ output reports ok: true with garment, region_verts, covered_verts and poke_verts"
+        check: "the @@JSON@@ output reports ok: true with garment, region_verts, vertex_groups, armature, covered_verts and poke_verts"
         needs: [pick-garment-params]
         source: {file: scripts/garment.py, section: run}
       - id: build-layered-garment
@@ -174,8 +174,8 @@ scenes:
     steps:
       - id: check-poke-in-stress-poses
         when: "the garment is built and attached to the rig"
-        do: "Pose the rig with stress poses (blender-character-rigging stress_poses.py) and run `scripts/garment.py -- --check <Garment> --body <Body>` in each pose to check evaluated penetration."
-        check: "every stress pose returns ok: true with poke_verts == 0"
+        do: "Pose the rig with stress poses (blender-character-rigging stress_poses.py) and run `scripts/garment.py -- --check <Garment> --body <Body>` in the rest pose and in each stress pose to check evaluated penetration."
+        check: "the rest pose and every stress pose return ok: true with poke_verts == 0"
         needs: [run-garment-script]
         report_skip_reason: true
         source: {file: scripts/garment.py, section: penetration}
@@ -194,7 +194,7 @@ scenes:
     steps:
       - id: save-and-export-garments
         when: "the verify checks pass"
-        do: "Save with --save on the last garment.py run or save_mainfile, export the body copy with covered faces deleted and each garment with blender-export-pipelines, then report the saved path, poke_verts and poke_max_m per stress pose, the hidden groups and the exported files."
+        do: "Save with --save on the last garment.py run or save_mainfile (headless: --save on every run), export the body copy with covered faces deleted and each garment with blender-export-pipelines, then report the saved path, poke_verts and poke_max_m per stress pose, the hidden groups and the exported files."
         check: "the saved .blend exists and each re-imported garment has the same vertex groups, the Armature and the --morphs shape keys"
         needs: [run-qa-and-budget]
         report_skip_reason: true
@@ -207,8 +207,8 @@ scenes:
     steps:
       - id: fix-poke-through
         when: "poke_verts > 0 or layers clip in a stress pose"
-        do: "Raise --offset ease, smooth the body under the garment, adjust skin weights (or copy outer-layer weights from the base body) or enable --hide-body while keeping one ring under cuffs and collars, then re-run --check."
-        check: "re-running `scripts/garment.py -- --check <Garment> --body <Body>` returns poke_verts == 0"
+        do: "In this order: raise --offset ease, enable --hide-body while keeping one ring under cuffs and collars, adjust skin weights (or copy outer-layer weights from the base body), smooth the body under the garment; delete the garment before a rebuild, then re-run --check. After 3 fix rounds with pokes left, stop and report the pose, poke_verts, poke_max_m and a recommendation to whoever gave the task."
+        check: "re-running `scripts/garment.py -- --check <Garment> --body <Body>` returns poke_verts == 0, or the 3-round report is sent"
         needs: [check-poke-in-stress-poses]
         optional: true
         report_skip_reason: true

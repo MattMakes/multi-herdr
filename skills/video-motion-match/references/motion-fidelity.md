@@ -13,11 +13,17 @@ Write 3 lines at the top of `motion-match/<scene-id>/spec.md` before you measure
 | Level | What must match | Gate |
 |---|---|---|
 | Motion-faithful (the default) | what triggers each move, the order, the stagger, the timing, the easing family, the travel relative to the element's size, the layout proportions | the pass numbers below |
-| Pixel-faithful | all of the above, and the picture | `compare_frames.py`, with mean mismatch 2 % or less, no frame over 5 %, and rest frames 0.5 % or less |
+| Pixel-faithful | all of the above, and the picture | `compare_frames.py` exits 0, and all 3 mismatch limits below hold |
+
+The mismatch limits of pixel-faithful, read from `qa/motion-match-check.json`. All 3 are required:
+
+- `mean_mismatch_ratio` is 0.02 or less.
+- `max_mismatch_ratio` is 0.05 or less.
+- `frames[].mismatch_ratio` is 0.005 or less on each rest frame. A rest frame is a keyframe where no layer is in motion.
 
 ## The motion table
 
-`motion-spec.json` holds boxes per keyframe. Next to it, write a table with 1 row per element per property. A cell with a question mark means the measurement is not done.
+`motion-spec.json` holds boxes per keyframe. In `spec.md`, under the 3 lines, write a table with 1 row per element per property. A cell with a question mark means the measurement is not done.
 
 | Element | Property | From, to | Start (ms) | Duration (ms) | Easing | Stagger | Source |
 |---|---|---|---|---|---|---|---|
@@ -62,7 +68,7 @@ Candidates to fit against, as bezier control points:
 
 Compute each candidate at the measured times and keep the one with the smallest root-mean-square error against the measured progress. An overshoot above 2 % of the travel means a spring or a back curve, not an ease out.
 
-A spring from 2 measurements: the overshoot gives the damping ratio (20 % gives 0.46, 10 % gives 0.59, 5 % gives 0.69), and the settle time gives the frequency: `omega = 4 / (zeta * settle_sec)`. The closed-form spring in `timing-and-easing.md` of the `video-motion-craft` skill takes those 2 numbers.
+A spring from 2 measurements: the overshoot gives the damping ratio (20 % gives 0.46, 10 % gives 0.59, 5 % gives 0.69), and the settle time gives the frequency: `omega = 4 / (zeta * settle_sec)`. The closed-form spring in `timing-and-easing.md` of the `video-motion-craft` skill, a sibling of this skill, takes those 2 numbers. If you cannot read that file, fit a back curve from the table above and say so in the report.
 
 ## The activity curve
 
@@ -74,7 +80,7 @@ Make it for the reference and for your render, at the same frame rate and size:
 ffmpeg -i ref/clip.mp4 -vf "fps=30,scale=320:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=ref-activity.txt" -f null -
 ```
 
-Run the same command on the rendered scene. Each file holds 1 mean value per frame pair.
+Run the same command on the rendered scene, with another file name. For a folder of rendered frames, the input is `-framerate <fps> -i <folder>/frame_%06d.png` (the frame names of the `video-render` skill; check them in the folder). Each file holds 1 mean value per frame pair.
 
 Compare:
 
@@ -93,6 +99,12 @@ Compare:
 | Stagger gaps | within 0.04 s |
 | Travel | within 10 % |
 | Stillness | nothing moves in 1 clip while it is still in the other |
+
+Measure the candidate the same way as the reference:
+
+1. Fill the motion table again from the rendered frames: for each element and property, read the first and the last changed frame (section "The motion table", "Reading frames"), and fit the easing (section "Fit the easing").
+2. Compare the 2 tables row by row against the limits: start, duration, stagger, travel and easing.
+3. Use the 2 activity curves for the motion window, the peak and stillness.
 
 Report the numbers of the last round as a table: timing error, mismatch, easing match, pass or fail. After 6 rounds, the limit of SKILL.md section 4, report FAIL and what remains, with numbers and the reason. Never loosen a limit quietly.
 

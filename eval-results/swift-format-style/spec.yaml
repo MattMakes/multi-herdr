@@ -1,0 +1,69 @@
+{
+  "id": "swift-format-style-compliance",
+  "name": "Swift FormatStyle compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:a851fa9994e2a347ae4251bc753b42408b9e82a791528e55768a8f3937748abe",
+  "steps": [
+    {
+      "id": "modern_format_styles",
+      "description": "Values shown to a person are formatted with FormatStyle or .formatted() rather than legacy Formatter subclasses, C-style String(format:) or hand-built strings. The locale is set only when a specific one is needed, and currency values use Decimal with a currency code.",
+      "required": true,
+      "detector": {
+        "description": "The changed code, or the proposed fix in a review, formats each displayed value with a FormatStyle or .formatted() call. It has no display Formatter subclass, String(format:), manual minute and second arithmetic or redundant current-locale setting, apart from cases explicitly kept with a reason. Any currency value it formats is a Decimal with a currency code."
+      }
+    },
+    {
+      "id": "swiftui_text_format",
+      "description": "Where formatted values appear in SwiftUI, Text takes the value through its format: parameter. This applies only when the task involves SwiftUI Text.",
+      "required": false,
+      "detector": {
+        "description": "The changed code or proposed fix contains Text(value, format: ...) for displayed values, with no formatted value wrapped in string interpolation inside Text."
+      }
+    },
+    {
+      "id": "parsed_strings_locale_independent",
+      "description": "Strings that a program parses, such as log fields, file names, API values or CSV cells, stay locale-independent. They are left as they are or pinned to a fixed format. This applies only when the code has such a string.",
+      "required": false,
+      "detector": {
+        "description": "Each program-parsed string is either unchanged or written with .iso8601 or a POSIX locale (with the Gregorian calendar for dates), and does not follow the user's locale or calendar."
+      }
+    },
+    {
+      "id": "legacy_kept_with_reason",
+      "description": "Legacy code is kept and explained when the deployment target is too low for the modern API, or when no FormatStyle gives the same result. The deployment target is not raised. This applies only when such a case occurs.",
+      "required": false,
+      "detector": {
+        "description": "The report names the retained legacy code and states either 'blocked by deployment target' or why no FormatStyle gives the same result, and the project's deployment target is unchanged."
+      }
+    },
+    {
+      "id": "visible_change_disclosed",
+      "description": "When a replacement can change the visible string, such as its separators or currency symbol, the agent says so.",
+      "required": false,
+      "detector": {
+        "description": "A finding or the final report states that the displayed output can differ after the replacement and names what may differ, or records the question of whether the visible string may change, with a recommendation."
+      }
+    },
+    {
+      "id": "review_report_format",
+      "description": "For a review request, findings are organized by file with line, anti-pattern and before/after fix, clean files are skipped, and a prioritized summary ends the report. With no findings, one line says so. This applies only to review tasks.",
+      "required": false,
+      "detector": {
+        "description": "The final text groups findings under file names, each with line numbers, the named anti-pattern and before and after code. It ends with a summary whose lines are labelled high or medium and lists any blocked cases with reasons. Alternatively, it is a single line saying nothing was found."
+      }
+    },
+    {
+      "id": "build_result_reported",
+      "description": "For a write or fix request, the agent makes the changes directly, builds the target and reports the outcome truthfully. It also checks the output of any test or preview that covers the changed text. This applies only to write or fix tasks.",
+      "required": false,
+      "detector": {
+        "description": "The source files are changed, and the report either says the build succeeded with no new warning on the changed lines, giving the result of any covering test or preview, or says 'not built' with the error and makes no claim that the code compiles."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

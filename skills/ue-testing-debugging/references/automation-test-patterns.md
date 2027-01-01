@@ -8,8 +8,8 @@ Target engine: **UE 5.8**. Companion to `SKILL.md`. Every API here is from `Runt
 
 Two layouts work:
 
-1. **In the module under test** — put the `.cpp` in `Source/MyGame/Private/Tests/` and guard the whole file with `#if WITH_DEV_AUTOMATION_TESTS` (or `WITH_AUTOMATION_TESTS`, i.e. `WITH_DEV_AUTOMATION_TESTS || WITH_PERF_AUTOMATION_TESTS`, both 0 in Test and Shipping). The guard is needed: when `WITH_AUTOMATION_WORKER` is 0 (`!UE_BUILD_SHIPPING`, `Misc/Build.h:127`) `IMPLEMENT_*_AUTOMATION_TEST` still declares the class and compiles `RunTest`, it only skips the static registration (`Misc/AutomationTest.h:4296-4375`).
-2. **In a dedicated module** — a separate `MyGameTests` module keeps test helpers out of shipping code.
+1. **In the module under test** - put the `.cpp` in `Source/MyGame/Private/Tests/` and guard the whole file with `#if WITH_DEV_AUTOMATION_TESTS` (or `WITH_AUTOMATION_TESTS`, i.e. `WITH_DEV_AUTOMATION_TESTS || WITH_PERF_AUTOMATION_TESTS`, both 0 in Test and Shipping). The guard is needed: when `WITH_AUTOMATION_WORKER` is 0 (`!UE_BUILD_SHIPPING`, `Misc/Build.h`) `IMPLEMENT_*_AUTOMATION_TEST` still declares the class and compiles `RunTest`, it only skips the static registration (`Misc/AutomationTest.h`).
+2. **In a dedicated module** - a separate `MyGameTests` module keeps test helpers out of shipping code.
 
 ```csharp
 // Source/MyGameTests/MyGameTests.Build.cs
@@ -42,10 +42,10 @@ public class MyGameTests : ModuleRules
 ```
 
 ```csharp
-// MyGameEditor.Target.cs — tests run in the editor process
+// MyGameEditor.Target.cs - tests run in the editor process
 ExtraModuleNames.Add("MyGameTests");
 
-// MyGame.Target.cs — keep them out of the shipped game
+// MyGame.Target.cs - keep them out of the shipped game
 if (Configuration != UnrealTargetConfiguration.Shipping)
 {
     ExtraModuleNames.Add("MyGameTests");
@@ -217,7 +217,7 @@ void AddExpectedErrorPlain(FString ExpectedString,
     int32 Occurrences = 1);
 ```
 
-`EAutomationExpectedErrorFlags` is a namespace alias of `EAutomationExpectedMessageFlags`, whose `MatchType` values are `Contains` and `Exact`.
+`EAutomationExpectedErrorFlags` is a namespace alias of `EAutomationExpectedMessageFlags`, whose `MatchType` values are `Contains` and `Exact`. `AddExpectedError(Pattern, MatchType, Occurrences, bIsRegex)` is the shorthand that matches warnings and errors (it forwards `ELogVerbosity::Warning`, which is inclusive); the `AddExpectedMessage` overload without a verbosity matches every severity.
 
 ---
 
@@ -247,7 +247,7 @@ bool FMyWaitForFlagOrTimeoutCommand::Update()
 }
 ```
 
-`GetCurrentRunTime()` comes from `IAutomationLatentCommand` and returns seconds since the command started. `DEFINE_LATENT_AUTOMATION_COMMAND` (no parameters) through `DEFINE_LATENT_AUTOMATION_COMMAND_FIVE_PARAMETER` exist, plus `DEFINE_ENGINE_LATENT_AUTOMATION_COMMAND` / `DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND` variants that export the command class with an `_API` macro (`AutomationTest.h:3994`) — they do not take a world.
+`GetCurrentRunTime()` comes from `IAutomationLatentCommand` and returns seconds since the command started. `DEFINE_LATENT_AUTOMATION_COMMAND` (no parameters) through `DEFINE_LATENT_AUTOMATION_COMMAND_FIVE_PARAMETER` exist, plus `DEFINE_ENGINE_LATENT_AUTOMATION_COMMAND` / `DEFINE_EXPORTED_LATENT_AUTOMATION_COMMAND` variants that export the command class with an `_API` macro (`AutomationTest.h`) - they do not take a world.
 
 ## Pattern: latent command that asserts
 
@@ -353,6 +353,8 @@ void FMyInventorySpec::Define()
 
 ## CQTest
 
+Variants: `TEST_CLASS_WITH_FLAGS(ClassName, TestDir, Flags)`, `TEST_CLASS_WITH_TAGS`, `TEST_CLASS_WITH_BASE`, `TEST_CLASS_WITH_ASSERTS`. Lifecycle macros (also in `SKILL.md`) are `BEFORE_ALL()`/`AFTER_ALL()` (static, once per fixture) and `BEFORE_EACH()`/`AFTER_EACH()` (override `Setup()`/`TearDown()`). Asserter helpers: `IsTrue`, `IsFalse`, `IsNull`, `IsNotNull`, `AreEqual`, `AreNotEqual`, `AreEqualIgnoreCase`, `AreNotEqualIgnoreCase`, `IsNear(Expected, Actual, Epsilon)` - each also takes a trailing failure message.
+
 ### Fixture with a world and actors
 
 ```cpp
@@ -429,7 +431,7 @@ TEST_CLASS(FMyLevelTests, "MyGame.Levels")
     BEFORE_EACH()
     {
         Spawner = MakeUnique<FMapTestSpawner>(TEXT("/Game/Maps"), TEXT("Test_Arena"));
-        Spawner->AddWaitUntilLoadedCommand(TestRunner); // TestRunner is the fixture's static TTestRunner* (CQTest.h:259)
+        Spawner->AddWaitUntilLoadedCommand(TestRunner); // TestRunner is the fixture's static TTestRunner* (CQTest.h)
     }
 
     TEST_METHOD(Arena_HasPlayerStart)
@@ -482,9 +484,11 @@ void AMyFunctionalTest::StartTest()
 }
 ```
 
+Assertions are `AssertTrue`/`AssertFalse` (`bool Condition, const FString& Message, const UObject* ContextObject = nullptr`), `AssertIsValid(UObject*, const FString&, const UObject* = nullptr)`, `AssertEqual_Int/Float/Bool/Name/Object/Vector/Rotator/Transform/Quat` and `AssertValue_Int/Float/Double/DateTime` (with an `EComparisonMethod`). Also `TimeLimit`, `PreparationTimeLimit`, `SetTimeLimit(float, EFunctionalTestResult)`, `LogMessage(const FString&)` and `StartStep`/`FinishStep`.
+
 Place the actor in a map such as `Content/Maps/Test_MyFeature.umap`. `AFunctionalTest` also exposes `bIsEnabled`, `Author`, `Description`, `TimesUpMessage`, `LogErrorHandling` / `LogWarningHandling` (an `EFunctionalTestLogHandling`), `WantsToRunAgain()` and the `TestFinishedObserver` delegate.
 
-`UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObject, bool bNewLog = true, bool bRunLooped = false, FString FailedTestsReproString = TEXT(""))` is a `UBlueprintFunctionLibrary` static meant for Blueprint: `UFunctionalTestingManager` is `MinimalAPI` and the function carries no `FUNCTIONALTESTING_API` (`FunctionalTestingManager.h:28,53`), so calling it from your own module's C++ fails to link.
+`UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObject, bool bNewLog = true, bool bRunLooped = false, FString FailedTestsReproString = TEXT(""))` is a `UBlueprintFunctionLibrary` static meant for Blueprint: `UFunctionalTestingManager` is `MinimalAPI` and the function carries no `FUNCTIONALTESTING_API` (`FunctionalTestingManager.h`), so calling it from your own module's C++ fails to link.
 
 ---
 
@@ -496,6 +500,8 @@ Place the actor in a map such as `Content/Maps/Test_MyFeature.umap`. `AFunctiona
 
 ### Command line
 
+`UnrealEditor-Cmd.exe` is the Windows name of the editor command-line binary; how to find it on other platforms is under "Functional Tests" in `SKILL.md`.
+
 ```
 # Run everything under a name prefix and exit when the queue drains
 UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation RunTests MyGame.Inventory" -unattended -nopause -testexit="Automation Test Queue Empty" -log -abslog=TestOutput.log
@@ -504,12 +510,12 @@ UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation RunTests MyGame.Inven
 UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation RunFilter Smoke" -unattended -nopause -testexit="Automation Test Queue Empty"
 
 # Enumerate, then run everything
-UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation List; Automation RunAll" -unattended -nopause
+UnrealEditor-Cmd.exe MyGame.uproject -ExecCmds="Automation List; Automation RunAll" -unattended -nopause -testexit="Automation Test Queue Empty"
 ```
 
-`Automation` subcommands: `List`, `RunTests <Filter>` (alias `RunTest`), `RunFilter <Name>`, `RunAll`, `SetFilter`, `SetPriority`, `SetMinimumPriority <Critical|High|Medium|Low|None>`, `StartRemoteSession <Guid>`, `Quit`, `SoftQuit`. Separate several with `;`.
+`Automation` subcommands: `List`, `RunTests <Filter>` (alias `RunTest`), `RunFilter <Filter>`, `RunAll`, `SetFilter`, `SetPriority`, `SetMinimumPriority <Critical|High|Medium|Low|None>`, `StartRemoteSession <Guid>`, `Quit`, `SoftQuit`. There are 2 separators at 2 levels (as of UE 5.8): `;` between the subcommands of `Automation`, and `,` between whole console commands inside `-ExecCmds` (flag table in `profiling-commands.md`). If a chained run does only its first step, check how the project's engine splits `-ExecCmds` and the `Automation` command before you change the test.
 
-`-testexit="<phrase>"` makes the process exit once that phrase appears in the log; `-unattended` and `-nopause` stop modal dialogs from blocking CI.
+`-testexit="<phrase>"` makes the process exit once that phrase appears in the log, and a run with neither it nor a `Quit` or `SoftQuit` subcommand can stay open; `-unattended` and `-nopause` stop modal dialogs from blocking CI.
 
 ---
 

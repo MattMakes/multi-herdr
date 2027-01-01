@@ -17,9 +17,12 @@ use horch_core::roster::{HorchAccess, Phase, Roster, Teammate};
 use horch_core::routing::decision::{GateFlags, RoutingDecision, RoutingProvenance};
 use horch_core::routing::policy::BalanceMode;
 use horch_core::routing::quota::{self, QuotaView};
+use horch_core::routing::runs_on::{choose, Chosen, Computer};
 use horch_core::runtime::RuntimeContext;
 use horch_core::skills::{harness_support, SkillCatalog, SkillResolution, SkillsOverlay};
 use horch_core::taskledger::model::{Actor, EventKind};
+use horch_core::taskledger::status::unshown_approvals;
+use horch_core::taskledger::tasks::Task;
 use horch_core::taskledger::util::{event as ledger_event, About};
 use horch_core::taskledger::workers::Worker;
 use horch_core::telemetry::invocations::{
@@ -29,6 +32,10 @@ use horch_core::workspace::arrange;
 use horch_core::workspace::model::Direction;
 use horch_core::workspace::paneshell::shell_word;
 use horch_core::workspace::PaneHost;
+
+use super::agentlist::cached_view;
+use super::taskledger_spawn::LedgerSpawn;
+use super::workflow::shown_approvals;
 
 pub const SPAWN_WAIT: Duration = Duration::from_secs(15);
 
@@ -165,6 +172,7 @@ struct Attempt {
     started: Instant,
     task_text: String,
     resumes_orchestrator: bool,
+    chosen: Option<Teammate>,
 }
 
 impl Attempt {
@@ -195,11 +203,13 @@ impl Attempt {
             started,
             task_text: args.task.trim().to_string(),
             resumes_orchestrator: resumed.is_some_and(|r| r.is_orchestrator()),
+            chosen: None,
         })
     }
 
     fn describe(&mut self, roster: &Roster, view: Option<&QuotaView>) {
-        let Some(t) = roster.get(&self.row.requested) else {
+        let of_the_roster = roster.get(&self.row.requested);
+        let Some(t) = self.chosen.as_ref().or(of_the_roster) else {
             return;
         };
         let row = &mut self.row;
@@ -376,12 +386,20 @@ fn spawn_as(
     if let (Some(a), Some(l)) = (attempt.as_mut(), &ledger) {
         a.row.run = Some(l.run.slug.clone());
     }
-    let allowed = match ledger.as_ref() {
-        Some(l) if !brief => refuse_over_plan(ctx, l),
-        _ => Ok(()),
+    let task_with_a_choice = match ledger.as_ref() {
+        Some(l) if !brief => reserved_choice(l, &args)
+            .and_then(|reserved| refuse_over_plan(ctx, l).map(|()| reserved)),
+        _ => Ok(None),
     };
-    let result = allowed
-        .and_then(|()| spawn_worker(ctx, args, ledger.as_ref(), controller, sandboxed, attempt));
+    let result = task_with_a_choice.and_then(|task| {
+        let start = Start {
+            ledger: ledger.as_ref(),
+            task_with_a_choice: task.as_ref(),
+            controller,
+            sandboxed,
+        };
+        spawn_worker(ctx, args, start, attempt)
+    });
     if let (Err(e), Some(l)) = (&result, &ledger) {
         l.launch_failed(&worker_row_reason(e));
     }
@@ -424,23 +442,92 @@ struct SpawnContext {
     store: ExecutionStore,
 }
 
+struct Start<'a> {
+    ledger: Option<&'a LedgerSpawn>,
+    task_with_a_choice: Option<&'a Task>,
+    controller: Option<String>,
+    sandboxed: bool,
+}
+
+fn reserved_choice(l: &LedgerSpawn, args: &SpawnArgs) -> Result<Option<Task>> {
+    match args.resume {
+        Some(_) => l.reserve_for_resume().map(|()| None),
+        None => l.reserve_choice(),
+    }
+}
+
+fn chosen_for(
+    ctx: &RuntimeContext,
+    task: &Task,
+    args: &SpawnArgs,
+    roster: &Roster,
+) -> Result<Option<Chosen>> {
+    let Some(teammate) = args.teammate.as_deref().and_then(|name| roster.get(name)) else {
+        return Ok(None);
+    };
+    let (choice, short) = (task.run_choice(), task.short());
+    let overrides_step = teammate.agent.adapter().spawn_model_overrides_step();
+    let flags = [
+        ("--model", &args.model, &choice.model, overrides_step),
+        ("--effort", &args.effort, &choice.effort, false),
+    ];
+    for (flag, asked, named, may_override) in flags {
+        if may_override {
+            continue;
+        }
+        if let (Some(asked), Some(named)) = (asked, named) {
+            if asked != named {
+                bail!(SpawnRefused::new(format!(
+                    "horch spawn refused: the ticket of {short} runs on {named}, and {flag} asks \
+                     for {asked}. Leave out {flag}, or change the field Runs on of the ticket, \
+                     run horch ledger refresh {short}, and spawn again."
+                )));
+            }
+        }
+    }
+    let computer = Computer {
+        installed: HarnessKind::ALL.to_vec(),
+        ..Computer::read(ctx, cached_view(ctx).as_ref())
+    };
+    let chosen = choose(roster, teammate, &choice, &computer).map_err(|why| {
+        SpawnRefused::new(format!(
+            "horch spawn refused: Runs on of {short}, {}: {why}. After a change of the ticket, \
+             run horch ledger refresh {short} before you spawn again.",
+            teammate.name
+        ))
+    })?;
+    if let Some(note) = unshown_approvals([task], &shown_approvals(ctx, &[task])) {
+        eprintln!("horch spawn: {note}");
+    }
+    for lost in &chosen.falls_away {
+        eprintln!(
+            "horch spawn: NOTE: {} runs on {} for {short}, without: {lost}.",
+            teammate.name, chosen.teammate.agent
+        );
+    }
+    Ok(Some(chosen))
+}
+
 fn spawn_worker(
     ctx: &RuntimeContext,
     args: SpawnArgs,
-    ledger: Option<&super::taskledger_spawn::LedgerSpawn>,
-    controller: Option<String>,
-    sandboxed: bool,
+    start: Start<'_>,
     attempt: &mut Option<Attempt>,
 ) -> Result<String> {
+    let ledger = start.ledger;
     let task = if has_task_text(&args) {
         args.task.clone()
     } else {
         worker_task(ledger.is_some()).to_string()
     };
-    let req = build_request(&args, &task)?;
+    let mut req = build_request(&args, &task)?;
     let sc = spawn_context(ctx, req.teammate.as_ref())?;
+    if let Some(task) = start.task_with_a_choice {
+        req.chosen = chosen_for(ctx, task, &args, &sc.roster)?;
+    }
     if let Some(a) = attempt {
         a.row.workspace = Some(sc.mailbox.workspace_id().to_string());
+        a.chosen = req.chosen.as_ref().map(|chosen| chosen.teammate.clone());
     }
     let existing = resume_record(&req, &sc)?;
     let planned = plan_request(ctx, &req, &sc, existing.as_ref(), attempt);
@@ -452,7 +539,7 @@ fn spawn_worker(
         );
     }
     let mut plan = planned?;
-    plan.controller = controller;
+    plan.controller = start.controller;
     if let Some(l) = ledger.filter(|_| needs_prestaged_worktree(&args, &plan.launch.teammate)) {
         if let Some(path) = l.prestage_worktree(ctx)? {
             plan.execution.workdir = Some(path);
@@ -481,7 +568,7 @@ fn spawn_worker(
         plan,
         args.role.as_deref(),
         ledger,
-        sandboxed,
+        start.sandboxed,
         attempt,
     )
     .inspect_err(|e| {
@@ -935,7 +1022,23 @@ fn plan_request(
     if let Some(line) = &plan.gate_line {
         crate::output::println(line);
     }
+    remote_pi_note(ctx, &plan);
     Ok(plan)
+}
+
+fn remote_pi_note(ctx: &RuntimeContext, plan: &ExecutionPlan) {
+    let adapter = plan.launch.teammate.agent.adapter();
+    let model = &plan.launch.model;
+    if adapter.model_locality(ctx, model) != Some("remote") {
+        return;
+    }
+    if horch_core::harness::pi::model_info(ctx, model).costs_money() {
+        eprintln!(
+            "horch spawn: NOTE: {model} is remote and can cost money outside your subscription."
+        );
+    } else {
+        eprintln!("horch spawn: NOTE: {model} is remote.");
+    }
 }
 
 fn launch(
@@ -1069,8 +1172,35 @@ fn gate_inputs(
     let policy = super::quotacmd::load_policy(ctx, root)?;
     let env = super::quotacmd::quota_env(ctx);
     let now = horch_core::clock::now();
-    let view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
+    let mut view = horch_core::routing::snapshot::obtain(root, now, &policy, true, &env)?;
+    let chosen = req.chosen.as_ref().map(|c| &c.teammate);
+    let target = chosen.or_else(|| req.teammate.as_ref().and_then(|n| roster.get(n.as_str())));
+    let needs_pi_models = target.is_some_and(|t| {
+        t.agent == HarnessKind::Pi
+            || t.fallbacks
+                .iter()
+                .filter_map(|f| roster.get(f))
+                .any(|f| f.agent == HarnessKind::Pi)
+    });
+    if needs_pi_models {
+        populate_pi_models(ctx, &mut view);
+    }
     Ok(Some((view, policy.balance_mode)))
+}
+
+fn populate_pi_models(ctx: &RuntimeContext, view: &mut QuotaView) {
+    let mut live = horch_core::harness::pi::list_models_with_locality(ctx);
+    let pi = HarnessKind::Pi.adapter();
+    if let Some(default_model) = pi.resolve_default_model(ctx) {
+        let loc = live
+            .get(&default_model)
+            .copied()
+            .unwrap_or_else(|| horch_core::harness::pi::model_info(ctx, &default_model).locality);
+        live.insert(String::new(), loc);
+    }
+    if !live.is_empty() {
+        view.file.pi_models = live;
+    }
 }
 
 fn plan_on_a_harness_that_starts(
@@ -1084,22 +1214,60 @@ fn plan_on_a_harness_that_starts(
             view,
             balance: *balance,
         });
-        let plan = plan(req, &PlanInputs { gate, ..inputs })?;
-        let Some((view, _)) = gated else {
-            return Ok(plan);
-        };
+        let mut plan = plan(req, &PlanInputs { gate, ..inputs })?;
         let harness = plan.launch.teammate.agent;
-        let harnesses = &mut view.file.harnesses;
-        let known_broken = harnesses
-            .get(harness.as_str())
-            .is_some_and(|health| health.error.is_some());
-        if known_broken {
-            return Ok(plan);
+        resolve_plan_model(ctx, req, &mut plan);
+        if let Some((view, _)) = gated {
+            let harnesses = &mut view.file.harnesses;
+            let known_broken = harnesses
+                .get(harness.as_str())
+                .is_some_and(|health| health.error.is_some());
+            if !known_broken {
+                if let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) {
+                    harnesses.entry(harness.to_string()).or_default().error = Some(why);
+                    continue;
+                }
+            }
+        } else if req.resume.is_none() {
+            if let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) {
+                bail!(SpawnRefused::new(why));
+            }
         }
-        let Some(why) = harness.adapter().launch_refusal(ctx, inputs.project) else {
-            return Ok(plan);
-        };
-        harnesses.entry(harness.to_string()).or_default().error = Some(why);
+        if req.resume.is_none() {
+            if let Some(why) = harness.adapter().launch_model_refusal(
+                ctx,
+                &plan.launch.teammate,
+                &plan.launch.model,
+            ) {
+                bail!(SpawnRefused::new(why));
+            }
+        }
+        return Ok(plan);
+    }
+}
+
+fn resolve_plan_model(ctx: &RuntimeContext, req: &SpawnRequest, plan: &mut ExecutionPlan) {
+    let harness = plan.launch.teammate.agent;
+    let default_model = plan
+        .launch
+        .model
+        .is_empty()
+        .then(|| harness.adapter().resolve_default_model(ctx))
+        .flatten();
+    let step_model = req
+        .chosen
+        .as_ref()
+        .and_then(|c| c.teammate.model.as_deref());
+    let resolved = horch_core::harness::pi::resolve_model_order(
+        req.model.as_deref(),
+        step_model,
+        plan.launch.teammate.model.as_deref(),
+        default_model.as_deref(),
+    );
+    if let Some(model) = resolved {
+        plan.launch.model = model.clone();
+        plan.launch.teammate.model = Some(model.clone());
+        plan.execution.model = model;
     }
 }
 
@@ -1114,9 +1282,10 @@ fn read_skills(
         .as_ref()
         .map(|t| t.as_str())
         .or(existing.map(|r| r.tier.as_str()));
+    let chosen = req.chosen.as_ref().map(|chosen| &chosen.teammate);
     SkillResolution::read(
         roster.skill_catalog()?,
-        launching.and_then(|name| roster.get(name)),
+        chosen.or_else(|| launching.and_then(|name| roster.get(name))),
         ctx.inherited.home_var.as_deref().map(Path::new),
         harness_support,
     )
@@ -1226,50 +1395,8 @@ pub fn fleet_warnings(ctx: &RuntimeContext, as_note: bool) {
     if let Some(warning) = ctx.paths.ledger_isolation_warning() {
         eprintln!("horch: {prefix} {warning}");
     }
-    let caller = super::sessionscmd::caller_workspace(ctx);
-    let hosts = horch_core::workspace::Hosts::reachable(ctx);
-    if let Some(workspaces) = hosts.workspace_list_union() {
-        let listed = |w: &str| workspaces.iter().any(|ws| ws.workspace_id == w);
-        let mut active = std::collections::BTreeMap::<String, Option<String>>::new();
-        if let Ok(Some(store)) = horch_core::taskledger::open_existing(ctx) {
-            if let Ok(root) = super::taskledger::project_root(ctx) {
-                if let Ok(runs) = horch_core::taskledger::runs::of_project(store.conn(), &root) {
-                    for run in runs.into_iter().filter(|r| r.status == "active") {
-                        if let Some(w) = run
-                            .workspace_id
-                            .filter(|w| caller.as_deref() != Some(w) && listed(w))
-                        {
-                            active.insert(w, Some(run.slug));
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(store) = ExecutionStore::open_in(ctx) {
-            for r in store
-                .read()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|r| r.is_orchestrator() && r.execution_status().is_live())
-            {
-                if let Some(w) = r
-                    .workspace_id
-                    .filter(|w| caller.as_deref() != Some(w) && listed(w))
-                {
-                    active.entry(w).or_insert(None);
-                }
-            }
-        }
-        if !active.is_empty() {
-            let names: Vec<_> = active
-                .into_iter()
-                .map(|(w, slug)| slug.map_or_else(|| w.clone(), |s| format!("{w} (run {s})")))
-                .collect();
-            eprintln!(
-                "horch: {prefix} live orchestrator in workspace {}",
-                names.join(", ")
-            );
-        }
+    if let Some(warning) = live_orchestrator_warning(ctx) {
+        eprintln!("horch: {prefix} {warning}");
     }
     if as_note {
         let project = ctx
@@ -1293,6 +1420,51 @@ pub fn fleet_warnings(ctx: &RuntimeContext, as_note: bool) {
             }
         }
     }
+}
+
+pub(super) fn live_orchestrator_warning(ctx: &RuntimeContext) -> Option<String> {
+    let hosts = horch_core::workspace::Hosts::reachable(ctx);
+    let workspaces = hosts.workspace_list_union()?;
+    let caller = super::sessionscmd::caller_workspace(ctx);
+    let mut active = active_run_workspaces(ctx).unwrap_or_default();
+    for workspace in recorded_orchestrator_workspaces(ctx) {
+        active.entry(workspace).or_insert(None);
+    }
+    let names: Vec<_> = active
+        .into_iter()
+        .filter(|(id, _)| {
+            caller.as_ref() != Some(id) && workspaces.iter().any(|w| &w.workspace_id == id)
+        })
+        .map(|(id, slug)| match slug {
+            Some(slug) => format!("{id} (run {slug})"),
+            None => id,
+        })
+        .collect();
+    (!names.is_empty()).then(|| format!("live orchestrator in workspace {}", names.join(", ")))
+}
+
+fn active_run_workspaces(
+    ctx: &RuntimeContext,
+) -> Option<std::collections::BTreeMap<String, Option<String>>> {
+    let store = horch_core::taskledger::open_existing(ctx).ok()??;
+    let root = super::taskledger::project_root(ctx).ok()?;
+    let runs = horch_core::taskledger::runs::of_project(store.conn(), &root).ok()?;
+    let mut active = std::collections::BTreeMap::new();
+    for run in runs.into_iter().filter(|run| run.status == "active") {
+        if let Some(id) = run.workspace_id {
+            active.insert(id, Some(run.slug));
+        }
+    }
+    Some(active)
+}
+
+fn recorded_orchestrator_workspaces(ctx: &RuntimeContext) -> impl Iterator<Item = String> {
+    ExecutionStore::open_in(ctx)
+        .and_then(|store| store.read())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.is_orchestrator() && r.execution_status().is_live())
+        .filter_map(|r| r.workspace_id)
 }
 
 #[cfg(test)]
@@ -2766,6 +2938,129 @@ esac
         assert!(row.launch_ms.is_some());
     }
 
+    const RUNS_ON: &str =
+        "primary harness `codex` model `gpt-6.2-sol` effort `high`, fallback model `sonnet`";
+
+    fn queue_on(w: &World, runs_on: &str) -> (runs::Run, String) {
+        let run = w.run(&[]);
+        let mut task = NewTask::work("alpha", "tickets/alpha.md", "opus");
+        task.fallback = Some("opus".into());
+        task.ticket_snapshot = Some(format!(
+            "# 01: A\n\n<!-- horch-ticket: 1 -->\n\
+             **Persona:** primary `opus`, fallback `opus` · **Parallel:** yes\n\
+             **Runs on:** {runs_on}\n**Kind:** docs\n**Own:** `docs/a.md`\n"
+        ));
+        let task = w
+            .store()
+            .immediate(|tx| tasks::add(tx, &run, &task, Actor::Orchestrator))
+            .unwrap();
+        (run, task.task_id)
+    }
+
+    fn started(w: &World) -> [Option<String>; 4] {
+        let record = w.records().remove(0);
+        assert_eq!(record.tier, "opus");
+        let target = w
+            .store()
+            .conn()
+            .query_row(
+                "SELECT target_task_id FROM workers ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        [
+            Some(record.agent),
+            Some(record.model),
+            record.effort,
+            target,
+        ]
+    }
+
+    fn on_codex(task: &str) -> [Option<String>; 4] {
+        ["codex", "gpt-6.2-sol", "high", task].map(|v| Some(v.to_string()))
+    }
+
+    #[test]
+    fn a_spawn_by_hand_runs_on_what_the_next_ticket_names() {
+        let w = World::new(0.1, 0.1);
+        let (_, task) = queue_on(&w, RUNS_ON);
+        w.spawn(in_run("opus")).unwrap();
+        assert_eq!(started(&w), on_codex(&task));
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Spawned);
+        assert_eq!(row.pool.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn a_spawn_by_horch_runs_on_what_its_ticket_names() {
+        let mut w = World::new(0.1, 0.1);
+        let (_, task) = queue_on(&w, RUNS_ON);
+        w = w.with("HORCH_CLAIM_TARGET", &task);
+        w.spawn(in_run("opus")).unwrap();
+        assert_eq!(started(&w), on_codex(&task));
+    }
+
+    #[test]
+    fn a_replacement_runs_on_what_the_ticket_of_the_old_worker_names() {
+        let w = World::new(0.1, 0.1);
+        let (run, task) = queue_on(&w, RUNS_ON);
+        let mut replacement = in_run("opus");
+        replacement.replaces = Some(ended_worker(&w, &run));
+        w.spawn(replacement).unwrap();
+        assert_eq!(started(&w), on_codex(&task));
+    }
+
+    #[test]
+    fn a_ticket_on_its_fallback_runs_on_the_fallback_part() {
+        let w = World::new(0.1, 0.1);
+        let (_, task) = queue_on(&w, RUNS_ON);
+        let queued = tasks::get(w.store().conn(), &task).unwrap();
+        w.store()
+            .immediate(|tx| tasks::fallback(tx, &queued, "codex is empty"))
+            .unwrap();
+        w.spawn(in_run("opus")).unwrap();
+        let [agent, model, _, target] = started(&w);
+        assert_eq!(agent.as_deref(), Some("claude"));
+        assert_eq!(model.as_deref(), Some("sonnet"));
+        assert_eq!(target, Some(task));
+    }
+
+    #[test]
+    fn an_exhausted_pool_of_the_choice_refuses_and_never_substitutes() {
+        let w = World::new(0.1, 1.0);
+        queue_on(&w, RUNS_ON);
+        w.spawn(in_run("opus")).unwrap_err();
+        let row = w.only();
+        assert_eq!(row.outcome, InvocationOutcome::Refused);
+        assert!(row.reason.unwrap().starts_with("REFUSED: opus"));
+        assert_eq!(row.pool.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn a_flag_against_the_ticket_and_an_unknown_model_are_refused_with_the_repair() {
+        let asks = |runs_on: &str, model: Option<&str>, effort: Option<&str>| {
+            let w = World::new(0.1, 0.1);
+            queue_on(&w, runs_on);
+            let refused = w.spawn(SpawnArgs {
+                model: model.map(str::to_string),
+                effort: effort.map(str::to_string),
+                ..in_run("opus")
+            });
+            assert_eq!(w.only().record_id, None, "no session starts");
+            refused.unwrap_err().to_string()
+        };
+        for refused in [
+            asks(RUNS_ON, Some("gpt-6.1-terra"), None),
+            asks(RUNS_ON, None, Some("low")),
+        ] {
+            assert!(refused.contains("horch ledger refresh T-1"), "{refused}");
+        }
+        let refused = asks("primary model `opus-9`", None, None);
+        assert!(refused.contains("T-1"), "{refused}");
+        assert!(refused.contains("no model 'opus-9'"), "{refused}");
+    }
+
     #[test]
     fn a_substitution_names_both_teammates_and_both_pools() {
         let w = World::new(1.0, 0.1);
@@ -3116,6 +3411,7 @@ esac
             started: Instant::now(),
             task_text: String::new(),
             resumes_orchestrator,
+            chosen: None,
         };
         match attempt.refusal(&e) {
             Some(_) => InvocationOutcome::Refused,

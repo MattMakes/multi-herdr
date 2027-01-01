@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::harness::HarnessKind;
 use crate::ids::{ModelId, TeammateName};
 use crate::roster::{Roster, Teammate};
-use crate::routing::quota::{QuotaView, State, POOL_UNKNOWN};
+use crate::routing::quota::{QuotaView, State, POOL_LOCAL, POOL_UNKNOWN};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -12,13 +12,15 @@ pub enum ExclusionReason {
     NotOffered,
     ReservedTier,
     TrainsOnInput,
+    RemoteModel,
 }
 
-const NAMES: [&str; 4] = [
+const NAMES: [&str; 5] = [
     "not_in_roster",
     "not_offered",
     "reserved_tier",
     "trains_on_input",
+    "remote_model",
 ];
 
 impl ExclusionReason {
@@ -84,13 +86,17 @@ fn entry(t: &Teammate, view: &QuotaView, fallback_index: Option<u32>) -> Option<
     })
 }
 
-fn fallback_rule(f: &Teammate) -> Option<ExclusionReason> {
+fn fallback_rule(req_pool: &str, f: &Teammate, view: &QuotaView) -> Option<ExclusionReason> {
+    let f_model = f.model.as_deref().unwrap_or_default();
+    let f_pool = view.pool_for_model(f.agent.as_str(), f_model);
     if !f.offered {
         Some(ExclusionReason::NotOffered)
     } else if Roster::is_routable(f).is_err() {
         Some(ExclusionReason::ReservedTier)
     } else if trains_on_input(f) {
         Some(ExclusionReason::TrainsOnInput)
+    } else if req_pool == POOL_LOCAL && f.agent == HarnessKind::Pi && f_pool != POOL_LOCAL {
+        Some(ExclusionReason::RemoteModel)
     } else {
         None
     }
@@ -101,6 +107,8 @@ fn verdict(reason: Option<ExclusionReason>) -> Verdict {
 }
 
 pub fn eligible_fallbacks(req: &Teammate, roster: &Roster, view: &QuotaView) -> Vec<EligibleEntry> {
+    let req_pool =
+        view.pool_for_model(req.agent.as_str(), req.model.as_deref().unwrap_or_default());
     let mut out = Vec::new();
     if let Some(mut e) = entry(req, view, None) {
         e.verdict = verdict(
@@ -115,7 +123,7 @@ pub fn eligible_fallbacks(req: &Teammate, roster: &Roster, view: &QuotaView) -> 
         match roster.get(name) {
             Some(f) => {
                 if let Some(mut e) = entry(f, view, index) {
-                    e.verdict = verdict(fallback_rule(f));
+                    e.verdict = verdict(fallback_rule(req_pool, f, view));
                     out.push(e);
                 }
             }
@@ -150,6 +158,7 @@ mod tests {
             ExclusionReason::NotOffered,
             ExclusionReason::ReservedTier,
             ExclusionReason::TrainsOnInput,
+            ExclusionReason::RemoteModel,
         ];
         assert_eq!(names.len(), NAMES.len());
         for r in names {

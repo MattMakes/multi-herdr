@@ -1,6 +1,6 @@
 # UMG Widget Type Reference
 
-Target engine: **UE 5.8**. Verified against `Engine/Source/Runtime/UMG/Public/Components/` and `Engine/Source/Runtime/UMG/Public/Blueprint/`.
+Written against **UE 5.8**. On another engine version the project's own headers are the authority (version rule: top of [SKILL.md](../SKILL.md)). Headers: `Engine/Source/Runtime/UMG/Public/Components/` and `Engine/Source/Runtime/UMG/Public/Blueprint/`.
 
 ---
 
@@ -47,7 +47,7 @@ void SetAllowDragDrop(bool bInAllowDragDrop);
 
 ### Deprecated field access
 
-Direct access to `WidgetStyle`, `ColorAndOpacity`, `BackgroundColor`, `ClickMethod`, `TouchMethod`, `PressMethod` and `IsFocusable` is deprecated (`UE_DEPRECATED(5.2)`, `Components/Button.h:37-67`). Use the getters and setters above; focusability is read with `GetIsFocusable()`.
+Direct access to `WidgetStyle`, `ColorAndOpacity`, `BackgroundColor`, `ClickMethod`, `TouchMethod`, `PressMethod` and `IsFocusable` is deprecated (`UE_DEPRECATED(5.2)`, `Components/Button.h`). Use the getters and setters above; focusability is read with `GetIsFocusable()`.
 
 ### BindWidget Example
 
@@ -106,7 +106,7 @@ UMaterialInstanceDynamic* GetDynamicOutlineMaterial();
 ### Common Patterns
 
 ```cpp
-// Simple string (avoid — prefer FText for localization)
+// Simple string (avoid - prefer FText for localization)
 ScoreLabel->SetText(FText::FromString(TEXT("Score: 100")));
 
 // Localized with format argument
@@ -353,7 +353,7 @@ virtual void NativeOnEntryReleased();
 virtual bool IsListItemSelectable() const;                     // Native-only; return false for separators
 ```
 
-Inside the entry widget, read the item with the template accessor `GetListItem<UMyItemData>()` and query state with the interface members `IsListItemSelected()`, `IsListItemExpanded()` and `GetOwningListView()` (`Blueprint/IUserListEntry.h:32-38`); the static libraries below are the Blueprint-facing equivalents:
+Inside the entry widget, read the item with the template accessor `GetListItem<UMyItemData>()` and query state with the interface members `IsListItemSelected()`, `IsListItemExpanded()` and `GetOwningListView()` (`Blueprint/IUserListEntry.h`); the static libraries below are the Blueprint-facing equivalents:
 
 ```cpp
 // UUserListEntryLibrary (Blueprint/IUserListEntry.h)
@@ -380,7 +380,7 @@ virtual void OnItemDoubleClickedInternal(UObject* Item) override;
 virtual void OnSelectionChangedInternal(UObject* FirstSelectedItem) override;
 ```
 
-`InitHorizontalEntrySpacing` and `InitVerticalEntrySpacing` are deprecated (`UE_DEPRECATED(5.6)`, `Components/ListView.h:343,346`) — call `SetHorizontalEntrySpacing` / `SetVerticalEntrySpacing`.
+`InitHorizontalEntrySpacing` and `InitVerticalEntrySpacing` are deprecated (`UE_DEPRECATED(5.6)`, `Components/ListView.h`) - call `SetHorizontalEntrySpacing` / `SetVerticalEntrySpacing`.
 
 ---
 
@@ -555,7 +555,7 @@ TSharedPtr<SWidget> SlateWidget = Widget->GetCachedWidget();
 // Iteration (Blueprint/WidgetTree.h)
 WidgetTree->ForEachWidget([](UWidget* Widget) { Widget->SetRenderOpacity(1.f); });
 WidgetTree->ForEachWidgetAndDescendants([](UWidget* Widget) { Widget->SetIsEnabled(true); });
-// ForEachWidgetUntil exists but is not UMG_API-exported (WidgetTree.h:96): LNK2019 outside UMG
+// ForEachWidgetUntil exists but is not UMG_API-exported (WidgetTree.h): LNK2019 outside UMG
 UWidgetTree::ForWidgetAndChildren(RootWidget, [](UWidget* Widget) { Widget->SetCursor(EMouseCursor::Default); });
 
 // Lookup
@@ -571,7 +571,7 @@ UWidgetTree::GetChildWidgets(ParentWidget, Children);
 int32 ChildIndex = INDEX_NONE;
 UPanelWidget* Parent = UWidgetTree::FindWidgetParent(Found, ChildIndex);
 
-// Construction and removal (ConstructWidget forwards UUserWidget subclasses to CreateWidget(this, ...), WidgetTree.h:110)
+// Construction and removal (ConstructWidget forwards UUserWidget subclasses to CreateWidget(this, ...), WidgetTree.h)
 UMyItemEntry* Entry = WidgetTree->ConstructWidget<UMyItemEntry>(EntryWidgetClass);
 WidgetTree->RemoveWidget(Entry);
 ```
@@ -580,7 +580,7 @@ WidgetTree->RemoveWidget(Entry);
 
 ## UWidgetBlueprintLibrary
 
-**Header:** `Blueprint/WidgetBlueprintLibrary.h` — static helpers, each a `UFUNCTION(BlueprintCallable)` or `UFUNCTION(BlueprintPure)`.
+**Header:** `Blueprint/WidgetBlueprintLibrary.h` - static helpers, each a `UFUNCTION(BlueprintCallable)` or `UFUNCTION(BlueprintPure)`.
 
 ```cpp
 // Brushes
@@ -607,17 +607,17 @@ UWidgetBlueprintLibrary::DismissAllMenus();
 // Custom painting - only valid inside NativePaint / OnPaint, where Context is the FPaintContext
 UWidgetBlueprintLibrary::DrawLine(Context, FVector2D(0.f, 0.f), FVector2D(100.f, 0.f),
     FLinearColor::White, /*bAntiAlias=*/true, /*Thickness=*/1.f);
-// DrawText (FString) is meta=DeprecatedFunction; use DrawTextFormatted (WidgetBlueprintLibrary.h:117,127)
+// DrawText (FString) is meta=DeprecatedFunction; use DrawTextFormatted (WidgetBlueprintLibrary.h)
 UWidgetBlueprintLibrary::DrawTextFormatted(Context, NSLOCTEXT("HUD", "Tag", "HUD"), FVector2D(8.f, 8.f), MyFont, 16.f);
 ```
 
-Input-mode helpers also live here: `SetInputMode_UIOnlyEx`, `SetInputMode_GameAndUIEx`, `SetInputMode_GameOnly`, `SetFocusToGameViewport` — prefer the `FInputModeUIOnly` / `FInputModeGameAndUI` / `FInputModeGameOnly` structs on `APlayerController` from C++ (see `ue-input-system`).
+Input-mode helpers also live here: `SetInputMode_UIOnlyEx`, `SetInputMode_GameAndUIEx`, `SetInputMode_GameOnly`, `SetFocusToGameViewport` - prefer the `FInputModeUIOnly` / `FInputModeGameAndUI` / `FInputModeGameOnly` structs on `APlayerController` from C++ (see `ue-input-system`).
 
 ---
 
 ## USlateBlueprintLibrary
 
-**Header:** `Blueprint/SlateBlueprintLibrary.h` — geometry space conversions.
+**Header:** `Blueprint/SlateBlueprintLibrary.h` - geometry space conversions.
 
 ```cpp
 // MyGeometry is the FGeometry handed to NativePaint / NativeTick / an input handler.
@@ -630,4 +630,4 @@ FVector2D VectorOut = USlateBlueprintLibrary::Vector_LocalToAbsolute(MyGeometry,
 float ScalarOut     = USlateBlueprintLibrary::Scalar_AbsoluteToLocal(MyGeometry, AbsoluteScalar);
 ```
 
-`TransformScalarAbsoluteToLocal`, `TransformScalarLocalToAbsolute`, `TransformVectorAbsoluteToLocal` and `TransformVectorLocalToAbsolute` are deprecated (`UE_DEPRECATED(5.6)`, `Blueprint/SlateBlueprintLibrary.h:77-92`) — they returned inverted results, so the replacements are the opposite-direction `Scalar_*` / `Vector_*` functions.
+`TransformScalarAbsoluteToLocal`, `TransformScalarLocalToAbsolute`, `TransformVectorAbsoluteToLocal` and `TransformVectorLocalToAbsolute` are deprecated (`UE_DEPRECATED(5.6)`, `Blueprint/SlateBlueprintLibrary.h`) - they returned inverted results, so the replacements are the opposite-direction `Scalar_*` / `Vector_*` functions.

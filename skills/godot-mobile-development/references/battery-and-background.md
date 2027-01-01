@@ -1,4 +1,4 @@
-Adds battery, heat and responsiveness rules for phones: what happens in the background, foreground frame budgets, adaptive 3D resolution, main-thread stalls and sensor settings; read it when a mobile build drains battery, overheats, stutters or gets ANR reports.
+Adds battery, heat and responsiveness rules for phones: what happens in the background (Picture-in-Picture included), foreground frame budgets, adaptive 3D resolution, main-thread stalls and sensor settings; read it when a mobile build drains battery, overheats, stutters or gets ANR reports.
 
 # Battery, heat and the main thread on mobile
 
@@ -104,14 +104,15 @@ input for about 5 seconds, and players see a hitch long before that.
 - Do not call `OS.delay_msec` or wait on a thread from the main thread.
 
 First-use shader compilation also stalls. Enable the Shader Baker in the
-export preset (**godot-export-pipeline**, section 7) before you write any
+export preset (**godot-export-pipeline**, section 2) before you write any
 warm-up code.
 
 ## Sensors are off by default
 
 The accelerometer, gravity, gyroscope and magnetometer project settings
 (`input_devices/sensors/enable_accelerometer`, `enable_gravity`,
-`enable_gyroscope`, `enable_magnetometer`) default to `false` in Godot 4.7.
+`enable_gyroscope`, `enable_magnetometer`) default to `false` in Godot 4.7
+(check Project Settings in the project's own engine).
 `Input.get_accelerometer()` and the other sensor getters return zero until
 the matching setting is on. Turn on only the sensors the game reads: each
 one costs power.
@@ -120,13 +121,55 @@ one costs power.
 
 `Input.vibrate_handheld(duration_ms, amplitude)` takes an amplitude from
 0.0 to 1.0 (`-1.0` uses the device default). Android needs the `VIBRATE`
-permission in the export preset. Keep pulses short (10 to 40 ms for UI
+permission in the export preset; iOS needs iOS 13+. Keep pulses short (10 to 40 ms for UI
 feedback) and give the player a setting to turn them off.
+
+## Picture-in-Picture (Android, Godot 4.7+)
+
+Only if the game uses it. Check these names against the class reference of the project's engine version. `DisplayServer.pip_mode_enter(window_id = 0)` enters picture-in-picture mode; `is_in_pip_mode(window_id = 0)` reports the current state; `pip_mode_set_aspect_ratio(numerator, denominator, window_id = 0)` sets the PiP window's aspect ratio; `pip_mode_set_auto_enter_on_background(auto_enter_on_background, window_id = 0)` enters PiP automatically when the app goes to the background. Transitions arrive as `Node` notifications: `NOTIFICATION_APPLICATION_PIP_MODE_ENTERED` / `NOTIFICATION_APPLICATION_PIP_MODE_EXITED`. All Android-only.
+
+```gdscript
+func _ready() -> void:
+    DisplayServer.pip_mode_set_aspect_ratio(16, 9)
+    DisplayServer.pip_mode_set_auto_enter_on_background(true)
+
+func _notification(what: int) -> void:
+    match what:
+        NOTIFICATION_APPLICATION_PIP_MODE_ENTERED:
+            _set_minimal_hud(true)  # PiP window is tiny - hide non-essential UI.
+        NOTIFICATION_APPLICATION_PIP_MODE_EXITED:
+            _set_minimal_hud(false)
+
+func _set_minimal_hud(_minimal: bool) -> void:
+    pass  # hide or show the parts of your HUD
+```
+
+```csharp
+public override void _Ready()
+{
+    DisplayServer.PipModeSetAspectRatio(16, 9);
+    DisplayServer.PipModeSetAutoEnterOnBackground(true);
+}
+
+public override void _Notification(int what)
+{
+    switch ((long)what)
+    {
+        case NotificationApplicationPipModeEntered:
+            SetMinimalHud(true);  // PiP window is tiny - hide non-essential UI.
+            break;
+        case NotificationApplicationPipModeExited:
+            SetMinimalHud(false);
+            break;
+    }
+}
+```
 
 ## Verify on a real device
 
 An editor run or an emulator does not show battery drain, heat or an ANR.
 Run each check on a physical phone with the release export, unplugged.
+With no phone, follow SKILL.md, "When you have no device or credentials".
 
 1. Record the start: on Android, `adb shell dumpsys battery` prints `level`
    (percent) and `temperature` (tenths of a degree Celsius). On iOS, note
@@ -144,3 +187,6 @@ Run each check on a physical phone with the release export, unplugged.
    `ANR in` line for the package.
 6. Turn on each sensor the game reads and confirm its getter returns a
    value that is not zero when the phone moves.
+7. If the game uses Picture-in-Picture: send the app to the background.
+   Check: the PiP window appears with the minimal HUD, and the full HUD
+   returns when the app is opened again.

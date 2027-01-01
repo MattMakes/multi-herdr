@@ -1,18 +1,22 @@
 # Damage Numbers
 
-Reference for `skills/godot-hud-system/SKILL.md` — floating damage-number scene with rise-and-fade tween and a pooled spawner. GDScript + C#.
+Reference for `skills/godot-hud-system/SKILL.md` - floating damage-number scene with rise-and-fade tween and a pooled spawner. GDScript + C#.
 
-> ← Back to [SKILL.md](../SKILL.md)
+> Back to [SKILL.md](../SKILL.md)
 
 ---
-## 4. Damage Numbers
+## Damage Numbers
 
-Damage numbers are short-lived `Label` nodes that float upward and fade out. Spawn one per damage event; release it after the tween completes. For high-frequency damage (e.g. rapid-fire weapons) a simple manual pool avoids per-hit allocation.
+Damage numbers are `Label` nodes that float upward and fade out, one per damage event. The recipe below is pooled, which avoids per-hit allocation for high-frequency damage (e.g. rapid-fire weapons).
 
-### GDScript — DamageNumber scene (single instance)
+**One rule:** a pooled label is never freed: it hides when its tween ends and the spawner reuses it. An unpooled label (infrequent hits) is instantiated per hit and frees itself: end the tween with `queue_free` in place of `hide`, and drop the pool.
+
+Distance, lifetime, colours, font sizes, the "!" crit mark and `POOL_SIZE` are starting values: tune them to the game.
+
+### GDScript - DamageNumber scene (single instance)
 
 ```gdscript
-## damage_number.gd — attach to a Label; root of a small PackedScene
+## damage_number.gd - attach to a Label; root of a small PackedScene
 class_name DamageNumber
 extends Label
 
@@ -26,6 +30,8 @@ extends Label
 @export var critical_color: Color = Color(1.0, 0.3, 0.1)
 @export var normal_color: Color   = Color(1.0, 1.0, 1.0)
 
+var _tween: Tween
+
 
 func show_damage(amount: int, is_critical: bool = false) -> void:
     text           = str(amount) if not is_critical else "!" + str(amount)
@@ -36,7 +42,11 @@ func show_damage(amount: int, is_critical: bool = false) -> void:
 
 
 func _play_animation() -> void:
+    # A reused label may still be animating: stop the old tween first.
+    if _tween:
+        _tween.kill()
     var tween := create_tween()
+    _tween = tween
     tween.set_parallel(true)
 
     # Rise upward
@@ -49,13 +59,14 @@ func _play_animation() -> void:
         .set_delay(lifetime * 0.5) \
         .set_ease(Tween.EASE_IN)
 
-    tween.finished.connect(queue_free)
+    # Pooled: hide and stay in the pool. Never free a pooled label.
+    tween.finished.connect(hide)
 ```
 
-### C# — DamageNumber scene (single instance)
+### C# - DamageNumber scene (single instance)
 
 ```csharp
-// DamageNumber.cs — attach to a Label; root of a small PackedScene
+// DamageNumber.cs - attach to a Label; root of a small PackedScene
 using Godot;
 
 public partial class DamageNumber : Label
@@ -64,6 +75,8 @@ public partial class DamageNumber : Label
     [Export] public float Lifetime { get; set; } = 0.7f;
     [Export] public Color CriticalColor { get; set; } = new(1.0f, 0.3f, 0.1f);
     [Export] public Color NormalColor { get; set; } = new(1.0f, 1.0f, 1.0f);
+
+    private Tween _tween;
 
     public void ShowDamage(int amount, bool isCritical = false)
     {
@@ -76,7 +89,10 @@ public partial class DamageNumber : Label
 
     private void PlayAnimation()
     {
+        // A reused label may still be animating: stop the old tween first.
+        _tween?.Kill();
         var tween = CreateTween();
+        _tween = tween;
         tween.SetParallel(true);
 
         // Rise upward
@@ -89,12 +105,13 @@ public partial class DamageNumber : Label
             .SetDelay(Lifetime * 0.5f)
             .SetEase(Tween.EaseType.In);
 
-        tween.Finished += QueueFree;
+        // Pooled: hide and stay in the pool. Never free a pooled label.
+        tween.Finished += Hide;
     }
 }
 ```
 
-### GDScript — Spawner (attach to the HUD or a DamageNumbersLayer Node2D)
+### GDScript - Spawner (attach to the HUD or a DamageNumbersLayer Node2D)
 
 ```gdscript
 ## damage_number_spawner.gd
@@ -103,7 +120,6 @@ extends Node
 @export var damage_number_scene: PackedScene
 
 ## Simple pool: pre-instantiate a fixed number and recycle them.
-## For low-frequency damage, omit pooling and just instantiate directly.
 const POOL_SIZE := 20
 var _pool: Array[DamageNumber] = []
 var _pool_index: int = 0
@@ -123,7 +139,7 @@ func spawn(world_position: Vector2, amount: int, is_critical: bool = false) -> v
     # Convert world position to screen space so the label sits above the entity
     var screen_pos: Vector2 = get_viewport().get_canvas_transform() * world_position
 
-    # Wraps around — if POOL_SIZE is too small, older labels get recycled mid-animation.
+    # Wraps around - if POOL_SIZE is too small, older labels get recycled mid-animation.
     var dn := _pool[_pool_index % POOL_SIZE]
     _pool_index += 1
 
@@ -132,7 +148,7 @@ func spawn(world_position: Vector2, amount: int, is_critical: bool = false) -> v
     dn.show_damage(amount, is_critical)
 ```
 
-### C# — Spawner (attach to the HUD or a DamageNumbersLayer Node2D)
+### C# - Spawner (attach to the HUD or a DamageNumbersLayer Node2D)
 
 ```csharp
 // DamageNumberSpawner.cs
@@ -175,6 +191,18 @@ public partial class DamageNumberSpawner : Node
 }
 ```
 
+**EventBus signal needed:**
+
+```gdscript
+# autoloads/event_bus.gd
+signal damage_dealt(position: Vector2, amount: int, is_critical: bool)
+```
+
+```csharp
+// EventBus.cs (partial - damage signal)
+[Signal] public delegate void DamageDealtEventHandler(Vector2 position, int amount, bool isCritical);
+```
+
 **Connecting to a damage event (GDScript):**
 
 ```gdscript
@@ -195,7 +223,7 @@ EventBus.Instance.DamageDealt += (Vector2 pos, int amount, bool crit) =>
 };
 ```
 
-**Pool notes:** The simple modular pool above recycles labels before they finish animating if POOL_SIZE is too small. Increase the pool size or skip pooling entirely for games with infrequent hits. A more robust pool tracks which instances are free using a `free_list` array.
+**Pool notes:** The pool above wraps around, so with a `POOL_SIZE` that is too small a label is reused before its animation ends (it restarts at the new hit). Increase the pool size, or go unpooled for infrequent hits. A more robust pool tracks which instances are free in a `free_list` array.
 
 ---
 

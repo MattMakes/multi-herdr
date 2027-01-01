@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-gameplay-cameras
-source_digest: "sha256:c80686de03a185f27da7da7494a2809f6761cc618d2b9d23810712ae5ec451ae"
+source_digest: "sha256:9501a200e28e7655e8c0d9ff2e04bfaec8f89bd887c4307e169504163a5eb278"
 kind: reference
 category: unreal
 intent: >-

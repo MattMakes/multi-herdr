@@ -713,7 +713,9 @@ fn substitutions(records: &RunRecords, task: &Task) -> Rows<Substitution> {
 }
 
 fn substitution(worker: Worker, task: &Task) -> Option<Substitution> {
-    let is_the_fallback = task.fallback_reason.is_some() && worker.persona == task.fallback_persona;
+    let is_the_fallback = task.fallback_reason.is_some()
+        && worker.persona == task.fallback_persona
+        && worker.persona != task.primary_persona;
     let replaced = worker
         .substituted_from
         .or_else(|| task.primary_persona.clone().filter(|_| is_the_fallback))?;

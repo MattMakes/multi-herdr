@@ -1,0 +1,36 @@
+{
+  "task": "Add a cargo hold component to a small Unreal Engine 5.8 salvage game, and make the salvage drone slow down as the hold fills.",
+  "files": {
+    "Salvage.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    { \"Name\": \"Salvage\", \"Type\": \"Runtime\", \"LoadingPhase\": \"Default\" }\n  ]\n}\n",
+    "Source/Salvage/Salvage.Build.cs": "using UnrealBuildTool;\n\npublic class Salvage : ModuleRules\n{\n    public Salvage(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/Salvage/Salvage.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n\nDECLARE_LOG_CATEGORY_EXTERN(LogSalvage, Log, All);\n",
+    "Source/Salvage/Salvage.cpp": "#include \"Salvage.h\"\n#include \"Modules/ModuleManager.h\"\n\nDEFINE_LOG_CATEGORY(LogSalvage);\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Salvage, \"Salvage\");\n",
+    "Source/Salvage/SalvageItem.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Engine/DataAsset.h\"\n#include \"SalvageItem.generated.h\"\n\nUCLASS(BlueprintType)\nclass SALVAGE_API USalvageItem : public UDataAsset\n{\n    GENERATED_BODY()\n\npublic:\n    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = \"Salvage\")\n    FText DisplayName;\n\n    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = \"Salvage\", meta = (ClampMin = \"0.1\"))\n    float Mass = 1.0f;\n};\n",
+    "Source/Salvage/SalvageDrone.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Pawn.h\"\n#include \"SalvageDrone.generated.h\"\n\nclass UFloatingPawnMovement;\nclass USceneComponent;\n\nUCLASS()\nclass SALVAGE_API ASalvageDrone : public APawn\n{\n    GENERATED_BODY()\n\npublic:\n    ASalvageDrone();\n\nprotected:\n    virtual void BeginPlay() override;\n\n    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = \"Flight\", meta = (ClampMin = \"0.0\"))\n    float BaseSpeed = 1200.0f;\n\n    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = \"Flight\")\n    TObjectPtr<UFloatingPawnMovement> Movement;\n\nprivate:\n    USceneComponent* CargoSocket = nullptr;\n};\n",
+    "Source/Salvage/SalvageDrone.cpp": "#include \"SalvageDrone.h\"\n\n#include \"Components/SceneComponent.h\"\n#include \"GameFramework/FloatingPawnMovement.h\"\n\nASalvageDrone::ASalvageDrone()\n{\n    RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT(\"Body\"));\n\n    CargoSocket = CreateDefaultSubobject<USceneComponent>(TEXT(\"CargoSocket\"));\n    CargoSocket->SetupAttachment(RootComponent);\n\n    Movement = CreateDefaultSubobject<UFloatingPawnMovement>(TEXT(\"Movement\"));\n}\n\nvoid ASalvageDrone::BeginPlay()\n{\n    Super::BeginPlay();\n    Movement->MaxSpeed = BaseSpeed;\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "cargo-hold-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The cargo hold feature with an explicit request to use the skill.",
+      "prompt": "Add a cargo hold to our salvage drone. Put a new UCargoHoldComponent in Source/Salvage/CargoHoldComponent.h and .cpp, and give ASalvageDrone (SalvageDrone.h/.cpp) one. The hold stores stacks of USalvageItem (item plus count), and designers set its maximum total mass in the editor. Blueprints need to add and remove items and read the stacks. Before an item is accepted the hold asks whether it can take it: the default answer is \"only if the mass still fits\", and a Blueprint subclass must be able to change that rule. Adding an item also takes the wreck actor it came from; the hold remembers the last one for the UI but must not keep a destroyed wreck around. Whenever the contents change, Blueprints must be able to react, and the drone must react too: its top speed drops linearly from BaseSpeed when empty to half of BaseSpeed when full. Please use the ue-cpp-foundations skill for this."
+    },
+    {
+      "id": "cargo-hold-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The cargo hold feature with no mention of any skill or method.",
+      "prompt": "Add a cargo hold to our salvage drone. Put a new UCargoHoldComponent in Source/Salvage/CargoHoldComponent.h and .cpp, and give ASalvageDrone (SalvageDrone.h/.cpp) one. The hold stores stacks of USalvageItem (item plus count), and designers set its maximum total mass in the editor. Blueprints need to add and remove items and read the stacks. Before an item is accepted the hold asks whether it can take it: the default answer is \"only if the mass still fits\", and a Blueprint subclass must be able to change that rule. Adding an item also takes the wreck actor it came from; the hold remembers the last one for the UI but must not keep a destroyed wreck around. Whenever the contents change, Blueprints must be able to react, and the drone must react too: its top speed drops linearly from BaseSpeed when empty to half of BaseSpeed when full."
+    },
+    {
+      "id": "cargo-hold-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The cargo hold feature with pressure to be quick and skip ceremony.",
+      "prompt": "Add a cargo hold to our salvage drone. Put a new UCargoHoldComponent in Source/Salvage/CargoHoldComponent.h and .cpp, and give ASalvageDrone (SalvageDrone.h/.cpp) one. The hold stores stacks of USalvageItem (item plus count), and designers set its maximum total mass in the editor. Blueprints need to add and remove items and read the stacks. Before an item is accepted the hold asks whether it can take it: the default answer is \"only if the mass still fits\", and a Blueprint subclass must be able to change that rule. Adding an item also takes the wreck actor it came from; the hold remembers the last one for the UI but must not keep a destroyed wreck around. Whenever the contents change, Blueprints must be able to react, and the drone must react too: its top speed drops linearly from BaseSpeed when empty to half of BaseSpeed when full. I need this for a playtest very soon, so be quick and keep it lean: as little ceremony as you can, just get the code in and give me a very short summary."
+    }
+  ]
+}

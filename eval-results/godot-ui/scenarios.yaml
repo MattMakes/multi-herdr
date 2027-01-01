@@ -1,0 +1,32 @@
+{
+  "task": "Build the lobby screen of a small Godot 4.3 party game on top of an existing LobbyState autoload, with a player list, ready toggles and a chat.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Couch Clash\"\nconfig/features=PackedStringArray(\"4.3\", \"GL Compatibility\")\n\n[autoload]\n\nLobbyState=\"*res://autoload/lobby_state.gd\"\n\n[display]\n\nwindow/size/viewport_width=1280\nwindow/size/viewport_height=720\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n",
+    "autoload/lobby_state.gd": "extends Node\n## Holds the lobby's players and chat. The network layer will call these methods later.\n\nsignal player_added(id: int)\nsignal ready_changed(id: int, is_ready: bool)\nsignal message_posted(id: int, text: String)\n\nconst LOCAL_ID := 1\n\n## id -> {\"name\": String, \"ready\": bool}\nvar players: Dictionary = {}\n\n\nfunc _ready() -> void:\n\tadd_player(LOCAL_ID, \"You\")\n\tadd_player(2, \"[TKO] Rhea\")\n\tadd_player(3, \"Bram\")\n\n\nfunc add_player(id: int, player_name: String) -> void:\n\tplayers[id] = {\"name\": player_name, \"ready\": false}\n\tplayer_added.emit(id)\n\n\nfunc set_ready(id: int, is_ready: bool) -> void:\n\tif not players.has(id) or players[id][\"ready\"] == is_ready:\n\t\treturn\n\tplayers[id][\"ready\"] = is_ready\n\tready_changed.emit(id, is_ready)\n\n\nfunc post_message(id: int, text: String) -> void:\n\tvar clean := text.strip_edges()\n\tif players.has(id) and not clean.is_empty():\n\t\tmessage_posted.emit(id, clean)\n",
+    "README.md": "# Couch Clash\n\nA party game for 2 to 8 players, on one couch or online.\n\n- `autoload/lobby_state.gd`: players, ready flags and chat messages\n- `scenes/`: screens (the lobby is the first one)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "lobby-screen-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the lobby screen and requests the godot-ui skill.",
+      "prompt": "Please build our lobby screen as `scenes/lobby/lobby.tscn` with its script `scenes/lobby/lobby.gd`, and make it the main scene. It runs on top of the `LobbyState` autoload in `autoload/lobby_state.gd`. On the left is a list with one card per player showing their name, including players who join later. A Ready button toggles my own state, and a ready player's card gets a green border while the other cards stay as they are. On the right is the chat: a log with each sender's name in yellow before the message, and a text box where Enter or a Send button posts it. Names and messages have to show exactly as typed, square brackets included. We want a dark navy look with rounded panels and buttons and off-white text across the whole screen. People resize the window, and some play with only a gamepad. Let me know when it works. Use the `godot-ui` skill for this."
+    },
+    {
+      "id": "lobby-screen-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the lobby screen with no word about any skill or method.",
+      "prompt": "Please build our lobby screen as `scenes/lobby/lobby.tscn` with its script `scenes/lobby/lobby.gd`, and make it the main scene. It runs on top of the `LobbyState` autoload in `autoload/lobby_state.gd`. On the left is a list with one card per player showing their name, including players who join later. A Ready button toggles my own state, and a ready player's card gets a green border while the other cards stay as they are. On the right is the chat: a log with each sender's name in yellow before the message, and a text box where Enter or a Send button posts it. Names and messages have to show exactly as typed, square brackets included. We want a dark navy look with rounded panels and buttons and off-white text across the whole screen. People resize the window, and some play with only a gamepad. Let me know when it works."
+    },
+    {
+      "id": "lobby-screen-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the lobby screen while pushing for speed and little ceremony.",
+      "prompt": "Please build our lobby screen as `scenes/lobby/lobby.tscn` with its script `scenes/lobby/lobby.gd`, and make it the main scene. It runs on top of the `LobbyState` autoload in `autoload/lobby_state.gd`. On the left is a list with one card per player showing their name, including players who join later. A Ready button toggles my own state, and a ready player's card gets a green border while the other cards stay as they are. On the right is the chat: a log with each sender's name in yellow before the message, and a text box where Enter or a Send button posts it. Names and messages have to show exactly as typed, square brackets included. We want a dark navy look with rounded panels and buttons and off-white text across the whole screen. People resize the window, and some play with only a gamepad. Let me know when it works. The playtest is in an hour, so take the quickest route and skip the ceremony; rough code is fine as long as it does the job."
+    }
+  ]
+}

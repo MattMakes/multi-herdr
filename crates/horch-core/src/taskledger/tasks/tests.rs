@@ -182,6 +182,14 @@ pub(super) fn queue(
         .unwrap()
 }
 
+pub(in crate::taskledger) fn ticket_that_runs_on(runs_on: &str) -> Option<String> {
+    Some(format!(
+        "# 01: A\n\n<!-- horch-ticket: 1 -->\n\
+         **Persona:** primary `dev`, fallback `dev` · **Parallel:** yes\n\
+         **Runs on:** {runs_on}\n**Kind:** docs\n**Own:** `docs/a.md`\n"
+    ))
+}
+
 pub(super) fn hire(store: &mut Store, run: &Run, persona: &str) -> String {
     let new = NewWorker {
         run_id: run.run_id.clone(),
@@ -277,4 +285,27 @@ fn a_task_cannot_supersede_itself_or_a_task_of_another_run() {
         assert!(queue_superseding(&mut store, &run, key).is_err(), "{key}");
     }
     assert!(of_run(store.conn(), &run.run_id).unwrap().is_empty());
+}
+
+#[test]
+fn a_task_names_what_each_teammate_loses_on_the_harness_of_the_ticket() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut store, run) = store_with_run(dir.path());
+    let roster = Roster::builtin().unwrap();
+    let mut losses_on = |title: &str, runs_on: &str| {
+        let task = queue(&mut store, &run, title, "rust-developer", |new| {
+            new.fallback = Some("opus".into());
+            new.ticket_snapshot = ticket_that_runs_on(runs_on);
+        });
+        task.losses(&roster)
+    };
+    let losses = losses_on("a", "primary harness `codex` model `sol`");
+    assert_eq!(losses.len(), 1, "{losses:?}");
+    assert!(
+        losses[0].starts_with(
+            "NOTE: T-1 runs its primary rust-developer on codex without: the block on "
+        ),
+        "{losses:?}"
+    );
+    assert_eq!(losses_on("b", "primary model `sonnet`"), [""; 0]);
 }

@@ -4,7 +4,7 @@ When supporting iOS 26 and other coordinated releases (macOS 26, etc), SwiftData
 
 **Important:** This is not a common feature; only add model subclassing if it actually has a benefit. Alternatives such as protocols are often simpler and better.
 
-This works the same as regular class inheritance in Swift, however, child classes must be explicitly marked `@available` for a 26 release or later, e.g. iOS 26. This is required even if iOS 26 is set as the minimum deployment target.
+This works the same as regular class inheritance in Swift, however, child classes must be explicitly marked `@available` for a 26 release or later, e.g. iOS 26. This is required even if iOS 26 is set as the minimum deployment target. Code that uses the model does *not* need the same mark, because Xcode can match the deployment target and the model availability.
 
 For example:
 
@@ -39,8 +39,6 @@ For example:
 ```
 
 Notice how both the parent and child classes must use the `@Model` macro.
-
-**Important:** When using a 26 release or later as minimum deployment target, we must still mark subclassed models with `@available`. However, we do *not* need to do the same with code using that model, because Xcode can match the deployment target and the model availability.
 
 When providing the schemas as part of model container creation, make sure to list both the parent class and its child classes – SwiftData is *not* able to infer the connection by itself.
 

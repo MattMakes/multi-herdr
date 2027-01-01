@@ -1,7 +1,9 @@
-import { emptyGraph, slugOf } from './graph.js';
+import { SLUG_LENGTH, emptyGraph, slugOf } from './graph.js';
 import { record, startHistory } from './history.js';
 import { placed } from '../../canvas/layout.js';
+import { kindOf, missingIn, sized, skillsOf } from './kinds.js';
 import { EMPTY_PARTS, skillOf } from './parts.js';
+import { matesToAsk } from './workers.js';
 
 const LAST_KEY = 'horch.telemetry.workflow.last';
 const DRAFT_KEY = 'horch.telemetry.workflow.draft';
@@ -11,9 +13,9 @@ const NOT_FOUND = 404;
 const YOURS = 'yours';
 
 export const createStore = () => ({
-  ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), request: null, search: '', selection: null, viewport: null,
+  ctx: null, list: [], parts: EMPTY_PARTS, known: new Map(), choices: new Map(), request: null, search: '', ranked: [], selection: null, viewport: null,
   source: YOURS, id: '', saved: { graph: null, revision: null, problems: [], hints: [] }, history: startHistory(emptyGraph()),
-  status: 'idle', message: '', field: '', opened: false, turn: 0, isListOpen: false, isAboutOpen: false
+  status: 'idle', message: '', field: '', notice: '', incoming: null, opened: false, turn: 0, isListOpen: false, isAboutOpen: false, openTeams: new Set()
 });
 
 export const graphOf = store => store.history.present;
@@ -45,12 +47,13 @@ const QUIET = Object.freeze({ status: 'idle', message: '', field: '' });
 const clearError = store => store.status === 'error' && Object.assign(store, QUIET);
 export function change(store, graph, group) {
   clearError(store);
+  store.notice = '';
   setHistory(store, record(store.history, graph, group));
 }
 
 function show(store, { id, source, ...saved }) {
   Object.assign(store, {
-    id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, opened: true, isListOpen: false, isAboutOpen: !id
+    id, source, saved, history: startHistory(saved.graph), selection: null, viewport: null, ...QUIET, notice: '', opened: true, isListOpen: false, isAboutOpen: !id, openTeams: new Set()
   });
 }
 
@@ -59,11 +62,19 @@ const newBase = () => ({ source: YOURS, revision: null, problems: [], hints: [],
 export function startNew(store) {
   show(store, { id: '', ...newBase() });
   forgetDraft(store);
+  store.ctx.showWorkflow('', { push: true });
 }
 
-const opened = (id, body) => ({ id, source: body.source, revision: body.revision, problems: body.problems, hints: body.hints ?? [], graph: placed(body.graph) });
+const placeFrom = places => (node, index) => ({ ...node, x: places[index].x, y: places[index].y });
+const withPlaces = graph => ({ ...graph, nodes: graph.nodes.map(placeFrom(placed({ ...graph, nodes: graph.nodes.map(sized) }).nodes)) });
+const opened = (id, body) => ({ id, source: body.source, revision: body.revision, problems: body.problems, hints: body.hints ?? [], graph: withPlaces(body.graph) });
 
-export async function openWorkflow(store, id, signal) {
+export async function openWorkflow(store, id) {
+  await readWorkflow(store, id);
+  store.ctx.showWorkflow(store.id, { push: true });
+}
+
+async function readWorkflow(store, id, signal) {
   const turn = store.turn += 1;
   const body = await store.ctx.api.workflow(id, signal);
   if (turn !== store.turn) return;
@@ -88,17 +99,38 @@ function startId(store) {
   return isListed(store, last) ? last : firstOf(store, YOURS);
 }
 
-async function openFirst(store, signal) {
-  const draft = await readDraft(store);
-  if (draft) return restoreDraft(store, draft, signal);
+async function openLast(store, signal) {
   const id = startId(store);
-  return id ? openWorkflow(store, id, signal) : startNew(store);
+  return id ? readWorkflow(store, id, signal) : startNew(store);
 }
 
+const wantedId = store => store.ctx.state.workflow;
+const readOrMiss = (store, id, signal) => readWorkflow(store, id, signal).then(() => true, nullOn404);
+async function openWanted(store, signal, openOther) {
+  const id = wantedId(store);
+  if (await readOrMiss(store, id, signal)) return;
+  await openOther(store, signal);
+  store.notice = `No workflow has the id “${id}”.`;
+}
+
+const askForWanted = (store, wanted) => wanted && wanted !== store.id && (store.request ??= { id: wanted });
+async function keepUnsaved(store, draft, signal) {
+  const wanted = wantedId(store);
+  await restoreDraft(store, draft, signal);
+  askForWanted(store, wanted);
+}
+
+const openAddress = (store, signal) => wantedId(store) ? openWanted(store, signal, openLast) : openLast(store, signal);
+async function openFirst(store, signal) {
+  const draft = await readDraft(store);
+  return draft ? keepUnsaved(store, draft, signal) : openAddress(store, signal);
+}
+
+const placeInView = ({ viewport, selection, isListOpen, isAboutOpen, openTeams }) => ({ viewport, selection, isListOpen, isAboutOpen, openTeams });
 function showAgain(store, body) {
-  const { viewport, selection, isListOpen, isAboutOpen } = store;
+  const place = placeInView(store);
   show(store, opened(store.id, body));
-  Object.assign(store, { viewport, selection, isListOpen, isAboutOpen });
+  Object.assign(store, place);
 }
 
 const showOrLeave = (store, body) => body ? showAgain(store, body) : startNew(store);
@@ -108,13 +140,16 @@ async function readAgain(store, signal) {
   return !isDirty(store) && store.saved === saved && showOrLeave(store, body);
 }
 const refreshOpen = async (store, signal) => store.id && !isDirty(store) && readAgain(store, signal);
+const isElsewhere = store => Boolean(wantedId(store)) && wantedId(store) !== store.id && !isDirty(store);
+const reopen = (store, signal) => isElsewhere(store) ? openWanted(store, signal, refreshOpen) : refreshOpen(store, signal);
 
 const readList = async (store, signal) => (await store.ctx.api.workflows(signal)).workflows;
 
 export async function loadStore(store, ctx, signal) {
   store.ctx = ctx;
   [store.list, store.parts] = await Promise.all([readList(store, signal), ctx.api.workflowParts(signal)]);
-  await (store.opened ? refreshOpen(store, signal) : openFirst(store, signal));
+  await (store.opened ? reopen(store, signal) : openFirst(store, signal));
+  ctx.showWorkflow(store.id);
 }
 
 export function discard(store) {
@@ -123,28 +158,64 @@ export function discard(store) {
 }
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-const isTaken = (graph, store) => store.list.some(other => other.source === YOURS && other.id !== store.id && sameName(other.name, graph.name));
-const SAVE_RULES = [
-  [graph => !graph.name.trim(), 'Give the workflow a name first.', 'name'],
-  [graph => !slugOf(graph.name), 'The name needs a letter from a to z or a digit.', 'name'],
-  [graph => slugOf(graph.name).startsWith('wf-'), 'A name cannot start with "wf-". Built-in workflows use it.', 'name'],
-  [isTaken, 'Another workflow already uses this name. Choose another name.', 'name'],
-  [graph => !graph.nodes.length, 'Add a skill first.', '']
+const isTaken = (name, store, id) => store.list.some(other => other.id !== id && sameName(other.name, name));
+const NAME_RULES = [
+  [name => !name.trim(), 'Give the workflow a name first.'],
+  [name => !slugOf(name), 'The name needs a letter from a to z or a digit.'],
+  [name => slugOf(name).startsWith('wf-'), 'A name cannot start with "wf-". Built-in workflows use it.'],
+  [isTaken, 'Another workflow already uses this name. Choose another name.']
 ];
-const brokenRule = store => SAVE_RULES.find(([applies]) => applies(graphOf(store), store));
+export const nameRefusal = (store, name, id = '') => NAME_RULES.find(([applies]) => applies(name, store, id))?.[1] ?? '';
 
-const onDisk = ({ id, skill, teammate, instructions, x, y }) => ({ id, skill, teammate, ...(instructions ? { instructions } : {}), x: Math.round(x), y: Math.round(y) });
+const copyEnding = number => number === 1 ? ' copy' : ` copy ${number}`;
+const withEnding = (name, ending) => `${[...name].slice(0, SLUG_LENGTH - ending.length).join('').trimEnd()}${ending}`;
+const numberedCopy = name => (_, index) => withEnding(name, copyEnding(index + 1));
+const hasFreeId = (store, name) => store.list.every(({ id }) => id !== slugOf(name));
+const isFree = store => name => !nameRefusal(store, name) && hasFreeId(store, name);
+const NAMES_OF_A_WORKFLOW = 2;
+export function copyName(store, name) {
+  const names = Array.from({ length: NAMES_OF_A_WORKFLOW * store.list.length + 1 }, numberedCopy(name.trim()));
+  return names.find(isFree(store)) ?? names[0];
+}
+
+const refusedName = store => nameRefusal(store, graphOf(store).name, store.id);
+const nameRule = message => message && { message, field: 'name' };
+const emptyRule = store => graphOf(store).nodes.length ? null : { message: 'Add a step first.', field: '' };
+const brokenRule = store => nameRule(refusedName(store)) || emptyRule(store);
+
+const present = fields => Object.fromEntries(Object.entries(fields).filter(([, value]) => value));
+const skillsOnDisk = skills => skills?.length > 1 ? { skills } : {};
+const placeOnDisk = ({ x, y }) => ({ x: Math.round(x), y: Math.round(y) });
+const filledSkills = skills => skills?.length ? skills : undefined;
+const memberOnDisk = ({ teammate, count, up_to, skills, runs_on }) => ({ teammate, count, ...present({ up_to, skills: filledSkills(skills), runs_on }) });
+const PLANNER_KEYS = { orchestrator: ['prompt'], nobody: [], lead: ['teammate', 'skills', 'instructions', 'runs_on', 'fallback'] };
+const WORKER_KEYS = PLANNER_KEYS.lead;
+const picked = (worker, keys) => present(Object.fromEntries(keys.map(key => [key, key === 'skills' ? filledSkills(worker.skills) : worker[key]])));
+const plannerOnDisk = planner => ({ by: planner.by, ...picked(planner, PLANNER_KEYS[planner.by]) });
+const teamOnDisk = ({ goal, members, way, planner, at_least, combine }) => ({
+  goal, members: members.map(memberOnDisk), way, planner: plannerOnDisk(planner), ...present({ at_least, combine: combine && picked(combine, WORKER_KEYS) })
+});
+const STEP_KEYS = ['phase', 'instructions', 'runs_on', 'fallback'];
+const WORK_ON_DISK = {
+  step: node => ({ skill: node.skill, ...skillsOnDisk(node.skills), teammate: node.teammate, ...picked(node, STEP_KEYS) }),
+  orchestrator: ({ orchestrator: { prompt } }) => ({ orchestrator: { prompt } }),
+  team: ({ team }) => ({ team: teamOnDisk(team) })
+};
+const workOnDisk = node => WORK_ON_DISK[kindOf(node)](node);
+const onDisk = node => ({ id: node.id, ...workOnDisk(node), ...placeOnDisk(node) });
 const fileOf = (graph, id) => ({ ...graph, id, name: graph.name.trim(), nodes: graph.nodes.map(onDisk) });
 
-const isNameRefusal = (store, error) => error.status === BAD_REQUEST || (error.status === CONFLICT && !store.id);
+const isBadName = error => error.status === BAD_REQUEST && !error.problems.length;
+const isNameRefusal = (store, error) => isBadName(error) || (error.status === CONFLICT && !store.id);
 const nameFailure = error => ({ status: 'error', message: error.message, field: 'name' });
 const otherFailure = error => ({ status: error.status === CONFLICT ? 'conflict' : 'error', message: error.message, field: '' });
 const failure = (store, error) => isNameRefusal(store, error) ? nameFailure(error) : otherFailure(error);
 
 function keepSaved(store, graph, body) {
-  Object.assign(store, { id: body.id, ...QUIET, saved: { graph, revision: body.revision, problems: body.problems, hints: body.hints ?? [] } });
+  Object.assign(store, { id: body.id, ...QUIET, notice: '', saved: { graph, revision: body.revision, problems: body.problems, hints: body.hints ?? [] } });
   storageOf(store).setItem(LAST_KEY, body.id);
   syncDraft(store);
+  store.ctx.showWorkflow(body.id);
 }
 
 const keepList = store => list => {
@@ -158,15 +229,15 @@ const keepFailure = store => error => Object.assign(store, failure(store, error)
 async function send(store, revision) {
   const graph = graphOf(store);
   const file = fileOf(graph, store.id || slugOf(graph.name));
-  store.status = 'saving';
+  Object.assign(store, { status: 'saving', notice: '' });
   await store.ctx.api.saveWorkflow({ graph: file, revision }).then(keepAnswer(store, store.saved, graph), keepFailure(store));
   const isSaved = store.status === 'idle';
   await (isSaved && refreshList(store));
   return isSaved;
 }
 
-function refuseSave(store, [, message, field]) {
-  Object.assign(store, { status: 'error', message, field });
+function refuseSave(store, rule) {
+  Object.assign(store, { status: 'error', ...rule });
   return false;
 }
 
@@ -176,24 +247,46 @@ export const save = async (store, revision = store.saved.revision) => store.stat
 const revisionOf = body => body?.revision ?? null;
 export const overwrite = async store => fetchKnown(store, store.id).then(body => save(store, revisionOf(body)));
 
+export async function adopt(store, { id }) {
+  await refreshList(store);
+  await openWorkflow(store, id);
+}
+
+const noHits = () => ({ hits: [] });
+const idOf = hit => hit.id;
+const rankedBy = (store, text, { hits }) => text === store.search ? hits.map(idOf) : store.ranked;
+export async function rankList(store) {
+  const text = store.search;
+  const reply = await store.ctx.api.searchWorkflows({ q: text }).catch(noHits);
+  store.ranked = rankedBy(store, text, reply);
+}
+
 export async function removeWorkflow(store) {
   await store.ctx.api.deleteWorkflow({ id: store.id, revision: store.saved.revision });
   startNew(store);
   await refreshList(store);
 }
 
-const partOf = node => node && [node.skill, node.teammate, node.instructions ?? ''].join('\u0000');
+const partOf = node => node && JSON.stringify(workOnDisk(node));
 const findNode = (graph, id) => graph?.nodes.find(node => node.id === id);
 const isCurrent = store => ({ node }) => !node || partOf(findNode(store.saved.graph, node)) === partOf(findNode(graphOf(store), node));
 export const problemsOf = store => store.saved.problems.filter(isCurrent(store));
 export const hintsOf = store => store.saved.hints.filter(isCurrent(store));
 
+const isSame = (a, b) => a.node === b.node && a.text.replace(/\.$/, '') === b.text;
+const isSameAs = missing => problem => isSame(problem, missing);
+const isNotIn = saved => missing => !saved.some(isSameAs(missing));
+const shownProblems = store => {
+  const saved = problemsOf(store);
+  return [...saved, ...missingIn(graphOf(store)).filter(isNotIn(saved))];
+};
+
 export const viewOf = store => ({
-  ...store, graph: graphOf(store), problems: problemsOf(store), hints: hintsOf(store), isDirty: isDirty(store),
+  ...store, graph: graphOf(store), problems: shownProblems(store), hints: hintsOf(store), isDirty: isDirty(store),
   isEditable: canEdit(store), isWritable: canWrite(store), isBuiltIn: isBuiltIn(store)
 });
 
-const skillsIn = graph => [...new Set(graph.nodes.flatMap(node => node.skills ?? [node.skill]))];
+const skillsIn = graph => [...new Set(graph.nodes.flatMap(skillsOf))];
 async function learn(store, id) {
   store.known.set(id, null);
   const detail = await store.ctx.api.graphSkill(id, {}).catch(nothing);
@@ -206,3 +299,24 @@ export async function learnLinks(store, ids = skillsIn(graphOf(store))) {
   await Promise.all(missing.map(learn.bind(null, store)));
   return missing.length > 0;
 }
+
+const failedChoices = error => ({ error: error.message });
+async function askChoices(store, teammate) {
+  store.choices.set(teammate, null);
+  store.choices.set(teammate, await store.ctx.api.workflowChoices(teammate).catch(failedChoices));
+}
+
+const isUnasked = store => name => !store.choices.has(name);
+async function askAll(store, names) {
+  await Promise.all(names.map(askChoices.bind(null, store)));
+  await learnChoices(store);
+  return true;
+}
+export async function learnChoices(store) {
+  const missing = matesToAsk(graphOf(store), store.choices, store.selection).filter(isUnasked(store));
+  return missing.length > 0 && askAll(store, missing);
+}
+
+const hasFailed = ([, choices]) => Boolean(choices?.error);
+const forgetIn = store => ([name]) => store.choices.delete(name);
+export const forgetFailedChoices = store => [...store.choices].filter(hasFailed).forEach(forgetIn(store));

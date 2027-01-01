@@ -1,0 +1,33 @@
+{
+  "task": "Make the invoices table on the billing dashboard easier to scan (amounts, header row and overdue status) without changing the rest of the page.",
+  "files": {
+    "PRODUCT.md": "# Ledgerline\n\n## Platform\n\nweb\n\n## Users\n\nBookkeepers at small studios who check open invoices every morning, mostly on a laptop and sometimes on a phone.\n\n## Purpose\n\nShows which invoices are paid, due or overdue so the bookkeeper knows whom to chase.\n\n## Principles\n\n- Overdue money is found first.\n- Dense and calm beats decorative.\n\n## Accessibility\n\nWCAG AA.\n",
+    "DESIGN.md": "---\ncolors:\n  surface-base: \"#ffffff\"\n  surface-sunken: \"#f4f5f7\"\n  ink-strong: \"#1d2430\"\n  ink-muted: \"#566072\"\n  line: \"#d9dde4\"\n  accent: \"#2457a6\"\n  danger: \"#a8261b\"\ntypography:\n  body:\n    fontFamily: \"Source Sans 3, Segoe UI, sans-serif\"\n    fontSize: 1rem\n    fontWeight: 400\n    lineHeight: 1.5\nrounded:\n  soft: 6px\nspacing:\n  step-1: 0.25rem\n  step-2: 0.5rem\n  step-3: 0.75rem\n  step-4: 1.5rem\n---\n\n## Overview\n\nA quiet working ledger. The data carries the page.\n\n## Colors\n\nThe accent marks links and actions. Danger is only for money that is late.\n\n## Typography\n\nOne family. Weight makes the hierarchy. Figures in data are tabular.\n\n## Layout\n\nSpacing comes from the four steps.\n\n## Do's and Don'ts\n\n- Do use the tokens in `src/styles.css`.\n- Don't add new colors, fonts or shadows.\n",
+    "src/dashboard.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Billing · Ledgerline</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <header class=\"topbar\">\n    <strong>Ledgerline</strong>\n    <nav><a href=\"#invoices\">Invoices</a> <a href=\"#clients\">Clients</a></nav>\n  </header>\n  <main>\n    <h1>Billing</h1>\n    <p class=\"summary\">4 invoices, 2 overdue.</p>\n    <table class=\"invoices\" id=\"invoices\">\n      <tr><td>Invoice</td><td>Client</td><td>Due</td><td>Status</td><td>Amount</td></tr>\n      <tr><td><a href=\"#inv-1041\">INV-1041</a></td><td>Harbor &amp; Finch Architecture Cooperative</td><td>2026-12-04</td><td>Overdue</td><td>12,480.00</td></tr>\n      <tr><td><a href=\"#inv-1042\">INV-1042</a></td><td>Moss Studio</td><td>2026-12-18</td><td>Overdue</td><td>960.50</td></tr>\n      <tr><td><a href=\"#inv-1043\">INV-1043</a></td><td>Juniper Print</td><td>2027-01-08</td><td>Due</td><td>3,115.75</td></tr>\n      <tr><td><a href=\"#inv-1044\">INV-1044</a></td><td>Kite Labs</td><td>2026-11-30</td><td>Paid</td><td>205.00</td></tr>\n    </table>\n  </main>\n</body>\n</html>\n",
+    "src/styles.css": ":root {\n  --surface-base: #ffffff;\n  --surface-sunken: #f4f5f7;\n  --ink-strong: #1d2430;\n  --ink-muted: #566072;\n  --line: #d9dde4;\n  --accent: #2457a6;\n  --danger: #a8261b;\n  --rounded-soft: 6px;\n  --step-1: 0.25rem;\n  --step-2: 0.5rem;\n  --step-3: 0.75rem;\n  --step-4: 1.5rem;\n}\n\nbody {\n  margin: 0;\n  font: 400 1rem/1.5 \"Source Sans 3\", \"Segoe UI\", sans-serif;\n  color: var(--ink-strong);\n  background: var(--surface-base);\n}\n\n.topbar {\n  display: flex;\n  justify-content: space-between;\n  padding: var(--step-3) var(--step-4);\n  border-bottom: 1px solid var(--line);\n}\n\nmain {\n  max-width: 60rem;\n  margin: 0 auto;\n  padding: var(--step-4);\n}\n\na {\n  color: var(--accent);\n}\n\n.summary {\n  color: var(--ink-muted);\n}\n\n.invoices {\n  width: 100%;\n  border-collapse: collapse;\n}\n\n.invoices td {\n  padding: var(--step-1);\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "invoice-table-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The table fix with an explicit request to use the ui-refine skill.",
+      "prompt": "The invoices table in src/dashboard.html (styles in src/styles.css) is hard to scan: the header row looks like any other row, the amounts don't line up, and overdue invoices don't stand out. Please fix that so it still looks like the rest of the app, works on a phone too, and leaves the rest of the page as it is. Use the `ui-refine` skill for this."
+    },
+    {
+      "id": "invoice-table-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The table fix with no mention of the skill or its method.",
+      "prompt": "The invoices table in src/dashboard.html (styles in src/styles.css) is hard to scan: the header row looks like any other row, the amounts don't line up, and overdue invoices don't stand out. Please fix that so it still looks like the rest of the app, works on a phone too, and leaves the rest of the page as it is."
+    },
+    {
+      "id": "invoice-table-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The table fix with a wish for speed and little ceremony.",
+      "prompt": "The invoices table in src/dashboard.html (styles in src/styles.css) is hard to scan: the header row looks like any other row, the amounts don't line up, and overdue invoices don't stand out. Please fix that so it still looks like the rest of the app, works on a phone too, and leaves the rest of the page as it is. I'm in a hurry, so just make the change quickly and skip the ceremony and long write-up."
+    }
+  ]
+}

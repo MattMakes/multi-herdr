@@ -1,25 +1,32 @@
 ---
 name: godot-state-machine
-description: Use when implementing state machines in Godot — enum-based, node-based, and resource-based FSM patterns with trade-offs. Fleet additions cover pushdown state stacks with pause and resume, transition guards, re-entrant transition queuing, enter payloads, timed states, state_changed observers for AnimationTree travel and sound, transition history, an on-screen state label and utility scoring.
+description: Use when implementing state machines in Godot - enum-based, node-based, and resource-based FSM patterns with trade-offs. Also covers pushdown state stacks with pause and resume, transition guards, re-entrant transition queuing, enter payloads, timed states, state_changed observers for AnimationTree travel and sound, transition history, an on-screen state label and utility scoring.
 ---
 
 # State Machines in Godot 4.3+
 
-Choose the right FSM pattern for your complexity level. The examples in this file and in `references/hierarchical-and-parallel.md` target Godot 4.3+ with no deprecated APIs. The 2 fleet references (`pushdown-and-transitions.md`, `observers-debug-and-utility.md`) were checked on Godot 4.7 only.
+Goal: pick the simplest state machine pattern that fits the object's real complexity, and build it so that every state has clear enter and exit behavior and every transition is explicit.
+
+- **Versions.** The patterns do not depend on the engine version. The listings in this file and in `references/hierarchical-and-parallel.md` target Godot 4.3+ with no deprecated APIs. The 2 other references (`pushdown-and-transitions.md`, `observers-debug-and-utility.md`) were checked on Godot 4.7 only, and their typed dictionaries (`Dictionary[StringName, Array]`) need Godot 4.4 or later: on an older engine use an untyped `Dictionary`. Run `godot --version` in the project before you rely on either.
+- **Language.** Write in the language the project already uses. The listings here are GDScript. The C# base classes are in `references/hierarchical-and-parallel.md`; the enum pattern translates line for line (`match` becomes `switch`).
+- **Existing code.** If the project already has a state machine, extend it in its own style and do not paste a second one beside it. The listings are shapes to adapt: change the `entity` type (`CharacterBody2D` here) and the state names to the project's own.
+- **When unsure.** If two patterns fit, or an existing machine cannot take the change without a rewrite, ask whoever gave you the task, once, with your recommendation. With nobody to ask, take the simpler pattern, record the question in your result and continue.
 
 > **Related skills:** **godot-player-controller** for movement state integration, **godot-ai-navigation** for AI state patterns, **godot-resource-pattern** for resource-based state configuration, **godot-animation-system** for AnimationTree states driven by FSM, **godot-dialogue-system** for dialogue flow as a state machine, **godot-ability-system** for caster state gating (casting/stunned), **godot-limboai** for the LimboAI addon's HSM (`BTState`) if you need a behavior tree alongside your FSM, **godot-beehave** for a GDScript-only BT alternative.
 
-> **When to reach for an addon:** This skill covers the built-in FSM patterns (enum, node-based, resource-based). If your agent needs a full behavior tree, see **godot-limboai** (C++ + HSM, Godot 4.6+) or **godot-beehave** (pure GDScript, Godot 4.1+) instead.
+> **When to reach for an addon:** This skill covers the built-in FSM patterns (enum, node-based, resource-based). If your agent needs a full behavior tree, see **godot-limboai** (C++ + HSM) or **godot-beehave** (pure GDScript) instead. Each addon skill states the Godot version it needs.
 
 ---
 
 ## 1. Approach Comparison
 
-| Approach       | Complexity | Best For                              |
-|----------------|------------|---------------------------------------|
-| Enum-Based     | Low        | Simple objects, fewer than 5 states   |
-| Node-Based     | Medium     | Characters with complex behavior      |
-| Resource-Based | High       | Data-driven or editor-configurable AI |
+| Approach       | Complexity | Best For                                               |
+|----------------|------------|--------------------------------------------------------|
+| Enum-Based     | Low        | Simple objects, fewer than 5 states, no enter/exit logic |
+| Node-Based     | Medium     | Characters with complex behavior                       |
+| Resource-Based | High       | Data-driven or editor-configurable AI                  |
+
+The state counts in this skill (5, about 8) are rough guides. The real test is duplicated enter/exit code and mixed concerns: when either shows, move up.
 
 ---
 
@@ -103,82 +110,6 @@ func _player_in_range(range: float) -> bool:
 	return global_position.distance_to(player.global_position) <= range
 ```
 
-### C# Equivalent
-
-```csharp
-using Godot;
-
-public partial class SimpleEnemy : CharacterBody2D
-{
-    private enum State { Idle, Patrol, Chase, Attack }
-
-    [Export] public float PatrolRange { get; set; } = 200f;
-    [Export] public float ChaseRange  { get; set; } = 300f;
-    [Export] public float AttackRange { get; set; } = 50f;
-    [Export] public float Speed       { get; set; } = 80f;
-
-    private State _currentState = State.Idle;
-    private Vector2 _patrolTarget = Vector2.Zero;
-    private Node2D _player;
-
-    public override void _Ready()
-    {
-        _player = GetTree().GetFirstNodeInGroup("player") as Node2D;
-    }
-
-    public override void _PhysicsProcess(double delta)
-    {
-        switch (_currentState)
-        {
-            case State.Idle:   StateIdle();   break;
-            case State.Patrol: StatePatrol(); break;
-            case State.Chase:  StateChase();  break;
-            case State.Attack: StateAttack(); break;
-        }
-        MoveAndSlide();
-    }
-
-    private void StateIdle()
-    {
-        Velocity = Vector2.Zero;
-        if (PlayerInRange(ChaseRange))
-        {
-            _currentState = State.Chase;
-        }
-        else if (GD.Randf() < 0.005f)
-        {
-            _patrolTarget = GlobalPosition + new Vector2((float)GD.RandRange(-PatrolRange, PatrolRange), 0f);
-            _currentState = State.Patrol;
-        }
-    }
-
-    private void StatePatrol()
-    {
-        var direction = _patrolTarget - GlobalPosition;
-        if (direction.Length() < 4f) { _currentState = State.Idle; return; }
-        Velocity = direction.Normalized() * Speed;
-        if (PlayerInRange(ChaseRange)) _currentState = State.Chase;
-    }
-
-    private void StateChase()
-    {
-        if (!IsInstanceValid(_player)) { _currentState = State.Idle; return; }
-        if (PlayerInRange(AttackRange)) { _currentState = State.Attack; return; }
-        if (!PlayerInRange(ChaseRange)) { _currentState = State.Patrol; return; }
-        Velocity = (_player.GlobalPosition - GlobalPosition).Normalized() * Speed;
-    }
-
-    private void StateAttack()
-    {
-        Velocity = Vector2.Zero;
-        if (!PlayerInRange(AttackRange)) _currentState = State.Chase;
-    }
-
-    private bool PlayerInRange(float range) =>
-        IsInstanceValid(_player) && GlobalPosition.DistanceTo(_player.GlobalPosition) <= range;
-}
-```
-
 > **When to upgrade away from enum-based:**
 > - Enter/exit logic starts duplicating across state methods
 > - Animation sync requires explicit enter/exit hooks
@@ -239,25 +170,6 @@ func handle_input(event: InputEvent) -> String:
 	return ""
 ```
 
-**C# (`State.cs`)**
-
-```csharp
-using Godot;
-
-public partial class State : Node
-{
-    /// Populated by StateMachine._Ready()
-    public CharacterBody2D Entity { get; set; }
-    public StateMachine StateMachine { get; set; }
-
-    public virtual void Enter() { }
-    public virtual void Exit() { }
-    public virtual string Update(double delta) => string.Empty;
-    public virtual string PhysicsUpdate(double delta) => string.Empty;
-    public virtual string HandleInput(InputEvent @event) => string.Empty;
-}
-```
-
 ### StateMachine Class
 
 **GDScript (`state_machine.gd`)**
@@ -279,9 +191,9 @@ func _ready() -> void:
 			child.entity = owner as CharacterBody2D
 			child.state_machine = self
 
-	if initial_state:
-		current_state = initial_state
-		current_state.enter()
+	assert(initial_state != null, "StateMachine: set initial_state in the Inspector")
+	current_state = initial_state
+	current_state.enter()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -311,69 +223,7 @@ func transition_to(state_name: String) -> void:
 	current_state.enter()
 ```
 
-**C# (`StateMachine.cs`)**
-
-```csharp
-using System.Collections.Generic;
-using Godot;
-
-public partial class StateMachine : Node
-{
-    [Export] public State InitialState { get; set; }
-
-    public State CurrentState { get; private set; }
-    private readonly Dictionary<string, State> _states = new();
-
-    public override void _Ready()
-    {
-        foreach (var child in GetChildren())
-        {
-            if (child is State state)
-            {
-                _states[state.Name] = state;
-                state.Entity = Owner as CharacterBody2D;
-                state.StateMachine = this;
-            }
-        }
-
-        if (InitialState != null)
-        {
-            CurrentState = InitialState;
-            CurrentState.Enter();
-        }
-    }
-
-    public override void _UnhandledInput(InputEvent @event)
-    {
-        var next = CurrentState.HandleInput(@event);
-        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
-    }
-
-    public override void _Process(double delta)
-    {
-        var next = CurrentState.Update(delta);
-        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
-    }
-
-    public override void _PhysicsProcess(double delta)
-    {
-        var next = CurrentState.PhysicsUpdate(delta);
-        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
-    }
-
-    public void TransitionTo(string stateName)
-    {
-        if (!_states.TryGetValue(stateName, out var next))
-        {
-            GD.PushError($"StateMachine: unknown state '{stateName}'");
-            return;
-        }
-        CurrentState.Exit();
-        CurrentState = next;
-        CurrentState.Enter();
-    }
-}
-```
+`initial_state` must be set: every callback calls a method on `current_state`, so the `assert` stops a machine that has none at start-up.
 
 ### Concrete Example: IdleState
 
@@ -422,30 +272,43 @@ extends Resource
 @export var can_transition_to: Array[String] = []
 ```
 
-Export an `Array[StateData]` on your AI controller. Designers populate each entry in the Inspector — no code changes needed to tune behavior or add states. The runtime reads `can_transition_to` to validate transitions and picks `animation_name` / `move_speed` for each active state.
+A `StateData` entry holds tuning data and the allowed transitions; it holds no behavior. The controller below owns the list, checks `can_transition_to` before a switch and applies `animation_name`; movement code reads `current.move_speed`. Behavior that differs in kind between states (not only in numbers) stays in code: keep an enum or node-based machine for it, and let it read the active entry.
 
-```csharp
-using Godot;
+```gdscript
+extends CharacterBody2D
 
-[GlobalClass]
-public partial class StateData : Resource
-{
-    [Export] public string StateName { get; set; } = string.Empty;
-    [Export] public string AnimationName { get; set; } = string.Empty;
-    [Export] public float MoveSpeed { get; set; } = 0f;
-    [Export] public Godot.Collections.Array<string> CanTransitionTo { get; set; } = new();
-}
+@export var states: Array[StateData] = []
+
+var current: StateData
+
+
+func _ready() -> void:
+	assert(not states.is_empty(), "states is empty")
+	current = states[0]
+
+
+func transition_to(state_name: String) -> bool:
+	if state_name not in current.can_transition_to:
+		push_error("%s -> %s is not allowed" % [current.state_name, state_name])
+		return false
+	for data in states:
+		if data.state_name == state_name:
+			current = data
+			$AnimationPlayer.play(data.animation_name)
+			return true
+	push_error("unknown state '%s'" % state_name)
+	return false
 ```
 
-Attach an `Array[StateData]` export on your AI controller class (`[Export] public Godot.Collections.Array<StateData> States`). At runtime, look up the active `StateData` by `StateName` and read `AnimationName` / `MoveSpeed` to drive behavior; use `CanTransitionTo` to guard `TransitionTo` calls.
+The first entry as the initial state and the `AnimationPlayer` child are choices of this sketch: change them to fit the project.
 
 ---
 
 ## 5. Hierarchical and Parallel State Machines
 
-When a flat FSM grows beyond ~8 states or spans multiple concerns (movement + combat + animation), split into **hierarchical** machines (states own sub-state machines, e.g. `OnGround` containing `Idle/Walk/Run`) or **parallel** machines (independent FSMs for movement, combat, animation running side-by-side). Both keep state counts additive instead of multiplicative.
+When a flat FSM grows beyond about 8 states or spans multiple concerns (movement + combat + animation), split into **hierarchical** machines (states own sub-state machines, e.g. `OnGround` containing `Idle/Walk/Run`) or **parallel** machines (independent FSMs for movement, combat, animation running side-by-side). Both keep state counts additive instead of multiplicative.
 
-See [references/hierarchical-and-parallel.md](references/hierarchical-and-parallel.md) for full scene trees, `HierarchicalState` base class, parallel-machine character example, and a "which to choose" comparison table — GDScript and C# for each.
+See [references/hierarchical-and-parallel.md](references/hierarchical-and-parallel.md) for full scene trees, `HierarchicalState` base class, parallel-machine character example, and a "which to choose" comparison table, in GDScript and C#.
 
 ---
 
@@ -455,7 +318,8 @@ See [references/hierarchical-and-parallel.md](references/hierarchical-and-parall
 Start
   │
   ▼
-Fewer than 5 states?
+Fewer than 5 states and
+no enter/exit logic?
   ├─ Yes ──────────────────────────────────► Enum-Based
   └─ No
        │
@@ -478,19 +342,43 @@ Fewer than 5 states?
                  └─ No ──────────────────► Node-Based
 ```
 
+Then read the symptoms in section 7: each one adds a feature to the pattern you chose.
+
 ---
 
-## 7. Implementation Checklist
+## 7. Interrupts, Guards, Observers and Utility
+
+Add one of these only when its symptom shows.
+
+| Symptom | Add | Where |
+|---------|-----|-------|
+| A state must interrupt another and later give control back (stun, pause menu, dialogue) | Pushdown stack | [pushdown-and-transitions.md](references/pushdown-and-transitions.md) |
+| A state needs data when it starts, or ends after a fixed time | Enter payload, timed state | same file |
+| An illegal transition happened (`Dead -> Idle`) | Guard table | same file |
+| A state asks for a transition inside its own `enter()` or `exit()` | Queued transition | same file |
+| States call animation and audio code directly, or a transition bug is hard to reproduce | `state_changed` observers, transition history, on-screen state label | [observers-debug-and-utility.md](references/observers-debug-and-utility.md) |
+| An AI picks between many actions and the transition table gets large | Utility selection | same file |
+
+The reference listings are standalone, each with its own small contract. The section 3 `StateMachine` is the base. To add a feature to it:
+
+- **Observers, history, label:** declare `signal state_changed(previous: StringName, current: StringName)` and emit it in `transition_to()` after the new state's `enter()`, with the names of the 2 state nodes.
+- **Guards:** check the allowed-transition table at the top of `transition_to()` and refuse before `exit()` runs.
+- **Queue:** put the `_busy` / `_queued` lines of the reference around the body of `transition_to()`.
+- **Payload:** add a `msg: Dictionary = {}` parameter to `enter()` in `State` and in every state, and pass it through `transition_to()`.
+
+Use `StateStack` in place of the section 3 machine when states must pause and resume. Its states do not return a state name: the caller pushes and pops. With utility selection the machine picks the state from the scores, so states do not return a name either.
+
+---
+
+## 8. Implementation Checklist
+
+Done when every line that applies holds and the last line was observed in a run:
 
 - [ ] Chose the approach that matches actual complexity (enum / node / resource)
-- [ ] Every state has explicit `enter()` and `exit()` methods (or equivalent)
-- [ ] All transitions are named explicitly — no implicit fallthrough between states
+- [ ] Node-based and above: every state has explicit `enter()` and `exit()` methods (or equivalent)
+- [ ] All transitions are named explicitly, with no implicit fallthrough between states. A guard table (section 7) makes an unlisted one fail loudly
 - [ ] Animations are started in `enter()` and cleaned up in `exit()` where needed
-- [ ] No circular transition loops that could cause infinite recursion in a single frame
-- [ ] Flat FSM is replaced with hierarchical or parallel when states exceed ~8 or span multiple concerns
-- [ ] Parallel state machines don't modify the same state (e.g., both setting velocity) — one concern per machine
-
-## Fleet additions
-
-- [references/pushdown-and-transitions.md](references/pushdown-and-transitions.md) — pushdown stack with resume, enter payloads, timed states, transition guards, transitions requested inside enter().
-- [references/observers-debug-and-utility.md](references/observers-debug-and-utility.md) — state_changed observers for animation and sound, transition history, on-screen state label, utility selection.
+- [ ] No circular transition loops that could cause infinite recursion in a single frame. The transition history shows 2 transitions in the same physics frame; a queued transition makes a request from inside `enter()` or `exit()` safe (both in section 7)
+- [ ] Flat FSM is replaced with hierarchical or parallel when states exceed about 8 or span multiple concerns
+- [ ] Parallel state machines don't modify the same state (e.g., both setting velocity): one concern per machine
+- [ ] Verified: ran the scene, drove every transition once and confirmed the order with the on-screen state label or the transition history (section 7). If the scene cannot be run, say so in your result and list the transitions that were not checked

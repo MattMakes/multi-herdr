@@ -6,7 +6,8 @@ MAIN=refs/remotes/origin/main
 
 copy_without_the_answer() {
     local dir=$1
-    seed_git "$ROOT" archive HEAD -- . ':(exclude)scripts/live/workflows/tiny-skill-import.oracle' |
+    seed_git "$ROOT" archive HEAD -- . ':(exclude)scripts/live/workflows/tiny-skill-import' \
+        ':(exclude)scripts/live/workflows/tiny-skill-import.oracle' |
         tar -C "$dir" -xf - || die "seed.sh: git archive failed"
 }
 

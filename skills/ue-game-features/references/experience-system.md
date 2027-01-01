@@ -42,7 +42,10 @@ B_MyDeathmatch (UMyExperienceDefinition)
 
 Switching to another mode replaces `MyDeathmatchRules` with a different rules plugin while keeping
 the shared ones. (Lyra ships the same idea under the names `ULyraExperienceDefinition`,
-`B_ShooterCore` and so on — Lyra sample, not engine.)
+`B_ShooterCore` and so on.)
+
+This is one worked example of the principles in SKILL.md, "What Good Looks Like". The asset fields
+and the loading flow below are a starting shape: adapt them to the project and say what you changed.
 
 ---
 

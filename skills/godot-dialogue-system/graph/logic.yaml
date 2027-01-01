@@ -1,10 +1,10 @@
 schema_version: 1
 skill: godot-dialogue-system
-source_digest: "sha256:9f71ccf5bd13d13af429cb43111e555987e2cc8f7b658ee49392c3f2a78befb2"
+source_digest: "sha256:1add27f5efffd4fb24b914f025443a2e7ca5a103b67ace2f9340fc65ff98c7e3"
 kind: reference
 category: godot
 intent: >-
-  Reference for a hand-built dialogue system in Godot 4.3+ (GDScript and C#):
+  Reference for a hand-built dialogue system in Godot 4 (GDScript and C#):
   DialogueLine and DialogueData Resources, a DialogueManager autoload,
   choices with Expression conditions, a typewriter UI, JSON loading and
   {placeholder} interpolation. Deep branches in references cover translation
@@ -117,28 +117,28 @@ topics:
   - id: branching-conditions
     title: "Branching and conditions"
     triggers: ["choice condition", "Expression.execute", "GameState"]
-    summary: "Conditions are GDScript expressions run through Expression against a GameState autoload; filter choices before display."
+    summary: "One condition format: an Expression string in which only GameState, the game-state autoload, is bound; shipped data only; filter choices before display; a prefix evaluator is the C# fallback."
     source: {file: references/branching-and-conditions.md, section: 5. Branching and Conditions}
   - id: dialogue-ui
     title: "Dialogue UI and typewriter"
     triggers: ["visible_characters", "choice buttons", "ui_accept"]
-    summary: "A CanvasLayer with RichTextLabel, speaker Label and choice container; a Tween drives visible_characters and ui_accept completes the reveal."
+    summary: "The contract is 3 signals and 2 calls; layout, pacing and animation are the worker's choice. The sample is a Control scene with a Timer that drives visible_characters; the first confirm press completes the reveal."
     source: {file: references/ui-presentation.md, section: 6. Dialogue UI}
   - id: external-formats
     title: "JSON loader and Dialogic"
     triggers: ["dialogue JSON", "Dialogic addon"]
-    summary: "Map JSON keys to DialogueLine at load time with separate open and parse checks; consider Dialogic for large teams and visual editing."
+    summary: "Map JSON keys to DialogueLine at load time with separate open and parse checks; Dialogic is an addon option for a visual editor, with no bundled skill."
     source: {file: references/external-formats.md, section: 7. External Formats}
   - id: interpolation
     title: "Variable interpolation"
     triggers: ["text.format", "{player_name}", "_interpolate"]
-    summary: "Fill placeholders in one _interpolate helper with format() in GDScript and named-tag preprocessing in C#."
+    summary: "Fill placeholders in one _interpolate helper with format() in GDScript and Replace per key in C#; DialogueText.render takes its place in a translated game."
     source: {file: references/variable-interpolation.md, section: 8. Variable Interpolation}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["dialogue review", "dialogue done"]
-    summary: "18 checks: GlobalClass Resources, Autoload manager, null and pending-choice guards, filtered choices, stable condition names, typewriter and ui_accept behavior, queue_free of old buttons, one interpolation helper, translation keys per locale, a graph validator run, seen lines and flags in the save state, and a Mutex in a choice Logger."
-    source: {file: SKILL.md, section: 9. Implementation Checklist}
+    summary: "15 checks that always apply (GlobalClass Resources, Autoload manager, null and pending-choice guards, filtered choices, the one condition format, 4 UI rules, a graph validator run, one conversation played to the end) and 5 that apply only to a built part: JSON loader, one interpolation helper, translation keys per locale, seen lines and flags in the save state, and a Mutex in a choice Logger."
+    source: {file: SKILL.md, section: 11. Implementation Checklist}
   - id: translation-keys
     title: "Translation keys and plurals"
     triggers: ["tr_n", "translation key", "tr context", "auto_translate_mode"]
@@ -179,4 +179,9 @@ topics:
     triggers: ["OS.add_logger", "ChoiceLogger", "[CHOICE] tag"]
     summary: "Dialogue code prints a tagged line; a custom Logger (4.5+) filters it under a mutex because engine threads can call it."
     source: {file: references/events-validation-state.md, section: Choice analytics without I/O in the dialogue code}
+  - id: wiring-into-core
+    title: "Wiring events, state and the validator into the core"
+    triggers: ["DialogueData id", "validator arguments from DialogueData"]
+    summary: "The fields that events, seen lines and portraits add to DialogueLine and DialogueData, the lines added to _go_to_line, and a helper that turns a DialogueData into the validator arguments."
+    source: {file: references/events-validation-state.md, section: Wiring into the core}
 findings: []

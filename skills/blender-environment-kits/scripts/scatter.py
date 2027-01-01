@@ -3,8 +3,9 @@ max slope, height band and an optional density mask, with random yaw/scale and p
 alignment. Instances stay instances (cheap, GPU-instanced in glTF) unless --realize.
 
 One modifier per layer (--name), e.g. trees on gentle slopes, rocks on steep ones, grass in a mask.
-Height is in the target's object space. The result counts the instances and checks every one
-against the slope and height limits.
+Height is in the target's object space. The result counts the instances and reports the worst
+slope and the height range over a sample of about 500 of them: compare them to your limits.
+With --realize the result holds only tris_total and no points file is written.
 Usage:
   blender -b f.blend -P scatter.py -- --target Terrain --collection Trees [--density 0.02]
       [--min-distance 4] [--max-slope 25] [--height-min -1e9] [--height-max 1e9] [--mask VG|ATTR]

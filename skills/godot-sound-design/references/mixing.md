@@ -1,8 +1,8 @@
 # Mixing: buses, levels, slots, voices and ducking
 
 > Back to [SKILL.md](../SKILL.md). The engine side (bus API, a priority voice
-> pool with stealing, per-stream caps) is in `godot-audio-system`, file
-> `references/mixing-voices-and-ducking.md`. This file sets the numbers.
+> pool with stealing, per-stream caps) is in `godot-audio-system`. This file
+> sets the numbers.
 
 All numbers here are tagged **practice** or **standard** (see
 [research.md](research.md) section 5). Tune them by measurement and by ear.
@@ -111,8 +111,8 @@ These set the relative balance; the bus faders set the absolute level.
 | --- | --- | --- |
 | Rare reward (top tier) | -18 | The loudest planned feedback |
 | Reward (lower tiers) | -21 to -19 | 1 dB per tier, at most 3 dB between tiers |
-| Impact, hit taken | -20 | Clear, not startling |
-| Bad news (loss, break) | -24 | Quieter than every reward |
+| Impact (heavy contact; not a hit taken) | -20 | Clear, not startling |
+| Bad news (loss, break, hit taken) | -24 | Quieter than every reward |
 | Small gain, pickup | -22 | |
 | Action (2 to 8 per second) | -24 to -26 | |
 | Very frequent action (more than 8 per second) | -28 or lower | Its sum must not cover the rewards |
@@ -147,12 +147,12 @@ spectrum view in an audio editor on a recording (section 6).
 | --- | --- |
 | SFX voice pool | 16 to 32 voices |
 | Cap per sound | 2 to 4 voices; 1 for rare rewards and milestones |
-| Cooldown for very frequent sounds | 50 to 80 ms, or a cap of 2 |
+| Cooldown for very frequent sounds | 50 to 80 ms, or a cap of at most 3 |
 | Priority, high to low | danger cue, reward, hit taken, action, frequent action, UI |
 
 When the pool is full, steal the oldest voice with the lowest priority. Never
-steal a voice of higher priority than the new sound. Code:
-`godot-audio-system`, `references/mixing-voices-and-ducking.md` section 3.
+steal a voice of higher priority than the new sound. Code: the priority
+voice pool with stealing in `godot-audio-system`.
 
 ## 5. Ducking
 
@@ -199,4 +199,5 @@ func stop_capture() -> Error:
 
 `sfx_report.py` reads mono and stereo 16-bit files. For an integrated
 session number, use a full BS.1770 meter with gating; the kit reports the
-maximum momentary loudness, which is higher than the integrated value.
+maximum momentary loudness, which is higher than the integrated value. With
+no such meter, report the session loudness as "not run" with that reason.

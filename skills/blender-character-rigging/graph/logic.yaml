@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-character-rigging
-source_digest: "sha256:787d5eae9e8d8f630c3923a5553f5c80e48ef600ed3ba7fbdb3b2afca1ed3eec"
+source_digest: "sha256:0b91ccbabd3576dfd86f18ec71276acc763703b1a8c36cf4ca6f1868836ffdb5"
 kind: workflow
 category: blender
 intent: >-
@@ -17,7 +17,7 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
   - phrase: "bone heat weights fail on non-manifold mesh"
-    when: "automatic weights leave more than 2% of vertices unweighted, or a few unweighted vertices remain below that limit"
+    when: "automatic weights leave a large share of vertices unweighted, or a few unweighted vertices remain"
     depth: 1
     source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
   - phrase: "bind with bone envelopes or empty vertex groups"
@@ -56,6 +56,10 @@ skill_links:
   - type: composes_with
     target: blender-export-pipelines
     reason: "The export pipeline handles engine delivery and Roblox details."
+  - type: similar_to
+    target: blender-rigging
+    class: informational
+    reason: "blender-rigging covers a hand-built armature without Rigify."
 scenes:
   - id: prepare
     type: PREPARE
@@ -78,7 +82,7 @@ scenes:
         source: {file: scripts/rigify_build.py}
       - id: place-joints
         when: "the metarig is fitted"
-        do: "Place joints at rotation pivots in X-ray, bend elbows and knees in their natural directions, symmetrize and inspect."
+        do: "Place joints at rotation pivots in X-ray on one side, bend elbows and knees in their natural directions, symmetrize and inspect before generating."
         check: "Joint positions and symmetry match the mesh in X-ray."
         needs: [fit-metarig]
         source: {file: SKILL.md, section: Pipeline (scripts chain; each returns JSON)}
@@ -111,7 +115,7 @@ scenes:
     steps:
       - id: stress-test
         when: "the mesh is skinned"
-        do: "Generate QA_Stress and inspect or render frames 1, 10, 20, 30, 40 and 50; fix visible collapses and creases."
+        do: "Generate QA_Stress and inspect or render frames 1, 10, 20, 30, 40 and 50; fix visible collapses and creases in rounds of weight change, cleanup and re-test, and report what remains after 3 rounds."
         check: "Review the poses and the JSON missing_roles list."
         needs: [bind-mesh]
         source: {file: scripts/stress_poses.py}

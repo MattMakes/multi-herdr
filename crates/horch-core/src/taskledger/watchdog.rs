@@ -7,6 +7,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 
 use super::auto_spawn::{DecisionNeeded, TaskRefusal};
+use super::background::{self, BackgroundProgram};
 use super::evidence;
 use super::finish::detach::{self, Detached};
 use super::gates;
@@ -15,6 +16,7 @@ use super::model::{
     EventKind, OutboxEvent, ProgressSource, RunStatus, SpawnRefusalReason, Verdict,
 };
 use super::orchestrator_heartbeat::{self, Lists};
+use super::orchestrator_steps;
 use super::outbox::Wake;
 use super::run_state::{self, Observed};
 use super::runs::Run;
@@ -22,6 +24,7 @@ use super::safeguard;
 use super::sql_words::{self, word};
 use super::store::{begin_write, optional, Store};
 use super::tasks;
+use super::teams;
 use super::timer;
 use super::util;
 use super::wait_reason::{self, SpawnRefusal};
@@ -43,6 +46,7 @@ pub struct Observation {
     pub transcript_mtime: Option<String>,
     pub screen: Option<String>,
     pub no_answer: bool,
+    pub background_programs: Vec<BackgroundProgram>,
 }
 
 pub trait Observer {
@@ -100,9 +104,20 @@ pub enum Notice {
     NoAnswer { since: String },
     LongWait { since: String, reason: String },
     SilentFinish { since: String, pid: u32 },
+    BackgroundProgram(ProgramHold),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProgramHold {
+    pub since: String,
+    pub until: String,
+    pub reap_at: String,
+    pub programs: String,
 }
 
 pub const USAGE_LIMIT_HOLD_S: i64 = 6 * 3600;
+
+pub const PROGRAM_HOLD_S: i64 = 6 * 3600;
 
 pub const LONG_WAIT_S: i64 = 2 * 3600;
 
@@ -114,6 +129,7 @@ enum Hold {
     UsageLimit { since: String },
     NoAnswer { since: String },
     NudgeAnswer,
+    BackgroundProgram(ProgramHold),
 }
 
 impl Hold {
@@ -122,13 +138,14 @@ impl Hold {
             Hold::UsageLimit { .. } => "the pane shows a usage limit",
             Hold::NoAnswer { .. } => NO_ANSWER,
             Hold::NudgeAnswer => "the worker only answered the idle nudge",
+            Hold::BackgroundProgram(_) => "a background program runs",
         };
         (Verdict::NoProgress, note.to_string(), None)
     }
 
     fn round(&self, w: &Worker) -> i64 {
         match self {
-            Hold::UsageLimit { .. } => 0,
+            Hold::UsageLimit { .. } | Hold::BackgroundProgram(_) => 0,
             Hold::NoAnswer { .. } | Hold::NudgeAnswer => w.stall_rounds,
         }
     }
@@ -142,6 +159,7 @@ impl Hold {
                 since: since.clone(),
             }),
             Hold::NudgeAnswer => None,
+            Hold::BackgroundProgram(hold) => Some(Notice::BackgroundProgram(hold.clone())),
         }
     }
 }
@@ -360,7 +378,7 @@ fn check_interval(
     let finish = running_finish(store.path(), w);
     let timer_s = timer_seconds(w, &o);
     let mut s = signals(w, &o, p, since, elapsed, run.timer_tolerance_s, timer_s);
-    let hold = hold(store.conn(), w, &o, &s, since, now)?;
+    let hold = hold(store.conn(), w, run, &o, &s, since, now)?;
     if matches!(hold, Some(Hold::NudgeAnswer)) {
         s.transcript_moved = false;
         s.seq_moved = false;
@@ -443,6 +461,7 @@ fn last_write_in(folder: &Path) -> Option<String> {
 fn hold(
     conn: &Connection,
     w: &Worker,
+    run: &Run,
     o: &Observation,
     s: &Signals,
     since: &str,
@@ -460,7 +479,27 @@ fn hold(
     let answered = (s.transcript_moved || s.seq_moved)
         && idle_nudge::is_idle(o)
         && idle_nudge::nudged_since(conn, &w.worker_id, since)?;
-    Ok(answered.then_some(Hold::NudgeAnswer))
+    if answered {
+        return Ok(Some(Hold::NudgeAnswer));
+    }
+    Ok(program_hold(w, run, o, now).map(Hold::BackgroundProgram))
+}
+
+fn program_hold(w: &Worker, run: &Run, o: &Observation, now: &str) -> Option<ProgramHold> {
+    if o.background_programs.is_empty() {
+        return None;
+    }
+    let since = quiet_for_less_than(PROGRAM_HOLD_S, w, now)?;
+    let after = |seconds: i64| {
+        let at = crate::clock::parse(since)? + crate::clock::civil::TimeDelta::seconds(seconds);
+        Some(crate::clock::stamp(at))
+    };
+    Some(ProgramHold {
+        since: since.to_string(),
+        until: after(PROGRAM_HOLD_S)?,
+        reap_at: after(PROGRAM_HOLD_S + run.stall_rounds * run.check_every_s)?,
+        programs: background::describe(&o.background_programs, now),
+    })
 }
 
 fn no_answer_since(conn: &Connection, worker_id: &str) -> Result<Option<String>> {
@@ -484,9 +523,13 @@ fn long_wait(waits: &[workers::Wait], now: &str) -> Option<Notice> {
 }
 
 fn usage_limit_since<'a>(w: &'a Worker, o: &Observation, now: &str) -> Option<&'a str> {
+    quiet_for_less_than(USAGE_LIMIT_HOLD_S, w, now)
+        .filter(|_| idle_nudge::usage_limited(o.screen.as_deref()))
+}
+
+fn quiet_for_less_than<'a>(limit_s: i64, w: &'a Worker, now: &str) -> Option<&'a str> {
     let since = w.last_progress_at.as_deref().or(w.claimed_at.as_deref())?;
-    let held_s = util::seconds_between(since, now)?;
-    (held_s < USAGE_LIMIT_HOLD_S && idle_nudge::usage_limited(o.screen.as_deref())).then_some(since)
+    (util::seconds_between(since, now)? < limit_s).then_some(since)
 }
 
 fn checked(
@@ -604,6 +647,21 @@ pub fn notice_wake(c: &Checked) -> Option<Wake> {
                 SILENT_FINISH_S / 60
             ),
         ),
+        Notice::BackgroundProgram(ProgramHold {
+            since,
+            until,
+            reap_at,
+            programs,
+        }) => (
+            "background-program",
+            since,
+            format!(
+                "[horch] NOTE: {who} on {task} is quiet since {since} in pane {pane}, and its background program runs: {programs}. \
+                 A reap of {who} ends the program too. The watchdog keeps {who} until {until} and reaps it at about {reap_at} if nothing moves. \
+                 If the program needs longer, let {who} record its wait: horch tell {role} \"[orchestrator] QUESTION: Does your program still work? If yes, run horch ledger progress with waiting: and what you wait for.\" \
+                 If the program hangs: horch ledger reap {role} \"its program hangs\"."
+            ),
+        ),
     };
     let subject = format!("{kind}:{}", c.worker_id);
     Some(Wake::new(OutboxEvent::Held, subject, text).on_board(board.clone()))
@@ -688,10 +746,25 @@ fn judge(conn: &Connection, look: &Look, s: &Signals) -> Result<Judged> {
     match proof(look, s) {
         Some(judged) => Ok(judged),
         None => match &look.hold {
+            Some(Hold::BackgroundProgram(_)) | None => quiet(conn, look, s),
             Some(hold) => Ok(hold.judged()),
-            None => stalled(conn, look, s),
         },
     }
+}
+
+fn quiet(conn: &Connection, look: &Look, s: &Signals) -> Result<Judged> {
+    let (verdict, note, source) = stalled(conn, look, s)?;
+    let programs = &look.o.background_programs;
+    if source.is_some() || programs.is_empty() {
+        return Ok((verdict, note, source));
+    }
+    let verdict = match look.hold {
+        Some(_) => Verdict::NoProgress,
+        None => verdict,
+    };
+    let programs = background::describe(programs, look.now);
+    let note = format!("{note}; a reap ends its background program: {programs}");
+    Ok((verdict, note, None))
 }
 
 fn proof(look: &Look, s: &Signals) -> Option<Judged> {
@@ -1062,7 +1135,11 @@ pub fn needs_restart(conn: &Connection, run: &Run) -> Result<bool> {
     let alive = run
         .watchdog_pid
         .is_some_and(|p| crate::procid::alive(p as u32, run.watchdog_started.map(|s| s as u64)));
-    if waits_for_a_spawn(conn, run)? || !gates::pending(conn, run)?.is_empty() {
+    if waits_for_a_spawn(conn, run)?
+        || !gates::pending(conn, run)?.is_empty()
+        || !orchestrator_steps::open(conn, run)?.is_empty()
+        || !teams::ready(conn, run)?.is_empty()
+    {
         return Ok(!alive);
     }
     if running == 0 {
@@ -2517,6 +2594,91 @@ Would you like to run the following command?
         let first = told[11].as_ref().expect("a wake at 2 h");
         assert!(first.text.contains("cargo mutants"), "{}", first.text);
         assert_eq!(told[12].as_ref(), Some(first), "the outbox keeps 1 of them");
+    }
+
+    fn beside_a_program(look: Observation) -> Observation {
+        let started = crate::clock::now() - TimeDelta::seconds(2 * 3600);
+        Observation {
+            background_programs: vec![BackgroundProgram {
+                pid: 42,
+                name: "just gate".into(),
+                started: crate::clock::stamp(started),
+            }],
+            ..look
+        }
+    }
+
+    #[test]
+    fn a_background_program_keeps_a_quiet_worker_only_for_6_hours() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![beside_a_program(idle(1)); 39];
+        let verdicts = verdicts_every_10_min(&mut s, &run, &w, &looks);
+        let dead = verdicts.iter().position(|v| v == "dead");
+        assert_eq!(dead, Some(37), "36 checks are 6 h: {verdicts:?}");
+    }
+
+    #[test]
+    fn a_working_pane_beside_a_background_program_is_kept_and_then_dead() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![beside_a_program(live(None, "working")); 50];
+        let checkins = verdicts_every_10_min(&mut s, &run, &w, &looks[..6]);
+        assert_eq!(checkins, ["proxy_checkin"; 6]);
+        let at_the_last_check = "UPDATE workers SET last_progress_at =
+             (SELECT max(at) FROM checks WHERE worker_id = ?1) WHERE worker_id = ?1";
+        s.conn().execute(at_the_last_check, [&w]).unwrap();
+        let verdicts = verdicts_every_10_min(&mut s, &run, &w, &looks[6..]);
+        assert_eq!(verdicts[..35], vec!["no_progress"; 35]);
+        assert_eq!(verdicts[35..37], ["suspect", "dead"]);
+    }
+
+    #[test]
+    fn a_background_program_that_ends_gives_the_worker_the_normal_rounds() {
+        let (_d, mut s, run, w) = setup();
+        let mut looks = vec![beside_a_program(idle(1)); 5];
+        looks.extend(vec![idle(1); 3]);
+        let verdicts = verdicts_every_10_min(&mut s, &run, &w, &looks);
+        assert_eq!(verdicts[..7], ["no_progress"; 7]);
+        assert_eq!(verdicts[7], "dead");
+    }
+
+    #[test]
+    fn the_orchestrator_hears_once_which_program_a_reap_ends_and_when() {
+        let (_d, mut s, run, w) = setup();
+        let claimed = "UPDATE workers SET claimed_at = ?2, last_progress_at = ?2,
+             role = 'qa-1', pane_id = 'p-4' WHERE worker_id = ?1";
+        s.conn()
+            .execute(claimed, [w.as_str(), "2031-01-01T10:00:00Z"])
+            .unwrap();
+        let mut look = beside_a_program(idle(1));
+        look.background_programs[0].started = "2031-01-01T10:00:00Z".into();
+        let mut wake_at = |at: &str| {
+            let obs = Script(RefCell::new(vec![look.clone()]));
+            let checked = check_run_at(&mut s, &run, &obs, true, at.into()).unwrap();
+            assert!(!checked[0].first_stall, "no second wake: {checked:?}");
+            notice_wake(&checked[0]).unwrap()
+        };
+        let first = wake_at("2031-01-01T12:31:00Z");
+        for part in [
+            "qa-1 on T-1 is quiet since 2031-01-01T10:00:00Z in pane p-4",
+            "just gate (PID 42, runs for 2 h 31)",
+            "A reap of qa-1 ends the program too",
+            "until 2031-01-01T16:00:00Z and reaps it at about 2031-01-01T16:30:00Z",
+        ] {
+            assert!(first.text.contains(part), "{part}\n{}", first.text);
+        }
+        let second = wake_at("2031-01-01T12:41:00Z");
+        assert_eq!(second.board, first.board, "the outbox keeps 1 of them");
+    }
+
+    #[test]
+    fn after_the_limit_the_note_of_the_stall_names_the_program() {
+        let (_d, mut s, run, w) = setup();
+        let looks = vec![beside_a_program(idle(1)); 35];
+        verdicts_every_10_min(&mut s, &run, &w, &looks);
+        let stall = one_check(&mut s, &run, &w, beside_a_program(idle(1)));
+        assert!(stall.first_stall, "{stall:?}");
+        let named = "a reap ends its background program: just gate (PID 42, runs for ";
+        assert!(stall.note.contains(named), "{}", stall.note);
     }
 
     fn record_finish(s: &Store, w: &str, pid: u32) -> std::path::PathBuf {

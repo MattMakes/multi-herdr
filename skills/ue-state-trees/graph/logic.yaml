@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-state-trees
-source_digest: "sha256:8b1097ca42ca70272b1178f3c0846c134be1d9c7ae43f902ba3b90843d600972"
+source_digest: "sha256:955ebe5a375ce668fc96c1f7ba100aabf88cf87e66d3ca54fec1a1413157a621"
 kind: reference
 category: unreal
 intent: >-
@@ -54,7 +54,7 @@ triggers:
   - phrase: "deprecated State Tree API such as Start with a property bag"
     when: "code uses a pre-5.8 State Tree function or macro"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "write to a bound property with TStateTreePropertyRef"
     when: "a node must write into a property owned by another node or a global parameter"
     depth: 2
@@ -134,7 +134,14 @@ skill_links:
     reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
   - type: composes_with
     target: ue-testing-debugging
-    reason: "SKILL.md Verify watches the instance with the Gameplay Debugger or Visual Logger from ue-testing-debugging."
+    reason: "SKILL.md Verify watches the instance with the Gameplay Debugger or Visual Logger from ue-testing-debugging, and writes its automation tests with it."
+  - type: composes_with
+    target: ue-project-context
+    reason: "ue-project-context writes .agents/ue-project-context.md, which Context reads for the engine version, modules and plugins."
+  - type: composes_with
+    target: ue-editor-scripting
+    when: ["the task needs a State Tree asset change that the worker cannot make in the editor"]
+    reason: "Context names ue-editor-scripting as the scripted route for asset changes; otherwise the editor steps go in the result."
 topics:
   - id: architecture
     title: "Architecture and instance data"
@@ -219,8 +226,8 @@ topics:
   - id: deprecated-api
     title: "Deprecated API"
     triggers: ["UE_DEPRECATED 5.8", "AddDelegateListener", "STATETREE_POD_INSTANCEDATA"]
-    summary: "15 old forms and their 5.8 replacements, each with a header source."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    summary: "13 old forms and their 5.8 replacements, each with the header that deprecates it and how to check it on another engine version."
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["storing the execution context", "mutating the node struct", "side effects in TestCondition"]

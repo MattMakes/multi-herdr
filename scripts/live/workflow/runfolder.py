@@ -26,8 +26,14 @@ CHROME = (
     "test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' || command -v google-chrome "
     "|| command -v chromium || command -v chromium-browser"
 )
+METAL = (
+    '[ "$(uname -s)" != Darwin ] || '
+    '! "${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}/usr/bin/xcodebuild" '
+    "-showComponent MetalToolchain 2>/dev/null | grep -q '^Status: uninstalled'"
+)
 PROBES = {
     "chrome": CHROME,
+    "metal-toolchain": METAL,
     "ffmpeg": "command -v ffmpeg && command -v ffprobe",
     "cargo-mutants": "cargo mutants --version",
     "xcode": "xcodebuild -version",
@@ -41,7 +47,7 @@ STUB_ENV = ("HORCH_HERDR_BIN", "HORCH_CLAUDE_BIN", "HORCH_FAKE_LOG", "HORCH_FAKE
 
 LOAD_FACTOR = 4
 LOAD_LIMIT = LOAD_FACTOR * os.cpu_count()
-PACE_LIMIT = 3
+PACE_LIMIT = 1000
 CARGO = "cargo"
 ZSH_STARTUP = (".zshenv", ".zprofile", ".zshrc", ".zlogin")
 FIXED_VARIABLES = {
@@ -184,6 +190,13 @@ def new_state(run: RunFolder) -> None:
     run.policy.write_text(json.dumps(policy) + "\n")
 
 
+def turn_pool_off(run: RunFolder, pool: str, why: str) -> None:
+    off = {"pool": pool, "force_state": "exhausted", "resets_at": None, "set_at": now(), "hold": "pinned", "note": why}
+    path = run.state / "telemetry/quota-overrides.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"schema": 1, "overrides": [], "state_overrides": [off]}) + "\n")
+
+
 def program_is_present(name: str, path: str = "") -> bool:
     probe = PROBES.get(name, f"command -v {name}")
     env = {**os.environ, "PATH": path or os.environ["PATH"]}
@@ -226,11 +239,12 @@ def free_slot(folder: Path, record: str) -> Path:
     return free[0]
 
 
-def engine_lock(folder: Path) -> Path:
-    held = holder(folder / "engine")
+def engine_lock(folder: Path, name: str) -> Path:
+    lock = folder / f"engine-{name}"
+    held = holder(lock)
     if held:
-        raise Busy(f"the engine lock is in use: {held['id']}")
-    return folder / "engine"
+        raise Busy(f"the {name} engine lock is in use: {held['id']}")
+    return lock
 
 
 def claim(folder: Path, free_lock, workflow: str, record: str) -> Path:
@@ -272,9 +286,23 @@ def slot(places: Places, workflow: str, record: str):
         yield FIRST_PORT + SLOTS.index(lock.name)
 
 
+def engine_claim(places: Places, workflow: str, record: str, name: str):
+    free = functools.partial(engine_lock, name=name)
+    return claimed(places, free, workflow, record)
+
+
+def locked_engines(toolchain: list) -> list:
+    named = ENGINES & set(toolchain)
+    compiler_only = {"xcode"} if "unreal" in named else set()
+    return sorted(named - compiler_only)
+
+
+@contextlib.contextmanager
 def engine(places: Places, workflow: str, record: str, toolchain: list):
-    needed = ENGINES & set(toolchain)
-    return claimed(places, engine_lock, workflow, record) if needed else contextlib.nullcontext()
+    claims = [engine_claim(places, workflow, record, name) for name in locked_engines(toolchain)]
+    held = contextlib.ExitStack()
+    with held:
+        yield [held.enter_context(claim) for claim in claims]
 
 
 def load_average(places: Places) -> float:

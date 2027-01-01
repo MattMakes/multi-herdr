@@ -40,7 +40,7 @@ func _process(delta: float) -> void:
     if not target:
         return
     # Follow target position
-    global_position = global_position.lerp(target.global_position, follow_speed * delta)
+    global_position = global_position.lerp(target.global_position, 1.0 - exp(-follow_speed * delta))
     # Apply accumulated mouse rotation
     rotation = Vector3(_pitch, _yaw, 0.0)
 ```
@@ -83,7 +83,7 @@ public partial class ThirdPersonCamera : SpringArm3D
         if (Target == null)
             return;
         // Follow target position
-        GlobalPosition = GlobalPosition.Lerp(Target.GlobalPosition, FollowSpeed * (float)delta);
+        GlobalPosition = GlobalPosition.Lerp(Target.GlobalPosition, 1.0f - Mathf.Exp(-FollowSpeed * (float)delta));
         // Apply accumulated mouse rotation
         Rotation = new Vector3(_pitch, _yaw, 0.0f);
     }

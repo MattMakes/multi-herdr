@@ -5,7 +5,23 @@ description: "Use when implementing multiplayer — MultiplayerAPI, ENet/WebSock
 
 # Multiplayer Basics in Godot 4.3+
 
-All examples target Godot 4.3+ with no deprecated APIs. GDScript is shown first, C# follows.
+**Goal:** add working client-server multiplayer to a Godot game (connection, RPCs, authority, spawning, join and disconnect), with every client request checked on the server.
+
+**Done when:** every line of the checklist (section 9) that applies holds, and the latency test ran with a result for each of its gates.
+
+**Order of work** for a new game. For an existing single-player game, follow the work order in [references/single-player-retrofit.md](references/single-player-retrofit.md) instead.
+
+1. Peer setup (section 2). Check: host and client each log the connection.
+2. Choose who moves the player (section 4). Check: the model is named in your result.
+3. Spawning (section 5). Check: a node the server spawns appears on a client.
+4. Join and disconnect (sections 6 and 7). Check: a second client joins; when it stops, its player is freed.
+5. Test under latency (`references/local-testing-and-discovery.md`). Check: its gates table.
+
+**Optional:** WebSocket only when a web export must join; LAN discovery and UPnP only when a player hosts (a listen server).
+
+**When blocked or unsure:** if Godot cannot run, or a port still does not bind after 1 retry on another port, stop, report the command and its error line, and do not claim the netcode tested. For a design choice the task does not settle, ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question and your choice in your result and continue.
+
+Examples are GDScript for Godot 4.3 or later; the C# of sections 3 and 4 is in `references/enet-setup.md`. Version facts and how to check them on your engine: `references/engine-version-notes.md`.
 
 **Related skills:** See **godot-multiplayer-sync** for state synchronization and interpolation. See **godot-dedicated-server** for headless export and server deployment. See **godot-build-verify** for the `gd` wrapper that `references/local-testing-and-discovery.md` uses to start Godot instances.
 
@@ -22,23 +38,11 @@ Godot uses a **client-server model** built on top of `MultiplayerAPI`. One peer 
 
 **Multiplayer authority** is the concept of ownership over a node. Only the authoritative peer should read input and drive that node's state. By default the server (peer `1`) is the authority for every node. Call `set_multiplayer_authority(peer_id)` to transfer ownership to a client.
 
-```
-Server (peer 1)
-    ├── Owns game state by default
-    ├── Spawns and validates objects
-    └── Routes RPCs
-Client (peer 2, 3, …)
-    ├── Sends input to server via RPC
-    └── Receives state updates from server
-```
-
 ---
 
 ## 2. Setting Up ENetMultiplayerPeer
 
-Both sides use the same three steps: create an `ENetMultiplayerPeer`, call `create_server(port, max_clients)` or `create_client(address, port)`, then assign it to `multiplayer.multiplayer_peer` and connect the four `MultiplayerAPI` signals. **Check the `create_*` return value** — it returns an `Error`, and a silent `ERR_CANT_CREATE` (port already in use) otherwise looks exactly like a hang.
-
-The server is always peer ID `1`; clients receive randomly generated unique IDs, so never assume they are sequential.
+Both sides use the same three steps: create an `ENetMultiplayerPeer`, call `create_server(port, max_clients)` or `create_client(address, port)`, then assign it to `multiplayer.multiplayer_peer` and connect the `MultiplayerAPI` signals: the four in the reference below, plus `server_disconnected` on clients (section 7). **Check the `create_*` return value** - it returns an `Error`, and a silent `ERR_CANT_CREATE` (port already in use) otherwise looks exactly like a hang.
 
 Full server and client implementations with every signal handler, in GDScript and C#: [references/enet-setup.md](references/enet-setup.md)
 
@@ -69,8 +73,6 @@ Setup in GDScript and C#, TLS (`wss://`) and the web-only pitfalls: [references/
 | `"unreliable"` | Best-effort | Unordered | High-frequency position updates |
 | `"unreliable_ordered"` | Best-effort | In-order per channel | Smooth movement streams |
 
-### GDScript
-
 ```gdscript
 # chat.gd
 extends Node
@@ -88,27 +90,9 @@ func send_chat_message(text: String) -> void:
 @rpc("authority", "reliable", "call_local")
 func _broadcast_chat(sender_id: int, text: String) -> void:
 	print("[%d]: %s" % [sender_id, text])
-
-
-# Client → server: request to spawn an object.
-@rpc("any_peer", "reliable")
-func request_spawn(scene_path: String, spawn_position: Vector2) -> void:
-	if not multiplayer.is_server():
-		return
-	# Server validates and performs the actual spawn.
-	var scene: PackedScene = load(scene_path)
-	if scene == null:
-		return
-	var instance := scene.instantiate()
-	instance.global_position = spawn_position
-	get_tree().root.add_child(instance)
-
-
-# High-frequency sync; unreliable_ordered + a channel keeps this off other RPC traffic.
-@rpc("authority", "unreliable_ordered", "call_local", 1)
-func sync_position(pos: Vector2) -> void:
-	global_position = pos
 ```
+
+An `unreliable_ordered` RPC on its own channel is `sync_position` in section 4. A server-checked client request is `request_open` in `references/single-player-retrofit.md`.
 
 **Sending to specific peers:**
 
@@ -120,77 +104,26 @@ send_chat_message.rpc("Hello!")
 send_chat_message.rpc_id(target_peer_id, "Hello!")
 ```
 
-### C#
-
-```csharp
-// Chat.cs
-using Godot;
-
-public partial class Chat : Node
-{
-    // Any peer can call; executes on the server only.
-    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    public void SendChatMessage(string text)
-    {
-        if (!Multiplayer.IsServer()) return;
-        int senderId = Multiplayer.GetRemoteSenderId();
-        Rpc(MethodName.BroadcastChat, senderId, text);
-    }
-
-    // Authority only; runs on every peer including the caller.
-    [Rpc(MultiplayerApi.RpcMode.Authority,
-         CallLocal = true,
-         TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void BroadcastChat(int senderId, string text)
-        => GD.Print($"[{senderId}]: {text}");
-
-    // Client → server: request a spawn.
-    [Rpc(MultiplayerApi.RpcMode.AnyPeer, TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    public void RequestSpawn(string scenePath, Vector2 spawnPosition)
-    {
-        if (!Multiplayer.IsServer()) return;
-        var scene = GD.Load<PackedScene>(scenePath);
-        if (scene == null) return;
-        var instance = scene.Instantiate<Node2D>();
-        instance.GlobalPosition = spawnPosition;
-        GetTree().Root.AddChild(instance);
-    }
-
-    // High-frequency position sync.
-    [Rpc(MultiplayerApi.RpcMode.Authority,
-         CallLocal = true,
-         TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered,
-         TransferChannel = 1)]
-    public void SyncPosition(Vector2 pos)
-        => GlobalPosition = pos;
-}
-```
-
-**Sending to specific peers in C#:**
-
-```csharp
-// Broadcast to all:
-Rpc(MethodName.SendChatMessage, "Hello!");
-
-// Send to one peer:
-RpcId(targetPeerId, MethodName.SendChatMessage, "Hello!");
-```
-
 ---
 
 ## 4. Authority Model
 
 Every node has exactly one authoritative peer — the peer that is permitted to send state updates for that node. Other peers should treat incoming state as read-only.
 
-### GDScript
+### Choose who moves the player
+
+| Model | Who moves the body | Use when |
+|-------|--------------------|----------|
+| Client-owned | The owning client moves its body and sends the position (the example below) | Co-op among friends, where cheating does not matter |
+| Server-owned | The client owns only an input node; the server moves the body ([single-player-retrofit.md](references/single-player-retrofit.md), "Input split") | Cheating matters (PvP, an economy) |
+
+If the task names a model, use it. If not, you decide: take server-owned unless the game is clearly friends-only co-op, because a client-owned body accepts whatever position its client sends. Name the model in your result.
+
+The spawn and join references give the whole player node to its peer (client-owned). For server-owned, the server keeps the body and only the input node goes to the peer.
 
 ```gdscript
-# player.gd
+# player.gd - client-owned movement. The server assigns authority during spawn (section 6).
 extends CharacterBody2D
-
-func _ready() -> void:
-	# multiplayer.get_unique_id() = this peer's ID; server assigns authority during spawn (see Section 6).
-	pass
 
 
 func _physics_process(delta: float) -> void:
@@ -205,49 +138,14 @@ func _physics_process(delta: float) -> void:
 	sync_position.rpc(global_position)
 
 
+# High-frequency sync; unreliable_ordered + a channel keeps this off other RPC traffic.
 @rpc("authority", "unreliable_ordered", "call_local", 1)
 func sync_position(pos: Vector2) -> void:
 	if not is_multiplayer_authority():
 		global_position = pos
-
-
-func print_authority_info() -> void:
-	print("My peer ID : %d" % multiplayer.get_unique_id())
-	print("Authority  : %d" % get_multiplayer_authority())
-	print("Am I auth? : %s" % str(is_multiplayer_authority()))
 ```
 
-### C#
-
-```csharp
-// Player.cs
-using Godot;
-
-public partial class Player : CharacterBody2D
-{
-    public override void _PhysicsProcess(double delta)
-    {
-        // Guard: authority-only input.
-        if (!IsMultiplayerAuthority()) return;
-
-        var direction = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
-        Velocity = direction * 200f;
-        MoveAndSlide();
-
-        Rpc(MethodName.SyncPosition, GlobalPosition);
-    }
-
-    [Rpc(MultiplayerApi.RpcMode.Authority,
-         CallLocal = true,
-         TransferMode = MultiplayerPeer.TransferModeEnum.UnreliableOrdered,
-         TransferChannel = 1)]
-    private void SyncPosition(Vector2 pos)
-    {
-        if (!IsMultiplayerAuthority())
-            GlobalPosition = pos;
-    }
-}
-```
+`sync_position` is a hand-written RPC for one property. To replicate a set of properties, use `MultiplayerSynchronizer` (**godot-multiplayer-sync**, section 1).
 
 **API summary:**
 
@@ -275,17 +173,19 @@ An `add_child` on a client, or under a node that no spawner watches, is not repl
 
 ## 6. Player Join Flow
 
-The full lobby-join lifecycle: peer connects → server allocates a slot → load lobby scene → spawn player node → broadcast peer-list to all clients → on "start match" RPC, transition all peers to gameplay scene.
+On `peer_connected` the server sends the new peer the initial state (1 RPC to that peer), spawns its player through the spawner at the next spawn position, sets its authority, and notifies every peer. On `peer_disconnected` it frees the player and notifies every peer.
 
-> See [references/player-join-flow.md](references/player-join-flow.md) for the full GDScript and C# implementation (peer-connected handler, slot allocation, lobby state, gameplay transition).
+Not covered: a lobby scene, a player limit and a start-match transition. Build them on top of this flow when the game needs them. The initial-state RPC is a stub; what to send in it is in [references/single-player-retrofit.md](references/single-player-retrofit.md), "Late join".
+
+> See [references/player-join-flow.md](references/player-join-flow.md) for the GDScript and C# implementation.
 
 ---
 
 ## 7. Disconnect Handling
 
-Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free the disconnected peer's player node and broadcast the updated peer-list. On clients: detect a server-disconnect and route to a reconnect / main-menu screen.
+Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free the disconnected peer's player node and remove it from tracking. On clients: handle `server_disconnected`, null the peer and return to the main menu.
 
-> See [references/disconnect-handling.md](references/disconnect-handling.md) for the timeout detection settings, server-side cleanup, and client-side reconnect flow (GDScript + C#).
+> See [references/disconnect-handling.md](references/disconnect-handling.md) for server-side cleanup and the client fall-back (GDScript + C#), the default ENet timeout, and a GDScript sketch of a reconnect loop.
 
 ---
 
@@ -297,7 +197,7 @@ Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free
 | Desync from unordered RPCs | Positions jitter or snap | Use `"unreliable_ordered"` for streams; use `"reliable"` for critical state changes |
 | Reading input in `_process` vs `_physics_process` | Movement desyncs on different frame rates | Always move `CharacterBody2D` in `_physics_process`; send sync RPCs from there too |
 | Not checking `is_multiplayer_authority()` before input | Every peer controls every player | Add an `if not is_multiplayer_authority(): return` guard at the top of input handling |
-| Spawning without `MultiplayerSpawner` | Object appears on server, missing on clients | Make the server either `add_child` a registered spawnable scene under the spawner's `spawn_path`, or call `MultiplayerSpawner.spawn()` with a `spawn_function` (section 5) |
+| Spawning without `MultiplayerSpawner` | Object appears on server, missing on clients | Spawn on the server through the spawner, in 1 of the 2 ways of section 5 |
 | Forgetting `call_local` on authority RPCs | Server state diverges from its own node | Add `"call_local"` when the sender also needs to execute the RPC locally |
 | Using `rpc()` before the peer is assigned | Crash or silent failure | Assign `multiplayer.multiplayer_peer` before calling any RPC |
 | Not stripping `res://` scenes from exported builds | Clients can read server-only scripts | Use `export_exclude` or PCK encryption for sensitive server code |
@@ -306,24 +206,32 @@ Listen for `peer_disconnected(id)` on the `multiplayer` API. On the server: free
 
 ## 9. Checklist
 
-- [ ] `ENetMultiplayerPeer.create_server()` / `create_client()` return `OK` before assigning to `multiplayer.multiplayer_peer`
-- [ ] All four multiplayer signals connected: `peer_connected`, `peer_disconnected`, `connected_to_server`, `connection_failed`
+Always:
+
+- [ ] Peer creation returns `OK` before the peer is assigned to `multiplayer.multiplayer_peer`
+- [ ] Five signals connected: `peer_connected`, `peer_disconnected`, `connected_to_server`, `connection_failed`, and `server_disconnected` on clients
+- [ ] The movement model is chosen and named (section 4)
 - [ ] Every node that reads player input guards with `if not is_multiplayer_authority(): return`
-- [ ] Input processing and `sync_position` RPC are both in `_physics_process`, not `_process`
+- [ ] Input and state sync run in `_physics_process`, not `_process`
 - [ ] RPC modes chosen deliberately: `"any_peer"` only for client → server calls; `"authority"` for server → client
 - [ ] Unreliable RPCs used only for high-frequency updates (position, rotation); reliable for events (spawn, damage, chat)
 - [ ] `MultiplayerSpawner` configured with all spawnable scenes before the first player joins
-- [ ] `set_multiplayer_authority(peer_id)` called on the server after each player node is spawned
+- [ ] `set_multiplayer_authority(peer_id)` called on the server after each player spawn: on the player node (client-owned), or on its input node only (server-owned)
+- [ ] Every client request that changes shared state is checked on the server (`single-player-retrofit.md`)
 - [ ] `peer_disconnected` handler frees the player node and removes it from tracking collections
 - [ ] `server_disconnected` handler on clients returns to main menu and nulls `multiplayer.multiplayer_peer`
 - [ ] `is_instance_valid()` checked before dereferencing any stored node reference in disconnect callbacks
 - [ ] No `rpc()` calls made before `multiplayer.multiplayer_peer` is assigned
-- [ ] Web export clients use `WebSocketMultiplayerPeer` and connect to a native host (section 2)
-- [ ] Retrofit only: the architecture is chosen first, the server owns movement, and every client request is checked on the server (`single-player-retrofit.md`)
-- [ ] Tested with 2 or more local instances through the latency relay, not only at 0 ms (`local-testing-and-discovery.md`)
+- [ ] Tested with 2 or more local instances through the latency relay, not only at 0 ms; each gate reported as passed, failed or not judged (`local-testing-and-discovery.md`)
 - [ ] Server and every client are built with the same Godot version, and the handshake compares it (`engine-version-notes.md`)
 
-## Fleet additions
+Only if it applies:
+
+- [ ] Web export: clients use `WebSocketMultiplayerPeer` and connect to a native host (section 2)
+- [ ] Retrofit: the architecture is chosen first and the work order is followed (`single-player-retrofit.md`)
+- [ ] A player hosts: LAN discovery or UPnP as in `local-testing-and-discovery.md`; UPnP is reported untested unless it ran against a real router
+
+## More references
 
 - [references/single-player-retrofit.md](references/single-player-retrofit.md) — architecture choice, input split, offline peer, server checks, late join, player identity
 - [references/local-testing-and-discovery.md](references/local-testing-and-discovery.md) — multi-instance runs, a UDP latency relay, LAN discovery, UPnP

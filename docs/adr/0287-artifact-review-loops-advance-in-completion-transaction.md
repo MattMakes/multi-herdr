@@ -21,7 +21,11 @@ open its pull request.
 - `horch ledger done` refuses a report with no verdict, or with a verdict that
   disagrees with its open findings.
 - The fix task owns the files of all fix phases. For a fan-out phase these are
-  the files of its expanded tickets.
+  the files of its expanded tickets. It also owns each file that the tasks of
+  these phases changed ([ADR 0309](0309-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
+- When the fix waits at that gate, the claim of the next review also shows the
+  question and the answer. The operator can accept a result there, and the
+  review writes the verdict.
 - The number of findings of the round before comes from the copy of its report
   in the evidence folder. If that copy is missing, only the round limit stops
   the loop.

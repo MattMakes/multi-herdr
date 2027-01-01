@@ -7,11 +7,14 @@ mod report_and_proof;
 mod shared_worktree_broker;
 mod shared_worktree_commit;
 mod shared_worktree_finish;
+mod shared_worktree_late_commits;
 mod shared_worktree_schema;
+mod team_in_a_group;
 
 use std::path::{Path, PathBuf};
 
 use horch_core::roster::Roster;
+use horch_core::routing::runs_on::Computer;
 use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::contention::git_history::GodFileHistory;
 use horch_core::taskledger::contention::grouping::WorktreeOverride;
@@ -55,6 +58,7 @@ fn a_map_check_returns_the_break_down_fields_and_a_wave_report() {
         SkillCatalog::bundled().unwrap(),
         Roster::builtin().unwrap(),
         None,
+        Computer::with_every_harness(),
     )
     .unwrap();
 

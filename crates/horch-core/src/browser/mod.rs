@@ -8,6 +8,7 @@ pub mod install;
 pub mod mcp;
 mod queue;
 pub mod supervisor;
+mod tether;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -326,7 +327,7 @@ impl BrowserRuntime for OsRuntime {
     }
 
     fn processes(&self) -> std::io::Result<Vec<String>> {
-        guard::ps_lines()
+        guard::ps_lines("ppid=,command=")
     }
 }
 

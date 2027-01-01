@@ -1,8 +1,11 @@
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::Subcommand;
+use horch_core::execution::store::ExecutionStore;
 use horch_core::hooks::builtin;
 use horch_core::hooks::spec::RunLimit;
 use horch_core::hooks::switch::{no_effect, Switch, ALL};
@@ -12,11 +15,15 @@ use horch_core::roster::{Roster, Teammate};
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::tasks::{self, Task};
+use horch_core::taskledger::workers;
 use horch_core::taskledger::{self, Store};
 use horch_core::telemetry::hook_runs::{self, HookOutcome, HookSummary};
+use serde_json::Value;
 
 use super::taskledger::{refuse_a_worker, resolve_run, RunArg};
 use crate::output;
+
+const SESSION_START_LOCK_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Subcommand)]
 pub enum HookCommand {
@@ -29,6 +36,12 @@ pub enum HookCommand {
         /// pre_tool, post_tool or turn_end.
         #[arg(long, value_parser = native_event)]
         event: HookEvent,
+    },
+    SessionStart {
+        #[arg(long, value_name = "ID")]
+        worker_id: Option<String>,
+        #[arg(long, value_name = "ID")]
+        record_id: Option<String>,
     },
     /// The built-in hooks, the hooks of 1 teammate, or the counts of past runs.
     List {
@@ -67,6 +80,17 @@ pub fn run(ctx: &RuntimeContext, command: HookCommand) -> Result<ExitCode> {
                 output::println(&answer);
             }
         }
+        HookCommand::SessionStart {
+            worker_id,
+            record_id,
+        } => {
+            let _ = handle_session_start(
+                ctx,
+                worker_id.as_deref(),
+                record_id.as_deref(),
+                std::io::stdin(),
+            );
+        }
         HookCommand::List { runs: true, .. } => list_runs(ctx)?,
         HookCommand::List {
             teammate: Some(name),
@@ -77,6 +101,84 @@ pub fn run(ctx: &RuntimeContext, command: HookCommand) -> Result<ExitCode> {
         HookCommand::On(args) => turn_on(ctx, &args)?,
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn handle_session_start(
+    ctx: &RuntimeContext,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+    stdin: impl Read,
+) -> Result<()> {
+    let Some(input) = session_start_input(stdin) else {
+        return Ok(());
+    };
+    let Some(session_id) = session_start_text(&input, ["session_id", "sessionId"]) else {
+        return Ok(());
+    };
+    let transcript = session_start_text(&input, ["transcript_path", "transcriptPath"]);
+    let env = ctx.worker.as_ref();
+    let worker_id = worker_id.or_else(|| env.and_then(|e| e.worker_id.as_deref()));
+    let record_id = record_id.or_else(|| env.and_then(|e| e.record_id.as_deref()));
+    record_session_start(ctx, worker_id, record_id, session_id, transcript)
+}
+
+fn session_start_input(stdin: impl Read) -> Option<Value> {
+    const LIMIT: usize = 64 * 1024;
+    let mut bytes = Vec::new();
+    stdin
+        .take((LIMIT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > LIMIT {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn session_start_text<'a>(input: &'a Value, keys: [&str; 2]) -> Option<&'a str> {
+    keys.into_iter()
+        .filter_map(|key| input[key].as_str())
+        .map(str::trim)
+        .find(|text| !text.is_empty())
+}
+
+fn record_session_start(
+    ctx: &RuntimeContext,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+    session_id: &str,
+    transcript: Option<&str>,
+) -> Result<()> {
+    if worker_id.is_none() && record_id.is_none() {
+        return Ok(());
+    }
+    let mut ctx = ctx.clone();
+    ctx.settings.ledger_wait = Some(SESSION_START_LOCK_WAIT);
+    let deadline = Instant::now() + SESSION_START_LOCK_WAIT;
+    let Some(store) = taskledger::open_existing(&ctx)? else {
+        return Ok(());
+    };
+    let worker = match (worker_id, record_id) {
+        (Some(id), _) => Some(workers::get(store.conn(), id)?),
+        (None, Some(id)) => workers::find_by_record(store.conn(), id)?,
+        (None, None) => None,
+    };
+    let Some(worker) = worker else {
+        return Ok(());
+    };
+    let updated = workers::update_session(
+        store.conn(),
+        &worker.worker_id,
+        Some(session_id),
+        transcript,
+    );
+    if let Some(record_id) = worker.legacy_record_id.as_deref().or(record_id) {
+        ctx.settings.ledger_wait = Some(deadline.saturating_duration_since(Instant::now()));
+        let _ = ExecutionStore::open_in(&ctx)
+            .and_then(|store| store.set_session(record_id, session_id));
+    }
+    updated?;
+    Ok(())
 }
 
 fn native_event(text: &str) -> Result<HookEvent, String> {

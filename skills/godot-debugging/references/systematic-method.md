@@ -7,7 +7,7 @@ Reference for `skills/godot-debugging/SKILL.md` — full 7-step method: Reproduc
 ---
 ## The 7 Steps
 
-Follow these steps in order. Skipping ahead to "just try a fix" wastes time and often introduces new bugs.
+Follow these steps in order, for every bug. Skipping ahead to "just try a fix" wastes time and often introduces new bugs. What to do when a step fails (a refuted hypothesis, a bug that will not reproduce) and when to stop and report: SKILL.md section 7.
 
 ### Step 1 — Reproduce
 
@@ -68,7 +68,8 @@ public override void _Ready()
 
 ### Step 4 — Trace
 
-- Use breakpoints, `print()`, or the Profiler to confirm or refute the hypothesis.
+- Use breakpoints, `print()`, or the Profiler to confirm or refute the hypothesis (breakpoints and the Profiler need the editor open; prints do not).
+- A refuted hypothesis sends you back to Step 3 to write a new one.
 - Print values immediately before and after the suspected line.
 - Check signal connections with `get_signal_connection_list()`.
 - Inspect the scene tree with `print_tree_pretty()`.
@@ -102,10 +103,11 @@ public void TakeDamage(int amount)
 ### Step 6 — Verify
 
 - Reproduce the original steps — confirm the bug is gone.
-- Run any existing tests: `gut -gdir=res://tests` or `gdunit4_runner`.
+- Run the existing tests headless with the command below for the framework that is in `res://addons/` (`gut` or `gdUnit4`). With neither, run a smoke script ([headless-and-in-game-diagnostics.md](headless-and-in-game-diagnostics.md) section 1) and report that the project has no test framework.
+- Read the output for error lines: the exit code alone is not proof (same file, section 1).
 - Check for regressions in related functionality.
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is the headless Godot wrapper of **godot-build-verify**; SKILL.md section 8 says what to run without it.
 
 ```bash
 # Run GUT tests headless

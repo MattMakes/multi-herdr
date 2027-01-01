@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, Transaction};
 use super::model::{
     FileMode, SpawnRefusalReason, TaskStatus, TaskWaitReason, WorkerKind, WorkerStatus,
 };
+use super::orchestrator_steps;
 use super::sql_words::{word, TASKS_IN_FLIGHT};
 use super::tasks::{self, Task};
 use super::util;
@@ -15,6 +16,7 @@ pub const HELD_UNLANDED: &str = "unlanded";
 pub const HELD_ATTEMPTS: &str = "attempt_held";
 pub const HELD_OPERATOR: &str = "operator_hold";
 pub const HELD_GATE: &str = "workflow_gate";
+pub const HELD_ORCHESTRATOR: &str = "orchestrator_step";
 
 const PARKED_BLOCKER: &str = "parked";
 
@@ -55,6 +57,7 @@ pub fn classify_task_waits(snapshot: &WaitSnapshot) -> BTreeMap<String, TaskWait
     for task in snapshot.queued_in_claim_order() {
         let wait = held(snapshot, task)
             .or_else(|| blocked_by(snapshot, task))
+            .or_else(|| orchestrator_step(task))
             .or_else(|| contended(snapshot, task, &active));
         if let Some(wait) = wait {
             waits.insert(task.task_id.clone(), wait);
@@ -260,6 +263,14 @@ fn blocked_by(snapshot: &WaitSnapshot, task: &Task) -> Option<TaskWait> {
         TaskWaitReason::BlockedBy,
         format!("{} ({state})", blocker.short()),
     ))
+}
+
+fn orchestrator_step(task: &Task) -> Option<TaskWait> {
+    orchestrator_steps::next_action(task).map(|next| TaskWait {
+        reason: TaskWaitReason::Held,
+        sub_reason: Some(HELD_ORCHESTRATOR.to_string()),
+        cause_ref: Some(next),
+    })
 }
 
 fn contended(snapshot: &WaitSnapshot, task: &Task, active: &[&Task]) -> Option<TaskWait> {

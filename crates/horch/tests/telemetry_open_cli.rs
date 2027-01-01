@@ -1,8 +1,9 @@
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use crate::warm::write_warmed;
 
 const BASE_URL: &str = "http://127.0.0.1:4555/";
 
@@ -54,12 +55,8 @@ fn seed_live_server(state: &Path) {
 }
 
 fn write_fake_browser(path: &Path) {
-    std::fs::write(
-        path,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/opened\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let script = "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/opened\"\n";
+    assert!(write_warmed(path, script, &["warm"]).status.success());
 }
 
 fn assert_opens(flags: &[&str], want: &str) {

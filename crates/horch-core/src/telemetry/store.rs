@@ -601,7 +601,7 @@ pub(crate) fn rows_from(groups: impl IntoIterator<Item = (String, GroupSums)>) -
             cost_usd: g.cost,
             records: g.records,
             done: g.done,
-            cost_per_done: (g.done > 0).then(|| g.done_cost / g.done as f64),
+            cost_per_done: (g.done > 0).then_some(g.done_cost / g.done as f64),
             unpriced_events: g.unpriced_events,
         })
         .collect();

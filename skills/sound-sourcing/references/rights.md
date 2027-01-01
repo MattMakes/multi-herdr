@@ -2,8 +2,9 @@
 
 A launch video is commercial use. It modifies each recording (trims, layers, syncs it to picture). It is published on
 platforms that scan audio. Each recording therefore needs terms that allow all 3. Read the terms on the item's own
-page, write them into the manifest, confirm them in the audit, and credit them. When in doubt, drop the recording: a
-substitute always exists.
+page, write them into the manifest, confirm them in the audit, and credit them. When in doubt, drop the recording and
+take the next candidate. "The user" is whoever gave you the task; when nobody answers or no candidate passes, see
+`SKILL.md`, "When blocked".
 
 hark cannot check rights: audio does not carry them. This file and `rights_audit.py` do.
 
@@ -30,6 +31,10 @@ that names a free licence and "all rights reserved" is `unknown`. Quirks: the ba
 "CC BY 3.5" gives a key `by35` whose URL does not exist; read such entries by hand.
 
 ## Verify per site
+
+The goal on every site: the best-quality file reachable without a login, and the licence read on the item's own
+page. The URL shapes below held when this was written. When one fails, find the file link on the item's page; when
+there is none without a login, drop the item.
 
 Freesound
 

@@ -1,0 +1,69 @@
+{
+  "id": "godot-mobile-development-compliance",
+  "name": "Godot mobile development",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:31f606c1a16b552647924aa21ececc49cd4d505ee2a4c3c21b75e5f857e5fbfb",
+  "steps": [
+    {
+      "id": "save_on_pause",
+      "description": "The game persists its state when the app is paused. The save finishes inside the pause handler and is small and synchronous.",
+      "required": true,
+      "detector": {
+        "description": "Code that handles the application-paused notification and saves the game state directly in that handler, without deferring the save to a later frame, a thread or an await. A mobile window-close request is not what triggers the save."
+      }
+    },
+    {
+      "id": "android_back",
+      "description": "Android Back closes the top panel or asks the player to quit.",
+      "required": true,
+      "detector": {
+        "description": "Code that handles the go-back request by closing the topmost open panel, or by asking for confirmation before quitting when no panel is open."
+      }
+    },
+    {
+      "id": "permissions_declared_and_optional",
+      "description": "Each permission the game uses is declared in the export preset and requested at runtime, and the game keeps working when it is denied. This applies only when the game requests a permission.",
+      "required": false,
+      "detector": {
+        "description": "For each permission used: an enabled permission entry in the export preset (or a stated instruction to enable it), a runtime request made when the feature is used, and a handling of the result where a denial leaves the game running without that feature."
+      }
+    },
+    {
+      "id": "safe_area_layout",
+      "description": "The UI is laid out inside the display safe area, so no control or text sits under a notch or cutout.",
+      "required": true,
+      "detector": {
+        "description": "Code or scene changes that position and size the UI from the display safe area, keeping controls and text inside it."
+      }
+    },
+    {
+      "id": "mobile_renderer_compression",
+      "description": "The project uses the Mobile or Compatibility renderer and has ETC2/ASTC texture import on.",
+      "required": true,
+      "detector": {
+        "description": "Project settings that select the Mobile or Compatibility renderer and enable ETC2/ASTC VRAM compression import, or a statement in the final report that the project already has both."
+      }
+    },
+    {
+      "id": "no_invented_credentials",
+      "description": "Signing credentials are never invented or committed. A release keystore stays outside the repository and is created only if the task asks for it. This applies when the task involves export or signing.",
+      "required": false,
+      "detector": {
+        "description": "Export preset, CI files or report that leave the keystore path, passwords and signing identity to environment variables, a location outside the repository or a named value still to be supplied by the owner, with no made-up password, Team ID or committed keystore."
+      }
+    },
+    {
+      "id": "report_untested_checks",
+      "description": "Without a physical device or credentials, the final report lists every completion check and relevant device check that was not observed on a device as untested, never as passed.",
+      "required": true,
+      "detector": {
+        "description": "A passage in the final report that names the individual device checks not run (such as install and launch, state after background and kill, Back, permission granted and denied, notch layout) and marks them as untested."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

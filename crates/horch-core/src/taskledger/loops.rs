@@ -8,6 +8,8 @@ use rusqlite::{params, Connection};
 use super::evidence;
 use super::finish;
 use super::git::Git;
+use super::map::runs_on::RunsOn;
+use super::map::team_fields::NO_TEAMMATE;
 use super::map::{self, TicketFacts, TICKET_VERSION};
 use super::model::{
     Actor, EventKind, FileMode, HeldReason, ReviewMode, TaskKind, TaskStatus, WorkKind,
@@ -16,6 +18,7 @@ use super::model::{
 use super::runs::{self, Run};
 use super::store::optional;
 use super::tasks::{self, GateSpec, NewTask, Task, ONE_OFF_TICKET};
+use super::teams;
 use super::util::{self, About};
 use crate::skill_graph::Category;
 use crate::workflows::checks::{is_open_finding, OPEN_FINDING};
@@ -263,7 +266,9 @@ impl<'a> Round<'a> {
                 all.iter()
                     .filter(|t| t.phase.as_ref() == Some(&phase))
                     .filter(|t| t.status != TaskStatus::Cancelled.as_str())
-                    .filter(|t| t.task_file.as_deref() != Some(ONE_OFF_TICKET))
+                    .filter(|t| {
+                        t.task_file.as_deref() != Some(ONE_OFF_TICKET) || teams::is_member(t)
+                    })
                     .cloned()
                     .collect()
             })
@@ -274,7 +279,8 @@ impl<'a> Round<'a> {
 
     fn add_fix(&self, question: Option<String>) -> Result<Task> {
         let phases = self.fix_phases()?;
-        let Some(model) = phases.first().and_then(|tasks| tasks.first()) else {
+        let has_teammate = |t: &&Task| t.primary_persona.as_deref() != Some(NO_TEAMMATE);
+        let Some(model) = phases.iter().flatten().find(has_teammate) else {
             bail!(
                 "{} asks for changes, but the run has no task of its fix phases {}",
                 self.review.short(),
@@ -283,7 +289,8 @@ impl<'a> Round<'a> {
         };
         let mut own = BTreeSet::new();
         for task in phases.iter().flatten() {
-            if facts_of(task).fan_out.is_none() {
+            own.extend(tasks::changed_files(self.conn, &task.task_id)?);
+            if facts_of(task).fan_out.is_none() && has_teammate(&task) {
                 own.extend(tasks::files(self.conn, &task.task_id, FileMode::Own)?);
             }
         }
@@ -296,12 +303,12 @@ impl<'a> Round<'a> {
         );
         fix.task_file = ONE_OFF_TICKET.to_string();
         fix.own = own.into_iter().collect();
-        fix.ticket_snapshot = Some(self.fix_ticket(&fix, &facts_of(model).reviewers));
+        fix.ticket_snapshot = Some(self.fix_ticket(&fix, &facts_of(model)));
         fix.gate = question.map(GateSpec::from);
         tasks::add(self.conn, &self.run, &fix, Actor::Horch)
     }
 
-    fn fix_ticket(&self, fix: &NewTask, reviewers: &[String]) -> String {
+    fn fix_ticket(&self, fix: &NewTask, model: &TicketFacts) -> String {
         let findings: Vec<&str> = findings(&self.report.text).collect();
         format!(
             "# {title}\n\n{fields}\n\n## Goal\n\n\
@@ -311,7 +318,7 @@ impl<'a> Round<'a> {
              ## Open findings\n\n{findings}\n\n\
              ## Done when\n\nEach finding is closed, and the Check passes.\n",
             title = fix.title,
-            fields = field_block(fix, reviewers).join("\n"),
+            fields = field_block(fix, model).join("\n"),
             review = self.review.short(),
             report = self.copy.display(),
             findings = findings.join("\n"),
@@ -342,6 +349,19 @@ impl<'a> Round<'a> {
     }
 }
 
+pub(super) fn fix_before_review(conn: &Connection, task_id: &str) -> Result<Option<String>> {
+    optional(conn.query_row(
+        "SELECT fix.task_id FROM task_loops
+         JOIN tasks review ON review.task_id = task_loops.review_task_id
+         JOIN task_deps ON task_deps.task_id = review.task_id
+         JOIN tasks fix ON fix.task_id = task_deps.blocked_by AND fix.seq < review.seq
+         WHERE review.task_id = ?1 AND task_loops.round > 1
+         ORDER BY fix.seq DESC LIMIT 1",
+        [task_id],
+        |r| r.get(0),
+    ))
+}
+
 fn report_copy(review_task_id: &str) -> PathBuf {
     Path::new(review_task_id).join("review-report.md")
 }
@@ -361,7 +381,7 @@ fn record_round(
     Ok(())
 }
 
-fn like(conn: &Connection, task: &Task) -> Result<NewTask> {
+pub(super) fn like(conn: &Connection, task: &Task) -> Result<NewTask> {
     let primary = task.primary_persona.as_deref().unwrap_or_default();
     let file = task.task_file.as_deref().unwrap_or_default();
     let shared = task.worktree_mode == WorktreeMode::Shared.as_str();
@@ -395,7 +415,7 @@ fn like(conn: &Connection, task: &Task) -> Result<NewTask> {
     })
 }
 
-fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
+fn field_block(new: &NewTask, model: &TicketFacts) -> Vec<String> {
     let ticked = |items: &[String]| format!("`{}`", items.join("`, `"));
     let list = |name: &str, items: &[String]| {
         (!items.is_empty()).then(|| format!("**{name}:** {}", ticked(items)))
@@ -421,6 +441,7 @@ fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
             fallback.map_or(String::new(), |f| format!(", fallback `{f}`")),
             if new.parallel { "yes" } else { "no" }
         )),
+        (model.runs_on != RunsOn::default()).then(|| model.runs_on.to_string()),
         new.work_kind.map(|kind| format!("**Kind:** {kind}")),
         new.category
             .map(|category| format!("**Category:** {}", category.as_str())),
@@ -432,7 +453,7 @@ fn field_block(new: &NewTask, reviewers: &[String]) -> Vec<String> {
         new.phase
             .as_ref()
             .map(|phase| format!("**Phase:** `{phase}`")),
-        list("Reviewers", reviewers),
+        list("Reviewers", &model.reviewers),
     ]
     .into_iter()
     .flatten()
@@ -576,6 +597,18 @@ mod tests {
                     [self.task(key).task_id.as_str(), status.as_str()],
                 )
                 .unwrap();
+        }
+
+        fn changed(&self, task: &Task, paths: &[&str]) {
+            for path in paths {
+                self.store
+                    .conn()
+                    .execute(
+                        "INSERT INTO task_changed_files (task_id, worker_id, path) VALUES (?1, 'w', ?2)",
+                        [task.task_id.as_str(), path],
+                    )
+                    .unwrap();
+            }
         }
 
         fn claim(&mut self, key: &str) -> String {
@@ -747,6 +780,27 @@ mod tests {
     }
 
     #[test]
+    fn the_fix_runs_on_what_the_ticket_of_the_fix_phase_names() {
+        let mut w = World::empty();
+        let runs_on = "**Runs on:** primary harness `codex` model `sol`, fallback model `sonnet`";
+        w.add("build", |new| {
+            new.fallback = Some("dev".into());
+            new.phase = Some("wf-a/04".into());
+            new.ticket_snapshot = Some(ticket(runs_on));
+        });
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.ticket_snapshot = Some(ticket("**Phase:** `wf-a/09`\n**Loop:** fix `04` · max 3"));
+        });
+        w.review("T-2", &changes(1)).unwrap();
+        let fix = w.task("T-3");
+        assert_eq!(fix.run_choice().model.as_deref(), Some("sol"));
+        let text = fix.ticket_snapshot.unwrap();
+        assert_eq!(text.lines().find(|l| l.contains("Runs on")), Some(runs_on));
+    }
+
+    #[test]
     fn the_ticket_of_the_fix_follows_the_format_and_holds_the_findings() {
         let mut w = World::new(3);
         w.review("T-2", &changes(2)).unwrap();
@@ -792,6 +846,79 @@ mod tests {
         assert_eq!(fix.primary_persona.as_deref(), Some("lead"));
         let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
         assert_eq!(own, ["src/a.rs", "src/b.rs"]);
+    }
+
+    #[test]
+    fn the_fix_owns_the_document_and_each_source_file_that_its_phase_changed() {
+        let mut w = World::empty();
+        let build = w.add("build", |new| {
+            new.phase = Some("wf-a/04".into());
+            new.own = vec!["docs/report.md".into()];
+        });
+        let other = w.add("other", |new| new.phase = Some("wf-a/02".into()));
+        w.changed(&build, &["docs/report.md", "src/app.mjs"]);
+        w.changed(&other, &["src/other.mjs"]);
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.ticket_snapshot = Some(ticket("**Loop:** fix `04` · max 2"));
+        });
+        w.review("T-3", &changes(1)).unwrap();
+        let fix = w.task("T-4");
+        let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
+        assert_eq!(own, ["docs/report.md", "src/app.mjs"]);
+        assert_eq!(facts_of(&fix).own, own);
+    }
+
+    #[test]
+    fn the_fix_of_a_team_goes_to_a_member_and_never_to_the_orchestrator() {
+        let mut w = World::empty();
+        w.add("team", |new| {
+            new.phase = Some("wf-a/04".into());
+            new.primary = NO_TEAMMATE.into();
+            new.ticket_snapshot = Some(ticket("**Fan-out:** `x/MAP.md`\n**Member:** 1 x `dev`"));
+        });
+        w.end("T-1");
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.ticket_snapshot = Some(ticket("**Loop:** fix `04` · max 2"));
+        });
+        w.add("member", |new| new.phase = Some("wf-a/04".into()));
+        w.review("T-2", &changes(1)).unwrap();
+        assert_eq!(w.task("T-4").primary_persona.as_deref(), Some("dev"));
+    }
+
+    #[test]
+    fn the_fix_of_a_team_that_horch_made_goes_to_a_member() {
+        let mut w = World::empty();
+        w.add("answers", |new| {
+            new.phase = Some("wf-a/04".into());
+            new.primary = NO_TEAMMATE.into();
+            new.own = vec!["docs/answer-{member}.md".into()];
+            new.ticket_snapshot = Some(
+                ticket(
+                    "**Kind:** report\n**Check:** none\n**Member:** 2 x `dev`\n**Teamwork:** same",
+                )
+                .replace("**Persona:** primary `dev`\n", "")
+                .replace("G.", "Write `docs/answer-{member}.md`."),
+            );
+        });
+        w.add("review", |new| {
+            new.phase = Some("wf-a/09".into());
+            new.blocked_by = vec!["T-1".into()];
+            new.ticket_snapshot = Some(ticket("**Loop:** fix `04` · max 3"));
+        });
+        teams::make_ready(&w.store, &w.run).unwrap();
+        w.end("T-3");
+        w.end("T-4");
+        w.review("T-2", &changes(2)).unwrap();
+        let fix = w.task("T-5");
+        assert_eq!(fix.primary_persona.as_deref(), Some("dev"));
+        let own = tasks::files(w.store.conn(), &fix.task_id, FileMode::Own).unwrap();
+        assert_eq!(own, ["docs/answer-1.md", "docs/answer-2.md"]);
+        w.end("T-5");
+        w.review("T-6", &changes(1)).unwrap();
+        assert_eq!(w.task("T-7").primary_persona.as_deref(), Some("dev"));
     }
 
     #[test]

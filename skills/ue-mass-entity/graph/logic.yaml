@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-mass-entity
-source_digest: "sha256:09d8ed02d8d5ab500ae61c8513cda03d00d3111ca5494fb54644757e36b910a5"
+source_digest: "sha256:e8dd12e5cfedf1c05258ea0ed8dea9e93fb4b7410ab6ecb913c27988c641b741"
 kind: reference
 category: unreal
 intent: >-
@@ -36,6 +36,10 @@ triggers:
     when: "a processor must spread a large query over several frames"
     depth: 1
     source: {file: SKILL.md, section: Iteration and FMassExecutionContext}
+  - phrase: "serial or parallel iteration of a query"
+    when: "a processor may run ParallelForEachEntityChunk or reads a subsystem off the game thread"
+    depth: 1
+    source: {file: SKILL.md, section: Thread Safety and Parallel Iteration}
   - phrase: "ISM crowd with actor promotion by LOD"
     when: "entities render as instanced meshes and swap to actors near the camera"
     depth: 1
@@ -43,7 +47,7 @@ triggers:
   - phrase: "migrate deprecated Mass 5.8 API"
     when: "code uses ObservedType, RuntimeCheck defers or old Mass include paths"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "group archetypes with GroupBy and BatchGroupEntities"
     when: "a query must walk archetypes in a controlled group order"
     depth: 2
@@ -111,12 +115,26 @@ skill_links:
     class: informational
     reason: "Crowd, Navigation and Behavior sends Mover pawns driven from entities to the MoverIntegrations traits in ue-mover."
   - type: composes_with
+    target: ue-project-context
+    class: informational
+    reason: "SKILL.md Context reads .agents/ue-project-context.md, the file that ue-project-context creates."
+  - type: composes_with
     target: ue-build-verify
     reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
   - type: composes_with
     target: ue-testing-debugging
     reason: "SKILL.md Verify writes a processor regression test with ue-testing-debugging."
 topics:
+  - id: context-engine-version
+    title: "Context and engine version"
+    triggers: ["engine version other than 5.8", "EngineAssociation", "ue-project-context.md missing"]
+    summary: "Every signature is a UE 5.8 fact; on another engine confirm it in that engine's Mass headers, and the header wins. 4 rules hold on any version."
+    source: {file: SKILL.md, section: Context}
+  - id: order-of-work
+    title: "Order of work"
+    triggers: ["add a behaviour to a crowd", "code step or editor step"]
+    summary: "7 steps from Build.cs to Verify, each marked code or editor; an editor step is done only with a tool that drives the editor, else it is written into the result."
+    source: {file: SKILL.md, section: Order of Work}
   - id: modules-build-cs
     title: "Modules and Build.cs"
     triggers: ["MassEntity Build.cs", "Mass/ include path", "enable MassGameplay plugin"]
@@ -144,9 +162,14 @@ topics:
     source: {file: SKILL.md, section: FMassEntityQuery}
   - id: iteration-context
     title: "Iteration and FMassExecutionContext"
-    triggers: ["ForEachEntityChunk", "GetMutableFragmentView", "ParallelForEachEntityChunk", "FExecutionLimiter"]
-    summary: "The lambda takes only FMassExecutionContext; use parallel flags for threads and a persistent FExecutionLimiter member to time-slice."
+    triggers: ["ForEachEntityChunk", "GetMutableFragmentView", "FExecutionLimiter"]
+    summary: "The lambda takes only FMassExecutionContext; a persistent FExecutionLimiter member time-slices a query."
     source: {file: SKILL.md, section: Iteration and FMassExecutionContext}
+  - id: thread-safety
+    title: "Thread safety and parallel iteration"
+    triggers: ["ParallelForEachEntityChunk", "bRequiresGameThreadExecution", "TMassExternalSubsystemTraits", "UObject in a processor"]
+    summary: "Start serial; go parallel only when the 4-line check list holds; subsystem thread-safety is declared with trait specializations in Mass/ExternalSubsystemTraits.h."
+    source: {file: SKILL.md, section: Thread Safety and Parallel Iteration}
   - id: deferred-commands
     title: "Deferred commands"
     triggers: ["Context.Defer", "SwapTags", "PushCommand", "FMassBatchedCommand"]
@@ -174,8 +197,8 @@ topics:
     source: {file: SKILL.md, section: "Traits, Config Assets and Spawning"}
   - id: representation-lod
     title: "Representation and LOD"
-    triggers: ["EMassRepresentationType", "EMassLOD", "UMassRepresentationSubsystem", "TMassExternalSubsystemTraits"]
-    summary: "ISM and pooled actors render crowds by LOD; subsystem thread-safety is declared with trait specializations in Mass/ExternalSubsystemTraits.h."
+    triggers: ["EMassRepresentationType", "EMassLOD", "UMassRepresentationSubsystem"]
+    summary: "ISM and pooled actors render crowds by LOD; the visualization traits configure meshes, actor classes and LOD distances."
     source: {file: SKILL.md, section: Representation and LOD}
   - id: crowd-navigation-behavior
     title: "Crowd, navigation and behavior"
@@ -185,12 +208,12 @@ topics:
   - id: deprecated-api
     title: "Deprecated 5.8 API table"
     triggers: ["ObservedType", "_RuntimeCheck", "MassEntityFragments.h", "GetOrSpawnActorFromTemplate"]
-    summary: "Table of 14 deprecated forms with their 5.8 replacement and source header."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    summary: "15 deprecated forms with their 5.8 replacement, deprecation version and header, in 2 groups: met by any processor or observer, and rare."
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["Mass as a plugin", "constructor requirements", "cached FMassEntityView", "access mismatch"]
-    summary: "10 failure modes, including structural change during iteration, unregistered default queries and observing only AddElement."
+    summary: "10 failure modes as symptom, cause and fix, including structural change during iteration, unregistered default queries and observing only AddElement."
     source: {file: SKILL.md, section: Common Mistakes}
   - id: patterns-templates
     title: "Full code templates"
@@ -205,7 +228,7 @@ topics:
   - id: fragment-reference
     title: "Built-in fragment, trait and enum reference"
     triggers: ["FMassVelocityFragment", "FMassMovementParameters", "built-in trait list", "EMassCommandOperationType"]
-    summary: "Tables of built-in fragments, chunk and shared fragments, traits with header and module, and enums with their headers."
+    summary: "Tables of built-in fragments, chunk and shared fragments, traits with header and module, and enum values, including the processing phases and execution flags."
     source: {file: references/mass-fragment-reference.md, section: Per-entity fragments}
   - id: signals
     title: "Signals"

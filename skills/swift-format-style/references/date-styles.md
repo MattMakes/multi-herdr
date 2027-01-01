@@ -2,6 +2,13 @@
 
 Covers all date formatting: compositing, date/time presets, ISO 8601, relative, verbatim, HTTP, intervals, and components.
 
+Check for (each is a finding; the details are in "Verbatim pitfalls"):
+
+- `.verbatim` without an explicit locale.
+- A format that a program parses (a file name, an API field) that uses `calendar: .current` or the user's locale. It needs `.iso8601`, or a POSIX locale with the Gregorian calendar.
+- `locale: .autoupdatingCurrent` together with a calendar parameter: the calendar is ignored.
+- Code that depends on the order of the composited symbols: the locale controls the display order.
+
 ## Date.FormatStyle compositing
 
 Mix and match date components like lego blocks. Order of symbols does not affect output - the locale controls display order.
@@ -175,6 +182,8 @@ thePast.formatted(.relative(presentation: .named, unitsStyle: .spellOut).locale(
 
 ## Anchored relative (Xcode 16+)
 
+Xcode 16 names the SDK that ships this API. The OS version that runs it is in its `@available` annotation: check that against the deployment target.
+
 Like relative, but detached from the system clock - fixed anchor date for deterministic output:
 
 ```swift
@@ -197,6 +206,8 @@ Date.AnchoredRelativeFormatStyle(anchor: anchor, allowedFields: [.hour]).format(
 
 For fixed, structured format strings (replacement for `dateFormat`). Uses type-safe string interpolation instead of cryptic Unicode patterns like `"yyyy-MMM-dd"`.
 
+The 2 examples below build text shown to the user, so they use `.current`. A string that a program parses must pin the locale and the calendar: read "Verbatim pitfalls" before you copy either one.
+
 ```swift
 twosday.formatted(
     .verbatim(
@@ -206,7 +217,7 @@ twosday.formatted(
         calendar: .current
     )
 )
-// "2022-02-22 22:22:22"
+// "2022-02-22 02:22:22"
 ```
 
 With literal text mixed in:

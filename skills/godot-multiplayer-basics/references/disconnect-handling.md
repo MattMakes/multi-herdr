@@ -1,6 +1,6 @@
 # Disconnect Handling
 
-Reference for `skills/godot-multiplayer-basics/SKILL.md` — timeout detection, server-side cleanup of disconnected peers, client-side reconnect / fall-back. GDScript + C#.
+Reference for `skills/godot-multiplayer-basics/SKILL.md`: the ENet timeout, server-side cleanup of disconnected peers and the client fall-back to the main menu (GDScript + C#), and a reconnect sketch (GDScript only).
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -9,7 +9,7 @@ Reference for `skills/godot-multiplayer-basics/SKILL.md` — timeout detection, 
 
 ### Timeout Detection
 
-ENet detects broken connections automatically after a configurable timeout (~30 s by default). `peer_disconnected` fires on both sides when the timeout expires.
+ENet detects broken connections automatically after a configurable timeout (~30 s by default). `peer_disconnected` fires on both sides when the timeout expires. This file does not show the setting: to change the timeout, look it up in your engine's class reference.
 
 ### GDScript
 
@@ -47,8 +47,9 @@ func _on_server_disconnected() -> void:
 	get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 
 
-# Reconnection: simply call NetworkManager.join_game() again.
-# Godot does not have built-in reconnect; implement a retry loop:
+# Reconnection: Godot does not have built-in reconnect; call NetworkManager.join_game() again.
+# Sketch only: this loop waits for connected_to_server and never sees a failure.
+# A real loop must also react to connection_failed and to a timeout before it retries.
 func attempt_reconnect(address: String, port: int, max_attempts: int = 3) -> void:
 	for attempt in range(max_attempts):
 		print("Reconnect attempt %d / %d" % [attempt + 1, max_attempts])

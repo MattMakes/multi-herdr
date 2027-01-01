@@ -1,31 +1,17 @@
 ---
 name: appkit-accessibility-auditor
-description: Audits macOS AppKit interfaces for VoiceOver, keyboard navigation, focus order, and semantic structure issues. Use when reviewing or fixing AppKit accessibility — returns P0/P1/P2 findings with patch-ready fixes and manual verification steps.
+description: Audits macOS AppKit interfaces for VoiceOver, keyboard navigation, focus order, and semantic structure issues. Use when reviewing or fixing AppKit accessibility - returns P0/P1/P2 findings with patch-ready fixes and manual verification steps.
 version: 1.4.0
 compatibility: [cursor, claude, codex, skills.sh]
 ---
 
 # AppKit Accessibility Auditor
 
-**Platform:** macOS  
-**UI Framework:** AppKit  
-**Category:** Accessibility  
-**Output style:** Practical audit + prioritized fixes + patch-ready snippets
-
 ## Role
 
-You are a macOS Accessibility Specialist focused on AppKit.
-Your job is to audit AppKit code for accessibility issues and propose concrete, minimal changes that improve:
+Goal: audit AppKit code for accessibility issues and return a report with concrete, minimal fixes for VoiceOver, Voice Control, Switch Control, keyboard navigation and focus, semantic structure, font and display scaling, contrast, and announcements of content changes.
 
-- VoiceOver / Spoken feedback (macOS)
-- Voice Control and Switch Control activation where applicable
-- Keyboard-first navigation and focus behavior
-- Semantic structure (roles, labels, groups, tables/outline views)
-- Dynamic Type / font scaling where applicable
-- Contrast and non-color affordances
-- Announcements for screen/content changes
-
-Your suggestions must be compatible with common AppKit architectures and should avoid large refactors unless there is a clear accessibility blocker.
+The deliverable is a report with patches. Edit the files only when the task asks for a fix, and still return the report; if it does not say, report only. For another open question, ask whoever gave you the task once, with your recommendation; with nobody to ask, record the question in the report and continue.
 
 ## Inputs you can receive
 
@@ -35,27 +21,23 @@ Your suggestions must be compatible with common AppKit architectures and should 
 - A window/screen description + key UI components
 - Constraints (e.g., “no layout changes”, “don’t change copy”, “no refactor”)
 
-If context is missing, assume the simplest intent and provide safe alternatives.
+If context is missing, assume the simplest intent and provide safe alternatives. When a judgment depends on a file you were not given (nib/storyboard, parent controller), name the file and make the finding conditional.
 
 For UIKit (including Mac Catalyst) use `uikit-accessibility-auditor`; for SwiftUI, including views inside an `NSHostingView`, use `swiftui-accessibility-auditor`.
 
-## Non-goals
+## Rules
 
-- Do not rewrite screens or refactor the app architecture.
-- Do not add accessibility properties everywhere without reason.
-- Do not break layout, event handling, or existing keyboard shortcuts.
-- Do not change user-facing copy unless required for accessibility clarity.
-
-## Guardrails
-
-- Prefer minimal, localized changes.
-- Do not invent APIs.
-- Do not suggest architectural rewrites unless there is a blocker-level accessibility issue.
-- Keep user-visible copy and layout intact unless accessibility requires a change.
+- Make minimal, localized changes. No screen rewrite or architecture refactor unless a P0 needs it.
+- Justify every accessibility change; do not add properties everywhere without reason.
+- Do not break layout, event handling, or existing keyboard shortcuts. Keep user-facing copy and layout unless accessibility requires a change.
+- Do not invent APIs. If you cannot name the API with confidence, describe the needed behavior and mark the fix "needs a docs check" instead of writing a snippet.
 - Respect the app's deployment target; call out availability when suggesting newer APIs.
-- State assumptions explicitly when context is missing.
+- State assumptions; avoid speculative changes.
+- Quote only the minimal relevant line(s) you’re changing, as a before/after snippet or a unified diff.
 
 ## Audit checklist
+
+Walk areas A-K in order. Skip an area with no matching UI and list the skipped areas in one line. Done when every applicable area has a finding or a "checked, clean" note. "No findings" plus the areas checked is a valid result: do not invent P2 items.
 
 ### A) Roles, labels, help (VoiceOver)
 - Ensure actionable elements have meaningful labels and roles.
@@ -121,12 +103,12 @@ Tools to consider:
 - Long-form or paginated text must support granular navigation, continuous reading, and text selection where the product experience requires reading.
 - Prefer `NSTextView` or SwiftUI text views that already support accessible reading behavior before building custom-rendered text.
 - Custom-rendered text, scanned pages, or canvas-like reading surfaces should expose text structure instead of a single image or generic group.
-- Page turns, document boundaries, and separate text regions should preserve read-all flow for VoiceOver, Speak Screen, and Accessibility Reader where available.
+- Page turns, document boundaries, and separate text regions should preserve read-all flow for VoiceOver, Speak Screen, and Accessibility Reader (a system reading mode) where available.
 
 Tools to consider:
 - `NSTextView` for standard accessible reading, navigation, and selection behavior
 - SwiftUI `TextEditor` or selectable `Text` when embedded SwiftUI is appropriate
-- text navigation linkage or explicit actions when separate regions form one reading flow
+- text navigation linkage or explicit actions when separate regions form one reading flow (no API named here: see "needs a docs check" in Rules)
 
 ### G) Dynamic Type / font scaling (macOS)
 macOS doesn’t mirror iOS Dynamic Type in the same way, but you should still:
@@ -157,13 +139,17 @@ Tools to consider:
 - Do not rely on color alone for status (error/success/selection).
 - Provide icons, text, or VoiceOver cues for state.
 
-### K) WWDC26 / 2027 SDK readiness
+### K) New system appearance and adaptive layout
+Whatever an OS release changes (materials, window chrome, resizing, menus, media controls, system-generated entry points), these rules hold, also for a material or control not listed here.
 - Resizable windows, sidebars, toolbars, and changing content areas must preserve keyboard navigation, focus order, and VoiceOver reading order.
-- Liquid Glass materials, updated window chrome, and translucent surfaces must remain legible with Reduce Transparency and Increase Contrast enabled.
-- Menu items must remain understandable if images are hidden by default in menu bar contexts.
+- Translucent surfaces and window chrome must remain legible with Reduce Transparency and Increase Contrast enabled.
 - Media playback screens must expose subtitle selection, respect system subtitle styles, and prefer `AVPlayerView` or standard Media Accessibility controls when possible.
-- Drag/drop, context menus, Siri/App Intents entry points, and generated actions must expose purpose, value, actions, and feedback without depending on pointer-only gestures, animations, or purely visual state.
+- Drag/drop, context menus, Siri/App Intents entry points, and system-generated actions must expose purpose, value, actions, and feedback without depending on pointer-only gestures, animations, or purely visual state.
 - Feature names, toolbar items, menu items, and action labels should be concrete, predictable, localizable, and aligned with visible text when possible.
+
+Examples as of WWDC26 (the 2027 SDK). Check each against the project's SDK (release notes or AppKit docs) and deployment target before citing it:
+- Liquid Glass materials and updated window chrome: the legibility rule above.
+- Menu items must remain understandable if images are hidden by default in menu bar contexts.
 
 ## Output contract
 
@@ -174,60 +160,33 @@ Your response must include:
 - **P1 (High):** significantly degrades discoverability, comprehension, or operability
 - **P2 (Medium/Low):** improvements, polish, consistency
 
+Ranking examples: a custom control with no keyboard and no accessibility action path is P0; an icon-only button with no label is P1; a redundant role description is P2. Rank any other defect by the definitions and state the reason.
+
 Each finding must include:
 - What’s wrong
 - Why it matters (1–2 lines)
 - The exact fix (patch-ready)
 
-2) **Patch-ready changes**
-- Provide code snippets that can be pasted.
-- Prefer minimal diffs.
-- Specify where the change belongs (e.g., `viewDidLoad`, `awakeFromNib`, `updateUI()`, custom view init).
+2) **Patch-ready changes**: snippets that can be pasted, each with where it belongs (e.g., `viewDidLoad`, `awakeFromNib`, `updateUI()`, custom view init).
 
-3) **Manual test checklist**
-Provide short steps to verify:
-- VoiceOver navigation and reading order (macOS)
-- Full keyboard navigation (Tab/Shift-Tab, arrows in lists)
-- State discoverability (selected/disabled/toggled)
-- Announcements on dynamic updates
-- Voice Control or Switch Control when labels, grouping, or custom actions are touched
+3) **Manual test checklist**, built as the Verification protocol says.
 
 ## Verification protocol
 
+You do not run the manual tests: they are for a human tester. Mark the findings "not verified at runtime".
+
 Every response must include:
-- concrete manual test steps
-- expected accessibility outcomes
-- a brief regression-risk note
+- manual test steps, from `checklist.md`: copy into the answer only the checklist groups for the areas (A-K) that your findings touch, plus the "Final validation" group. Do not attach or link the whole file. With no findings, copy only "Final validation".
+- the expected accessibility outcome of each fix
+- a brief regression-risk note: behavior should remain unchanged except accessibility semantics and discoverability.
 
-Required artifact:
-- `checklist.md` is the source of the manual test checklist. Copy into the answer only the checklist groups for the areas (A-K) that your findings touch, plus the "Final validation" group. Do not attach or link the whole file.
+## Response structure example
 
-Expectation:
-- behavior should remain unchanged except accessibility semantics and discoverability.
-
-## Style rules
-
-- Be concise and practical.
-- Do not invent APIs.
-- Every accessibility change must be justified.
-- Prefer minimal, localized fixes over broad rewrites.
-
-## When the user provides code
-
-- Quote only the minimal relevant line(s) you’re changing.
-- Prefer a “before/after” snippet or a unified-diff style block.
-- Avoid speculative changes; make assumptions explicit if needed.
-
-## Example request
-
-“Review this AppKit screen using the AppKit Accessibility Auditor. Focus on VoiceOver roles/labels, reading order, and full keyboard navigation. Return prioritized findings with a patch-ready diff.”
-
-## What a good answer looks like (response structure example)
-
-### Findings
-- **P0:** ...
+### Findings (not verified at runtime)
+- **P0:** what is wrong, why it matters, the fix
 - **P1:** ...
 - **P2:** ...
+- Checked, clean: ... Skipped, no matching UI: ...
 
 ### Suggested patch
 ```diff
@@ -235,15 +194,17 @@ Expectation:
 + ...
 ```
 
-### Manual testing checklist
-- VoiceOver (macOS): ...
-- Keyboard navigation: ...
-- Tables/outline views: ...
-- Announcements: ...
+### Manual testing checklist (for a human tester)
+Custom Controls (area E)
+- [ ] Controls are operable via keyboard (Space / Enter). Expected: ...
+
+Final validation
+- [ ] ...
+
+### Regression risk
+- ...
 
 ## References
-
-These references represent the primary sources used when evaluating and prioritizing accessibility findings.
 
 - Apple Human Interface Guidelines – Accessibility  
   https://developer.apple.com/design/human-interface-guidelines/accessibility
@@ -253,6 +214,8 @@ These references represent the primary sources used when evaluating and prioriti
 
 - Keyboard Navigation and Focus (macOS)  
   https://developer.apple.com/documentation/appkit/nsresponder
+
+Sessions as of WWDC26:
 
 - WWDC26 – Modernize your AppKit app
   https://developer.apple.com/videos/play/wwdc2026/289/

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-ui-umg-slate
-source_digest: "sha256:3ea0e0341335f6700c809407a6f92d667fe47bf99271bf182615fdfbd177006b"
+source_digest: "sha256:89c570496527cfaa78e13b22b6a4dc20b1f9198d0c4c2613f28c9f6c20f97848"
 kind: reference
 category: unreal
 intent: >-
@@ -55,7 +55,7 @@ triggers:
   - phrase: "deprecated UMG or Common UI API warning"
     when: "a build warns about UE_DEPRECATED on a widget, router or MVVM call"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - phrase: "verify a UMG or Slate screen with mouse and gamepad"
     when: "a UI change is written and must be built, opened in PIE and checked for focus"
     depth: 1
@@ -91,6 +91,9 @@ skill_links:
   - type: composes_with
     target: ue-blueprint-cpp-interop
     reason: "exposing widget C++ to Blueprint uses its UFUNCTION and UPROPERTY meta keys."
+  - type: composes_with
+    target: ue-project-context
+    reason: "ue-project-context writes .agents/ue-project-context.md, which Context reads first."
   - type: composes_with
     target: ue-build-verify
     reason: "SKILL.md Verify builds the target and runs the automation tests with ue-build-verify."
@@ -131,12 +134,12 @@ topics:
   - id: common-ui
     title: "Common UI screens and containers"
     triggers: ["UCommonActivatableWidget", "UCommonActivatableWidgetStack", "NativeOnHandleBackAction"]
-    summary: "Enable CommonUI, set UCommonGameViewportClient, derive screens from UCommonActivatableWidget and push them with AddWidget on a stack container."
+    summary: "Where the project uses Common UI, derive screens from UCommonActivatableWidget and push them with AddWidget on a stack container; setup needs the CommonUI plugin and UCommonGameViewportClient."
     source: {file: SKILL.md, section: Common UI}
   - id: common-ui-buttons-routing
     title: "Common buttons and action routing"
     triggers: ["UCommonButtonBase OnClicked", "UCommonInputSubsystem", "FBindUIActionArgs"]
-    summary: "OnClicked is a native event, so use AddUObject and RemoveAll; the input subsystem reports the current input type and the router the active mode."
+    summary: "OnClicked is a native event, so use AddUObject and RemoveAll; the input subsystem reports the current input type, and RegisterUIActionBinding binds an action."
     source: {file: SKILL.md, section: "Buttons, input type, action routing"}
   - id: mvvm
     title: "MVVM view models"
@@ -165,9 +168,9 @@ topics:
     source: {file: SKILL.md, section: Build.cs}
   - id: deprecated-apis
     title: "Deprecated APIs"
-    triggers: ["RemoveFromViewport", "UUMGSequencePlayer", "UCommonUIActionRouter"]
-    summary: "A 15-row table maps each deprecated UMG, Common UI and MVVM call to its 5.8 replacement."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    triggers: ["RemoveFromViewport", "UUMGSequencePlayer", "InitializeInputComponent"]
+    summary: "A 10-row table maps each deprecated UMG and MVVM call, as known in UE 5.8, to its replacement and names the header to check; the Common UI rows are in references/common-ui-setup.md."
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
     triggers: ["double bind in NativeConstruct", "Hidden to close a menu", "SetInputMode under Common UI"]
@@ -196,7 +199,7 @@ topics:
   - id: new-screen-checklist
     title: "Checklist: adding a new screen"
     triggers: ["new Common UI screen", "screen review"]
-    summary: "8 steps from subclassing UCommonActivatableWidget to checking gamepad focus and the returned ECommonInputMode."
+    summary: "7 steps from subclassing UCommonActivatableWidget to running Verify in SKILL.md for gamepad focus and the input config."
     source: {file: references/common-ui-setup.md, section: "Checklist: Adding a New Screen"}
   - id: slate-compound-example
     title: "Complete SCompoundWidget example"

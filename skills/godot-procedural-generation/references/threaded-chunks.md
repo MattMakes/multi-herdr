@@ -112,7 +112,7 @@ func _exit_tree() -> void:
 - **Wait for every task** you start (`wait_for_task_completion()`), even when the result is no longer needed. The pool requires it, and `_exit_tree()` must wait before the node is freed.
 - `FastNoiseLite.get_noise_2d()` is safe to call from several workers on the same object as long as no thread changes its properties meanwhile. Configure the noise before the first task.
 - **Commit in slices.** Even on the main thread, building 50 chunks in one frame stalls. Cap the number of `_finish()` commits per frame (queue them and drain 1 to 4 per `_process()`).
-- **Navigation after generation.** A generated region needs its navigation mesh baked after the geometry exists: `NavigationRegion2D.bake_navigation_polygon()` or `NavigationRegion3D.bake_navigation_mesh()`, which bake on a thread by default. Since 4.5, regions also update asynchronously, so an agent can query the old map for a few frames (verified by unit GW10). See `godot-ai-navigation`.
+- **Navigation after generation.** A generated region needs its navigation mesh baked after the geometry exists: `NavigationRegion2D.bake_navigation_polygon()` or `NavigationRegion3D.bake_navigation_mesh()`, which bake on a thread by default. Since 4.5, regions also update asynchronously, so an agent can query the old map for a few frames. To check your version, read the `NavigationRegion2D` or `NavigationRegion3D` page of its docs. See `godot-ai-navigation`.
 
 ## Noise into an `Image`
 

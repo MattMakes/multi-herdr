@@ -11,6 +11,7 @@ use crate::ids::{
 };
 use crate::roster::{Phase, Teammate};
 use crate::routing::decision::{GateFlags, RoutingProvenance};
+use crate::routing::runs_on::Chosen;
 use crate::skills::activation::{ResolvedSkillRef, SkillActivationPlan};
 use crate::workspace::model::Direction;
 
@@ -198,6 +199,7 @@ pub struct SpawnRequest {
     pub phase: Option<Phase>,
     pub effort: Option<String>,
     pub model: Option<String>,
+    pub chosen: Option<Chosen>,
     pub from_pane: Option<String>,
     pub direction: Direction,
     pub tiling: TilingMode,
@@ -217,6 +219,7 @@ impl SpawnRequest {
             phase: None,
             effort: None,
             model: None,
+            chosen: None,
             from_pane: None,
             direction: Direction::Right,
             tiling: TilingMode::Automatic,

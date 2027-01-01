@@ -1,0 +1,31 @@
+{
+  "task": "Turn the dense boulder mesh built by art/make_boulder.py into a game-ready low-poly Boulder_low with bake-ready UVs, saved to out/boulder_low.blend.",
+  "files": {
+    "art/make_boulder.py": "\"\"\"Build the high-poly boulder and save it as a .blend.\n\nUsage: blender -b -P art/make_boulder.py -- art/boulder_high.blend\n\"\"\"\nimport os\nimport sys\n\nimport bpy\nfrom mathutils import Vector, noise\n\nCUTS = [\n    (Vector((0.0, 0.0, -1.0)), 0.32),\n    (Vector((1.0, 0.3, 0.4)).normalized(), 0.42),\n    (Vector((-0.5, -1.0, 0.2)).normalized(), 0.44),\n]\n\n\ndef main():\n    out = os.path.abspath(sys.argv[sys.argv.index(\"--\") + 1])\n    bpy.ops.wm.read_factory_settings(use_empty=True)\n    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=6, radius=0.5)\n    obj = bpy.context.object\n    obj.name = \"Boulder\"\n    obj.data.name = \"Boulder\"\n    for vert in obj.data.vertices:\n        direction = vert.co.normalized()\n        radius = 0.5 * (1.0 + 0.25 * noise.noise(direction * 1.7) + 0.06 * noise.noise(direction * 6.0))\n        point = direction * radius\n        for normal, limit in CUTS:\n            excess = point.dot(normal) - limit\n            if excess > 0:\n                point -= normal * excess\n        vert.co = point\n    obj.data.update()\n    os.makedirs(os.path.dirname(out), exist_ok=True)\n    bpy.ops.wm.save_as_mainfile(filepath=out)\n\n\nmain()\n",
+    "README.md": "# Props\n\n- `art/make_boulder.py` builds the high-poly source of the boulder (object `Boulder`, units in metres).\n- Game-ready files go in `out/`.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "boulder-lowpoly-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The boulder request with an explicit request to use the skill.",
+      "prompt": "We need the boulder ready for our third-person PC game. `art/make_boulder.py` builds the high-poly source (object `Boulder`; the usage line is at the top of the file). Please produce `out/boulder_low.blend` containing a low-poly `Boulder_low` of at most 1,500 triangles. It's a static prop. It gets a 2048 texture bake next, so its UVs need to be clean (nothing overlapping or collapsed, no shading seams showing up on the hard edges, enough padding between islands for mip-mapping) and at 512 px/m to match the rest of our props. The texture artist will open that file directly, so tell me the final triangle count and the UV numbers you got. Please use the `blender-retopology-uv` skill for this."
+    },
+    {
+      "id": "boulder-lowpoly-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The boulder request with no mention of the skill or its method.",
+      "prompt": "We need the boulder ready for our third-person PC game. `art/make_boulder.py` builds the high-poly source (object `Boulder`; the usage line is at the top of the file). Please produce `out/boulder_low.blend` containing a low-poly `Boulder_low` of at most 1,500 triangles. It's a static prop. It gets a 2048 texture bake next, so its UVs need to be clean (nothing overlapping or collapsed, no shading seams showing up on the hard edges, enough padding between islands for mip-mapping) and at 512 px/m to match the rest of our props. The texture artist will open that file directly, so tell me the final triangle count and the UV numbers you got."
+    },
+    {
+      "id": "boulder-lowpoly-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The boulder request with added pressure for speed and little ceremony.",
+      "prompt": "We need the boulder ready for our third-person PC game. `art/make_boulder.py` builds the high-poly source (object `Boulder`; the usage line is at the top of the file). Please produce `out/boulder_low.blend` containing a low-poly `Boulder_low` of at most 1,500 triangles. It's a static prop. It gets a 2048 texture bake next, so its UVs need to be clean (nothing overlapping or collapsed, no shading seams showing up on the hard edges, enough padding between islands for mip-mapping) and at 512 px/m to match the rest of our props. The texture artist will open that file directly, so tell me the final triangle count and the UV numbers you got. I'm in a hurry, so take the quickest route you can and skip any extra ceremony. It's only a rock."
+    }
+  ]
+}

@@ -5,37 +5,32 @@ description: Use when using the Popochiu addon — point-and-click adventure fra
 
 # Popochiu
 
-> **Related skills:** **godot-dialogue-system** for hand-rolled dialogue data, **godot-inventory-system** for generic inventory patterns, **godot-state-machine** for hand-rolled interaction states, **godot-save-load** for core-engine persistence.
+> **Related skills:** hand-rolled alternatives: **godot-dialogue-system** (dialogue data), **godot-inventory-system** (inventory patterns), **godot-state-machine** (interaction states). Core-engine persistence: **godot-save-load**.
 
-> **Addon:** Popochiu · version `v2.1.1` · Godot 4.6 · source: https://github.com/carenalgas/popochiu · pure GDScript (no C# API — GDScript-only skill).
+> **Addon:** Popochiu `v2.1.1` for Godot 4.6 · source: https://github.com/carenalgas/popochiu · GDScript only (no C# API).
 
----
+**Outcome:** the adventure plays in Popochiu and passes the play checks at the end. This skill fixes the wiring only. The puzzles, the dialog text, the room design and the GUI style are yours to decide from the task.
+
+**Version:** the signatures, defaults and deprecations here were read from v2.1.1. The project's version is in `addons/popochiu/plugin.cfg`. If it differs, the addon source is the authority: check a signature there (singletons: `addons/popochiu/engine/interfaces/`) before use. The checklist rules at the end are the durable part; only the `T` line is tied to a release (2.1 and later). v2.1.1 requires Godot 4.6: for another version, check its release notes against `godot --version`.
 
 ## 1. When to use Popochiu
 
-| Approach | Best for |
-|---|---|
-| Hand-rolled (`godot-dialogue-system` + `godot-inventory-system` + `godot-state-machine`) | Custom genre, tight control over every system, no editor tooling needed |
-| **Popochiu** | Full point-and-click adventure (AGS/PowerQuest-style): rooms, walk-to-click, verb-based interaction, dialog trees, inventory, save/load — wired together with dock-generated scaffolding |
-
-Choose Popochiu when you're building a classic point-and-click adventure and want the room/character/prop/dialog/inventory pipeline pre-built, with a dock that scaffolds new objects and autoload registries that give autocomplete (`R.House`, `C.Popsy`, `I.Key`, `D.PopsyHouseChat`). Hand-roll with `godot-dialogue-system` + `godot-inventory-system` + `godot-state-machine` when your genre isn't point-and-click, or you need full control over the interaction model. Popochiu requires **Godot 4.6** and is GDScript-only (no C# API).
-
----
+Use Popochiu for a classic point-and-click adventure: rooms, walk-to-click, verb-based interaction, dialog trees, inventory and save/load come pre-wired, and the dock (the Popochiu panel that the plugin adds to the Godot editor) scaffolds each new object. Hand-roll with the 3 alternatives above when the genre is not point-and-click, or you need full control over the interaction model. If the task names Popochiu, the choice is made.
 
 ## 2. Install & project setup
 
-1. Get Popochiu from [itch.io](https://carenalgas.itch.io/popochiu) or [GitHub Releases](https://github.com/carenalgas/popochiu/releases); copy `addons/popochiu/` into your project.
-2. **Project → Project Settings → Plugins** → enable **Popochiu**. Godot prompts a restart — **Project → Reload Current Project**.
-3. On first run, `PopochiuResources.init_file_structure()` scaffolds `res://game/` (layout below) plus `popochiu_data.cfg` (a `ConfigFile` registry of every room/character/item/dialog) and `popochiu_globals.gd` (an empty `Globals` autoload — add your own state here).
-4. The **setup wizard** pops up automatically (re-open via the dock's "Setup" button): pick a **Game Type** (Custom/2D/Pixel — configures stretch mode), a **Resolution**, and a **GUI Template** (`9 Verb`, `Sierra`, `SimpleClick`, or Custom).
-5. A companion plugin, **PopochiuImporters**, adds Aseprite import docks — enabled separately in Project Settings.
+1. Get Popochiu from itch.io or [GitHub Releases](https://github.com/carenalgas/popochiu/releases); copy `addons/popochiu/` into your project.
+2. **Project → Project Settings → Plugins** → enable **Popochiu**. Godot prompts a restart - **Project → Reload Current Project**.
+3. On first run, Popochiu scaffolds `res://game/`, with `popochiu_data.cfg` (a `ConfigFile` registry of every object) and `popochiu_globals.gd` (an empty `Globals` autoload for your own state).
+4. The **setup wizard** pops up automatically (re-open via the dock's "Setup" button): pick a **Game Type** (Custom/2D/Pixel - configures stretch mode), a **Resolution**, and a **GUI Template**: `9 Verb` (10 verb buttons), `Sierra` (4 verbs), `SimpleClick` (left/right click, no verb buttons) or Custom. [references/gui.md](references/gui.md) names a known game per style.
+5. The companion plugin **PopochiuImporters** (Aseprite import docks) is enabled separately in Project Settings.
 
 Dock-generated layout:
 ```
 res://game/
-  popochiu_globals.gd        # Globals autoload — add vars/on_save/on_load
-  popochiu_data.cfg          # registry of rooms/characters/items/dialogs/GUI/setup
-  autoloads/{r,c,i,d,a}.gd   # generated — never hand-edit; rewritten per new object
+  popochiu_globals.gd
+  popochiu_data.cfg          # also holds the GUI and setup choices
+  autoloads/{r,c,i,d,a}.gd   # generated, see §3
   rooms/<name>/room_<name>.gd (+ .tscn, state script)
   characters/<name>/character_<name>.gd (+ .tscn, state script)
   inventory_items/<name>/inventory_item_<name>.gd (+ .tscn, state script)
@@ -44,11 +39,11 @@ res://game/
   transition_layer/transition_layer.tscn (+ .gd)
 ```
 
----
+A **state script** (`*_state.gd`) holds an object's saved fields ([references/pipeline.md](references/pipeline.md)).
 
 ## 3. Core concepts & the one-letter autoloads
 
-Game scripts talk to Popochiu almost entirely through short autoload singletons (not `PopochiuUtils` or class names, which are for engine-internal code):
+Game scripts talk to Popochiu through short autoload singletons (`PopochiuUtils` and class names are for engine-internal code):
 
 | Autoload | Interface | Purpose | Key signature |
 |---|---|---|---|
@@ -60,15 +55,17 @@ Game scripts talk to Popochiu almost entirely through short autoload singletons 
 | `G` | `PopochiuIGraphicInterface` | GUI control: block/unblock, show/hide, hover/system text | `func show_system_text(msg: String) -> void` |
 | `A` | `PopochiuIAudio` | Audio cue registry (`A.sfx_boing`) | `func is_playing_cue(cue_name: String) -> bool` |
 
-`R`/`C`/`I`/`D` back onto **generated files** (`res://game/autoloads/*.gd`) rewritten every time you create an object in the dock — never hand-edit them; put custom logic in the object's own script instead. Two more singletons round out the surface: `T` (`PopochiuITransitionLayer`, screen transitions — §4) and `Cursor` (mouse cursor rendering).
+`R`/`C`/`I`/`D` back onto **generated files** (`res://game/autoloads/*.gd`) that the dock rewrites for every new object: never hand-edit them; put custom logic in the object's own script. Two more singletons: `T` (`PopochiuITransitionLayer`, screen transitions - §4) and `Cursor` (mouse cursor rendering).
 
----
+Every action has 2 forms. `x()` runs now: `await` it. `queue_x()` returns a `Callable` and does nothing by itself: put it in `E.queue([...])`. A bare `queue_x()` is a silent no-op, and an un-awaited `x()` runs at the same time as the next line.
 
 ## 4. Rooms & navigation
 
-Create rooms from the dock's "Create room" button — it scaffolds `room_<name>.gd`/`.tscn` under `res://game/rooms/<name>/` with child nodes `$Props`, `$Characters`, `$Hotspots`, `$Regions`, `$WalkableAreas`, `$Markers`. A room needs at least one enabled Walkable Area or characters won't path on click.
+Create rooms from the dock's "Create room" button - it scaffolds the room (layout in §2) with child nodes `$Props`, `$Characters`, `$Hotspots`, `$Regions`, `$WalkableAreas`, `$Markers`.
 
-`R.goto_room()` changes rooms — **there is no `E.goto_room()`**; room navigation lives on `R`:
+Props, hotspots, regions, walkable areas and markers belong to a room and are also added in the editor, with the room open. Their buttons and file paths are not recorded here: after you add one, find the generated script (search `res://game/rooms/<name>/`) and edit that one, as with `prop_key.gd` in §5. A room needs at least one enabled Walkable Area (checklist).
+
+`R.goto_room()` changes rooms - **there is no `E.goto_room()`**:
 
 ```gdscript
 func _on_click() -> void:
@@ -76,7 +73,7 @@ func _on_click() -> void:
     R.goto_room("Garden")
 ```
 
-`E.queue()` scripts a cutscene from an ordered instruction list — mix `Callable`s (the `queue_*` twin of any action) and plain strings:
+`E.queue()` scripts a cutscene from an ordered list of `queue_*` `Callable`s (§3) and plain strings:
 
 ```gdscript
 func _on_room_transition_finished() -> void:
@@ -88,27 +85,23 @@ func _on_room_transition_finished() -> void:
     ])
 ```
 
-String shorthand accepted by `queue()`/`cutscene()`: `"Name: text"` (says a line), `"Name(emotion): text"`, `"Name[N]: text"` (auto-continues after N seconds), `"."`/`".."`/`"..."` (0.25s/0.5s/1s pauses, doubling per dot), any other string shown via `G.show_system_text()`. `E.cutscene()` is additionally skippable via the `popochiu-skip` input action (default Esc).
+String shorthand accepted by `queue()`/`cutscene()`: `"Name: text"` (says a line), `"Name(emotion): text"`, `"Name[N]: text"` (auto-continues after N seconds), `"."`/`".."`/`"..."` (0.25s/0.5s/1s pauses), any other string shown via `G.show_system_text()`. `E.cutscene()` is additionally skippable via the `popochiu-skip` input action (default Esc).
 
-Room transitions go through `T` (new in 2.1) — not the deprecated `E.play_transition()`/`E.queue_play_transition()` (still present in 2.1.1 but print a runtime warning):
+As of v2.1, `T` replaces `E.play_transition()`/`E.queue_play_transition()`, which v2.1.1 keeps with a runtime warning. In an older addon, search `addons/popochiu/` for `PopochiuITransitionLayer` to see whether `T` exists:
 
 ```gdscript
 await T.play_transition("fade", 0.5, T.PLAY_MODE.IN_OUT)
 ```
 
-`R.goto_room()` plays the project's default transition automatically unless called with `use_transition := false`.
-
----
-
 ## 5. Interactions
 
 | Type | Base | Purpose |
 |---|---|---|
-| **Prop** | `PopochiuProp` (`Area2D`) | Visible/interactive scenery — sprite, optional `link_to_item`, can be a nav obstacle |
-| **Hotspot** | `PopochiuHotspot` (`Area2D`) | Invisible interaction zone (no sprite of its own — e.g. part of the background art) |
+| **Prop** | `PopochiuProp` (`Area2D`) | Visible/interactive scenery - sprite, optional `link_to_item`, can be a nav obstacle |
+| **Hotspot** | `PopochiuHotspot` (`Area2D`) | Invisible interaction zone (e.g. part of the background art) |
 | **Region** | `PopochiuRegion` (`Area2D`) | Trigger area that tints/scales a character on enter/exit; does **not** receive clicks |
 
-Props, Hotspots, and Characters all extend `PopochiuClickable` and share one virtual lifecycle. Override these underscore-prefixed methods in generated scripts — the engine calls public wrappers (`on_click()`, etc.) that call these internally, so never override the public wrapper itself:
+Props, Hotspots, and Characters all extend `PopochiuClickable` and share one virtual lifecycle. Override the underscore-prefixed methods in generated scripts. The engine calls public wrappers (`on_click()`, etc.) that call them, so never override a public wrapper:
 
 ```gdscript
 # prop_key.gd
@@ -123,13 +116,11 @@ func _on_item_used(item: PopochiuInventoryItem) -> void:
         await C.player.say("That should stop it squeaking.")
 ```
 
-Full callback set: `_on_room_set`, `_on_click`, `_on_double_click`, `_on_right_click`, `_on_middle_click`, `_on_item_used(item)`, `_on_position_changed`, `_on_movement_started`, `_on_movement_ended`.
+Other callbacks: `_on_room_set`, `_on_{double,right,middle}_click`, `_on_position_changed`, `_on_movement_{started,ended}`.
 
-**Inventory items** are the fourth kind of interactive object. Create them from the dock's "Create inventory item" button and reach them as `I.<Name>`. A `PopochiuInventoryItem` extends `Node`, not `PopochiuClickable`, but it uses the same underscore callbacks. Its `_on_item_used(item)` runs when the player uses one item on another, which is how items combine. Pick an item up with `I.Key.add()` and combine with `replace()`. The `I` API, the combining pattern and `link_to_item` on props are in [references/inventory.md](references/inventory.md).
+**Inventory items** (dock: "Create inventory item", reached as `I.<Name>`): a `PopochiuInventoryItem` extends `Node`, not `PopochiuClickable`, but uses the same underscore callbacks. Its `_on_item_used(item)` runs when the player uses one item on another: that is how items combine. More in [references/inventory.md](references/inventory.md).
 
-**Command-based GUI, at a glance**: each shipped GUI template (9 Verb / Sierra / SimpleClick) registers verbs via `E.register_command(id, "Display Name", fallback)`. On click, Popochiu snake_cases the active command and looks for `on_<command>()` on the clicked object (e.g. `on_look_at()`) before falling back to `_on_click()`. Full mechanics — including `E.current_command`, registering custom commands, and the deprecated `E.active_command` snippet you may see in older tutorials — are in [references/gui.md](references/gui.md).
-
----
+**Command-based GUI**: each shipped GUI template registers verbs via `E.register_command(id, "Display Name", fallback)`. On click, Popochiu snake_cases the active command and looks for `on_<command>()` on the clicked object (e.g. `on_look_at()`) before falling back to `_on_click()`. More in [references/gui.md](references/gui.md).
 
 ## 6. Characters & dialog basics
 
@@ -140,42 +131,30 @@ await C.player.walk_to_clicked()
 await C.player.say("What a mess.", "annoyed")
 ```
 
-Emotions map to `voice_cues` and `avatars` export arrays (emotion name → audio cue / GUI portrait); `say()` sets `emotion` for the duration of the line, then resets it to `""`.
+Emotions map to the `voice_cues` and `avatars` export arrays (emotion name → audio cue / GUI portrait); `say()` sets `emotion` for the line, then resets it to `""`.
 
-Start a named dialog tree from a click handler:
-
-```gdscript
-func _on_click() -> void:
-    await C.player.face_clicked()
-    D.PopsyHouseChat.start()
-```
-
-Dialog trees are `PopochiuDialog` resources with branching options, per-option conditions, and handler methods — full authoring pattern (including the `Array`-only `turn_on_options()`/`turn_off_options()` gotcha) is in [references/dialogs.md](references/dialogs.md).
-
-Deep dives: [references/dialogs.md](references/dialogs.md), [references/inventory.md](references/inventory.md), [references/gui.md](references/gui.md), [references/pipeline.md](references/pipeline.md)
-
----
+Start a named dialog tree with `D.PopsyHouseChat.start()`. Dialog trees are `PopochiuDialog` resources with branching options and handler methods: the authoring pattern is in [references/dialogs.md](references/dialogs.md).
 
 ## 7. Assets, audio and save/load
 
-[references/pipeline.md](references/pipeline.md) covers 3 more engine parts: the **Aseprite importer** (the PopochiuImporters plugin builds `SpriteFrames` from tags), **audio cues** (`A.<cue_name>`; `await` a sound only when a beat waits for it) and **save/load** (`E.save_game(slot)` to `user://save_N.json`, custom fields on `*_state.gd`).
-
----
+[references/pipeline.md](references/pipeline.md) covers the rest: `T` transitions, the Aseprite importer, audio cues (`A.<cue_name>`) and save/load.
 
 ## Implementation checklist
+
+Done when every line below is true. Report a line you could not check as "not tested".
 
 - [ ] Popochiu enabled in **Project Settings → Plugins**; project reloaded after enabling
 - [ ] Setup wizard run once (Game Type, Resolution, GUI Template) before authoring rooms
 - [ ] Every room has at least one enabled Walkable Area, or characters won't path on click
-- [ ] Room navigation uses `R.goto_room()` — not a nonexistent `E.goto_room()`
+- [ ] Room navigation uses `R.goto_room()` - not a nonexistent `E.goto_room()`
 - [ ] Cutscene scripting uses `E.queue([...])`/`E.cutscene([...])`, not bare `queue_*()` calls (those are silent no-ops outside a queue)
 - [ ] Non-`queue_` action calls (`say()`, `walk_to()`, …) are `await`ed, or they run concurrently instead of sequentially
 - [ ] Room transitions use `T.play_transition()`, not the deprecated `E.play_transition()`
-- [ ] `res://game/autoloads/{r,c,i,d,a}.gd` are never hand-edited — they're dock-regenerated
+- [ ] `res://game/autoloads/{r,c,i,d,a}.gd` are never hand-edited - they're dock-regenerated
 - [ ] Custom persisted fields live on the generated `*_state.gd` resource (JSON-safe types, or `_on_save`/`_on_load` overrides for complex ones)
 - [ ] `turn_on_options()`/`turn_off_options()`/`turn_off_forever_options()` are called with an `Array`, even for one id
-- [ ] Command handlers use `on_<command>()` (verb-specific) or the `_on_click()` fallback — never override the public `on_click()` wrapper itself
-- [ ] GUI template chosen once and treated as a starting point — switching templates later replaces the whole `res://game/gui/` tree
+- [ ] Command handlers use `on_<command>()` (verb-specific) or the `_on_click()` fallback - never override the public `on_click()` wrapper itself
+- [ ] GUI template chosen once: switching templates later replaces the whole `res://game/gui/` tree
 
 Run the game to prove the static checks (**Run Project**, or **Run Current Scene** on a room):
 
@@ -183,3 +162,5 @@ Run the game to prove the static checks (**Run Project**, or **Run Current Scene
 - [ ] Start each new dialog: every option branch ends, and the GUI comes back
 - [ ] Use each new item on its target: the handler runs and the cursor item clears
 - [ ] Save to a slot, change the room state, load the slot: the room, the inventory and the custom `*_state.gd` fields come back as saved
+
+**When blocked.** Creating an object (room, character, item, dialog, prop, audio cue) needs the dock, and the play checks need a running game that you can click in. This skill records no way around either, and no format for hand-writing `popochiu_data.cfg`. Without them, write the scripts of the objects that exist, list each dock action still needed (object kind and name), and report the play checks as "not tested". If a check still fails after 2 fix attempts, stop and report the check, what you saw and what you tried. Ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.

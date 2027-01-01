@@ -27,6 +27,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0225](0225-skills-and-teammates-use-a-closed-category-axis.md) Skills and teammates use a closed category axis
 - [0227](0227-workflows-live-as-yaml-and-guides-in-workflows.md) Workflows live as YAML and guides in workflows/
 - [0292](0292-a-named-workflow-is-a-graph-file-of-the-operator.md) A named workflow is a graph file of the operator
+- [0311](0311-a-copy-of-a-workflow-names-the-phases-of-its-original.md) A copy of a workflow names the phases of its original
 - [0282](0282-every-skill-change-has-an-evaluation-record.md) Every skill change has an evaluation record
 - [0226](0226-code-standard-is-the-fleet-authority-for-code-rules-and-a-book-skill-loses-every-conflict.md) code-standard is the fleet authority for code rules, and a book skill loses every conflict
 - [0211](0211-search-ranks-with-bm25-in-memory-and-commits-no-index.md) Search ranks with BM25 in memory and commits no index
@@ -53,6 +54,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0256](0256-horch-runs-1-shared-chrome-headless-shell-per-fleet-and-never-the-operators-chrome.md) horch runs 1 shared chrome-headless-shell per fleet, and never the operator's Chrome
 - [0289](0289-the-line-for-the-exclusive-browser-lock-gives-an-order-and-never-the-lock.md) The line for the exclusive browser lock gives an order and never the lock
 - [0290](0290-programs-that-horch-installs-live-in-the-data-root.md) Programs that horch installs live in the data root
+- [0308](0308-a-browser-mcp-server-keeps-no-tab-and-no-context-after-its-connection-ends.md) A browser MCP server keeps no tab and no context after its connection ends
 - [0271](0271-each-git-call-uses-the-strict-options.md) Each git call uses the strict options
 
 ## Application recreation
@@ -145,13 +147,14 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 
 - [0091](0091-ledger-read-then-writes-run-in-immediate-transactions.md) Every ledger read-then-write runs in a BEGIN IMMEDIATE transaction
 - [0092](0092-ledger-schema-migrates-forward-from-a-frozen-version-1-and-takes-its-status-words-from-the-model-enums.md) The ledger schema migrates forward in place from a frozen version 1, and its status words come from the model enums
-- [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go 1 schema back
+- [0274](0274-the-ledger-can-go-1-schema-back.md) The ledger can go back to the previous released schema
 - [0288](0288-git-runs-outside-the-write-transaction-of-the-ledger.md) Git runs outside the write transaction of the ledger
 - [0090](0090-ledger-paths-are-matched-in-canonical-form.md) Ledger paths are stored and matched in canonical form
 - [0080](0080-a-ledger-change-commits-before-its-signal-or-its-wake-is-sent.md) A ledger change commits before its signal or its wake is sent
 - [0089](0089-ledger-git-calls-never-force.md) The ledger's git calls never force and never lose work
 - [0291](0291-a-process-that-is-older-than-the-worktree-does-not-keep-it.md) A process that is older than the worktree does not keep it
 - [0088](0088-finish-keeps-a-passed-step-while-its-tree-stands-and-lands-by-fast-forward-under-a-lock.md) The finish pipeline keeps a passed step while its judged tree stands, and lands by fast-forward under a lock
+- [0310](0310-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md) A finish runs the check 1 time for each state of the code
 - [0086](0086-complexity-sweep-sends-each-language-to-a-tool-that-parses-it.md) The complexity sweep sends each language to a tool that parses it
 - [0235](0235-no-commit-tasks-with-check-none-finish-as-done-with-recorded-outputs.md) No-commit tasks with `--check none` finish as `done` with recorded outputs
 - [0234](0234-a-run-has-1-pull-request-and-horch-merges-it-only-when-the-operator-opted-in.md) A run has 1 pull request, and horch merges it only when the operator opted in
@@ -159,13 +162,18 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0238](0238-contention-rules-live-in-1-module-and-god-file-evidence-never-refuses-a-map.md) Contention rules live in 1 module, and god-file evidence never refuses a map
 - [0233](0233-horch-spawns-workers-for-startable-tasks-under-capacity-limits.md) horch spawns workers for startable tasks under capacity limits
 - [0248](0248-a-task-changes-its-persona-after-2-failed-attempts-and-a-requeue-after-them-needs-a-change.md) A task changes its persona after 2 failed attempts, and a requeue after them needs a change
+- [0312](0312-a-ticket-says-what-its-teammates-run-on.md) A ticket says what its teammates run on
+- [0302](0302-a-ticket-says-that-the-orchestrator-or-a-team-does-it.md) A ticket says that the orchestrator or a team does it
+- [0305](0305-a-workflow-file-holds-the-model-choice-orchestrator-steps-and-teams.md) A workflow file holds the model choice, orchestrator steps and teams
 - [0083](0083-a-watchdog-is-replaced-only-when-its-binary-changed-and-reads-the-on-screen-timer.md) A watchdog is replaced only when its binary changed, and it reads the agent's on-screen timer to see a long turn
 - [0269](0269-the-watchdog-and-the-spawns-have-time-limits.md) The watchdog and the spawns have time limits, and a limit that is reached is reported
+- [0303](0303-a-running-background-program-keeps-a-quiet-worker-for-6-hours.md) A running background program keeps a quiet worker for 6 hours
 - [0281](0281-a-safeguard-stop-is-held-for-the-operator.md) A safeguard stop is held for the operator
 - [0279](0279-a-worker-hands-an-error-to-a-debugger-through-the-ledger.md) A worker hands an error to a debugger through the ledger
 - [0285](0285-operator-gate-with-default-answer-and-timeout.md) Operator gate with default answer and timeout
 - [0286](0286-fan-out-phases-expand-with-add-map-into.md) Fan-out phases expand with add-map --into
 - [0287](0287-artifact-review-loops-advance-in-completion-transaction.md) Artifact review loops advance in the completion transaction
+- [0309](0309-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md) The claim tells a worker of a phase not to wait between 2 gates
 - [0236](0236-a-ledger-copy-starts-no-watchdog-and-spawns-no-worker.md) A ledger copy starts no watchdog and spawns no worker
 - [0230](0230-a-run-changes-hands-only-when-its-orchestrator-is-provably-gone.md) A run changes hands only when its orchestrator is provably gone
 - [0232](0232-inter-agent-messages-and-artifacts-are-durable-task-ledger-records.md) Inter-agent messages and artifacts are durable task-ledger records
@@ -255,6 +263,7 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0183](0183-repository-scripts-pin-the-environment-that-git-and-horch-read.md) Repository scripts pin the environment that git and horch read
 - [0184](0184-scripts-run-unchanged-on-macos-and-gnu-hosts.md) Scripts run unchanged on macOS and GNU hosts
 - [0244](0244-a-slow-script-suite-runs-only-when-its-files-change.md) A slow script suite runs only when its files change
+- [0304](0304-a-test-runs-only-when-something-that-it-checks-has-changed.md) A test runs only when something that it checks has changed
 - [0239](0239-release-notes-use-changelog-fragments-joined-at-release.md) Release notes use changelog fragments that are joined at release
 - [0254](0254-a-release-starts-only-after-ci-passes-on-the-tip-of-main.md) A release starts only after CI passes on the tip of main
 - [0267](0267-a-release-waits-out-a-missing-macos-runner.md) A release waits out a missing macOS runner
@@ -278,3 +287,13 @@ records (a title that states the decision, 1 or 2 paragraphs, then
 - [0259](0259-khononovs-balance-rule-decides-coupling-conflicts-and-step-thresholds-stay-smells.md) Khononov's balance rule decides coupling conflicts, and the step thresholds stay smells
 - [0202](0202-ddd-steps-08-to-10-fan-out-per-bounded-context.md) DDD steps 08 to 10 fan out per bounded context
 - [0260](0260-named-bundle-exemptions-ship-the-ddd-tooling-without-weakening-skill-guardrails.md) Named bundle exemptions ship the DDD tooling without weakening skill guardrails
+- [0297](0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md) An older horch keeps its ledger, and a fleet runs from the folder of its build
+- [0298](0298-hook-logs-and-journal-summaries-are-bounded-local-stores-separate-from-the-tel-11-token-and-quota-files.md) Hook logs and journal summaries are bounded local stores separate from the TEL-11 token and quota files
+- [0299](0299-live-work-detail-comes-from-harness-hooks-never-from-native-otel-export.md) Live work detail comes from harness hooks, never from native OTel export
+- [0300](0300-pi-workers-load-the-horch-compaction-and-journal-extensions.md) pi workers load the horch compaction and journal extensions
+- [0301](0301-ended-operator-sessions-get-a-background-model-written-summary.md) Ended operator sessions get a background model-written summary
+
+## Orchestrator sessions
+
+- [0306](0306-orchestrator-liveness-is-always-checked-live.md) Orchestrator liveness is always checked live
+- [0307](0307-no-force-flag-for-running-orchestrator.md) No force flag for a running orchestrator; focus its existing pane instead

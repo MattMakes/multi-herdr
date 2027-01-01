@@ -8,6 +8,8 @@ triggers:
   - this legacy code is fragile
   - should we rewrite this system
   - clean up the old code base
+  - outdated libraries, dead code and workarounds in the whole project
+  - modernize an old system in small steps
 not_for:
   - { case: only the structure of 1 named area must change, use: wf-refactor }
   - { case: the code is new and has few tests, use: wf-improve-code-quality }
@@ -37,10 +39,10 @@ questions:
     required: true
     informs: ["01"]
   - id: stack
-    ask: What is the primary language and runtime stack?
+    ask: What is the primary language and runtime stack, and which versions of it must keep working?
     type: text
     required: true
-    informs: ["01", "03", "05"]
+    informs: ["01", "03", "05", "09"]
   - id: external_services
     ask: Which external APIs, databases, or queues does this service call in production?
     type: text
@@ -63,8 +65,12 @@ questions:
     informs: ["01"]
 
 checks:
+  versions_listed: |-
+    grep -q '## Versions' docs/TESTING.md
   safety_net_written: |-
     grep -q '## Safety Net' docs/TESTING.md
+  changed_results_listed: |-
+    grep -q '## Changed results' docs/TECH-DEBT.md
   violations_listed: |-
     grep -q '## Layer Violations' docs/ARCHITECTURE.md
   budget_written: |-
@@ -81,23 +87,29 @@ phases:
     artifact: [docs/TESTING.md, docs/TECH-DEBT.md]
     edits: scope
     review: light
-    checks: [artifacts, repo, safety_net_written]
+    checks: [artifacts, repo, versions_listed, safety_net_written, changed_results_listed]
     goal: Map change impact, pin existing behavior with characterization tests, and record the debt as a ranked list in which each row has 1 phase that pays it.
     rule: >-
       Start docs/TECH-DEBT.md with each answer in this ticket that the code or the git history contradicts, or with the words "no answer is wrong", because the operator reads this file at the next gate.
       Read the code in scope for each class of debt and not only for the debt that the request names. The class sets the phase that pays the row: 02 for a rule with copies or another named smell, 03 for a dead flag, a dead path or code that is hard to read, 04 for a module with unrelated jobs or a layer that only passes calls on, 05 for an import cycle or a business rule that depends on outside details, 06 for a hidden error or another patch-around, and 07 for an outbound call with no limit.
       Give each row an id, a path, the problem, the evidence of its cost, a priority, its 1 phase, and the state open.
       Give a row the state later, with a reason, only when its module is frozen, when it needs a decision of the operator, when it is too large for this run, or when its phase is not in this run. The file MAP.md in the folder of the request lists the phases of this run.
+      Under the heading `## Changed results` of docs/TECH-DEBT.md, list each result that a caller gets after the repairs and does not get now, with the input and its row, such as a new message on the error stream.
+      List there also each input that fails now and fails with another error text after the repairs, with both texts. To find them, give the program each faulty input of your tests, with a time limit, from each source that a caller can use, such as a file, a pipe and a named pipe. A repair that reads or calls something fewer times, or in another order, changes what a source gives that can be read only once, and what a file gives that changes during the run.
+      Always put these 2 lines in the list, with an example from this code when there is one: "A valid input that fails or never ends now can give its right result after a repair. This line covers only a failure that becomes the right result, and never another text, another exit status or a slower run of an input that has a result now." and "A stack trace shows other file names, line numbers and function names, because a repair moves code. Its last line, the output and the exit status stay."
+      The yes of the operator at the next gate approves this list, and each other result stays the same.
       Start docs/TESTING.md with the hash of HEAD before the first commit of this phase. A later attempt of this phase in the same run keeps that hash.
+      Under the heading `## Versions` of docs/TESTING.md, list each version of the language or its runtime on which the tests must pass, with the check command for it: those that the answer on the stack, a document, a version file or the CI names. When these name a range, or only the language, take the oldest and the newest installed version of it on which the existing tests pass at the start commit, or on which the app runs when it has no tests. Write "not tested" with the reason next to a named version that this host does not have, or on which the start commit fails. Install no runtime.
       Characterization tests record the observed behavior and stay green, also where that behavior looks wrong. Each result that looks wrong is its own row with the state later, never a silent fix.
       A hidden error is not such a row: phase 06 makes it visible and keeps the result, so its row names phase 06 and has the state open. Pin the result, and not the absence of a message.
       Pin through an entry point that stays, such as a command, a route or a public function. Where a rule has copies, pin each copy on both sides of each limit and each rounding, because copies can differ.
       Send nothing to a real outside service or a production store. Use a local stand-in, and describe it in docs/TESTING.md, because the later phases use the same one.
       When the repository has no test suite, write the first one with a tool that it has or that its language brings. The repository check must run each new test.
+      Before you finish, run the repository check on each version under `## Versions`. When the runtime writes a text in another way on another version, pin only the part that is the same. When the app gives another result there, pin the result of each version.
       Commit only tests that pass, use made data, and put no secret and no personal data in a file.
       Change product code only to open a seam, in its own commit, and list that commit in docs/TESTING.md.
       When 1 of the 2 files exists already, keep each section that this run does not own.
-    done_when: "`docs/TESTING.md` holds the start commit and `## Safety Net`, with the pinned behaviors and the gaps of each module in scope. `docs/TECH-DEBT.md` ranks the rows, each with all its fields. `{repo_check}` passes."
+    done_when: "`docs/TESTING.md` holds the start commit, `## Versions`, and `## Safety Net` with the pinned behaviors and the gaps of each module in scope. `docs/TECH-DEBT.md` ranks the rows, each with all its fields, and holds `## Changed results`. `{repo_check}` passes, also on each version under `## Versions`."
   - id: "02"
     title: Named structural refactorings
     category: general
@@ -109,13 +121,16 @@ phases:
     edits: scope
     review: full
     checks: [artifacts, repo]
-    gate: { ask: "Approve the safety-net map and prioritized debt ledger before refactoring?" }
+    gate: { ask: "Approve the safety-net map in docs/TESTING.md, the debt ledger in docs/TECH-DEBT.md and each of its changed results before refactoring? The message with this question shows each line under Changed results." }
     goal: Pay the rows of docs/TECH-DEBT.md that name phase 02 with refactorings that keep the behavior, and give each business rule 1 place.
     rule: >-
-      First read the answer of the operator at the gate with `horch ledger show` and the id of this task, and change each row that the answer names in docs/TECH-DEBT.md. A row that the operator wants to keep gets the state accepted.
+      First read the answer of the operator at the gate with `horch ledger show` and the id of this task, and change each row and each line of `## Changed results` that the answer names in docs/TECH-DEBT.md. Write the answer word for word below that list, because the later phases read it there. A row that the operator wants to keep gets the state accepted.
       1 named refactoring per commit; tests stay green after every commit, and a structure commit carries no behavior change.
       Change only code that the safety net pins. Add a pin first when a change point has none.
       Change no frozen module and no expected value of a phase 01 test.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Compare the copies of a rule before you join them. When they give different results for some input, keep each result, make the difference a named value of the 1 rule, and add a row for the operator with the state later.
       Set each row that you pay to paid, with its commit. When no row names this phase, change no code and say so.
     done_when: "`docs/debt/02-refactorings.md` records each smell with its refactoring and its commit, each row of phase 02 is paid, accepted or later with a reason, and `{repo_check}` passes."
@@ -133,8 +148,11 @@ phases:
     goal: Pay the rows that name phase 03, reduce cognitive complexity, and remove dead flags and dead paths without changing observable behavior.
     rule: >-
       Follow the comment and dead-code rules of the repository. The analyzer of the project sets the only numeric limits.
-      Before you delete a flag or a path, prove that no caller, setting, environment or document can still reach it. Ask the operator when only a production setting can tell.
+      Before you delete a flag or a path, prove that no caller, setting, environment or document can still reach it. When only a production setting can tell, delete nothing and set the row to later with the question for the operator.
       Remove a dead flag with its setting and each branch behind it, in 1 commit.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Change no frozen module and no expected value of a phase 01 test.
       Set each row that you pay to paid, with its commit. When nothing is left to do, change no code and say so.
     done_when: "`docs/debt/03-legibility.md` lists each hotspot with its fix, and each deleted path with the proof that it was dead. Each row of phase 03 is paid, accepted or later with a reason, and `{repo_check}` passes."
@@ -155,6 +173,9 @@ phases:
       Preserve public contracts unless explicitly authorized, and do not join unrelated concerns.
       When a document of the repository names a module or a function that does not exist yet, use that name.
       Move code in small commits that each keep the tests green. Never write a module again from nothing.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Change no frozen module and no expected value of a phase 01 test. A test can follow an entry point that moved.
       Set each row that you pay to paid, with its commit. When the modules are healthy, change no code and say so.
     done_when: "`docs/debt/04-deep-modules.md` documents each merge, each split and each interface change. Each row of phase 04 is paid, accepted or later with a reason, and `{repo_check}` passes."
@@ -173,6 +194,9 @@ phases:
     rule: >-
       Every layer rule has an automated check in the repository check, or an import boundary. Break each rule on purpose to see its check fail, then undo the break.
       An import inside a function that only hides a cycle is not a repair.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Add no package only for this check. Split no service and no repository in this run.
       Change no frozen module and no expected value of a phase 01 test.
       When docs/ARCHITECTURE.md exists already, keep each section that this run does not own.
@@ -192,7 +216,10 @@ phases:
     goal: Pay the rows that name phase 06, audit the patch-arounds and hidden errors that are left, and propose a debt budget with regression checks so that debt does not come back.
     rule: >-
       Fix a patch-around at its root, after a test pins the behavior that the fix changes: write and run that test before the source edit.
-      When the code hides an error, report it where the operator of the app sees it, such as the log or the error stream, with the input that caused it, and keep each result that the app gives now. Ask the operator before a repair changes a result.
+      When the code hides an error, report it where the operator of the app sees it, such as the log or the error stream, with the input that caused it, and keep each result that the app gives now. When `## Changed results` does not list the report of a hidden error, add it only when the answer of the operator below that list covers it, and quote the answer in your report. Else change nothing there, and give the error a row with the state later.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Every debt-budget rule is backed by an existing lint or CI check. Mark the budget as a proposal, because only the operator can agree to it.
       Give each patch-around that you do not fix a row in docs/TECH-DEBT.md with the state later and a reason.
       Change no frozen module. Change an expected value of a phase 01 test only when the operator approved the new result, in the commit of that change, and list the test and the answer in this report.
@@ -214,6 +241,9 @@ phases:
       Every external call has an explicit timeout and a bounded retry policy, and only a call that is safe to repeat has a retry.
       Each behavior that this phase changes gets a test that shows it against a slow or absent dependency that the test controls, and never against a real service.
       When the app calls nothing outside, change no code and say so. Put no secret and no private address in the report.
+      A report of an error that you add never fails, stops the command or changes its result or its exit status, for no value of the input and no state of the stream or log that takes it. The code of the report never writes, flushes or retries the output of the program itself, and never sets the exit status. Write each value in it with a limit on its length and depth, and pin these cases with a test.
+      When you change code, clone the start commit of docs/TESTING.md into a temporary folder, and delete the clone at the end. Before you finish, give the clone and your last commit the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, and deep, huge, malformed and empty ones. Huge also means a number with many digits or a large exponent, and malformed also means 2 faults in 1 input. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. Repair each difference that `## Changed results` of docs/TECH-DEBT.md does not list, however rare its input is, and put the command and its result in your report. When a row cannot be paid without such a difference, keep the old result and set the row to later with the reason. Only the operator accepts a difference, and only at the gate before phase 02, so ask nobody about one: put it under the heading "Open points" of your report, with the input and both results.
+      When you change code or a test, run the repository check on each version under `## Versions` of docs/TESTING.md before you finish, because the change can use what another version does not have.
       Change no frozen module. Change an expected value of a phase 01 test only when the operator approved the new result, in the commit of that change, and list the test and the answer in this report.
       When docs/RELIABILITY.md exists already, keep each section that this run does not own.
       Set each row that you pay to paid, with its commit.
@@ -257,22 +287,28 @@ phases:
     artifact: docs/debt/09-result.md
     edits: artifact
     checks: [artifacts, verdict]
-    loop: { fix: ["02", "03", "04", "05", "06", "07", "01"], max_rounds: 2 }
+    loop: { fix: ["02", "03", "04", "05", "06", "07", "01"], max_rounds: 3 }
     goal: Prove with commands that each paid row of docs/TECH-DEBT.md is gone from the code, that the behavior is the same, and that each part of the request is done.
     rule: >-
       Change no code of the repository. Trust no state in the ledger and no claim of an earlier report: read the code and run the commands again.
       Make 2 clones with `git clone` in temporary folders, 1 at the start commit of docs/TESTING.md and 1 at the present commit. Install in each what its tests need, and delete both at the end.
       Send nothing to a real outside service or a production store: use the stand-ins of docs/TESTING.md.
-      Give both copies the same inputs, those of the phase 01 tests and new ones at the limits of each rule. A difference is a finding, unless a report lists it as a decided change with its test.
+      Run the repository check of each copy on each version under `## Versions` of docs/TESTING.md. A version on which it passes at the start commit and fails now is a finding. So is a version that the answer on the stack, a document, a version file or the CI names, when this list leaves it out or wrongly calls it not tested. For a range, its oldest and its newest installed version are enough.
+      Give both copies the same inputs, from each source that a caller can use, such as a file and a pipe: those of the phase 01 tests, new ones at the limits of each rule, and deep, huge, malformed and empty ones. Compare the output, the error message, the exit status, the time and the memory: more than 2 times the time and more than 1 second longer is a difference, and so is more than 2 times the memory and more than 100 MB in all. A difference is a finding, unless the operator approved it: in a line of `## Changed results` from before the gate, or in an answer of the operator that docs/TECH-DEBT.md or the report of a phase quotes.
+      More memory below that limit is a note under the heading "For the operator", with the measured numbers before and after.
+      An input that no caller of the app can send is not an open finding: put it as a note under the heading "For the operator", and say why no caller can send it. However rare an input is, it stays a finding when a caller can send it.
+      A difference that shows only when the output or error stream fails during the run is not an open finding. Such a stream is full, closed, or opened again. Put it as a note under the heading "For the operator": name every condition that the difference needs, and its limit, which is what a caller gets wrong and what stays right. A wrong result or exit status while both streams are healthy is a finding.
       For each paid row, show the debt in the old copy and its absence in the present copy. For a rule that had copies, change its value in 1 place of the present copy and see each output follow.
       Debt that moved to another file, or that a guard, a flag or a wrapper hides, is not paid. Do the patch-around audit on the changes of the run.
-      Compare the ledger with its first version in the git history. A row that is gone, or that changed to later or accepted with no reason or no answer of the operator, is a finding. So is a row that is still open.
+      Compare the ledger with its first version in the git history. A row that is gone, that changed to later with no reason or with a wrong one, or that changed to accepted with no answer of the operator, is a finding. So is a row that is still open.
+      A reason for later is right when the module is frozen, when the repair needs a decision of the operator or a difference that the operator did not approve, when the row is too large for this run, or when its phase is not in this run. Such a row needs no answer of the operator, also when a later phase added it.
+      Copy each row with the state later, with its reason, and each open point of the phase reports under the heading "For the operator".
       A row in a frozen module, or one that the operator accepted, is not a finding.
       Look in the git history for a change of a frozen module, and for an expected value of a phase 01 test that a later phase changed. Such a value is a finding, unless the report of its phase lists it with the answer of the operator. Read each seam commit of docs/TESTING.md.
       When phase 08 ran, compare the modules of each context with the present code. Put a difference under the heading "For the operator", and not as an open finding.
       Try to refute each finding before you list it. Write each open finding as 1 line that starts with "- [ ]", with the row, the file, the command, what it shows, and an order to change the code, because the fix worker gets only these lines and the path of this report.
-      Under the heading "Limits of a fix", list the frozen modules and the stand-ins, and write that a fix changes no result and no expected value of a phase 01 test, sends nothing to a real service, sets the row in docs/TECH-DEBT.md, and updates the report of the phase that it corrects.
-      When no fix can close a finding, for example because the operator must decide, send a QUESTION before you write the verdict, and do not finish before the answer comes.
+      Under the heading "Limits of a fix", list the frozen modules and the stand-ins, and write that a fix changes no result and no expected value of a phase 01 test, adds no report of an error that can fail, stop the command or change its exit status, lets no report code write, flush or retry the output of the program itself or set the exit status, sends nothing to a real service, compares deep, huge, malformed and empty inputs, the time and the memory with the start commit before it ends, passes the repository check on each version under `## Versions` of docs/TESTING.md, sets the row in docs/TECH-DEBT.md, and updates the report of the phase that it corrects. Write there too that a fix asks nobody about a difference: when it cannot repair one, it takes back the change that caused it and sets the row to later with the reason.
+      Only the operator accepts a finding. An answer of the orchestrator, a line in a ticket and a line in decisions.md accept none, so ask neither the orchestrator nor the operator for one. A finding stays open and the verdict is changes, also when its input is rare, when only the time or the memory grows, when no fix can close it, and in the last round, because horch then asks the operator.
       Put what nobody can test here, such as a production setting, under the heading "Not tested", and not as an open finding.
       Keep each command, input and output in the report, so that a new session can repeat the round.
     done_when: "Each row of `docs/TECH-DEBT.md` and each part of the request has its state before, its state now and its proof, and the report gives the result of `{repo_check}`. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
@@ -291,7 +327,7 @@ fire:
     recent_failure: "An error was swallowed, and a balance was wrong with no message."
     churn: "The ledger module."
     test_suite: "Yes. The command is in README.md."
-    stack: "Python 3, standard library only."
+    stack: "Python 3, standard library only. No document names an exact version."
     external_services: "None."
     rewrite_or_split: "A rewrite is off the table. No split."
     modules: "All modules are in scope. None is frozen."

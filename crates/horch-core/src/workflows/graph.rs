@@ -2,13 +2,25 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use serde_json::error::Category;
 
 use super::flow::sorted_ids;
 use super::schema::FORMAT_VERSION;
 use super::text::slug;
+use crate::fsx::READ_LIMIT;
 
+mod approvals;
 mod compile;
+mod copy;
 mod hints;
+mod keys;
+mod node;
+mod team;
+pub use approvals::Approved;
+pub(super) use compile::fallback_of;
+pub use copy::{not_proven, NOT_PROVEN};
+pub use keys::{Decision, Fallback, Helper, Planner, Seat, TeamMember, TeamNode};
+pub use node::Node;
 #[cfg(test)]
 pub(super) mod tests;
 
@@ -17,33 +29,29 @@ pub const MAX_EDGES: usize = 400;
 pub const MAX_NAME: usize = 80;
 pub const MAX_DESCRIPTION: usize = 500;
 pub const MAX_INSTRUCTIONS: usize = 4_000;
+pub const MAX_SKILLS: usize = 3;
+const MAX_PART: usize = 100;
+const MAX_REVISION: usize = 64;
+pub const MAX_FILE_BYTES: usize = READ_LIMIT as usize;
 pub(super) const ID_FORM: &str =
     "1 to 63 lowercase letters, digits or dashes, with no 'wf-' at the start";
-const MAX_ID: usize = 63;
+pub(super) const MAX_ID: usize = 63;
 const MAX_NODE_ID: usize = 32;
 const BUILT_IN_PREFIX: &str = "wf-";
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Graph {
     pub version: u32,
     pub id: String,
     pub name: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_of: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_revision: Option<String>,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Node {
-    pub id: String,
-    pub skill: String,
-    pub teammate: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub instructions: String,
-    pub x: f64,
-    pub y: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -78,7 +86,7 @@ impl Problem {
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.node {
-            Some(node) => write!(f, "node {node}: {}", self.text),
+            Some(node) => write!(f, "step {node}: {}", self.text),
             None => f.write_str(&self.text),
         }
     }
@@ -93,7 +101,7 @@ pub enum GraphError {
 impl GraphError {
     pub fn problems(&self) -> Vec<Problem> {
         match self {
-            GraphError::Syntax { source } => vec![Problem::of_graph(source.to_string())],
+            GraphError::Syntax { source } => vec![Problem::of_graph(syntax_text(source))],
             GraphError::Refused { problems } => problems.clone(),
         }
     }
@@ -107,6 +115,13 @@ impl fmt::Display for GraphError {
 }
 
 impl std::error::Error for GraphError {}
+
+fn syntax_text(source: &serde_json::Error) -> String {
+    match source.classify() {
+        Category::Data => format!("{source}: correct the file at this place"),
+        _ => format!("the text is not complete JSON: {source}"),
+    }
+}
 
 pub(super) fn id_of(name: &str) -> String {
     let mut id = slug(name);
@@ -129,6 +144,15 @@ impl Graph {
             serde_json::from_str(text).map_err(|source| GraphError::Syntax { source })?;
         graph.require_form()?;
         Ok(graph)
+    }
+
+    pub(super) fn written(&self) -> Result<String, GraphError> {
+        let mut graph = self.clone();
+        for node in graph.nodes.iter_mut().filter(|n| n.skills.len() == 1) {
+            node.skills.clear();
+        }
+        let text = serde_json::to_string_pretty(&graph);
+        Ok(text.map_err(|source| GraphError::Syntax { source })? + "\n")
     }
 
     pub fn require_form(&self) -> Result<(), GraphError> {
@@ -163,10 +187,11 @@ impl Graph {
             MAX_DESCRIPTION,
             &['\n'],
         ));
+        texts.extend(self.copy_problem());
         if !(1..=MAX_NODES).contains(&self.nodes.len()) {
             let count = self.nodes.len();
             texts.push(format!(
-                "a workflow has 1 to {MAX_NODES} nodes, and this one has {count}"
+                "a workflow has 1 to {MAX_NODES} steps, and this one has {count}"
             ));
         }
         if self.edges.len() > MAX_EDGES {
@@ -198,14 +223,37 @@ impl Graph {
             if !seen.insert(&node.id) {
                 add("its id is there 2 times".into());
             }
-            text_problem(
-                "text of the instructions",
-                &node.instructions,
-                MAX_INSTRUCTIONS,
-                &['\n', '\t'],
-            )
-            .into_iter()
-            .for_each(add);
+            node.form().into_iter().for_each(add);
+        }
+        found.extend(self.repeated_phases());
+        found
+    }
+
+    fn copy_problem(&self) -> Option<String> {
+        let Some(original) = &self.fork_of else {
+            return self
+                .fork_revision
+                .is_some()
+                .then(|| "it has a fork_revision and no fork_of: remove the fork_revision".into());
+        };
+        let revision = self.fork_revision.as_deref().unwrap_or_default();
+        text_problem("fork_of", original, MAX_PART, &[])
+            .or_else(|| text_problem("fork_revision", revision, MAX_REVISION, &[]))
+    }
+
+    fn repeated_phases(&self) -> Vec<Problem> {
+        let mut seen = BTreeSet::new();
+        let mut found = Vec::new();
+        for node in &self.nodes {
+            let Some(phase) = &node.phase else { continue };
+            if self.fork_of.is_none() {
+                let text = "it has a phase, and the workflow has no fork_of: remove the phase";
+                found.push(Problem::of_node(&node.id, text));
+            } else if !seen.insert(phase) {
+                let phase = phase.escape_debug();
+                let text = format!("another step is the phase '{phase}' too: delete 1 of them");
+                found.push(Problem::of_node(&node.id, text));
+            }
         }
         found
     }
@@ -221,7 +269,7 @@ impl Graph {
             if let Some(id) = unknown {
                 let id = id.escape_debug();
                 found.push(Problem::of_graph(format!(
-                    "{link} names '{id}', which is not a node"
+                    "{link} names '{id}', which is not a step"
                 )));
             } else if from == to {
                 found.push(Problem::of_node(from, "it has a link to itself"));
@@ -236,7 +284,7 @@ impl Graph {
         let cycle = self.order().err()?;
         let first = cycle.first()?;
         let text = format!(
-            "these nodes wait for each other: {}. Remove 1 link of the circle",
+            "these steps wait for each other: {}. Remove 1 link of the circle",
             cycle.join(" -> ")
         );
         Some(Problem::of_node(first, text))

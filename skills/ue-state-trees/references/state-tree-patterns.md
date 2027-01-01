@@ -1,12 +1,12 @@
 # State Tree Patterns
 
-Target engine: **UE 5.8**. Complete, compilable node templates. Every signature is copied from the 5.8 headers in `Engine/Plugins/Runtime/StateTree/Source/StateTreeModule/Public`.
+Target engine: **UE 5.8**. Complete, compilable node templates. Every signature is copied from the 5.8 headers in `Engine/Plugins/Runtime/StateTree/Source/StateTreeModule/Public`. On another engine version, the project's own headers there are the authority (SKILL.md, top).
 
 Build.cs: `StateTreeModule` for the node types, `GameplayStateTreeModule` for `UStateTreeComponent`, `UStateTreeAIComponent` and their schemas, `GameplayTags` for `FGameplayTag`.
 
 Two rules every template below follows:
 
-1. `using FInstanceDataType = …;` **and** `virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }`. Without the override the framework allocates nothing and `Context.GetInstanceData(*this)` is undefined behaviour.
+1. `using FInstanceDataType = …;` **and** the `GetInstanceDataType()` override. The reason is in SKILL.md, "Tasks".
 2. Derive from the `*CommonBase` struct (`FStateTreeTaskCommonBase`, `FStateTreeConditionCommonBase`, `FStateTreeEvaluatorCommonBase`, `FStateTreeConsiderationCommonBase`) so `UStateTreeComponentSchema::IsStructAllowed` accepts the node and it shows up in the editor picker.
 
 ---
@@ -92,7 +92,7 @@ struct FMyTimedEventTask : public FStateTreeTaskCommonBase
 
 ## Task reading the context actor and a world subsystem
 
-The component schemas publish the owning actor as *context data* named `Actor`. Bind it with a `Category = "Context"` property on the instance data — the editor fills it automatically. Subsystems come through external data handles, which the schema validates via `IsExternalItemAllowed` (it accepts `AActor`, `UActorComponent` and `UWorldSubsystem` subclasses).
+The component schemas publish the owning actor as *context data* named `Actor`. Bind it with a `Category = "Context"` property on the instance data - the editor fills it automatically. Subsystems come through external data handles, which the schema validates via `IsExternalItemAllowed` (it accepts `AActor`, `UActorComponent` and `UWorldSubsystem` subclasses).
 
 ```cpp
 // MyReachTargetTask.h
@@ -310,6 +310,8 @@ struct FMyHealthCondition : public FStateTreeConditionCommonBase
 
 `Operand` (`EStateTreeExpressionOperand::And` / `Or`) and `DeltaIndent` on the base struct build boolean expressions without nesting. `EvaluationMode` (`Evaluated`, `ForcedTrue`, `ForcedFalse`) lets designers pin a condition while debugging.
 
+Stock conditions: `FStateTreeCompareIntCondition`, `FStateTreeCompareFloatCondition`, `FStateTreeCompareBoolCondition`, `FStateTreeCompareEnumCondition`, `FStateTreeCompareNameCondition`, `FStateTreeCompareDistanceCondition`, `FStateTreeRandomCondition` (`Conditions/StateTreeCommonConditions.h`), `FStateTreeObjectIsValidCondition` (`Conditions/StateTreeObjectConditions.h`) and the gameplay-tag family in `Conditions/StateTreeGameplayTagConditions.h`. The comparison ones take `UE::StateTree::EComparisonOperator`.
+
 ---
 
 ## Evaluator template
@@ -339,7 +341,7 @@ struct FMyNearestThreatEvaluatorInstanceData
     UPROPERTY(EditAnywhere, Category = "Parameter")
     float QueryInterval = 0.5f;
 
-    /** Outputs — bind task and condition inputs to these. */
+    /** Outputs - bind task and condition inputs to these. */
     UPROPERTY(EditAnywhere, Category = "Output")
     TObjectPtr<AActor> NearestThreat = nullptr;
 
@@ -672,7 +674,7 @@ void AMyAIController::SwapCombatSubtree(const FGameplayTag VariantTag, FStateTre
 }
 ```
 
-`GetParameters()` returns `const FInstancedPropertyBag&` — writing needs `GetMutableParameters()`. `GetGlobalParameters()` / `GetMutableGlobalParameters()` return `FConstStructView` / `FStructView` for the same data, which is what `FStartParameters::InitialGlobalParameters` expects. Overrides are matched by exact tag against `Linked Asset` states; remove one with `RemoveLinkedStateTreeOverrides(VariantTag)`.
+`GetParameters()` returns `const FInstancedPropertyBag&` - writing needs `GetMutableParameters()`. `GetGlobalParameters()` / `GetMutableGlobalParameters()` return `FConstStructView` / `FStructView` for the same data, which is what `FStartParameters::InitialGlobalParameters` expects. Overrides are matched by exact tag against `Linked Asset` states; remove one with `RemoveLinkedStateTreeOverrides(VariantTag)`.
 
 ---
 
@@ -719,7 +721,7 @@ virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
 }
 ```
 
-`EStateTreeLoopEvents` is `Next`, `Break` or `Consume` (`StateTreeEvents.h:35`; returning `Consume` removes the current event via the iterator, `StateTreeEvents.h:244`). Do not call `Context.ConsumeEvent` inside the lambda — it `RemoveAllSwap`s the array being iterated (`StateTreeEvents.cpp:62`). `Context.HasEventToProcess(Tag)` is the cheap existence check. `FStateTreeEventQueue::ConsumeEvent` on the queue itself returns `bool`; the context method does not.
+`EStateTreeLoopEvents` is `Next`, `Break` or `Consume` (`StateTreeEvents.h`; returning `Consume` removes the current event via the iterator). Do not call `Context.ConsumeEvent` inside the lambda - it `RemoveAllSwap`s the array being iterated (`StateTreeEvents.cpp`). `Context.HasEventToProcess(Tag)` is the cheap existence check. `FStateTreeEventQueue::ConsumeEvent` on the queue itself returns `bool`; the context method does not.
 
 ---
 
@@ -731,7 +733,7 @@ virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context,
 | Callback-driven | `OnDelegate` | A C++ system that knows exactly when the condition became true; cheaper than polling |
 | Polled | `OnTick` + conditions | Continuous checks such as distance or a timer. Keep the conditions cheap |
 | Sequential | `OnStateCompleted` / `OnStateSucceeded` / `OnStateFailed` with target `NextState` | Linear chains where the next state depends on the previous outcome |
-| Interrupt | any trigger at `Critical` priority | Death, stagger, forced retreat — evaluated before lower-priority transitions regardless of depth |
+| Interrupt | any trigger at `Critical` priority | Death, stagger, forced retreat - evaluated before lower-priority transitions regardless of depth |
 
 `EStateTreeSelectionFallback` on `Context.RequestTransition(TargetState, Priority, Fallback)` controls what happens when the target state cannot be selected.
 

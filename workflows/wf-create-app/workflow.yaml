@@ -8,6 +8,8 @@ triggers:
   - build a new app from scratch
   - take this idea to a first release
   - is this app idea worth building
+  - build an MVP for a startup
+  - test if people like the idea, then make the first version
 not_for:
   - { case: "the users, their job and the scope are settled, and the product is a web app", use: wf-web-app }
   - { case: "the users, their job and the scope are settled, and the product is a native Apple app", use: wf-apple-app }

@@ -8,6 +8,9 @@ triggers:
   - rebuild this app without copying its code
   - make a clean-room copy of this program
   - write our own version of this app in another language
+  - make our own program that behaves like a commercial one
+  - clone an existing tool
+  - port a program to another language without its source
 not_for:
   - { case: no application exists yet to rebuild, use: wf-web-app }
   - { case: the application is yours and only its structure must change, use: wf-refactor }

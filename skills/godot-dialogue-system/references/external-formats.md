@@ -1,6 +1,6 @@
 # External Dialogue Formats
 
-Reference for `skills/godot-dialogue-system/SKILL.md` — loading dialogue from JSON, integration notes for the Dialogic addon.
+Reference for `skills/godot-dialogue-system/SKILL.md`: loading dialogue from JSON, and a note on the Dialogic addon.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -119,13 +119,7 @@ Example JSON layout (`res://dialogue/guard.json`):
 
 ### Dialogic Addon
 
-For larger projects, **[Dialogic](https://github.com/coppolaemilio/dialogic)** is the most widely used Godot dialogue addon. It provides a visual timeline editor, character management, portrait handling, and its own condition/event system. Consider Dialogic when:
-
-- The writing team is non-technical and needs a visual editor.
-- You need built-in localization, save/load of dialogue state, or audio cue events.
-- The dialogue graph is large enough that manual JSON management becomes error-prone.
-
-For small-to-medium projects the hand-rolled system in this skill keeps dependencies minimal and stays fully under your control.
+**[Dialogic](https://github.com/coppolaemilio/dialogic)** is an addon with a visual timeline editor, character management, portrait handling, and its own condition and event system. It is an option when the writers need a visual editor. No bundled skill covers it, and it replaces this system: the rule "one dialogue format per project" in the opening box of SKILL.md decides, and a change of addon is a question for whoever gave you the task.
 
 ---
 

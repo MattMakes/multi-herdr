@@ -189,13 +189,13 @@ fn a_failing_install_script_fails_the_update() {
             tag: "v99.0.0",
             sums: true,
         },
-        tar_gz(&marker_script(&root, 3)),
+        tar_gz(&marker_script(&root, 7)),
     );
     let out = self_update(&root, &api, &[]);
     let (stdout, stderr) = texts(&out);
     assert_eq!(out.status.code(), Some(1), "{stdout}{stderr}");
     assert!(
-        stderr.contains("the new horch install exited with 3"),
+        stderr.contains("the new horch install exited with 7"),
         "{stderr}"
     );
     assert!(!stdout.contains("updated horch"), "{stdout}");

@@ -1,0 +1,69 @@
+{
+  "id": "ue-character-movement-compliance",
+  "name": "UE Character Movement compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ce744dde543f952f79f5ddb802a3ee94f10a11cc594c221c3f921a39f35b5b3d",
+  "steps": [
+    {
+      "id": "engine_authority",
+      "description": "Check signatures against the project's engine version and headers. Where a header differs from the skill, follow the header and say so. With no headers on disk, mark the signatures as not verified against the project's engine.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the messages or result that names the project's engine version or headers as checked, including any difference followed, or that says the signatures are not verified against the project's engine"
+      }
+    },
+    {
+      "id": "current_api_forms",
+      "description": "Use the current forms for the project's engine and none from the Deprecated table. On 5.8, handle the movement base through FMovementBaseInterfaceData accessors and overloads, cast to a component only when one is needed, and override the new correction virtuals rather than the UPrimitiveComponent ones.",
+      "required": true,
+      "detector": {
+        "description": "Changed code whose movement API calls, members and overrides use the current signatures, such as interface-data base accessors and correction overloads on 5.8, or the forms from the project's headers where these differ"
+      }
+    },
+    {
+      "id": "custom_mode_pipeline",
+      "description": "Build a custom movement mode on the CMC pipeline: in PhysCustom call Super::PhysCustom first and then run the sub-mode, enter and leave the mode through SetMovementMode, and cap its speed through a GetMaxSpeed override.",
+      "required": false,
+      "detector": {
+        "description": "A PhysCustom override whose first call is Super::PhysCustom, with sub-mode dispatch after it, SetMovementMode calls to enter and leave the mode, and a GetMaxSpeed override that returns the mode's cap"
+      }
+    },
+    {
+      "id": "custom_phys_movement",
+      "description": "In custom Phys code, move with SafeMoveUpdatedComponent. Use CalcVelocity for a mode that should accelerate and brake. If Velocity is set directly for a mode with no friction or braking, say so in the result.",
+      "required": false,
+      "detector": {
+        "description": "Custom movement code that moves through SafeMoveUpdatedComponent and computes velocity with CalcVelocity, or sets Velocity directly together with a statement in the result that this choice was made"
+      }
+    },
+    {
+      "id": "predicted_state",
+      "description": "Carry client-predicted movement state through prediction: install the CMC subclass with SetDefaultSubobjectClass, save, restore and clear the state in the saved move, pack and unpack flags, reject combining when the state differs, and return the custom saved move and prediction data. State wider than the 4 custom flag bits goes in custom move data with a container that outlives the component.",
+      "required": false,
+      "detector": {
+        "description": "Code holding the subobject class swap, SetMoveFor, PrepMoveFor and Clear handling the state, GetCompressedFlags with UpdateFromCompressedFlags, CanCombineWith, AllocateNewMove and GetPredictionData_Client, plus a static or member-lifetime network move data container when wider state is needed"
+      }
+    },
+    {
+      "id": "gravity_and_floor_accessors",
+      "description": "Go through the engine's accessors for gravity and walkability: set the walkable angle with SetWalkableFloorAngle, set gravity with SetGravityDirection, and use gravity-space helpers instead of hard-coded Z when custom gravity is active.",
+      "required": false,
+      "detector": {
+        "description": "Code touching walkable angle or custom gravity that calls SetWalkableFloorAngle, SetGravityDirection, ProjectToGravityFloor, GetGravitySpaceZ or RotateWorldToGravity"
+      }
+    },
+    {
+      "id": "report_verification",
+      "description": "Say in the result what was verified by running it (compile, play test, latency test) and what was not, without claiming that unrun code works.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final result that lists what was run and verified and what was not, for example that compile, play test or latency test could not be done"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

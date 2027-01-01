@@ -187,7 +187,7 @@ fn read_post(request: &mut Request, path: &str, ctx: &Ctx) -> Result<Vec<u8>, Re
     if header(request.headers(), "X-Horch-Review") != Some("1") {
         return Err(Reply::error(403, "forbidden"));
     }
-    security::read_post(request, path, ctx.port, &ctx.lock)
+    security::read_post(request, path, ctx.port, &ctx.lock, security::BODY_LIMIT)
 }
 
 fn reply(result: Result<Value, Reply>) -> Reply {

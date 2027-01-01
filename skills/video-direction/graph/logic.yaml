@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-direction
-source_digest: "sha256:267d8706fdd28a057508683a8bf72ea4ab42b4d59146661847acd73ec1c441dc"
+source_digest: "sha256:05fd17e78c54b5814f2b700e72c35353b8f81c7f439875c1d65aef4614a0765e"
 kind: workflow
 category: video
 intent: >-
@@ -27,7 +27,7 @@ triggers:
   - phrase: "reuse MOTION.md or BRAND.md tokens"
     when: "the project has MOTION.md, BRAND.md, a design-token file or brand colors in product CSS"
     depth: 1
-    source: {file: SKILL.md, section: Reuse existing tokens}
+    source: {file: references/direction-tokens.md, section: Reuse existing tokens}
   - phrase: "3 directions with rendered key frames"
     when: "the operator must pick 1 look from 3 different directions"
     depth: 1
@@ -124,7 +124,7 @@ scenes:
         source: {file: SKILL.md, section: Order of work}
       - id: read-format
         when: "the request is known"
-        do: "Read Format (short or long) from PRODUCTION.md; when the file or its Format: line is missing, send QUESTION: to the orchestrator with the target length and a recommended format, and stop before the archetype pick."
+        do: "Read Format (short or long) from PRODUCTION.md; when the file or its Format: line is missing, send QUESTION: to the requester (the orchestrator in a horch fleet) with the target length and a recommended format, and stop before the archetype pick."
         check: "Format is exactly short or long, or a QUESTION: is sent"
         report_skip_reason: true
         source: {file: SKILL.md, section: Order of work}
@@ -142,7 +142,7 @@ scenes:
         source: {file: SKILL.md, section: BRIEF.md}
       - id: resolve-odd-length
         when: "the target length is 91 s to 179 s"
-        do: "Ask the operator to choose 90 s (short) or 180 s or more (long)."
+        do: "Send the requester a QUESTION: to choose 90 s (short) or 180 s or more (long)."
         check: "the target duration is 15 s, 30 s, 60 s, 90 s or 180 s to 900 s"
         needs: [read-format]
         optional: true
@@ -167,7 +167,7 @@ scenes:
     steps:
       - id: write-directions
         when: "the archetype is chosen"
-        do: "Write 3 or more directions headed ### D<n>: <name>, with Motion language, Material, Depth, Key frame and Palette lines; exactly 1 has Depth yes and no 2 share both motion language and material."
+        do: "Write 3 directions headed ### D<n>: <name>, each a different answer to how the takeaway should feel to the audience, with Motion language, Material, Depth, Key frame and Palette lines; exactly 1 has Depth yes and no 2 share both motion language and material."
         check: "3 directions exist, exactly 1 has Depth: yes, and each has a palette source"
         needs: [choose-archetype, find-tokens]
         source: {file: SKILL.md, section: Three directions}
@@ -179,7 +179,7 @@ scenes:
         source: {file: SKILL.md, section: Three directions}
       - id: send-and-stop
         when: "the key frames exist"
-        do: "Send the 3 directions with horch tell orchestrator and end the turn; the orchestrator's message with the pick resumes the work at step 7; until it arrives do not pick, poll or start step 7; write the chosen: line only after the pick."
+        do: "Send the requester 1 message (horch tell orchestrator) with the 3 names and 1 sentence each, the 3 PNG paths and a recommendation, and end the turn; the message with the pick resumes the work at step 7; until it arrives do not pick, poll or start step 7; write the chosen: line only after the pick."
         check: "the message is sent and no chosen: line exists before the pick"
         needs: [render-key-frames]
         source: {file: SKILL.md, section: Order of work}
@@ -225,10 +225,10 @@ scenes:
         check: "every reused token names its source file"
         needs: [find-tokens, send-and-stop]
         optional: true
-        source: {file: SKILL.md, section: Reuse existing tokens}
+        source: {file: references/direction-tokens.md, section: Reuse existing tokens}
       - id: apply-phone-framing
         when: "the direction is written and before hand-off"
-        do: "Write the Phone framing section of DIRECTION.md from references/phone-framing.md: per shot the subject width at 1080p, the smallest label at 360 px high or a planned push-in, and the hero hold; the menu and UI total; and a Brand intro: line with the approved path, needed, or none (short)."
+        do: "Write the Phone framing section of DIRECTION.md from references/phone-framing.md as targets of the whole film: the minimum subject width at 1080p, the minimum label at 360 px high or a push-in, the hero hold, the menu and UI budget, and a Brand intro: line with the approved path, needed, or none (short)."
         check: "the Phone framing section shows each value inside its range (subject 100 px or more, label 10 px or more or a push-in, hero hold 2 s to 2.5 s, menu and UI within 8 s per 80 s) and a Brand intro: line exists"
         needs: [write-archetype-beats]
         report_skip_reason: true
@@ -253,8 +253,8 @@ scenes:
     steps:
       - id: send-hand-off
         when: "the checklist passes"
-        do: "Send the hand-off with horch tell orchestrator, which queues video-storyboard: the paths of BRIEF.md and DIRECTION.md, the archetype name, a brand intro marked needed, and any open risk; do not write timeline.json."
-        check: "the orchestrator message holds 2 paths, the archetype and the open risks, and no timeline.json exists"
+        do: "Send the hand-off to the requester (horch tell orchestrator), who queues video-storyboard: the paths of BRIEF.md and DIRECTION.md, the archetype name, a brand intro marked needed, and any open risk; do not write timeline.json."
+        check: "the hand-off message holds 2 paths, the archetype and the open risks, and no timeline.json exists"
         needs: [run-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Hand-off}

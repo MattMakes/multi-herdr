@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,7 +20,7 @@ import evidence
 import fire
 import runfolder
 from host import Host, environments, listed_processes
-from player import Player, operator_log
+from player import Player, Script, operator_log
 from recall import recall
 from workflow_spec import UI_PROP_TESTER
 
@@ -44,6 +44,7 @@ class Clock:
     started: datetime
     old_limit: float
     limit: float
+    idle: float | None = None
 
     def minutes(self) -> float:
         return (datetime.now(timezone.utc) - self.started).total_seconds() / 60
@@ -61,7 +62,7 @@ def main() -> int:
     fire.handle_stops(fire.interrupt)
     code = 1
     try:
-        code = resume(run_of(args.run_folder.resolve()), args.limit)
+        code = resume(run_of(args.run_folder.resolve()), args.limit, args.idle)
     except tuple(fire.STOPS) as why:
         code = fire.stopped(why)
     return code
@@ -71,6 +72,7 @@ def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Take over a live workflow fire whose script is gone.")
     parser.add_argument("run_folder", type=Path)
     parser.add_argument("--limit", type=float, required=True, help="minutes from the first start of the fire")
+    parser.add_argument("--idle", type=float, help="minutes with no progress that end the fire, instead of 20")
     return parser.parse_args()
 
 
@@ -79,9 +81,9 @@ def run_of(folder: Path) -> runfolder.RunFolder:
     return runfolder.RunFolder(folder, Path.home() / ".local/state/hwf" / tag, f"hwf{tag}")
 
 
-def resume(run: runfolder.RunFolder, limit: float) -> int:
+def resume(run: runfolder.RunFolder, limit: float, idle: float | None) -> int:
     require_open_run(run)
-    clock = Clock(started_at(run), limit_before(run), limit)
+    clock = Clock(started_at(run), limit_before(run), limit, idle)
     require_longer_limit(clock)
     port = port_of(run)
     job = job_of(run, port)
@@ -171,9 +173,9 @@ def guarded_locks(own: Path, job: fire.Job) -> list:
 
 def take_over_locks(own: Path, claim: dict) -> list:
     require_no_script(own.parent, claim)
-    engine = own.with_name("engine")
-    held_engine = runfolder.read_json(engine).get("id") == claim["id"]
-    return [lock for lock in [own] + [engine] * held_engine if took_over(lock, claim)]
+    engines = [own.with_name(f"engine-{name}") for name in sorted(runfolder.ENGINES)]
+    held = [lock for lock in engines if runfolder.read_json(lock).get("id") == claim["id"]]
+    return [lock for lock in [own, *held] if took_over(lock, claim)]
 
 
 def require_no_script(folder: Path, claim: dict) -> None:
@@ -228,13 +230,18 @@ def commit_at(repo: Path, at: datetime) -> str:
 def follow(job: fire.Job, stage: fire.Stage, clock: Clock) -> int:
     host = running_host(stage)
     facts = {**facts_of(job, stage, clock), "model": host.orchestrator_record().get("model")}
-    player = Player(host, stage.run, fire.script_for(job, stage, facts["tester"]))
+    player = Player(host, stage.run, takeover_script(job, stage, facts["tester"], clock.idle))
     recall(player)
     announce_takeover(player, clock)
     with contextlib.suppress(KeyboardInterrupt):
         facts["outcome"] = outcome_at_the_end(player, time.monotonic() + clock.seconds_left())
     fire.stop_fire(host, stage, facts)
     return record(job, stage, facts)
+
+
+def takeover_script(job: fire.Job, stage: fire.Stage, tester: str, minutes: float | None) -> Script:
+    script = fire.script_for(job, stage, tester)
+    return replace(script, pace=replace(script.pace, idle=minutes * 60)) if minutes else script
 
 
 def running_host(stage: fire.Stage) -> Host:
@@ -267,7 +274,8 @@ def say_what_still_works(kind, *_) -> None:
 
 
 def announce_takeover(player: Player, clock: Clock) -> None:
-    limits = f"limit raised from {clock.old_limit:g} to {clock.limit:g} minutes"
+    idle = f", idle limit {clock.idle:g} minutes" if clock.idle else ""
+    limits = f"limit raised from {clock.old_limit:g} to {clock.limit:g} minutes{idle}"
     times = f"The fire started at {clock.started_text()}, the new script at {runfolder.now()}."
     said = f"the script was replaced after {clock.minutes():.0f} minutes, {limits}; no other operator action. {times}"
     player.log(REPLACED, text=said, limit=clock.limit)

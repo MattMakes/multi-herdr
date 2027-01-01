@@ -60,10 +60,9 @@ pub fn respawn_orchestrator(ctx: &RuntimeContext, respawn: &Respawn) -> Result<(
         .collect();
     let options = FleetOptions {
         no_update: true,
-        resume: None,
         verify: VerifyProfile::of_steps(&steps),
-        auto_merge: None,
         respawn: Some(respawn.clone()),
+        ..Default::default()
     };
     fleet_with(&project, Some(&respawn.project_root), flavor, &options)
 }

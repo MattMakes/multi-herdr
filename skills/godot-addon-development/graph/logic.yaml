@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-addon-development
-source_digest: "sha256:867b633be4c12e9561c3c0e20f2b9b370468bf1230e4fd28187759f00c92fdf0"
+source_digest: "sha256:a2c8d732262bb18e0eb42dc85394eb6cb05b4e56ab5c1f6ee6464753364e1089"
 kind: reference
 category: godot
 intent: >-
@@ -23,8 +23,8 @@ triggers:
   - phrase: "plugin.cfg is missing or the plugin does not appear"
     when: "Project Settings Plugins does not list or enable the plugin"
     depth: 1
-    source: {file: SKILL.md, section: 9. plugin.cfg Format}
-  - phrase: "guard editor-only code with Engine.is_editor_hint"
+    source: {file: SKILL.md, section: plugin.cfg Format}
+  - phrase: "branch on Engine.is_editor_hint in a @tool script"
     when: "a @tool script crashes the editor or runs game logic in the editor"
     depth: 1
     source: {file: SKILL.md, section: 2. @tool Annotation}
@@ -34,8 +34,8 @@ triggers:
     source: {file: SKILL.md, section: 2. @tool Annotation}
   - phrase: "check unsaved scenes and scripts before a build action"
     when: "a Godot 4.7 plugin must detect unsaved work or reload externally changed scripts"
-    depth: 1
-    source: {file: SKILL.md, section: Unsaved-State & Script Editor Control (Godot 4.7+)}
+    depth: 2
+    source: {file: references/dock-panels.md, section: Unsaved-State & Script Editor Control (Godot 4.7+)}
   - phrase: "custom inspector widget for an exported property"
     when: "an EditorInspectorPlugin with _can_handle and _parse_property is needed"
     depth: 1
@@ -55,11 +55,11 @@ triggers:
   - phrase: "add a dock to an editor slot"
     when: "the plugin needs add_control_to_dock and cleanup in _exit_tree"
     depth: 1
-    source: {file: references/dock-panels.md, section: 5. Custom Dock Panel}
+    source: {file: references/dock-panels.md, section: Custom Dock Panel}
   - phrase: "3D gizmo handles with undo and redo"
     when: "an EditorNode3DGizmoPlugin needs draggable handles that commit to the undo stack"
     depth: 1
-    source: {file: references/gizmos-deep-dive.md, section: 7. Gizmos}
+    source: {file: references/gizmos-deep-dive.md, section: Gizmos}
   - phrase: "gizmo handle must commit on a plain click"
     when: "a click-to-toggle handle must fire _commit_handle without moving, on Godot 4.7+"
     depth: 2
@@ -92,6 +92,9 @@ skill_links:
   - type: composes_with
     target: godot-testing
     reason: "section 8 covers manual plugin reload and debug, while godot-testing covers automated test runs."
+  - type: composes_with
+    target: godot-headless-runs
+    reason: "section 8 starts the editor from a terminal and names it for time limits and log scans."
 topics:
   - id: plugin-structure
     title: "Plugin structure"
@@ -101,7 +104,7 @@ topics:
   - id: tool-annotation
     title: "@tool scripts"
     triggers: ["@tool", "[Tool]", "Engine.is_editor_hint", "_get_configuration_warnings"]
-    summary: "Add @tool or [Tool] so a script runs in the editor, guard game logic with Engine.is_editor_hint, and wrap C# in #if TOOLS."
+    summary: "Add @tool or [Tool] so a script runs in the editor, branch on Engine.is_editor_hint so game logic stays out of the editor and editor-only calls stay out of the game, and wrap C# in #if TOOLS."
     source: {file: SKILL.md, section: 2. @tool Annotation}
   - id: editor-plugin-base
     title: "EditorPlugin base"
@@ -112,7 +115,7 @@ topics:
     title: "Unsaved-state and script editor control"
     triggers: ["get_unsaved_scenes", "get_unsaved_files", "reload_open_files", "close_file"]
     summary: "Godot 4.7 EditorInterface and ScriptEditor calls list unsaved scenes and scripts, save all scripts, reload external edits and close a file tab."
-    source: {file: SKILL.md, section: Unsaved-State & Script Editor Control (Godot 4.7+)}
+    source: {file: references/dock-panels.md, section: Unsaved-State & Script Editor Control (Godot 4.7+)}
   - id: inspector-plugin
     title: "Custom inspector plugin"
     triggers: ["EditorInspectorPlugin", "_can_handle", "_parse_property", "EditorProperty"]
@@ -126,8 +129,8 @@ topics:
   - id: dock-panel
     title: "Custom dock panel"
     triggers: ["add_control_to_dock", "remove_control_from_docks", "DOCK_SLOT_LEFT_UL", "Custom Minimum Size"]
-    summary: "Instantiate a Control scene, add it to a dock slot in _enter_tree, then remove it and queue_free it in _exit_tree."
-    source: {file: references/dock-panels.md, section: 5. Custom Dock Panel}
+    summary: "Load a Control scene (push_error and return when the load fails), add it to a dock slot in _enter_tree, then remove it, queue_free it and reset the reference in _exit_tree."
+    source: {file: references/dock-panels.md, section: Custom Dock Panel}
   - id: resource-editors
     title: "Custom resource editors"
     triggers: ["EditorResourcePicker", "EditorResourcePreviewGenerator", "get_resource_previewer"]
@@ -137,7 +140,7 @@ topics:
     title: "3D gizmos"
     triggers: ["EditorNode3DGizmoPlugin", "_redraw", "_set_handle", "_commit_handle", "add_node_3d_gizmo_plugin"]
     summary: "A gizmo plugin draws lines and handles in _redraw and commits handle drags through get_undo_redo so they are undoable."
-    source: {file: references/gizmos-deep-dive.md, section: 7. Gizmos}
+    source: {file: references/gizmos-deep-dive.md, section: Gizmos}
   - id: gizmo-click-commit
     title: "Gizmo commit on a plain click"
     triggers: ["_can_commit_handle_on_click", "click-to-toggle handle"]
@@ -146,7 +149,7 @@ topics:
   - id: testing-reload
     title: "Reload and debug a plugin"
     triggers: ["set_plugin_enabled", "PluginReloader", "MSBuild panel", "push_error"]
-    summary: "Toggle the plugin off and on or call EditorInterface.set_plugin_enabled; never overwrite editor_plugins/enabled; a C# plugin must recompile first."
+    summary: "Toggle the plugin off and on or call EditorInterface.set_plugin_enabled; never overwrite editor_plugins/enabled; a C# plugin must recompile first. SKILL.md section 8 has the done-when facts and the blocked rule (report not tested)."
     source: {file: references/testing-plugins.md, section: Reloading a plugin in the editor}
   - id: lifecycle-gotchas
     title: "Plugin lifecycle gotchas"
@@ -156,11 +159,11 @@ topics:
   - id: plugin-cfg
     title: "plugin.cfg format"
     triggers: ["plugin.cfg keys", "script relative to plugin folder"]
-    summary: "plugin.cfg needs name, description, author, version and script, where script is relative to the plugin folder; Godot 4.x has no other standard keys."
-    source: {file: SKILL.md, section: 9. plugin.cfg Format}
+    summary: "plugin.cfg needs name, description, author, version and script, where script is relative to the plugin folder; these five keys are all a plugin needs."
+    source: {file: SKILL.md, section: plugin.cfg Format}
   - id: checklist
     title: "Plugin checklist"
     triggers: ["addon review", "plugin done"]
-    summary: "15 checks: plugin.cfg keys, @tool or #if TOOLS, symmetric _enter_tree and _exit_tree, icons, inspector scope, dock cleanup, undoable gizmos and a full disable/enable test."
-    source: {file: SKILL.md, section: 10. Checklist}
+    summary: "11 checks in 2 groups. Always: plugin.cfg keys, @tool or #if TOOLS, symmetric _enter_tree and _exit_tree, the is_editor_hint branch, push_error on a failed setup step and the section 8 load test. Only if built: custom type icon and warnings, inspector scope, dock cleanup, preview generator removal, undoable gizmos."
+    source: {file: SKILL.md, section: 9. Checklist}
 findings: []

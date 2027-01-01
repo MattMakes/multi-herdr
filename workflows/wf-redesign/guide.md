@@ -42,7 +42,7 @@ The workflow does not merge, deploy or publish anything.
 
 **Check command.** horch finds the check of a Rust, Godot or Swift repository. For another repository, pass the command that runs all its tests with `--check`. It must pass now.
 
-**Toolchain.** The host needs `node` and Chrome. The demo step also needs `ffmpeg` and `python3`. To see which program is absent, run this command:
+**Toolchain.** The host needs `node` and Chrome. The focus measure also uses Firefox and WebKit, for example from Playwright, and a report names an engine that cannot run. The demo step also needs `ffmpeg` and `python3`. To see which program is absent, run this command:
 
 ```
 horch workflow check wf-redesign --tools
@@ -77,6 +77,8 @@ Replace `my-redesign` with a short name for the run. For a long request, write i
 3. **Build from the shared parts to the screens.** Tokens and components come before the pages, so that all pages look like 1 product. The marketing page and the motion come after the pages, because they use the same parts.
 4. **Correct what people cannot see.** The phase for accessibility and speed comes after the last visual change. An earlier test would judge pages that still change.
 5. **Judge.** The last review compares the product with the direction and with the old screenshots. Its worker built nothing.
+
+The phases that build the components and the screens, the phase for accessibility and speed, and the last review each measure the keyboard focus in Chromium, Firefox and WebKit at 320, 390, 768 and 1440 px, because a page can be correct in 1 engine and wrong in another. Their check fails when a report leaves out an engine or a width and does not name the engine as missing.
 
 ## Questions and gates
 

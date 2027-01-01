@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use horch_core::clock;
-use horch_core::clock::civil::{DateTime, Utc};
+use horch_core::clock::civil::{DateTime, TimeDelta, Utc};
 use horch_core::execution::legacy::Record;
 use horch_core::execution::store::LedgerWatch;
 use horch_core::routing::snapshot::QuotaEnv;
@@ -16,6 +16,7 @@ use horch_core::skills::SkillCatalog;
 use horch_core::taskledger::model::SkillStepReport;
 use horch_core::taskledger::searches::SearchRecord;
 use horch_core::telemetry::collect::{Collector, Probing, SharedHandle, Snapshot};
+use horch_core::telemetry::journal::{DayRequest, IdleClose, JournalInputs};
 use horch_core::telemetry::lock::CollectorLock;
 use horch_core::telemetry::query::skill_graph::{
     read_searches, read_step_reports, searches_mark, LoadSource, MeasuredLoad, SearchesMark,
@@ -24,8 +25,10 @@ use horch_core::telemetry::query::skill_graph::{
 use horch_core::usage::Locations;
 
 use super::server::{self, Server};
+use super::status::InFlight;
 
 pub const SUBSCRIBERS: usize = 16;
+const JOIN_WITHOUT_A_PAGE_EVERY_S: i64 = 30;
 pub type RefreshResult = Result<String, String>;
 
 #[derive(Debug, Default)]
@@ -148,7 +151,6 @@ impl Wake {
         self.lock().closed
     }
 
-    #[cfg(test)]
     pub fn subscribers(&self) -> usize {
         self.lock().acked.len()
     }
@@ -263,12 +265,14 @@ pub struct Running {
     ledger_watch: LedgerWatch,
     searches_mark: SearchesMark,
     pub searches_read: u64,
+    ctx: Option<RuntimeContext>,
     transcripts: TranscriptLoads,
     joined: Option<JoinedLoads>,
     _lock: CollectorLock,
 }
 
 struct JoinedLoads {
+    at: DateTime<Utc>,
     records: Arc<Vec<Record>>,
     transcripts_read: u64,
     cli: Vec<MeasuredLoad>,
@@ -297,7 +301,15 @@ impl Running {
             clock::now(),
         )?;
         let mut running = Running::new(collector, lock);
+        let wake = Arc::clone(&running.live.wake);
+        running.collector.start_summaries(
+            ctx,
+            Box::new(move || {
+                wake.bump();
+            }),
+        )?;
         running.ledger_db = Some(ctx.paths.ledger_db.clone());
+        running.ctx = Some(ctx.clone());
         load_skill_graph_aside(ctx, &running.live.wake);
         running.server = server::start(ctx, running.live.clone());
         Ok(running)
@@ -317,6 +329,7 @@ impl Running {
             ledger_watch: LedgerWatch::default(),
             searches_mark: SearchesMark::default(),
             searches_read: 0,
+            ctx: None,
             transcripts: TranscriptLoads::default(),
             joined: None,
             _lock: lock,
@@ -334,7 +347,7 @@ impl Running {
     pub fn tick(&mut self, now: DateTime<Utc>) -> Result<Snapshot> {
         let refreshes = self.live.wake.take_refreshes();
         let ticked = self.collector.tick_with_probe(now, !refreshes.is_empty());
-        self.refresh_skill_usage();
+        self.refresh_skill_usage(now);
         self.live.wake.bump();
         if !refreshes.is_empty() {
             reply_to_refreshes(refreshes, &ticked);
@@ -342,8 +355,32 @@ impl Running {
         ticked
     }
 
-    fn refresh_skill_usage(&mut self) {
-        let telemetry = self.joined_loads_if_changed();
+    pub fn in_flight(&self, now: DateTime<Utc>) -> Option<InFlight> {
+        let ctx = self.ctx.as_ref()?;
+        let offset = ctx.settings.tz_offset;
+        let req = DayRequest {
+            date: now.with_timezone(&offset).date_naive(),
+            offset,
+            project: None,
+            now,
+            idle: IdleClose::from(&self.collector.policy),
+        };
+        let day = JournalInputs::load(ctx, &req).ok()?.day(&req);
+        let fleet = day
+            .runs
+            .iter()
+            .flat_map(|r| &r.tasks)
+            .chain(&day.standalone);
+        Some(InFlight {
+            tasks: fleet.filter(|t| t.in_flight).count(),
+            operator: day.operator.iter().filter(|o| o.in_flight).count(),
+        })
+    }
+
+    fn refresh_skill_usage(&mut self, now: DateTime<Utc>) {
+        let telemetry = (self.is_join_due(now))
+            .then(|| self.joined_loads_if_changed(now))
+            .flatten();
         let current = self.live.wake.skill_graph.usage();
         let (steps, searches) = self.skill_records_if_changed(&current.steps);
         if telemetry.is_none() && steps.is_none() && searches.is_none() {
@@ -388,17 +425,25 @@ impl Running {
         (steps, searches.or(is_emptied.then(Vec::new)))
     }
 
-    fn joined_loads_if_changed(&mut self) -> Option<SkillTelemetry> {
+    fn is_join_due(&self, now: DateTime<Utc>) -> bool {
+        let every = TimeDelta::seconds(JOIN_WITHOUT_A_PAGE_EVERY_S);
+        self.live.wake.subscribers() > 0
+            || (self.joined.as_ref()).is_none_or(|joined| now - joined.at >= every)
+    }
+
+    fn joined_loads_if_changed(&mut self, now: DateTime<Utc>) -> Option<SkillTelemetry> {
         let records = {
             let shared = self.live.shared.read();
             Arc::clone(&shared.unwrap_or_else(PoisonError::into_inner).records)
         };
         let next = JoinedLoads {
+            at: now,
             records,
             transcripts_read: self.collector.transcripts_read,
             cli: self.collector.skill_loads(),
         };
         if (self.joined.as_ref()).is_some_and(|joined| joined.is_same(&next)) {
+            self.joined = Some(next);
             return None;
         }
         let transcript = (self.transcripts).refresh(&self.collector.loc, &next.records);
@@ -424,8 +469,6 @@ fn reply_to_refreshes(refreshes: Vec<Sender<RefreshResult>>, tick: &Result<Snaps
 mod tests {
     use super::*;
     use std::sync::mpsc;
-
-    use horch_core::clock::civil::TimeDelta;
 
     #[test]
     fn a_subscription_sees_a_bump_and_a_close() {
@@ -539,7 +582,41 @@ mod tests {
         let held = lock::acquire(state, &lock::this_process("2026-12-01T18:00:00Z", &ctx))
             .unwrap()
             .unwrap();
-        Running::new(collector, held)
+        let mut running = Running::new(collector, held);
+        running.ctx = Some(ctx);
+        running
+    }
+
+    #[test]
+    fn the_in_flight_line_counts_an_operator_session_of_today() {
+        use horch_core::telemetry::hooks::{record, Hints, HookHarness};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let running = running_over(&state, &home);
+        let none = InFlight {
+            tasks: 0,
+            operator: 0,
+        };
+        assert_eq!(running.in_flight(clock::now()), Some(none));
+
+        let payload = br#"{"hook_event_name":"UserPromptSubmit","session_id":"s-op"}"#;
+        let hints = Hints::default();
+        record(
+            &state,
+            HookHarness::Claude,
+            None,
+            payload,
+            &hints,
+            clock::now(),
+        )
+        .unwrap();
+
+        let one = InFlight {
+            tasks: 0,
+            operator: 1,
+        };
+        assert_eq!(running.in_flight(clock::now()), Some(one));
     }
 
     #[test]
@@ -598,6 +675,7 @@ mod tests {
         record_search(&db);
         let mut running = running_over(&state, &home);
         running.ledger_db = Some(db.clone());
+        let _page = running.live().wake.subscribe().unwrap();
         let first = usage_after_a_tick(&mut running);
         assert!(Arc::ptr_eq(&first, &usage_after_a_tick(&mut running)));
 
@@ -614,6 +692,47 @@ mod tests {
         let loaded = usage_after_a_tick(&mut running);
         assert_eq!(loaded.telemetry.loads.len(), 3);
         assert!(Arc::ptr_eq(&loaded, &usage_after_a_tick(&mut running)));
+    }
+
+    fn grow_transcript(home: &std::path::Path, message: &str) {
+        let folder = home.join(".claude/projects/-alpha");
+        let entry = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap();
+        let text = std::fs::read_to_string(entry.path()).unwrap();
+        let first = text.lines().next().unwrap();
+        let grown = format!("{text}{}\n", first.replace("m1", message));
+        std::fs::write(entry.path(), grown).unwrap();
+    }
+
+    fn loads_after(running: &mut Running, now: DateTime<Utc>) -> usize {
+        running.tick(now).unwrap();
+        running
+            .live()
+            .wake
+            .skill_graph
+            .usage()
+            .telemetry
+            .loads
+            .len()
+    }
+
+    #[test]
+    fn a_grown_transcript_is_joined_at_once_for_a_page_and_each_30_s_without_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        seed_worker(&state, &home);
+        let mut running = running_over(&state, &home);
+        let start = clock::now();
+        let at = |seconds| start + TimeDelta::seconds(seconds);
+        assert_eq!(loads_after(&mut running, start), 2);
+
+        grow_transcript(&home, "m2");
+        assert_eq!(loads_after(&mut running, at(2)), 2, "no page is open");
+        assert_eq!(loads_after(&mut running, at(30)), 3);
+
+        grow_transcript(&home, "m3");
+        let page = running.live().wake.subscribe().unwrap();
+        assert_eq!(loads_after(&mut running, at(32)), 4, "a page is open");
+        drop(page);
     }
 
     #[test]
@@ -648,5 +767,43 @@ mod tests {
             let usage = running.live().wake.skill_graph.usage();
             assert_eq!(usage.searches.len(), 1, "{ledger}");
         }
+    }
+
+    #[test]
+    fn a_new_hook_event_reaches_the_live_state_and_wakes_subscribers() {
+        use horch_core::telemetry::hooks::{record, Hints, HookHarness};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let (state, home) = (tmp.path().join("state"), tmp.path().join("home"));
+        let mut running = running_over(&state, &home);
+        let live = running.live().clone();
+        let mut sub = live.wake.subscribe().unwrap();
+        running.tick(clock::now()).unwrap();
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
+        assert!(live.shared.read().unwrap().hooks.is_empty());
+
+        let payload = br#"{"hook_event_name":"Stop","session_id":"s-live"}"#;
+        record(
+            &state,
+            HookHarness::Codex,
+            None,
+            payload,
+            &Hints::default(),
+            clock::now(),
+        )
+        .unwrap();
+        running.tick(clock::now()).unwrap();
+
+        assert!(matches!(
+            sub.wait(Duration::from_secs(1)),
+            Waited::Changed(_)
+        ));
+        let sessions: Vec<String> = (live.shared.read().unwrap().hooks.iter())
+            .map(|e| e.session_id.clone())
+            .collect();
+        assert_eq!(sessions, ["s-live"]);
     }
 }

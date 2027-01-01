@@ -4,6 +4,7 @@ import { Dialogs } from './dialogs.js';
 import { clock, esc, loadFailed, loadingFrame, portLabel, projectNames, shortDate } from './format.js';
 import * as model from './state.js';
 import overview, { fleetCount } from './views/overview.js';
+import journal from './views/journal.js';
 import agents from './views/agents.js';
 import runs from './views/runs.js';
 import pools from './views/pools.js';
@@ -16,7 +17,7 @@ import workflows, { requestWorkflow } from './views/workflows.js';
 import sessionDrawer from './drawers/session.js';
 import teammateDrawer from './drawers/teammate.js';
 
-const VIEW_MODULES = { overview, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph, workflows };
+const VIEW_MODULES = { overview, journal, agents, runs, pools, teammates, sessions, explore, system, 'skill-graph': skillGraph, workflows };
 const DRAWERS = { session: sessionDrawer, teammate: teammateDrawer };
 const DRAWER_TITLES = { session: 'Session detail', teammate: 'Teammate' };
 const THEME_KEY = 'horch.telemetry.theme';
@@ -89,8 +90,30 @@ const ctxPushDive = (app, entry) => travel(app, model.pushDive(app.state, entry)
 const ctxPopDive = app => travel(app, model.popDive(app.state));
 const ctxCopy = (app, text) => app.win.navigator.clipboard.writeText(text);
 
+const plainText = text => new Blob([text], { type: 'text/plain' });
+async function ctxCopyLater(app, text) {
+  const { navigator, ClipboardItem } = app.win;
+  await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(plainText) })]);
+}
+
+const FILE_LIFE_MS = 60000;
+function ctxDownload(app, { name, text }) {
+  const href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  Object.assign(app.doc.createElement('a'), { href, download: name }).click();
+  app.win.setTimeout(URL.revokeObjectURL, FILE_LIFE_MS, href);
+}
+
+function ctxShowWorkflow(app, id, { push = false } = {}) {
+  const next = model.setWorkflow(app.state, id);
+  if (next === app.state) return;
+  const isNewEntry = push && app.state.workflow !== '';
+  app.state = next;
+  writeUrl(app, isNewEntry);
+}
+
 const messageActions = app => ({ openDialog: ctxDialog.bind(null, app), toast: ctxToast.bind(null, app) });
 const linkActions = app => ({
+  showWorkflow: ctxShowWorkflow.bind(null, app), copyLater: ctxCopyLater.bind(null, app), download: ctxDownload.bind(null, app),
   openSkill: ctxOpenSkill.bind(null, app), openTeammatePage: ctxOpenTeammatePage.bind(null, app), openWorkflow: ctxOpenWorkflow.bind(null, app)
 });
 const runActions = app => ({
@@ -280,7 +303,13 @@ function showTimeBars(app) {
   $(app.doc, '#filters').hidden = hidden;
 }
 
+const alternateOf = state => state.workflow ? `/api/workflows/${encodeURIComponent(state.workflow)}` : '/api/snapshot';
+function renderAlternate(app) {
+  $(app.doc, '#alternate').href = alternateOf(app.state);
+}
+
 function renderChrome(app) {
+  renderAlternate(app);
   showTimeBars(app);
   renderNav(app);
   renderFilters(app);
@@ -291,6 +320,7 @@ function renderChrome(app) {
 function writeUrl(app, push) {
   const url = `${app.win.location.pathname}${model.encode(app.state)}`;
   app.win.history[push ? 'pushState' : 'replaceState'](null, '', url);
+  renderAlternate(app);
 }
 
 function apply(app, next, push) {
@@ -301,7 +331,8 @@ function apply(app, next, push) {
   loadView(app, viewChanged);
 }
 
-const holdsUnsaved = (app, next) => next.view !== app.state.view && Boolean(viewModule(app).unsaved?.());
+const isElsewhere = (next, now) => next.view !== now.view || next.workflow !== now.workflow;
+const holdsUnsaved = (app, next) => isElsewhere(next, app.state) && Boolean(viewModule(app).unsaved?.());
 const askToLeave = (app, next, push) => viewModule(app).askToLeave(contextOf(app), () => apply(app, next, push));
 const leaveOrAsk = (app, next, push) => holdsUnsaved(app, next) ? askToLeave(app, next, push) : apply(app, next, push);
 const commit = (app, next, { push = false } = {}) => next === app.state || leaveOrAsk(app, next, push);

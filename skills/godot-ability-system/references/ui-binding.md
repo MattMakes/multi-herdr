@@ -1,6 +1,6 @@
 # HUD Binding for Cooldowns, Resource Bars, and Effect Icons
 
-Connect `AbilityComponent` and `EffectHolder` signals to HUD widgets — no per-frame polling.
+Connect `AbilityComponent` and `EffectHolder` signals to HUD widgets. The HUD learns state only from signals. Between two signals it may animate its own display (a `_process` countdown as below, a Tween or a shader); it never reads the component's timers each frame.
 
 > **Related skills:** **godot-hud-system** for HUD architecture and resource-bar patterns, **godot-ui** for Control-tree layout and theming.
 
@@ -16,7 +16,7 @@ Connect `AbilityComponent` and `EffectHolder` signals to HUD widgets — no per-
 | `effect_applied(effect)` | `EffectHolder` | `Effect` resource |
 | `effect_expired(effect)` | `EffectHolder` | `Effect` resource |
 
-**Rule:** Bind the HUD to these signals via a dedicated `init(player)` call (see §5), not directly in `_ready` — the HUD may be instantiated before the player exists (loading screens, scene transitions). Never read `_cooldowns` or `_active` directly from the HUD.
+**Rule:** Bind the HUD to these signals via a dedicated `init(player)` call (see §5), not directly in `_ready`: the HUD may be instantiated before the player exists (loading screens, scene transitions). Never read `_cooldowns` or `_active` directly from the HUD.
 
 ---
 
@@ -334,7 +334,7 @@ func _on_charges_changed(ability_id: StringName, charges: int, _max_charges: int
         dash_pips.set_charges(charges)
 ```
 
-`CooldownBook` is the charge component in [cooldown-rules-charges-and-combos.md](cooldown-rules-charges-and-combos.md). Add one `ChargePips` and one branch per charge ability.
+`CooldownBook` is the optional charge component in [cooldown-rules-charges-and-combos.md](cooldown-rules-charges-and-combos.md); without it, leave out the `book` lines and `ChargePips`. With it, add one `ChargePips` and one branch per charge ability. `AbilityIcon` needs no change: the component forwards the book's timers as `cooldown_started` and `cooldown_finished` ("Wiring into AbilityComponent" in that file).
 
 ```csharp
 // Hud.cs

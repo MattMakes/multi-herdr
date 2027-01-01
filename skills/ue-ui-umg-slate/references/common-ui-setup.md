@@ -1,8 +1,8 @@
-# Common UI Plugin — Setup and Patterns
+# Common UI Plugin - Setup and Patterns
 
-Target engine: **UE 5.8**. Verified against `Engine/Plugins/Runtime/CommonUI/Source/CommonUI/Public/` and `.../CommonInput/Public/`. CommonUI is production (not Experimental, not Beta) in 5.8.
+Written against **UE 5.8**: `Engine/Plugins/Runtime/CommonUI/Source/CommonUI/Public/` and `.../CommonInput/Public/`. On another engine version the project's own headers in those folders are the authority (version rule: top of [SKILL.md](../SKILL.md)). Use this setup only when the project uses Common UI or the request asks to adopt it. CommonUI is production (not Experimental, not Beta) in 5.8.
 
-Common UI is Epic's cross-platform UI framework built on top of UMG. It handles input method detection (gamepad vs. mouse vs. touch), input routing through an activation tree, and provides base classes for platform-agnostic buttons and screens. The `CommonUI` module holds the widgets, the action router and `FUIInputConfig` (`Input/UIActionBindingHandle.h`); `CommonInput` holds `UCommonInputSubsystem`, `ECommonInputType` and `ECommonInputMode`.
+Common UI is Epic's cross-platform UI framework built on top of UMG. It handles input method detection (gamepad vs. mouse vs. touch), input routing through an activation tree (activated widgets form a tree; input and focus go to the deepest active one), and provides base classes for platform-agnostic buttons and screens. The `CommonUI` module holds the widgets, the action router and `FUIInputConfig` (`Input/UIActionBindingHandle.h`); `CommonInput` holds `UCommonInputSubsystem`, `ECommonInputType` and `ECommonInputMode`.
 
 ---
 
@@ -10,7 +10,7 @@ Common UI is Epic's cross-platform UI framework built on top of UMG. It handles 
 
 ### 1. Enable the Plugin
 
-`CommonUI` is one plugin that ships three modules — `CommonUI`, `CommonInput` and `CommonUIEditor`. There is no separate CommonInput plugin, so enable `CommonUI` only. It is not enabled by default (`"EnabledByDefault": false`) and it pulls in `EnhancedInput`, `GameplayTagsEditor` and `EngineAssetDefinitions` as plugin dependencies.
+`CommonUI` is one plugin that ships three modules - `CommonUI`, `CommonInput` and `CommonUIEditor`. There is no separate CommonInput plugin, so enable `CommonUI` only. It is not enabled by default (`"EnabledByDefault": false`) and it pulls in `EnhancedInput`, `GameplayTagsEditor` and `EngineAssetDefinitions` as plugin dependencies.
 
 In `<ProjectName>.uproject`:
 
@@ -25,7 +25,7 @@ In `<ProjectName>.uproject`:
 ### 2. Build.cs Dependencies
 
 ```csharp
-// <ProjectName>.Build.cs — both modules come from the one plugin
+// <ProjectName>.Build.cs - both modules come from the one plugin
 PrivateDependencyModuleNames.AddRange(new string[]
 {
     "CommonUI",     // Widgets, containers, UCommonUIActionRouterBase, FUIInputConfig
@@ -48,7 +48,7 @@ Or in `DefaultEngine.ini`:
 GameViewportClientClassName=/Script/CommonUI.CommonGameViewportClient
 ```
 
-`UCommonGameViewportClient` reroutes key, axis and touch input to the `UCommonUIActionRouterBase` before `Super::InputKey` (`CommonGameViewportClient.h:21`, `CommonGameViewportClient.cpp:44-61`). Input-method detection (gamepad vs mouse vs touch) is done separately by `UCommonInputSubsystem`'s `FCommonInputPreprocessor`, a Slate input preprocessor, and broadcast from that subsystem.
+`UCommonGameViewportClient` reroutes key, axis and touch input to the `UCommonUIActionRouterBase` before `Super::InputKey` (`CommonGameViewportClient.h`, `CommonGameViewportClient.cpp`). Input-method detection (gamepad vs mouse vs touch) is done separately by `UCommonInputSubsystem`'s `FCommonInputPreprocessor`, a Slate input preprocessor, and broadcast from that subsystem.
 
 ### 4. Configure Common Input Settings
 
@@ -64,13 +64,13 @@ bEnableAutomaticGamepadTypeDetection=True
 
 | Config property | Effect |
 |---|---|
-| `InputData` | `TSoftClassPtr<UCommonUIInputData>` — your derived class naming the default Click and Back actions |
-| `PlatformInput` | `FPerPlatformSettings` — which input types each target platform supports |
+| `InputData` | `TSoftClassPtr<UCommonUIInputData>` - your derived class naming the default Click and Back actions |
+| `PlatformInput` | `FPerPlatformSettings` - which input types each target platform supports |
 | `bEnableEnhancedInputSupport` | Turns on the Enhanced Input path (requires an editor restart; read it back with `UCommonInputSettings::IsEnhancedInputSupportEnabled()`) |
 | `bEnableDefaultInputConfig` | Applies a default input config when no active widget returns one from `GetDesiredInputConfig()` |
 | `bEnableAutomaticGamepadTypeDetection` | Off means you call `UCommonInputSubsystem::SetGamepadInputType()` yourself |
 | `bEnableInputMethodThrashingProtection`, `InputMethodThrashingLimit`, `InputMethodThrashingWindowInSeconds`, `InputMethodThrashingCooldownInSeconds` | Debounce rapid input-method flapping |
-| `ActionDomainTable` | `TSoftObjectPtr<UCommonInputActionDomainTable>` — ordered action domains |
+| `ActionDomainTable` | `TSoftObjectPtr<UCommonInputActionDomainTable>` - ordered action domains |
 
 ---
 
@@ -103,7 +103,7 @@ void SetBindVisibilities(ESlateVisibility OnActivatedVisibility, ESlateVisibilit
 void BindVisibilityToActivation(UCommonActivatableWidget* ActivatableWidget);
 ```
 
-Overridables — `GetActivationMetadata` and `GetDesiredInputConfig` are public (`CommonActivatableWidget.h:102,108`), the rest protected (`:140-183`); all expect a `Super` call except the pure getters:
+Overridables - `GetActivationMetadata` and `GetDesiredInputConfig` are public, the rest protected (`CommonActivatableWidget.h`); all expect a `Super` call except the pure getters:
 
 ```cpp
 virtual void NativeOnActivated();
@@ -121,7 +121,7 @@ virtual void NativeConstruct() override;
 virtual void NativeDestruct() override;
 ```
 
-`BP_GetDesiredFocusTarget` and `BP_GetDesiredInputConfig` are the `BlueprintImplementableEvent` counterparts that the native versions route to — override the native ones from C++.
+`BP_GetDesiredFocusTarget` and `BP_GetDesiredInputConfig` are the `BlueprintImplementableEvent` counterparts that the native versions route to - override the native ones from C++.
 
 **Key UPROPERTY settings (configure in Blueprint defaults or C++ constructor):**
 
@@ -130,7 +130,7 @@ virtual void NativeDestruct() override;
 UPROPERTY(EditAnywhere, Category = Activation)
 bool bAutoActivate = false;
 
-// Acts as a modal — blocks input routing to all ancestors
+// Acts as a modal - blocks input routing to all ancestors
 UPROPERTY(EditAnywhere, Category = Activation, meta = (EditCondition = bSupportsActivationFocus))
 bool bIsModal = false;
 
@@ -157,78 +157,7 @@ UPROPERTY(EditAnywhere, Category = Activation)
 ESlateVisibility DeactivatedVisibility = ESlateVisibility::Collapsed;
 ```
 
-**Subclassing pattern:**
-
-```cpp
-// MyMenuScreen.h
-#pragma once
-
-#include "CommonActivatableWidget.h"
-#include "MyMenuScreen.generated.h"
-
-class UCommonButtonBase;
-
-UCLASS()
-class MYGAME_API UMyMenuScreen : public UCommonActivatableWidget
-{
-    GENERATED_BODY()
-
-protected:
-    virtual void NativeOnActivated() override;
-    virtual void NativeOnDeactivated() override;
-    virtual UWidget* NativeGetDesiredFocusTarget() const override;
-    virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
-    virtual bool NativeOnHandleBackAction() override;
-
-    void HandleConfirm();
-
-    UPROPERTY(meta=(BindWidget)) TObjectPtr<UCommonButtonBase> CloseButton;
-    UPROPERTY(meta=(BindWidget)) TObjectPtr<UCommonButtonBase> ConfirmButton;
-};
-```
-
-```cpp
-// MyMenuScreen.cpp
-#include "MyMenuScreen.h"
-#include "CommonButtonBase.h"
-
-void UMyMenuScreen::NativeOnActivated()
-{
-    Super::NativeOnActivated();
-    CloseButton->OnClicked().AddUObject(this, &UMyMenuScreen::DeactivateWidget);
-    ConfirmButton->OnClicked().AddUObject(this, &UMyMenuScreen::HandleConfirm);
-}
-
-void UMyMenuScreen::NativeOnDeactivated()
-{
-    CloseButton->OnClicked().RemoveAll(this);
-    ConfirmButton->OnClicked().RemoveAll(this);
-    Super::NativeOnDeactivated();
-}
-
-UWidget* UMyMenuScreen::NativeGetDesiredFocusTarget() const
-{
-    // The first focusable button receives focus when this screen activates
-    return ConfirmButton;
-}
-
-TOptional<FUIInputConfig> UMyMenuScreen::GetDesiredInputConfig() const
-{
-    // ECommonInputMode::Menu — enables gamepad menu navigation, hides cursor on gamepad
-    return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
-}
-
-bool UMyMenuScreen::NativeOnHandleBackAction()
-{
-    DeactivateWidget();
-    return true;   // Return false to let the action bubble to an ancestor
-}
-
-void UMyMenuScreen::HandleConfirm()
-{
-    DeactivateWidget();
-}
-```
+**Subclassing pattern:** the one worked screen, `UMyMenuScreen`, is in [SKILL.md](../SKILL.md#common-ui). In it, `NativeOnHandleBackAction` returns `true` when handled; return `false` to let the action bubble to an ancestor.
 
 ---
 
@@ -238,10 +167,10 @@ void UMyMenuScreen::HandleConfirm()
 
 `UCommonActivatableWidgetContainerBase` is an abstract `UWidget` that manages N activatable widgets and displays one at a time. Two concrete subclasses ship with the plugin:
 
-- **`UCommonActivatableWidgetStack`** — only the top widget is displayed and activated; when it deactivates it is removed and the preceding entry is activated. An optional `RootContentWidgetClass` generates a permanent bottom element that can never be removed. Use this for game, menu and modal layers.
-- **`UCommonActivatableWidgetQueue`** — one widget active at a time; when it deactivates it is removed, released to the pool, and the next queued widget is shown. Use this for notification toasts.
+- **`UCommonActivatableWidgetStack`** - only the top widget is displayed and activated; when it deactivates it is removed and the preceding entry is activated. An optional `RootContentWidgetClass` generates a permanent bottom element that can never be removed. Use this for game, menu and modal layers.
+- **`UCommonActivatableWidgetQueue`** - one widget active at a time; when it deactivates it is removed, released to the pool, and the next queued widget is shown. Use this for notification toasts.
 
-`UCommonActivatableWidgetSwitcher` is **not** a container in this sense — it inherits from `UCommonAnimatedSwitcher`/`UWidgetSwitcher`, is index-based, and has no `AddWidget()`.
+`UCommonActivatableWidgetSwitcher` is **not** a container in this sense - it inherits from `UCommonAnimatedSwitcher`/`UWidgetSwitcher`, is index-based, and has no `AddWidget()`.
 
 Container API:
 
@@ -306,7 +235,7 @@ void UMyHudWidget::GoBack()
 A replacement for `UButton` that is aware of the current input method (mouse, gamepad, touch) and can display platform-appropriate icons (e.g., "A button" on Xbox, "Cross" on PlayStation).
 
 ```cpp
-// OnClicked returns FCommonButtonEvent (DECLARE_EVENT-based) — NOT a DYNAMIC delegate
+// OnClicked returns FCommonButtonEvent (DECLARE_EVENT-based) - NOT a DYNAMIC delegate
 // Use AddUObject or AddWeakLambda instead of AddDynamic
 FCommonButtonEvent& OnClicked() const;
 
@@ -325,7 +254,7 @@ bool bSelected = MyButton->GetSelected();
 MyButton->SetIsInteractionEnabled(true);
 ```
 
-`FCommonButtonEvent` is `DECLARE_EVENT(UCommonButtonBase, FCommonButtonEvent)` — zero parameters, so handlers take no arguments. The full event set is `OnClicked()`, `OnDoubleClicked()`, `OnPressed()`, `OnReleased()`, `OnHovered()`, `OnUnhovered()`, `OnFocusReceived()`, `OnFocusLost()`, `OnLockClicked()`, `OnLockDoubleClicked()`. For Blueprint use there are the dynamic counterparts `FCommonButtonBaseClicked` and `FCommonSelectedStateChangedBase`.
+`FCommonButtonEvent` is `DECLARE_EVENT(UCommonButtonBase, FCommonButtonEvent)` - zero parameters, so handlers take no arguments. The full event set is `OnClicked()`, `OnDoubleClicked()`, `OnPressed()`, `OnReleased()`, `OnHovered()`, `OnUnhovered()`, `OnFocusReceived()`, `OnFocusLost()`, `OnLockClicked()`, `OnLockDoubleClicked()`. For Blueprint use there are the dynamic counterparts `FCommonButtonBaseClicked` and `FCommonSelectedStateChangedBase`.
 
 Native overridables on `UCommonButtonBase` (each expecting a `Super` call): `NativeOnClicked`, `NativeOnDoubleClicked`, `NativeOnPressed`, `NativeOnReleased`, `NativeOnHovered`, `NativeOnUnhovered`, `NativeOnSelected(bool bBroadcast)`, `NativeOnDeselected(bool bBroadcast)`, `NativeOnEnabled`, `NativeOnDisabled`.
 
@@ -338,12 +267,12 @@ Native overridables on `UCommonButtonBase` (each expecting a `Super` call): `Nat
 **Header:** `Input/CommonUIActionRouterBase.h`
 **Base class:** `ULocalPlayerSubsystem`
 
-The class is `UCommonUIActionRouterBase`; no shorter spelling of that name exists in 5.8. It decides which activatable widget receives input actions (confirm, back, etc.) from the current activation tree: each activatable widget gets a node when its Slate widget is rebuilt (`CommonActivatableWidget.cpp:258`, `CommonUIActionRouterBase.cpp:2046`), the node starts receiving input when the widget activates, and actions route to the leaf-most active node first.
+The class is `UCommonUIActionRouterBase`; no shorter spelling of that name exists in 5.8. It decides which activatable widget receives input actions (confirm, back, etc.) from the current activation tree: each activatable widget gets a node when its Slate widget is rebuilt (`CommonActivatableWidget.cpp`, `CommonUIActionRouterBase.cpp`), the node starts receiving input when the widget activates, and actions route to the leaf-most active node first.
 
 ```cpp
 #include "Input/CommonUIActionRouterBase.h"
 
-// Get() takes a const UWidget& — call it with any widget you already have in scope.
+// Get() takes a const UWidget& - call it with any widget you already have in scope.
 if (UCommonUIActionRouterBase* Router = UCommonUIActionRouterBase::Get(*ContextWidget))
 {
     ECommonInputMode Mode = Router->GetActiveInputMode();                    // Default: All
@@ -363,7 +292,7 @@ UCommonActivatableWidget* Owner = UCommonUIActionRouterBase::FindOwningActivatab
 UCommonActivatableWidget* Self  = UCommonUIActionRouterBase::FindActivatable(SlateWidget, LocalPlayer);
 ```
 
-`RegisterLinkedPreprocessor(const UWidget&, const TSharedRef<IInputProcessor>&, int32 DesiredIndex)` is deprecated (`UE_DEPRECATED(5.5)`, `Input/CommonUIActionRouterBase.h:87`); call the two-argument overload or the one taking a `FInputPreprocessorRegistrationKey`.
+`RegisterLinkedPreprocessor(const UWidget&, const TSharedRef<IInputProcessor>&, int32 DesiredIndex)` is deprecated (`UE_DEPRECATED(5.5)`, `Input/CommonUIActionRouterBase.h`); call the two-argument overload or the one taking a `FInputPreprocessorRegistrationKey`.
 
 You usually configure behaviour per widget rather than touching the router:
 - `bIsBackHandler` / `NativeOnHandleBackAction()` on `UCommonActivatableWidget`
@@ -382,7 +311,7 @@ Provides runtime information about the current input method and allows observing
 UCommonInputSubsystem* InputSubsystem = UCommonInputSubsystem::Get(GetOwningLocalPlayer());
 
 // Query current input type. ECommonInputType (CommonInputTypeEnum.h):
-// MouseAndKeyboard, Gamepad, Touch, Count — there is no None value.
+// MouseAndKeyboard, Gamepad, Touch, Count - there is no None value.
 ECommonInputType CurrentType = InputSubsystem->GetCurrentInputType();
 ECommonInputType PlatformDefault = InputSubsystem->GetDefaultInputType();
 bool bGamepad = InputSubsystem->IsInputMethodActive(ECommonInputType::Gamepad);
@@ -438,12 +367,12 @@ Read the config back with `GetInputMode()`, `GetMouseCaptureMode()`, `GetMouseLo
 
 ### Enhanced Input Integration
 
-Enhanced Input and Common Input are unified in 5.8. Set `bEnableEnhancedInputSupport=True` in `[/Script/CommonInput.CommonInputSettings]` (editor restart required) — the `InputMapping` properties below stay hidden in the details panel until it is on, gated by an `EditCondition` on `CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled`.
+Enhanced Input and Common Input are unified in 5.8. Set `bEnableEnhancedInputSupport=True` in `[/Script/CommonInput.CommonInputSettings]` (editor restart required) - the `InputMapping` properties below stay hidden in the details panel until it is on, gated by an `EditCondition` on `CommonInput.CommonInputSettings.IsEnhancedInputSupportEnabled`.
 
 `UCommonActivatableWidget` then exposes:
 
 ```cpp
-// CommonActivatableWidget.h:229-235 - set in the widget's Blueprint defaults or C++ constructor
+// CommonActivatableWidget.h - set in the widget's Blueprint defaults or C++ constructor
 UPROPERTY(EditAnywhere, Category="Input")
 TObjectPtr<UInputMappingContext> InputMapping;
 
@@ -470,7 +399,7 @@ FUIActionBindingHandle BackHandle = RegisterUIActionBinding(
         FSimpleDelegate::CreateUObject(this, &UMyMenuScreen::HandleBackPressed)));
 ```
 
-`FUIActionBinding::TryCreate(const UWidget&, const FBindUIActionArgs&)` without a user index is deprecated (`UE_DEPRECATED(5.6)`, `Input/UIActionBinding.h:35`) — use the overload that takes `int32 UserIndex`.
+`FUIActionBinding::TryCreate(const UWidget&, const FBindUIActionArgs&)` without a user index is deprecated (`UE_DEPRECATED(5.6)`, `Input/UIActionBinding.h`) - use the overload that takes `int32 UserIndex`.
 
 ---
 
@@ -545,108 +474,45 @@ Common UI provides automatic focus management for gamepad navigation. When a `UC
 3. Directional pad / left stick navigates between focusable widgets automatically.
 4. "Back" / B-button / Escape triggers the back action if `bIsBackHandler = true`.
 
-`NativeGetDesiredFocusTarget()` returns the widget that gets focus when the screen activates — normally the first interactive widget in tab order (see `UMyMenuScreen::NativeGetDesiredFocusTarget` above, which returns `ConfirmButton`). Call `RequestRefreshFocus()` when the target appears late (animated-in buttons, deeply nested switchers); it only re-focuses if this node is still the leaf-most active one. `ClearFocusRestorationTarget()` drops the cached target kept for `bAutoRestoreFocus`.
+`NativeGetDesiredFocusTarget()` returns the widget that gets focus when the screen activates - normally the first interactive widget in tab order (see `UMyMenuScreen::NativeGetDesiredFocusTarget` in [SKILL.md](../SKILL.md#common-ui), which returns `CloseButton`). Call `RequestRefreshFocus()` when the target appears late (animated-in buttons, deeply nested switchers); it only re-focuses if this node is still the leaf-most active one. `ClearFocusRestorationTarget()` drops the cached target kept for `bAutoRestoreFocus`.
 
-`UCommonButtonBase` is focusable by default. For a plain `UButton`, set it before the Slate widget is constructed — `InitIsFocusable` is `protected`, so call it from a `UButton` subclass constructor — and read it back with the getter — the `IsFocusable` field itself is deprecated (`UE_DEPRECATED(5.2)`, `Components/Button.h:67`):
+`UCommonButtonBase` is focusable by default. For a plain `UButton`, set it before the Slate widget is constructed - `InitIsFocusable` is `protected`, so call it from a `UButton` subclass constructor - and read it back with the getter - the `IsFocusable` field itself is deprecated (`UE_DEPRECATED(5.2)`, `Components/Button.h`):
 
 ```cpp
-UMyFocusableButton::UMyFocusableButton() { InitIsFocusable(true); }   // protected, Components/Button.h:206
+UMyFocusableButton::UMyFocusableButton() { InitIsFocusable(true); }   // protected, Components/Button.h
 const bool bFocusable = MyPlainButton->GetIsFocusable();
 ```
 
 ---
 
-## Deprecated — do not use
+## Deprecated - do not use
 
-| Do not emit | Use in 5.8 | Source |
+The one home of the Common UI rows, as known in UE 5.8. Never emit an API the header marks deprecated; the Source column names the header to check in the project's engine.
+
+| Do not emit | Use instead | Source |
 |---|---|---|
-| `UCommonUIActionRouter` | `UCommonUIActionRouterBase` | Class name in `Input/CommonUIActionRouterBase.h:66` |
-| `RegisterLinkedPreprocessor(Widget, Processor, int32 DesiredIndex)` | two-argument overload, or the `FInputPreprocessorRegistrationKey` overload | `UE_DEPRECATED(5.5)` in `Input/CommonUIActionRouterBase.h:87` |
-| `FPreprocessorRegistration` | `FInputPreprocessorRegistration` | `UE_DEPRECATED(5.5)` in `Input/CommonUIActionRouterBase.h:219` |
-| `FUIActionBinding::TryCreate(Widget, Args)` | `TryCreate(Widget, Args, UserIndex)` | `UE_DEPRECATED(5.6)` in `Input/UIActionBinding.h:35` |
-| `FOnRerouteTouchInputDelegate` | `FTouchRerouteDelegate` (takes `FTouchId`) | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h:15` |
-| `UCommonGameViewportClient::OnRerouteTouchInput()` | `GetRerouteTouchRegistration()` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h:47` |
-| `HandleRerouteTouch(FInputDeviceId, uint32 TouchId, ...)` | `HandleRerouteTouch(FTouchId, ETouchType::Type, const FVector2D&, FReply&)` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h:68` |
-| `RerouteTouchInput` member | `GetRerouteTouchDelegate()` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h:87` |
+| `UCommonUIActionRouter` | `UCommonUIActionRouterBase` | Class name in `Input/CommonUIActionRouterBase.h` |
+| `RegisterLinkedPreprocessor(Widget, Processor, int32 DesiredIndex)` | two-argument overload, or the `FInputPreprocessorRegistrationKey` overload | `UE_DEPRECATED(5.5)` in `Input/CommonUIActionRouterBase.h` |
+| `FPreprocessorRegistration` | `FInputPreprocessorRegistration` | `UE_DEPRECATED(5.5)` in `Input/CommonUIActionRouterBase.h` |
+| `FUIActionBinding::TryCreate(Widget, Args)` | `TryCreate(Widget, Args, UserIndex)` | `UE_DEPRECATED(5.6)` in `Input/UIActionBinding.h` |
+| `FOnRerouteTouchInputDelegate` | `FTouchRerouteDelegate` (takes `FTouchId`) | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h` |
+| `UCommonGameViewportClient::OnRerouteTouchInput()` | `GetRerouteTouchRegistration()` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h` |
+| `HandleRerouteTouch(FInputDeviceId, uint32 TouchId, ...)` | `HandleRerouteTouch(FTouchId, ETouchType::Type, const FVector2D&, FReply&)` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h` |
+| `RerouteTouchInput` member | `GetRerouteTouchDelegate()` | `UE_DEPRECATED(5.8)` in `CommonGameViewportClient.h` |
 | `#include "Input/CommonInputMode.h"` | `#include "CommonInputModeTypes.h"` (CommonInput module) | `UE_DEPRECATED_HEADER(5.1)` in `Input/CommonInputMode.h` |
-| `ECommonInputType::None` | no such value — the enum is `MouseAndKeyboard, Gamepad, Touch, Count` | `CommonInputTypeEnum.h:9` |
+| `ECommonInputType::None` | no such value - the enum is `MouseAndKeyboard, Gamepad, Touch, Count` | `CommonInputTypeEnum.h` |
 
-`UCommonGameViewportClient` also overrides `InputTouch(FViewport*, const FTouchId TouchId, const ETouchType::Type, const FVector2D&, const float Force, const uint64 Timestamp)` — touch identity is an `FTouchId` handle, no longer a raw `uint32`.
+`UCommonGameViewportClient` also overrides `InputTouch(FViewport*, const FTouchId TouchId, const ETouchType::Type, const FVector2D&, const float Force, const uint64 Timestamp)` - touch identity is an `FTouchId` handle, no longer a raw `uint32`.
 
 ---
 
 ## Common Mistakes
 
-**Not removing the delegate binding when deactivated**
-
-Avoid: leaks bindings, fires after the screen is gone.
-
-```cpp
-void UMyScreen::NativeOnActivated() {
-    MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
-    // Never removed!
-}
-```
-
-Prefer:
-
-```cpp
-void UMyScreen::NativeOnActivated() {
-    MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
-}
-void UMyScreen::NativeOnDeactivated() {
-    MyButton->OnClicked().RemoveAll(this);
-}
-```
-
-**Using AddDynamic with UCommonButtonBase::OnClicked()**
-
-Avoid: OnClicked() returns FCommonButtonEvent, not a DYNAMIC delegate.
-
-```cpp
-MyButton->OnClicked().AddDynamic(this, &UMyScreen::HandleClick); // Compile error
-```
-
-Prefer:
-
-```cpp
-MyButton->OnClicked().AddUObject(this, &UMyScreen::HandleClick);
-```
+The mistakes in screen code (`AddDynamic` on `UCommonButtonBase::OnClicked()`, a binding not removed in `NativeOnDeactivated`, a skipped `Super` activation call, `SetInputMode` under Common UI) have one home: [Common Mistakes in SKILL.md](../SKILL.md#common-mistakes). The setup mistake:
 
 **Skipping the viewport client configuration**
 
-Common UI's input routing requires `UCommonGameViewportClient`. Without it the router logs "CommonUI Input routing will not function correctly" (`CommonUIActionRouterBase.cpp:333-336`) and viewport input never reaches bound UI actions or back handlers first.
-
-**Mixing Common UI and raw SetInputMode calls**
-
-Once Common UI is active, avoid calling `GetOwningPlayer()->SetInputMode(FInputModeUIOnly())`. Common UI manages input mode internally through `FUIInputConfig`. Direct calls bypass the activation tree and cause conflicts.
-
-Avoid with Common UI:
-
-```cpp
-GetOwningPlayer()->SetInputMode(FInputModeUIOnly());
-```
-
-Prefer: return the config from the activatable widget.
-
-```cpp
-TOptional<FUIInputConfig> UMyScreen::GetDesiredInputConfig() const {
-    return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
-}
-```
-
-**Not calling Super in activation overrides**
-```cpp
-// REQUIRED — Super sets up internal state, delegates, and focus routing
-void UMyScreen::NativeOnActivated() {
-    Super::NativeOnActivated(); // Must be called
-    // Your code
-}
-void UMyScreen::NativeOnDeactivated() {
-    // Your cleanup
-    Super::NativeOnDeactivated(); // Must be called
-}
-```
+Common UI's input routing requires `UCommonGameViewportClient`. Without it the router logs "CommonUI Input routing will not function correctly" (`CommonUIActionRouterBase.cpp`) and viewport input never reaches bound UI actions or back handlers first.
 
 ---
 
@@ -654,9 +520,8 @@ void UMyScreen::NativeOnDeactivated() {
 
 1. Create a `UCommonActivatableWidget` subclass (C++ or BP).
 2. In C++: override `NativeOnActivated`, `NativeOnDeactivated`, `NativeGetDesiredFocusTarget`, `GetDesiredInputConfig`.
-3. In the UMG Blueprint: design the layout using `UCommonButtonBase` for all interactive buttons.
+3. In the UMG Blueprint: design the layout using `UCommonButtonBase` for all interactive buttons. If you cannot edit the Blueprint, hand over the list described under BindWidget in SKILL.md.
 4. Set `bIsBackHandler = true` if this screen should close on Back/Escape/B-button.
 5. Set `bAutoActivate = false` (default) unless you need activation on construction.
 6. Push via the appropriate layer stack (game, menu, or modal).
-7. Verify focus flows correctly on gamepad by testing `NativeGetDesiredFocusTarget`.
-8. Verify `GetDesiredInputConfig` returns the correct `ECommonInputMode`.
+7. Check gamepad focus and the input config with step 3 of [Verify in SKILL.md](../SKILL.md#verify): the intended button is focused with no click first, and closing the screen returns control to the game.

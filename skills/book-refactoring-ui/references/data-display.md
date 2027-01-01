@@ -21,29 +21,33 @@ there is no time axis.
 
 ## Chart rules
 
+Each count below is a default, not a limit: with more marks than that, the
+reader stops comparing them at a glance. Go past a default when the data
+needs it, and say why. The rules marked fixed stay.
+
 Bars:
 
-- The value axis starts at 0.
+- Fixed: the value axis starts at 0.
 - Order bars by size, or by an inherent sequence such as months.
 - Set the gap between bars from the project spacing scale, so each bar reads
   as separate and its label stays with it.
-- Cap the count at 7 bars (ideally 5). Fold the rest into "Other".
+- Default: at most 7 bars (ideally 5). Fold the rest into "Other".
 
 Lines:
 
-- 4 to 5 series at most.
+- Default: 4 to 5 series at most.
 - The axis may start above 0 only when all values sit in a narrow range.
 
 Pies:
 
-- 5 slices at most, largest first starting at 12 o'clock, each with its
+- Default: 5 slices at most, largest first starting at 12 o'clock, each with its
   percentage.
 
 All charts:
 
 - Label values and series on the chart itself instead of a separate legend.
-- Keep the palette to 7 clearly different hues or fewer. Never rely on red
-  against green.
+- Default: 7 clearly different hues or fewer.
+- Fixed: never rely on red against green alone.
 - Ordered data: 1 hue stepped in lightness.
 - Data that diverges from a midpoint: 2 hues on either side of a neutral
   gray.
@@ -63,10 +67,15 @@ All charts:
 
 ## Dashboards
 
+Order by importance: the numbers the reader came for first, then the trend
+that explains them, then the detail. You decide the layout from the question
+the dashboard answers. A common one, to depart from when the main question is
+not a trend:
+
 1. Top row: headline metrics shown big, captioned in small type, with a
    colored arrow for the trend. Give the arrow a direction, not only a hue.
 2. Middle: the main trend chart across the full width.
 3. Bottom row: supporting charts beside a detail table.
 
-Each chart has a text alternative for screen readers, and can offer a table
+Fixed: each chart has a text alternative for screen readers, and can offer a table
 view of its data.

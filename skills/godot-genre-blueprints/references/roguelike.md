@@ -23,7 +23,7 @@ meta currency → start a new run.
 | Heavy generation off the main thread | worker tasks, then build nodes on the main thread | `godot-multithreading` |
 | Shops and currency | per run and meta | `godot-economy-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Game (Node)

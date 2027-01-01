@@ -1,17 +1,19 @@
 schema_version: 1
 skill: codebase-design
-source_digest: "sha256:27db6d8fd4e045ea3530d4cec2fd13ba0838dfb32c73959388a063b36b34a384"
+source_digest: "sha256:03fe0819a12a4a6d42b6c32516ca32ea2cd825cb6152e1cdaa57af8f111103ac"
 kind: reference
 category: general
 intent: >-
   Design deep modules: a lot of behaviour behind a small interface, placed at a
-  clean seam and tested through that interface. SKILL.md holds the glossary
-  (module, interface, implementation, depth, seam, adapter, leverage,
-  locality), the deletion test, the testability rules and the rejected
-  framings. DEEPENING.md holds the 4 dependency categories, the seam rules and
-  the replace-don't-layer test strategy. DESIGN-IT-TWICE.md holds a procedure
-  that asks the orchestrator for 2 or more workers to design the interface in
-  radically different ways, then compares the designs.
+  clean seam and tested through that interface. SKILL.md holds the 4 checks
+  to run when the skill is loaded, the glossary (module, interface,
+  implementation, depth, seam, adapter, port, leverage, locality), the
+  deletion test, the testability rules and the rejected framings. DEEPENING.md
+  holds the ordered deepening procedure, the 4 dependency categories, the seam
+  rules and the replace-don't-layer test strategy. DESIGN-IT-TWICE.md holds a
+  procedure that asks whoever gave the task (in a horch fleet, the
+  orchestrator) for 2 or more workers to design the interface in radically
+  different ways, then compares the designs.
 triggers:
   - phrase: "add a module, trait or public interface"
     when: "the task adds a new module, trait or public interface"
@@ -75,10 +77,15 @@ skill_links:
     when: ["the design compares several interface options"]
     reason: "both compare options; DESIGN-IT-TWICE.md compares designs for 1 module by depth, locality and seam placement."
 topics:
+  - id: when-you-load-this
+    title: "When you load this"
+    triggers: ["what to do after loading", "done when the 4 answers are stated", "private helper needs only the deletion test"]
+    summary: "4 ordered checks (name module, interface and seam; deletion test; count adapters; tests cross the interface), done when the plan or result states the 4 answers; ask the task giver once when blocked."
+    source: {file: SKILL.md, section: When you load this}
   - id: glossary
     title: "Glossary"
-    triggers: ["module vs component", "what is a seam", "interface vs API", "depth leverage locality"]
-    summary: "Defines module, interface, implementation, depth, seam, adapter, leverage and locality, and bans the words component, service, API and boundary."
+    triggers: ["module vs component", "what is a seam", "interface vs API", "what is a port", "depth leverage locality"]
+    summary: "Defines module, interface, implementation, depth, seam, adapter, port, leverage and locality, and bans the words component, service, API and boundary."
     source: {file: SKILL.md, section: Glossary}
   - id: deep-vs-shallow
     title: "Deep vs shallow"
@@ -88,18 +95,23 @@ topics:
   - id: principles
     title: "Principles"
     triggers: ["deletion test", "interface is the test surface", "hypothetical seam", "internal seam"]
-    summary: "4 rules: depth is a property of the interface, the deletion test, the interface is the test surface, and 1 adapter is a hypothetical seam while 2 is a real one."
+    summary: "4 rules: depth is a property of the interface, the deletion test, the interface is the test surface, and 1 adapter is a hypothetical seam while 2 is a real one (a test adapter counts only when the real dependency cannot run in the test suite)."
     source: {file: SKILL.md, section: Principles}
   - id: designing-for-testability
     title: "Designing for testability"
     triggers: ["inject dependencies", "return results not side effects", "hard to test"]
     summary: "3 rules: accept dependencies, return results and keep a small surface; 2 TypeScript examples show the contrast."
     source: {file: SKILL.md, section: Designing for testability}
-  - id: relationships-and-rejected-framings
-    title: "Relationships and rejected framings"
+  - id: rejected-framings
+    title: "Rejected framings"
     triggers: ["depth as line ratio", "boundary vs seam", "interface keyword"]
-    summary: "Lists how module, interface, depth, seam and adapter relate, and 3 framings the skill rejects (line ratio, the interface keyword, boundary)."
+    summary: "3 framings the skill rejects, each with its reason: depth as a line ratio, the interface keyword, and boundary."
     source: {file: SKILL.md, section: Rejected framings}
+  - id: deepening-procedure
+    title: "Deepening procedure"
+    triggers: ["what is a deepening candidate", "deepen a shallow cluster", "proof before deleting old tests"]
+    summary: "Defines deepen, cluster and candidate, then 5 ordered steps with checks: classify dependencies, place the seam, build and test at the interface, move callers, delete the old modules and tests; stop and report after 3 failures of 1 check."
+    source: {file: DEEPENING.md, section: Procedure}
   - id: dependency-categories
     title: "Dependency categories"
     triggers: ["in-process", "local-substitutable", "remote but owned", "true external", "ports and adapters"]
@@ -108,15 +120,15 @@ topics:
   - id: seam-discipline
     title: "Seam discipline"
     triggers: ["single adapter indirection", "test runs on 1 platform only", "expose internal seam"]
-    summary: "Add a port only with 2 adapters; a test that runs on 1 host needs a seam; keep internal seams out of the interface."
+    summary: "A port needs 2 justified adapters (rule in SKILL.md, Principles); a test that runs on 1 host needs a seam; keep internal seams out of the interface."
     source: {file: DEEPENING.md, section: Seam discipline}
   - id: replace-dont-layer
     title: "Testing strategy: replace, don't layer"
     triggers: ["delete old unit tests", "tests at the deepened interface", "test breaks on refactor"]
-    summary: "Delete old unit tests of the shallow modules once tests exist at the deepened interface; assert on observable outcomes only."
+    summary: "Write tests at the deepened interface first; delete old unit tests of the shallow modules only once each behaviour they asserted is asserted there or dropped on purpose and listed; assert on observable outcomes only."
     source: {file: DEEPENING.md, section: "Testing strategy: replace, don't layer"}
   - id: design-it-twice-process
     title: "Design it twice"
     triggers: ["design the interface twice", "radically different interfaces", "ask workers for designs", "hybrid design"]
-    summary: "3 steps: frame the problem space, send 1 QUESTION to the orchestrator for 2 or more workers with different constraints, then compare designs and give 1 recommendation."
+    summary: "3 steps: frame the problem space, send 1 QUESTION to whoever gave the task (in a horch fleet, the orchestrator) for 2 or more workers with different constraints of your choice, then compare designs and give 1 recommendation; write the designs yourself on a no or no answer."
     source: {file: DESIGN-IT-TWICE.md, section: Process}

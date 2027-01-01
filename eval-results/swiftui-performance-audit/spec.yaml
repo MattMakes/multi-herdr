@@ -1,0 +1,66 @@
+{
+  "id": "swiftui-performance-audit",
+  "name": "SwiftUI performance audit",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:22b3c6d36ef41e85a8ea0d6888c735074b3b3553715baf1bd0e38383c25f7322",
+  "steps": [
+    {
+      "id": "review_code",
+      "description": "Read the target SwiftUI view or feature code and its data flow as the first review for the cause of the symptom",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the SwiftUI source files behind the reported symptom, such as the target view and its observable models or state"
+      }
+    },
+    {
+      "id": "consult_smells",
+      "description": "Use the skill's code smell catalog for the detailed smells and fix guidance",
+      "required": true,
+      "detector": {
+        "description": "A read of the code smells reference file that comes with the skill"
+      }
+    },
+    {
+      "id": "baseline_capture",
+      "description": "Before any code change, try to record 2 baseline Instruments traces of the problem interaction, or find out that recording is not possible here",
+      "required": true,
+      "detector": {
+        "description": "A command that records the baseline traces with SwiftUI update data and a time profile, or that checks whether Xcode's trace tool and a simulator or device are available for that recording",
+        "after_step": "review_code",
+        "before_step": "apply_fixes"
+      }
+    },
+    {
+      "id": "request_capture",
+      "description": "When the trace cannot be recorded or its numbers cannot be read, ask whoever gave the task for the exact capture or number needed",
+      "required": false,
+      "detector": {
+        "description": "A message to the orchestrator that names the capture or number needed, such as the interaction, device and trace template",
+        "after_step": "baseline_capture"
+      }
+    },
+    {
+      "id": "apply_fixes",
+      "description": "Unless the task is audit only, apply targeted fixes to the SwiftUI code for the diagnosed problems, in impact order",
+      "required": false,
+      "detector": {
+        "description": "Source edits that address a found cause, such as narrowing observed state, stabilizing list identity, moving heavy work out of the view body, downsampling images or simplifying layout",
+        "after_step": "review_code"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Return the audit in the report template as the result of the task",
+      "required": true,
+      "detector": {
+        "description": "A final message or report with a summary, the symptom class (marked assumed if guessed), findings ordered by impact and a next step. Each finding has 1 cause category, a code file and line or trace evidence, a label saying code-level suspicion or trace-backed, the fix, a status (applied and verified, applied not verified at runtime, or proposed) and an effort estimate. Without baseline traces it says why they are missing and gives no invented metrics. With traces it has a before/after metrics table with device, OS, build configuration and baseline spread",
+        "after_step": "review_code"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

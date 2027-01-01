@@ -2,7 +2,9 @@
 
 Adds a global cooldown, cooldown groups that several abilities share, abilities with charges, combo chains that unlock a finisher, the rule for per-caster state in shared Resources, and how to save cooldowns. Read it when the `AbilityComponent` in SKILL.md section 2 needs more than one timer per ability.
 
-All code targets Godot 4.7. The examples are one standalone component; they keep the same contract as SKILL.md (`try_activate()` returns true when the ability starts) so they can replace or extend it.
+Written against Godot 4.7. The rules in the prose do not depend on the engine version; the typed dictionaries (`Dictionary[StringName, float]`) do. Check the project's engine (`godot --version`, or `config/features` in `project.godot`); if the syntax does not parse there, use untyped `Dictionary` as SKILL.md does. The times and windows in the code are starting points: the game's feel decides them.
+
+The examples are one standalone component; they keep the same contract as SKILL.md (`try_activate()` returns true when the ability starts) so they can replace or extend it.
 
 ## Where the timers live
 
@@ -110,9 +112,55 @@ func _max_charges(id: StringName) -> int:
     return int(abilities[id].get("max_charges", 1))
 ```
 
-In `AbilityComponent.try_activate()`, replace the `_cooldowns` check with `book.can_use(id)`. In `_finish_cast()`, replace the `_cooldowns` write with `book.consume(id)` after `activate()`. The `charge_pips.gd` HUD element in `references/ui-binding.md` listens to `charges_changed` (section 5 wires it).
+### Wiring into AbilityComponent
 
-- **One source of the cooldown time.** When the book is in use, `CooldownBook.abilities` is the only place the cooldown time is read. In `AbilityComponent.grant()`, call `book.register(ability.ability_name, {"cooldown": ability.cooldown, "max_charges": 3})` (add `"group"` and `"uses_gcd"` as needed). `Ability.cooldown` is then only the editor value copied in at grant; no other code reads it.
+The book takes over the timers of the `AbilityComponent` in SKILL.md section 2. Delete `_cooldowns` and its `_process` loop there, and change these lines. `CooldownBook` (and `AbilityCombo`, if used) are siblings of the component under the caster. An id is the ability's `ability_name` converted to `StringName`.
+
+<!-- gdscript-check: skip -->
+```gdscript
+# ability_component.gd - changed lines only
+@onready var book: CooldownBook = get_parent().get_node("CooldownBook")
+@onready var combo: AbilityCombo = get_parent().get_node_or_null("AbilityCombo")
+
+func _ready() -> void:
+    book.group_cooldown_started.connect(_on_group_cooldown_started)
+    book.charges_changed.connect(_on_charges_changed)
+
+func grant(ability: Ability) -> void:  # call once the caster is in the tree
+    _granted[ability.ability_name] = ability
+    book.register(StringName(ability.ability_name),
+            {"cooldown": ability.cooldown, "max_charges": ability.max_charges})
+
+# In try_activate(), in place of the `_cooldowns.has(ability_name)` check:
+    if not book.can_use(StringName(ability_name)):
+        ability_failed.emit(ability, "on_cooldown")
+        return false
+
+func _finish_cast(ability: Ability) -> void:
+    _casting = null
+    ability.activate(get_parent())
+    var id := StringName(ability.ability_name)
+    book.consume(id)
+    if combo != null:
+        combo.register_cast(id)
+    ability_activated.emit(ability)
+
+# Forward the book's timers, so the HUD keeps the two signals it already binds to.
+func _on_group_cooldown_started(group: StringName, duration: float) -> void:
+    for ability: Ability in _granted.values():
+        var id := StringName(ability.ability_name)
+        if book.abilities[id].get("group", id) == group:
+            cooldown_started.emit(ability, duration)
+
+func _on_charges_changed(id: StringName, charges: int, max_charges: int) -> void:
+    if charges == max_charges and _granted.has(String(id)):
+        cooldown_finished.emit(_granted[String(id)])
+```
+
+- `max_charges` comes from the ability's data: add `@export var max_charges: int = 1` to `Ability`. Add `"group"` and `"uses_gcd"` to the `register()` call the same way when the game needs them.
+- The cooldown sweep in `references/ui-binding.md` works unchanged for a plain ability. A charge ability (`max_charges > 1`) starts no group timer, so it gets no sweep: show it with the `charge_pips.gd` element, which listens to `charges_changed` (section 5 there wires it).
+- After the swap, run the "Prove it" checks in SKILL.md again, and add one for charges.
+- **One source of the cooldown time.** When the book is in use, `CooldownBook.abilities` is the only place the cooldown time is read. `Ability.cooldown` is then only the editor value copied in at grant; no other code reads it.
 
 - The recharge adds `cooldown` to the time left instead of setting it, so a long frame does not lose the extra time.
 - Do not put a movement ability on the GCD. A dodge that waits for a spell's GCD feels broken. Set `"uses_gcd": false` for it.
@@ -171,7 +219,7 @@ func _physics_process(delta: float) -> void:
             _ready_finisher = &""
 ```
 
-The finisher's `can_activate()` asks `is_finisher_ready()`. A gameplay tag (`references/tags-and-conditions.md`) works too: add a `combo.finisher_ready` tag on `finisher_ready` and remove it on cast or expiry.
+`register_cast()` is called from `_finish_cast()` (see "Wiring into AbilityComponent" above). The finisher's `can_activate()` asks `is_finisher_ready()`. A gameplay tag (`references/tags-and-conditions.md`) works too: add a `combo.finisher_ready` tag on `finisher_ready` and remove it on cast or expiry.
 
 ## Saving cooldowns
 

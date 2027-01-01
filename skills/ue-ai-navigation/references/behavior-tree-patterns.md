@@ -190,7 +190,7 @@ bool UMyBTDecorator_HealthBelow::CalculateRawConditionValue(UBehaviorTreeCompone
 }
 ```
 
-`CalculateRawConditionValue` is `const` — it must not mutate the blackboard or the node. `bAllowAbortLowerPri` and `bAllowAbortChildNodes` decide which `FlowAbortMode` values the editor details panel offers; both already default to `true` in `UBTDecorator` (`BTDecorator.cpp:14-15`), so setting them here only documents intent (set them `false` to forbid a mode).
+`CalculateRawConditionValue` is `const` - it must not mutate the blackboard or the node. `bAllowAbortLowerPri` and `bAllowAbortChildNodes` decide which `FlowAbortMode` values the editor details panel offers; both already default to `true` in `UBTDecorator` (`BTDecorator.cpp`), so setting them here only documents intent (set them `false` to forbid a mode).
 
 Line-of-sight variant: `OwnerComp.GetAIOwner()->LineOfSightTo(Target)` (`AAIController::LineOfSightTo(const AActor* Other, FVector ViewPoint = FVector(ForceInit), bool bAlternateChecks = false) const`).
 
@@ -298,7 +298,7 @@ Root [Selector]
     └── BTTask_WaitBlackboardTime (BlackboardKey=PatrolWaitTime)
 ```
 
-Perception feeds the keys from the controller:
+Perception feeds the keys from the controller. This is the handler that the controller in SKILL.md declares and binds in `OnPossess`:
 
 ```cpp
 void AMyAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus Stimulus)
@@ -329,7 +329,7 @@ void AMyAIController::HandleTargetPerceptionUpdated(AActor* Actor, FAIStimulus S
 }
 ```
 
-Name the local `BlackboardComp`, not `Blackboard`: `AAIController` has a protected `Blackboard` member (`AIController.h:148`), and a local that shadows it fails the build (C4458, which UE treats as an error).
+Name the local `BlackboardComp`, not `Blackboard`: `AAIController` has a protected `Blackboard` member (`AIController.h`), and a local that shadows it fails the build (C4458, which UE treats as an error).
 
 ---
 
@@ -364,7 +364,7 @@ Root [Selector]
 Root [Selector]
 ├── [Sequence] "Flee" — MyBTDecorator_HealthBelow(0.3, AbortBoth)
 │   ├── BTTask_RunEQSQuery (FleePointQuery → PatrolLocation)
-│   │    ← Donut generator around self + Trace test (no LoS from TargetActor)
+│   │    ← Donut generator around self + Trace test (no line of sight from TargetActor)
 │   │      + Pathfinding test (PathExist)
 │   ├── BTTask_MoveTo (PatrolLocation, AcceptableRadius=100)
 │   └── BTTask_Wait (5.0 s)
@@ -430,6 +430,7 @@ Root [Sequence]
 ```cpp
 EBTNodeResult::Type UMyBTTask_GetNextSplinePoint::ExecuteTask(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory)
 {
+    // Header: FBlackboardKeySelector PatrolIndexKey, PatrolLocationKey, PatrolWaitTimeKey (each an EditAnywhere UPROPERTY).
     UBlackboardComponent* Blackboard = OwnerComp.GetBlackboardComponent();
     if (!Blackboard || !IsValid(PatrolSplineActor))
     {
@@ -442,11 +443,11 @@ EBTNodeResult::Type UMyBTTask_GetNextSplinePoint::ExecuteTask(UBehaviorTreeCompo
         return EBTNodeResult::Failed;
     }
 
-    const int32 NextIndex = (Blackboard->GetValueAsInt(TEXT("PatrolIndex")) + 1) % Spline->GetNumberOfSplinePoints();
-    Blackboard->SetValueAsInt(TEXT("PatrolIndex"), NextIndex);
-    Blackboard->SetValueAsVector(TEXT("PatrolLocation"),
+    const int32 NextIndex = (Blackboard->GetValueAsInt(PatrolIndexKey.SelectedKeyName) + 1) % Spline->GetNumberOfSplinePoints();
+    Blackboard->SetValueAsInt(PatrolIndexKey.SelectedKeyName, NextIndex);
+    Blackboard->SetValueAsVector(PatrolLocationKey.SelectedKeyName,
         Spline->GetLocationAtSplinePoint(NextIndex, ESplineCoordinateSpace::World));
-    Blackboard->SetValueAsFloat(TEXT("PatrolWaitTime"), WaitTimeAtPoint);
+    Blackboard->SetValueAsFloat(PatrolWaitTimeKey.SelectedKeyName, WaitTimeAtPoint);
     return EBTNodeResult::Succeeded;
 }
 ```
@@ -517,13 +518,13 @@ bAllowAbortChildNodes = true;
 FlowAbortMode = EBTFlowAbortMode::Both;
 ```
 
-`UBTDecorator::UpdateFlowAbortMode()` clamps the mode to what the parent composite allows (`CanAbortLowerPriority()` / `CanAbortSelf()`), and `IsFlowAbortModeValid()` reports whether the current mode fits; both only do work in editor builds (`BTDecorator.cpp:147-203`). From an event handler inside the decorator, trigger a re-evaluation with:
+`UBTDecorator::UpdateFlowAbortMode()` clamps the mode to what the parent composite allows (`CanAbortLowerPriority()` / `CanAbortSelf()`), and `IsFlowAbortModeValid()` reports whether the current mode fits; both only do work in editor builds (`BTDecorator.cpp`). From an event handler inside the decorator, trigger a re-evaluation with:
 
 ```cpp
 ConditionalFlowAbort(OwnerComp, EBTDecoratorAbortRequest::ConditionResultChanged);
 ```
 
-From outside the tree, call `UBehaviorTreeComponent::RequestBranchEvaluation(EBTNodeResult::Type)` or the full `RequestExecution(const UBTCompositeNode*, int32, const UBTNode*, int32, EBTNodeResult::Type, bool)`.
+From outside the tree, call `UBehaviorTreeComponent::RequestBranchEvaluation(EBTNodeResult::Type)`. Only when you must name the composite yourself, use `RequestExecution(const UBTCompositeNode* RequestedOn, int32 InstanceIdx, const UBTNode* RequestedBy, int32 RequestedByChildIndex, EBTNodeResult::Type ContinueWithResult, bool bStoreForDebugger = true)`.
 
 ---
 
@@ -541,4 +542,4 @@ There is no general-purpose parallel composite in 5.8. For N concurrent branches
 
 ## Debugging
 
-Open the Gameplay Debugger (default key `'`) with a possessed pawn and switch categories to see the behavior tree, blackboard, perception, navmesh and EQS panels. `ai.debug.DrawPaths` and `ai.debug.DrawOverheadIcons` toggle AI path and icon drawing; `ai.debug.nav.DisplaySize` and `ai.debug.nav.DrawDistance` control navmesh drawing; `ai.debug.EQS.RefreshInterval` controls the EQS panel refresh rate.
+The Gameplay Debugger check is in SKILL.md (Verify). Console variables: `ai.debug.DrawPaths` and `ai.debug.DrawOverheadIcons` toggle AI path and icon drawing; `ai.debug.nav.DisplaySize` and `ai.debug.nav.DrawDistance` control navmesh drawing; `ai.debug.EQS.RefreshInterval` controls the EQS panel refresh rate.

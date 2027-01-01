@@ -1,0 +1,75 @@
+{
+  "id": "godot-sound-design-compliance",
+  "name": "Godot sound design workflow compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:f06fd6d738733c89860a3b0c5340f1ef628f676cb350b175448edc05fd6bbbcc",
+  "steps": [
+    {
+      "id": "list_events",
+      "description": "Lists the game events that the task touches, gives each a category and a rate, and does this before making the sound files.",
+      "required": true,
+      "detector": {
+        "description": "A message or written file that marks each event as player action, reward, bad news, world, UI or silent, and gives each a rate per second. A rate estimated from the design is marked as an estimate."
+      }
+    },
+    {
+      "id": "render_sounds",
+      "description": "Makes the sound files with a seeded script. Uses the project's existing generator if a search finds one, and otherwise writes a synthesis script.",
+      "required": true,
+      "detector": {
+        "description": "A look for an existing sound generator in the project, followed by a run of that generator or of a newly written seeded synthesis script that produces the sound files",
+        "after_step": "list_events"
+      }
+    },
+    {
+      "id": "measure_sounds",
+      "description": "Measures the sound files against the pass marks and checks that the generator gives the same output twice.",
+      "required": true,
+      "detector": {
+        "description": "A measurement run whose output gives values such as leading silence, onset, peak, end level, length and loudness for the sound files, together with a comparison showing that 2 generator runs produce byte-identical files",
+        "after_step": "render_sounds"
+      }
+    },
+    {
+      "id": "wire_buses_and_map",
+      "description": "Builds the category bus layout and the event-to-sound map, played by one sound director.",
+      "required": true,
+      "detector": {
+        "description": "Written or edited project files that define category buses with a hard limiter at -1 dB on Master and map events to sound cues. A single sound director makes the play calls on the frame of the event, with no deferral. Every player uses a category bus, and any reward tier is chosen from net gain, with no reward sound at zero or a net loss.",
+        "after_step": "render_sounds"
+      }
+    },
+    {
+      "id": "run_contract_test",
+      "description": "Runs the sound map contract test headless.",
+      "required": true,
+      "detector": {
+        "description": "A headless test run that checks the event signals against the map rows and shows its result, passing with exit code 0",
+        "after_step": "wire_buses_and_map"
+      }
+    },
+    {
+      "id": "commit_work",
+      "description": "Commits the sound files, the generator or synthesis script, the bus layout and the map in 1 commit.",
+      "required": true,
+      "detector": {
+        "description": "A single commit that holds the sound files, the script that makes them, the bus layout and the event-to-sound map",
+        "after_step": "run_contract_test"
+      }
+    },
+    {
+      "id": "write_report",
+      "description": "Writes the sound review report and hands it to whoever gave the task.",
+      "required": true,
+      "detector": {
+        "description": "A final report or message with the sound identity (2 or 3 character words, a key, a palette and the reason) at the top and 1 row per check giving measured value, pass mark and result. Checks that were not run, including the windowed checks and human listening, say 'not run' with the reason. If the task names no platform, it uses the -18 LUFS target and asks once about the -24 LUFS option with a recommendation.",
+        "after_step": "commit_work"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

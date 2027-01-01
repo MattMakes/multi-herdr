@@ -1,0 +1,3 @@
+- `wf-redesign`: an accessibility failure that only new visible text or a change of the direction would close is now listed under "Open failures" in `docs/redesign/12-a11y-speed.md`. The run no longer asks you about it.
+- `wf-redesign`: when the review loop stops with findings open, they stay in the report. The orchestrator queues no extra review round on its own.
+- `wf-redesign`: the accessibility phase and the scored review compare how the old and the new pages take input (typing in a scrolled page, repeated presses), so that such faults are found before the last review round.

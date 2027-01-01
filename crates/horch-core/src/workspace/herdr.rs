@@ -442,6 +442,32 @@ impl Herdr {
         Ok(())
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            return Err(anyhow!("pane id must not be empty"));
+        }
+        let agent_error = match self.agent_focus(pane_id) {
+            Ok(()) => return Ok(()),
+            Err(e) => e,
+        };
+        let focused_by_tab = self
+            .pane_get(pane_id)
+            .ok()
+            .and_then(|pane| pane.tab_id)
+            .filter(|tab_id| !tab_id.trim().is_empty())
+            .is_some_and(|tab_id| self.tab_focus(&tab_id).is_ok());
+        if focused_by_tab {
+            return Ok(());
+        }
+        if !workspace_id.is_empty() {
+            Err(agent_error.context(format!(
+                "could not focus pane {pane_id} in workspace {workspace_id}"
+            )))
+        } else {
+            Err(agent_error)
+        }
+    }
+
     pub fn release_agent(&self, pane: &str, source: &str, agent: &str, seq: u64) -> Result<()> {
         let seq = seq.to_string();
         self.output(&[
@@ -521,6 +547,78 @@ mod tests {
         );
         assert!(warm.status.success(), "warming {}", script.display());
         (dir, script)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_calls_agent_focus() {
+        let (dir, script) = script_in(
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/calls"
+exit 0"#,
+        );
+        let herdr = Herdr::with_bin(&script);
+        herdr.focus_pane("ws-1", "pane-42").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert!(calls.contains("agent focus pane-42"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_error_names_workspace_and_pane() {
+        let (_dir, script) = script_in("echo 'not found' >&2\nexit 1");
+        let err = Herdr::with_bin(&script)
+            .focus_pane("ws-9", "pane-99")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("ws-9"), "{err}");
+        assert!(err.contains("pane-99"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_falls_back_to_tab_focus() {
+        let (dir, script) = script_in(
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/calls"
+case "$1 $2" in
+"agent focus")
+  printf '{"error":{"code":"agent_not_found","message":"no agent"}}\n' >&2
+  exit 1;;
+"pane get")
+  printf '{"result":{"pane":{"pane_id":"pane-42","tab_id":"w1:t7"}}}\n';;
+"tab focus")
+  exit 0;;
+esac"#,
+        );
+        Herdr::with_bin(&script)
+            .focus_pane("ws-1", "pane-42")
+            .unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("calls")).unwrap();
+        assert!(calls.contains("tab focus w1:t7"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_fallback_failure_names_workspace_and_pane() {
+        let (_dir, script) = script_in(
+            r#"case "$1 $2" in
+"agent focus")
+  printf 'agent focus failed\n' >&2
+  exit 1;;
+"pane get")
+  printf '{"result":{"pane":{"pane_id":"pane-99","tab_id":"w9:t1"}}}\n';;
+"tab focus")
+  printf 'tab focus failed\n' >&2
+  exit 1;;
+esac"#,
+        );
+        let err = Herdr::with_bin(&script)
+            .focus_pane("ws-9", "pane-99")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("ws-9"), "{err}");
+        assert!(err.contains("pane-99"), "{err}");
     }
 
     #[test]

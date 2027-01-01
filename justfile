@@ -93,9 +93,9 @@ verify:
     rustfmt --edition 2021 --check $(git diff --name-only --diff-filter=AM main -- '*.rs')
     HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check
 
-# The per-commit gate
-gate:
-    ./scripts/phase-gate.sh
+# The per-commit gate: the suites that the change can affect. `just gate --all` runs every suite, `just gate <commit>` compares with that commit.
+gate *ARGS:
+    ./scripts/phase-gate.sh {{ARGS}}
 
 # Live check, slow: cargo test --workspace and Godot headless in a 4-CPU aarch64 Linux container. Starts colima when no docker daemon runs.
 test-linux:

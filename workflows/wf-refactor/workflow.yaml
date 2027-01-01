@@ -8,6 +8,9 @@ triggers:
   - split this file
   - this function is too long
   - clean up this module and keep its behaviour
+  - break up a class or a module that does too much
+  - make this code easier to read and keep its results
+  - rename, extract or move code
 not_for:
   - { case: the behaviour must change, use: wf-new-feature }
   - { case: the present behaviour is wrong, use: wf-bug-fix }
@@ -141,7 +144,7 @@ phases:
     checks: [artifacts, verdict]
     loop: { fix: ["04", "02"], max_rounds: 2 }
     goal: Prove with commands that the code has the target shape, that the behaviour is the same, and that the tests of the area fail on a fault.
-    rule: Revert each mutation and leave no change in the code. Count only a failed assertion as a kill. A test that records the old output on purpose is a valid pin and not a finding. When docs/refactor/02-tests.md exists, read each seam commit that it lists, because no code review saw them. When public_api is yes, prove that each entry point that outside code calls still works. Give each mutation with its file, its line and its change. In a later round, repeat the mutations of the earlier report. A new mutation of a later round that survives is a plain item and not an open line, because a new session can always find 1 more. What a fix of this loop broke is an open line, also when a new mutation shows it. Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
+    rule: Revert each mutation and leave no change in the code. Count only a failed assertion as a kill. A mutation that only stops a test with an error survives, also when the test expects another type of error. To kill it, a test catches each error and then asserts the type. A test that records the old output on purpose is a valid pin and not a finding. When docs/refactor/02-tests.md exists, read each seam commit that it lists, because no code review saw them. When public_api is yes, prove that each entry point that outside code calls still works. Give each mutation with its file, its line and its change. In a later round, repeat the mutations of the earlier report. A new mutation of a later round that survives is a plain item and not an open line, because a new session can always find 1 more. What a fix of this loop broke is an open line, also when a new mutation shows it. Try to refute each finding before you list it. Write each open finding as a line that starts with "- [ ]".
     done_when: "Each condition of docs/refactor/03-target.md has a command and its output, each change point has 1 or more mutations with a result, and each survivor has a class. The last line is `Verdict: accept` when no finding is open, else `Verdict: changes`."
 
 final_review: "07"

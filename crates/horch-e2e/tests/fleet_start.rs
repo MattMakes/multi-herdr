@@ -156,7 +156,8 @@ fn a_scratch_fleet_warns_about_the_shared_ledger_and_does_not_create_it() {
         "the task ledger is still {}; set HORCH_LEDGER_DB to isolate it",
         default_ledger(&h).display()
     );
-    assert_eq!(err(&o).matches(&warning).count(), 1, "{}", err(&o));
+    let fleet = out(&o).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(fleet.matches(&warning).count(), 1, "{}", out(&o));
     assert!(
         !default_ledger(&h).exists(),
         "the fleet created the default ledger"
@@ -206,7 +207,7 @@ fn a_fleet_with_a_ledger_override_passes_it_to_the_orchestrator_pane() {
     let ledger = h.root.join("ledger.sqlite3");
     let o = h.run(&["fleet", "opus", "--no-update", "--cwd", &cwd(&h)]);
     assert!(o.status.success(), "{}{}", out(&o), err(&o));
-    assert!(!err(&o).contains("the task ledger is still"), "{}", err(&o));
+    assert!(!out(&o).contains("the task ledger is still"), "{}", out(&o));
     let runs: Vec<String> = h
         .calls_of("herdr")
         .iter()

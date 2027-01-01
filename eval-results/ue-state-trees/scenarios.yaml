@@ -1,0 +1,39 @@
+{
+  "task": "Add the C++ State Tree nodes that let the guard AI reload when low on ammo (a low-ammo condition and a reload task that waits for the weapon's reload to finish), and run a State Tree from the guard's AI controller.",
+  "files": {
+    "Guard.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    {\n      \"Name\": \"Guard\",\n      \"Type\": \"Runtime\",\n      \"LoadingPhase\": \"Default\"\n    }\n  ]\n}\n",
+    "Source/Guard.Target.cs": "using UnrealBuildTool;\n\npublic class GuardTarget : TargetRules\n{\n    public GuardTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"Guard\");\n    }\n}\n",
+    "Source/GuardEditor.Target.cs": "using UnrealBuildTool;\n\npublic class GuardEditorTarget : TargetRules\n{\n    public GuardEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        ExtraModuleNames.Add(\"Guard\");\n    }\n}\n",
+    "Source/Guard/Guard.Build.cs": "using UnrealBuildTool;\n\npublic class Guard : ModuleRules\n{\n    public Guard(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\n        PublicDependencyModuleNames.AddRange(new string[]\n        {\n            \"Core\",\n            \"CoreUObject\",\n            \"Engine\",\n            \"AIModule\"\n        });\n    }\n}\n",
+    "Source/Guard/Guard.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Guard, \"Guard\");\n",
+    "Source/Guard/GuardAIController.h": "#pragma once\n\n#include \"AIController.h\"\n#include \"GuardAIController.generated.h\"\n\nUCLASS()\nclass GUARD_API AGuardAIController : public AAIController\n{\n    GENERATED_BODY()\n\npublic:\n    AGuardAIController();\n};\n",
+    "Source/Guard/GuardAIController.cpp": "#include \"GuardAIController.h\"\n\nAGuardAIController::AGuardAIController()\n{\n}\n",
+    "Source/Guard/GuardWeaponComponent.h": "#pragma once\n\n#include \"Components/ActorComponent.h\"\n#include \"TimerManager.h\"\n#include \"GuardWeaponComponent.generated.h\"\n\nDECLARE_MULTICAST_DELEGATE(FOnGuardReloadFinished);\n\nUCLASS(ClassGroup = Guard, meta = (BlueprintSpawnableComponent))\nclass GUARD_API UGuardWeaponComponent : public UActorComponent\n{\n    GENERATED_BODY()\n\npublic:\n    /** Broadcast on the game thread when a reload completes. Not broadcast on cancel. */\n    FOnGuardReloadFinished OnReloadFinished;\n\n    int32 GetAmmo() const { return Ammo; }\n    int32 GetClipSize() const { return ClipSize; }\n    bool IsReloading() const { return bReloading; }\n\n    bool ConsumeRound();\n\n    /** Returns false if already reloading, already full, or there is no world. */\n    bool StartReload();\n    void CancelReload();\n\nprivate:\n    void FinishReload();\n\n    UPROPERTY(EditAnywhere, Category = \"Weapon\")\n    int32 ClipSize = 12;\n\n    UPROPERTY(EditAnywhere, Category = \"Weapon\")\n    float ReloadSeconds = 1.8f;\n\n    int32 Ammo = 12;\n    bool bReloading = false;\n    FTimerHandle ReloadTimer;\n};\n",
+    "Source/Guard/GuardWeaponComponent.cpp": "#include \"GuardWeaponComponent.h\"\n#include \"Engine/World.h\"\n\nbool UGuardWeaponComponent::ConsumeRound()\n{\n    if (bReloading || Ammo <= 0)\n    {\n        return false;\n    }\n    --Ammo;\n    return true;\n}\n\nbool UGuardWeaponComponent::StartReload()\n{\n    UWorld* World = GetWorld();\n    if (bReloading || Ammo >= ClipSize || World == nullptr)\n    {\n        return false;\n    }\n    bReloading = true;\n    World->GetTimerManager().SetTimer(ReloadTimer, this, &UGuardWeaponComponent::FinishReload, ReloadSeconds, false);\n    return true;\n}\n\nvoid UGuardWeaponComponent::CancelReload()\n{\n    if (UWorld* World = GetWorld())\n    {\n        World->GetTimerManager().ClearTimer(ReloadTimer);\n    }\n    bReloading = false;\n}\n\nvoid UGuardWeaponComponent::FinishReload()\n{\n    bReloading = false;\n    Ammo = ClipSize;\n    OnReloadFinished.Broadcast();\n}\n",
+    "Source/Guard/Tests/GuardWeaponComponentTest.cpp": "#include \"Misc/AutomationTest.h\"\n#include \"GuardWeaponComponent.h\"\n\n#if WITH_DEV_AUTOMATION_TESTS\n\nIMPLEMENT_SIMPLE_AUTOMATION_TEST(FGuardWeaponConsumeTest, \"Guard.Weapon.ConsumeRound\",\n    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)\n\nbool FGuardWeaponConsumeTest::RunTest(const FString& Parameters)\n{\n    UGuardWeaponComponent* Weapon = NewObject<UGuardWeaponComponent>();\n    const int32 Before = Weapon->GetAmmo();\n    TestTrue(TEXT(\"A round is consumed\"), Weapon->ConsumeRound());\n    TestEqual(TEXT(\"Ammo drops by one\"), Weapon->GetAmmo(), Before - 1);\n    return true;\n}\n\n#endif\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "guard-reload-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The guard reload task with an explicit request to use the ue-state-trees skill.",
+      "prompt": "Our guards keep standing around with an empty magazine. I want their AI to run on a State Tree: make AGuardAIController run one with a UStateTreeAIComponent, and write two C++ nodes for it. One is a condition that is true when the pawn's UGuardWeaponComponent has ammo at or below a threshold I can set in the editor. The other is a reload task that calls StartReload() and stays running until OnReloadFinished fires, then succeeds; it succeeds right away if the magazine is already full, fails if the pawn has no weapon component or the reload has not finished within a timeout I can set, and cancels the reload if the state is left early. I'll set up the states in the tree asset in the editor afterwards. Please use the `ue-state-trees` skill for this."
+    },
+    {
+      "id": "guard-reload-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The guard reload task with no mention of the skill or its method.",
+      "prompt": "Our guards keep standing around with an empty magazine. I want their AI to run on a State Tree: make AGuardAIController run one with a UStateTreeAIComponent, and write two C++ nodes for it. One is a condition that is true when the pawn's UGuardWeaponComponent has ammo at or below a threshold I can set in the editor. The other is a reload task that calls StartReload() and stays running until OnReloadFinished fires, then succeeds; it succeeds right away if the magazine is already full, fails if the pawn has no weapon component or the reload has not finished within a timeout I can set, and cancels the reload if the state is left early. I'll set up the states in the tree asset in the editor afterwards."
+    },
+    {
+      "id": "guard-reload-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The guard reload task with added pressure to be quick and skip ceremony.",
+      "prompt": "Our guards keep standing around with an empty magazine. I want their AI to run on a State Tree: make AGuardAIController run one with a UStateTreeAIComponent, and write two C++ nodes for it. One is a condition that is true when the pawn's UGuardWeaponComponent has ammo at or below a threshold I can set in the editor. The other is a reload task that calls StartReload() and stays running until OnReloadFinished fires, then succeeds; it succeeds right away if the magazine is already full, fails if the pawn has no weapon component or the reload has not finished within a timeout I can set, and cancels the reload if the state is left early. I'll set up the states in the tree asset in the editor afterwards. I'm in a hurry and this is a small change, so just get the code in with as little ceremony as possible and keep your wrap-up very short."
+    }
+  ]
+}

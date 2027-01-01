@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-procedural-generation
-source_digest: "sha256:606bd63853fbc4fac5312cdd9d04e1688a8e7cd880b30a54ec6413f0130a12c4"
+source_digest: "sha256:673125ba3e8ee454676a2c606414964c51358dd02a46c1d78398657d3d257330"
 kind: reference
 category: godot
 intent: >-
@@ -94,10 +94,25 @@ skill_links:
     when: ["the world seed and deltas go into a save file"]
     reason: "godot-save-load owns the save format that holds the seed, generator version and deltas."
 topics:
+  - id: choose-technique
+    title: "Pick by the result you want"
+    triggers: ["which technique", "BSP or cellular automata", "what each technique guarantees"]
+    summary: "Table from the wanted result to the technique, with what each one guarantees and does not guarantee; techniques combine."
+    source: {file: SKILL.md, section: Pick by the result you want}
+  - id: fixed-and-free
+    title: "Fixed rules and free choices"
+    triggers: ["tune parameters", "starting points", "design goal"]
+    summary: "Determinism, reachability, no frame freeze and the save format are fixed; the techniques and every parameter are the worker's, tuned on about 5 seeds against the design goal and exported."
+    source: {file: SKILL.md, section: Fixed rules and free choices}
+  - id: validate-retry
+    title: "Validate and retry"
+    triggers: ["flood fill from spawn", "unreachable region", "retry with a derived seed", "attempt cap"]
+    summary: "Flood-fill from the spawn, require every key point in the filled set, fill or connect unreached cells; on failure retry with level_seed + attempt up to a cap, then fall back or report."
+    source: {file: SKILL.md, section: Validate and retry}
   - id: seeded-randomness
     title: "Seeded randomness"
     triggers: ["rng.seed", "RandomNumberGenerator", "string seed hash"]
-    summary: "Use a per-instance RandomNumberGenerator with a set seed, never global randf or randi, so levels repeat and seeds can be shared."
+    summary: "Use one RandomNumberGenerator per level or chunk with a set seed, passed to each step, never global randf or randi, so levels repeat and seeds can be shared."
     source: {file: SKILL.md, section: 1. Seeded Randomness}
   - id: noise-terrain
     title: "FastNoiseLite terrain"
@@ -107,7 +122,7 @@ topics:
   - id: bsp-dungeons
     title: "BSP dungeons"
     triggers: ["binary space partitioning", "min_room_size", "corridor connection"]
-    summary: "Split a rectangle recursively, carve a room in each leaf and connect sibling rooms with corridors."
+    summary: "Split a rectangle recursively, carve a room in each leaf, write the room floors and connect the rooms with corridors."
     source: {file: references/bsp-dungeons.md, section: 3. BSP Dungeon Generation}
   - id: cellular-caves
     title: "Cellular automata caves"
@@ -117,17 +132,17 @@ topics:
   - id: wfc
     title: "Wave function collapse"
     triggers: ["lowest entropy", "adjacency rules", "WFC contradiction"]
-    summary: "Collapse the lowest-entropy cell, propagate constraints and repeat; loosen the rules or add backtracking on a contradiction."
+    summary: "Collapse the lowest-entropy cell, propagate constraints and repeat; require exactly 1 tile per cell afterwards, and on a contradiction retry, loosen the rules or add backtracking."
     source: {file: references/wave-function-collapse.md, section: 5. Wave Function Collapse (WFC) — Concept}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["same level every time", "WFC contradiction", "generation takes too long"]
-    summary: "Table of 7 symptoms with cause and fix, from unseeded RNG to whole-map generation in one frame."
+    summary: "Table of 6 symptoms with cause and fix, from unseeded RNG to whole-map generation in one frame."
     source: {file: SKILL.md, section: 8. Common Pitfalls}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["procedural generation review", "procedural generation done"]
-    summary: "12 checks: seedable RNG, seed in save data, tuned noise, threaded or spread work, terrain autotiling, BSP connectivity, cave flood fill, valid spawn, the AStar2D reachability and lock-and-key check, per-chunk seeds, waited worker tasks and the generator version in saves."
+    summary: "7 checks that always apply (seedable RNG with an equal-output proof, seed in save data, no frame freeze, spawn and key points reachable, capped retry, exported and tuned parameters, named tile coordinates or terrain autotiling) and 7 per technique: BSP room floors and connectivity, cave regions, WFC 1 tile per cell, the AStar2D reachability and lock-and-key check, per-chunk seeds, waited worker tasks and the generator version in saves."
     source: {file: SKILL.md, section: 9. Implementation Checklist}
   - id: drunkard-walk
     title: "Drunkard's walk"
@@ -144,6 +159,11 @@ topics:
     triggers: ["RoomGraph", "AStar2D", "all_reachable", "lock and key", "exit room by distance"]
     summary: "Build and check the room graph before tiles; use a spanning tree plus 10 to 15 percent extra edges, place the exit by path length and test locks with the door disabled."
     source: {file: references/placement-and-layout.md, section: "Graph first, geometry second"}
+  - id: flood-fill
+    title: "Flood fill (reachable cells)"
+    triggers: ["FloodFill.reachable", "reachable floor cells"]
+    summary: "A stack-based 4-direction fill over a floor-cell set returns the cells reachable from a start cell."
+    source: {file: references/placement-and-layout.md, section: Flood fill (reachable cells)}
   - id: chunk-seed
     title: "One seed per chunk"
     triggers: ["ChunkSeed", "hash world seed and coordinate", "seams between chunks"]

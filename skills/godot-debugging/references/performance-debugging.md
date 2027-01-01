@@ -41,45 +41,20 @@ GD.Print($"RunExpensiveOperation took: {elapsed} µs");
 | `Time > FPS` | Below target (e.g. 60 fps) indicates frame budget overrun |
 | `Time > Process` | High value means `_process()` callbacks are expensive |
 | `Time > Physics Process` | High value means `_physics_process()` or physics sim is expensive |
-| `Render > Total Draw Calls` | Above ~500 on mobile or ~2000 on desktop may need batching |
+| `Render > Total Draw Calls` | Above ~500 on mobile or ~2000 on desktop may need batching (rough starting points: the real budget depends on the target hardware) |
 | `Render > Video RAM` | Steadily growing value indicates a memory leak (unfreed textures/meshes) |
 | `Object > Object Count` | Growing count across identical scenes indicates nodes are not freed |
 | `Physics 3D > Active Bodies` | Large count with simple scenes suggests objects are not sleeping |
 
+The tab also graphs node count, physics collision pairs and audio latency. Click a monitor name to open its graph. The tab needs the editor open; from a terminal, read a monitor with `Performance.get_monitor()`. Monitor names are as seen on Godot 4.x: if a name differs in your editor, look in the same category.
+
 ### Identifying Draw Call Bottlenecks
 
-```gdscript
-# Reduce draw calls with VisibleOnScreenNotifier3D — pause processing when off-screen
-@onready var _vis: VisibleOnScreenNotifier3D = $VisibleOnScreenNotifier3D
+Read the draw-call count in the scene you suspect and in a scene that runs well, and compare. A count that is far higher in the suspect scene points at the bottleneck. Fixes are in **godot-optimization**.
 
-func _ready() -> void:
-    _vis.screen_entered.connect(_on_screen_entered)
-    _vis.screen_exited.connect(_on_screen_exited)
-
-func _on_screen_entered() -> void:
-    set_process(true)
-
-func _on_screen_exited() -> void:
-    set_process(false)
-```
-
-```csharp
-// Reduce draw calls with VisibleOnScreenNotifier3D — pause processing when off-screen
-private VisibleOnScreenNotifier3D _vis;
-
-public override void _Ready()
-{
-    _vis = GetNode<VisibleOnScreenNotifier3D>("VisibleOnScreenNotifier3D");
-    _vis.ScreenEntered += OnScreenEntered;
-    _vis.ScreenExited += OnScreenExited;
-}
-
-private void OnScreenEntered() => SetProcess(true);
-private void OnScreenExited() => SetProcess(false);
-```
-
+- With the editor: `Render > Total Draw Calls` in the Monitors tab.
 - Enable **Rendering > Debug > Draw Calls** in the editor Viewport menu to visualise batching.
-- Use `RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)` for runtime draw call counts.
+- Without the editor: `RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)` or `Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)` gives the count at runtime; print it in both scenes.
 
 ### Physics Tick Monitoring
 

@@ -1,17 +1,17 @@
 # Editor Module Setup
 
-Boilerplate and registration patterns for a UE 5.8 editor module. Everything that touches `UnrealEd`, `PropertyEditor`, `Blutility`, `ToolMenus`, `AssetTools` or `AssetDefinition` must live in a module whose descriptor says `"Type": "Editor"`, so it is stripped from packaged builds.
+Boilerplate and registration patterns for a UE 5.8 editor module (on another engine version the project's headers win: see "Version" in SKILL.md). Everything that touches `UnrealEd`, `PropertyEditor`, `Blutility`, `ToolMenus`, `AssetTools` or `AssetDefinition` must live in a module whose descriptor says `"Type": "Editor"`, so it is stripped from packaged builds.
 
 ---
 
 ## Why an editor module is separate
 
-Editor modules are built only for editor targets. `UnrealEd` and its dependants assert this in their own `Build.cs` (`UnrealEd.Build.cs:12-14` and `EditorStyle.Build.cs:13-15` throw a `BuildException` when `Target.bCompileAgainstEditor` is false). A Runtime module that unconditionally lists `UnrealEd` in `PublicDependencyModuleNames` or `PrivateDependencyModuleNames` therefore fails to build for Game, Client and Server targets, and the project will not package.
+Editor modules are built only for editor targets. `UnrealEd` and its dependants assert this in their own `Build.cs` (`UnrealEd.Build.cs` and `EditorStyle.Build.cs` throw a `BuildException` when `Target.bCompileAgainstEditor` is false). A Runtime module that unconditionally lists `UnrealEd` in `PublicDependencyModuleNames` or `PrivateDependencyModuleNames` therefore fails to build for Game, Client and Server targets, and the project will not package.
 
 The rule is directional:
 
 - Editor module → Runtime module: allowed and normal (`"MyGame"` in `PrivateDependencyModuleNames`).
-- Runtime module → Editor module: never unconditionally. `#if WITH_EDITOR` guards code, not the Build.cs dependency; engine runtime modules that need editor code add it under `if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }` (`AIModule.Build.cs:31-34`) and wrap the includes in `#if WITH_EDITOR`. Prefer a separate editor module.
+- Runtime module → Editor module: never unconditionally. `#if WITH_EDITOR` guards code, not the Build.cs dependency; engine runtime modules that need editor code add it under `if (Target.bBuildEditor) { PrivateDependencyModuleNames.Add("UnrealEd"); }` (`AIModule.Build.cs`) and wrap the includes in `#if WITH_EDITOR`. Prefer a separate editor module.
 
 Runtime classes expose editor behaviour through virtuals that already exist on `UObject`, guarded by `WITH_EDITOR`.
 
@@ -75,6 +75,8 @@ MyProject/
 
 ## Build.cs
 
+The one copy of the dependency list. Drop a module that the code does not use.
+
 ```csharp
 // MyGameEditor.Build.cs
 using UnrealBuildTool;
@@ -119,6 +121,8 @@ public class MyGameEditor : ModuleRules
 ---
 
 ## Module header and implementation
+
+The SKILL.md lifecycle split into helpers, plus a thumbnail renderer.
 
 ```cpp
 // MyGameEditor.h
@@ -183,36 +187,8 @@ void FMyGameEditorModule::ShutdownModule()
     UnregisterDetailCustomizations();
 }
 
-void FMyGameEditorModule::RegisterDetailCustomizations()
-{
-    FPropertyEditorModule& PropertyModule =
-        FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-
-    PropertyModule.RegisterCustomClassLayout(
-        UMyDataAsset::StaticClass()->GetFName(),
-        FOnGetDetailCustomizationInstance::CreateStatic(&FMyDataAssetCustomization::MakeInstance),
-        FRegisterCustomClassLayoutParams());
-
-    PropertyModule.RegisterCustomPropertyTypeLayout(
-        FMyRange::StaticStruct()->GetFName(),
-        FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FMyRangeCustomization::MakeInstance));
-
-    PropertyModule.NotifyCustomizationModuleChanged();
-}
-
-void FMyGameEditorModule::UnregisterDetailCustomizations()
-{
-    if (!FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
-    {
-        return;
-    }
-
-    FPropertyEditorModule& PropertyModule =
-        FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-    PropertyModule.UnregisterCustomClassLayout(UMyDataAsset::StaticClass()->GetFName());
-    PropertyModule.UnregisterCustomPropertyTypeLayout(FMyRange::StaticStruct()->GetFName());
-    PropertyModule.NotifyCustomizationModuleChanged();
-}
+// RegisterDetailCustomizations() and UnregisterDetailCustomizations() hold the
+// PropertyEditor calls of StartupModule and ShutdownModule in SKILL.md.
 
 void FMyGameEditorModule::RegisterThumbnailRenderers()
 {
@@ -228,29 +204,7 @@ void FMyGameEditorModule::UnregisterThumbnailRenderers()
     }
 }
 
-void FMyGameEditorModule::OpenMyPanel()
-{
-    if (UEditorUtilityWidgetBlueprint* WidgetBP = LoadObject<UEditorUtilityWidgetBlueprint>(
-            nullptr, TEXT("/Game/EditorWidgets/BP_MyTool.BP_MyTool")))
-    {
-        GEditor->GetEditorSubsystem<UEditorUtilitySubsystem>()->SpawnAndRegisterTab(WidgetBP);
-    }
-}
-
-void FMyGameEditorModule::RegisterMenus()
-{
-    FToolMenuOwnerScoped OwnerScoped(this);
-
-    UToolMenu* WindowMenu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Window");
-    FToolMenuSection& Section = WindowMenu->FindOrAddSection("MyGame");
-    Section.Label = FText::FromString("My Game");
-    Section.AddMenuEntry(
-        "OpenMyPanel",
-        FText::FromString("My Tool Panel"),
-        FText::FromString("Open the My Game tool panel"),
-        FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
-        FUIAction(FExecuteAction::CreateStatic(&FMyGameEditorModule::OpenMyPanel)));
-}
+// OpenMyPanel() and RegisterMenus(): "Menus and Toolbars" in SKILL.md
 
 IMPLEMENT_MODULE(FMyGameEditorModule, MyGameEditor)
 ```

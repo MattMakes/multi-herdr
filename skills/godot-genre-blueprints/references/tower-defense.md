@@ -23,7 +23,7 @@ wave or the base falls.
 | Placement | grid snap, valid cells, path-blocking check | `godot-input-handling` |
 | HUD | money, lives, wave counter, tower panel | `godot-hud-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Level (Node2D)

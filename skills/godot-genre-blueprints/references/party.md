@@ -22,7 +22,7 @@ round.
 | Menus with a gamepad | focus on every control | `godot-ui` |
 | Fair play | handicaps, asymmetric 1-vs-3 balance | this reference |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Party (Node)

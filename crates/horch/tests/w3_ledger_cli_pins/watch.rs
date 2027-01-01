@@ -9,7 +9,7 @@ fn world_with_a_claimed_task() -> (World, String) {
 }
 
 fn claimed_task_in(w: World) -> (World, String) {
-    w.ok(&["ledger", "run", "new", "r1", "--check-every", "10"]);
+    w.ok(&["ledger", "run", "new", "r1", "--check-every", "3600"]);
     w.ok(&["ledger", "add", "--file", "t1.md", "--primary", "dev"]);
     let id = w
         .ok(&[
@@ -63,14 +63,17 @@ fn watch_once_json_lists_each_checked_worker() {
 
 #[test]
 fn a_pass_of_the_watchdog_reads_no_plugin_folder() {
-    let (w, _) = world_with_a_claimed_task();
+    let (w, _) = claimed_task_in(World::at("2026-12-01T10:00:00Z"));
     let plugins = w.tmp.path().join("home/.claude/plugins");
     std::fs::create_dir_all(plugins.join("cache")).unwrap();
     let unread = mark_unread(&plugins);
 
     let pass = w.run(&["ledger", "watch", "--once"]);
 
-    assert_eq!((pass.code, pass.err.as_str()), (0, ""));
+    assert_eq!(
+        (pass.code, pass.err.as_str()),
+        (0, "horch: HORCH_NOW is set\n")
+    );
     assert_eq!(accessed(&plugins), unread, "the pass read the folder");
     std::fs::read_dir(&plugins).unwrap().for_each(drop);
     assert_ne!(

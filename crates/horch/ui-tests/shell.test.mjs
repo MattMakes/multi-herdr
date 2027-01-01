@@ -261,9 +261,12 @@ test('the decoder drops an unknown view, key, range and a reversed custom range'
   assert.equal(decoded.custom, null);
 });
 
-test('the navigation bar lists the Skill Graph view', () => {
-  assert.deepEqual(state.VIEWS.at(-2).slice(0, 2), ['skill-graph', 'Skill Graph']);
+const viewName = ([, name]) => name;
+
+test('the navigation bar lists every view in order', () => {
+  assert.deepEqual(state.VIEWS.map(viewName),['Overview', 'Journal', 'Agents', 'Runs', 'Pools', 'Teammates', 'Sessions', 'Explore', 'System', 'Skill Graph', 'Workflows']);
   assert.equal(state.decode('?view=skill-graph').view, 'skill-graph');
+  assert.equal(state.decode('?view=journal').view, 'journal');
 });
 
 test('the navigation bar and g w open the Workflows view', () => {
@@ -290,7 +293,7 @@ test('the decoder drops an unknown skill graph mode and severity', () => {
 });
 
 test('the Runs view comes right after Agents in the navigation bar', () => {
-  assert.deepEqual(state.VIEWS.slice(1, 3).map(([id]) => id), ['agents', 'runs']);
+  assert.deepEqual(state.VIEWS.slice(2, 4).map(([id]) => id), ['agents', 'runs']);
   assert.equal(state.decode('?view=runs').view, 'runs');
 });
 
@@ -599,9 +602,10 @@ test('each GET route has its path', async () => {
   await api.invocations({ mode: 'rows' });
   await api.session('a/b c');
   await api.quotaHistory({ pool: 'claude' });
+  await api.journal({ date: '2026-12-12' });
   assert.deepEqual(calls.map(call => call.url), [
     '/api/snapshot', '/api/series?metric=cost', '/api/breakdown?by=teammate', '/api/invocations?mode=rows',
-    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude'
+    '/api/session/a%2Fb%20c', '/api/quota/history?pool=claude', '/api/journal?date=2026-12-12'
   ]);
 });
 
@@ -1124,4 +1128,44 @@ test('the Jump and Copy actions show the ADR 0210 toast and the copied command',
   await formatActions['run-jump']({ dataset: { record: 'r1' } }, ctx);
   await formatActions['run-copy']({ dataset: { copy: 'horch ledger show T-1' } }, ctx);
   assert.deepEqual(toasts, ['Herdr focused pane w1:p1. Switch to your terminal window.', 'Copied: horch ledger show T-1']);
+});
+
+const box = (extra = {}) => Object.assign(new EventTarget(), { contains: () => false, ...extra });
+const documentOf = boxes => ({ body: box(), getElementById: id => boxes[id] });
+const controlIn = doc => ({ isConnected: true, focus() { doc.activeElement = this; } });
+function dialogsIn() {
+  const boxes = { drawer: box(), modal: box({ showModal() {} }), help: box(), toast: box() };
+  const doc = documentOf(boxes);
+  return { doc, boxes, opener: controlIn(doc), other: controlIn(doc), dialogs: new Dialogs(doc) };
+}
+
+function closedAfterFocus({ doc, boxes, opener, dialogs }, next) {
+  doc.activeElement = opener;
+  dialogs.reveal(boxes.modal);
+  doc.activeElement = next;
+  boxes.modal.dispatchEvent(new Event('close'));
+  return doc.activeElement;
+}
+
+test('a closed dialog gives the focus back to the control that opened it', () => {
+  const page = dialogsIn();
+  assert.equal(closedAfterFocus(page, page.doc.body), page.opener);
+});
+
+test('a closed dialog does not take the focus from a control that has it already', () => {
+  const page = dialogsIn();
+  assert.equal(closedAfterFocus(page, page.other), page.other);
+});
+
+test('a late close of a dialog that is open again leaves the focus in it, and the next close gives it back', () => {
+  const { doc, boxes, opener, other, dialogs } = dialogsIn();
+  doc.activeElement = opener;
+  dialogs.reveal(boxes.modal);
+  Object.assign(boxes.modal, { open: true, contains: element => element === other });
+  doc.activeElement = other;
+  boxes.modal.dispatchEvent(new Event('close'));
+  assert.equal(doc.activeElement, other);
+  boxes.modal.open = false;
+  boxes.modal.dispatchEvent(new Event('close'));
+  assert.equal(doc.activeElement, opener);
 });

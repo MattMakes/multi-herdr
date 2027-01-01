@@ -4,10 +4,11 @@ use super::{Problem, Spot, Surroundings};
 use crate::roster::{PermissionMode, Teammate};
 use crate::routing::eligible::trains_on_input;
 use crate::workflows::checks::{self, REPO};
+use crate::workflows::graph::MAX_SKILLS;
 use crate::workflows::schema::{Edits, Gate, Phase, Review};
 use crate::workflows::text::fits_in_a_table_row;
+use crate::workflows::work::{problems_of_the_ledger, Work};
 
-const MAX_SKILLS: usize = 3;
 const GATE_SECONDS: std::ops::RangeInclusive<u32> = 5..=3600;
 
 pub(super) fn problems(
@@ -17,6 +18,14 @@ pub(super) fn problems(
     around: &Surroundings,
 ) -> Vec<Problem> {
     let mut found = teammates(spot, phase, around);
+    if found.is_empty() {
+        let of_the_ledger = problems_of_the_ledger(phase, around);
+        found.extend(
+            of_the_ledger
+                .into_iter()
+                .map(|text| spot.problem("V2", "teammate", text)),
+        );
+    }
     found.extend(map_row(spot, phase));
     found.extend(skills(spot, phase, around));
     found.extend(check_ids(spot, phase, own_checks));
@@ -44,12 +53,15 @@ fn teammates(spot: &Spot, phase: &Phase, around: &Surroundings) -> Vec<Problem> 
         Edits::Scope => &["Write", "Edit"],
         Edits::Map => &["Edit"],
     };
+    let members = phase.work.members().iter();
     let team = phase.fan_out.iter().flat_map(|f| &f.team);
     let named = [
         ("teammate.primary", &phase.teammate.primary, builders),
         ("teammate.fallback", &phase.teammate.fallback, builders),
     ]
     .into_iter()
+    .filter(|_| phase.work.has_a_teammate())
+    .chain(members.map(|m| ("team.members", &m.persona, builders)))
     .chain(team.map(|name| ("fan_out.team", name, &["Edit"][..])))
     .chain(
         phase
@@ -101,13 +113,16 @@ pub(crate) fn tool_refusal(t: &Teammate, tool: &str) -> Option<&'static str> {
 
 fn skills(spot: &Spot, phase: &Phase, around: &Surroundings) -> Vec<Problem> {
     let count = phase.skills.len();
-    let wrong_count = (count == 0 || count > MAX_SKILLS).then(|| {
+    let is_too_few = count == 0 && phase.work == Work::Step;
+    let wrong_count = (is_too_few || count > MAX_SKILLS).then(|| {
         let text = format!("it names {count} skills; name 1 to {MAX_SKILLS}");
         spot.problem("V3", "skills", text)
     });
+    let of_members = phase.work.members().iter();
     let unknown = phase
         .skills
         .iter()
+        .chain(of_members.flat_map(|member| &member.skills))
         .filter(|id| around.skills.lookup(id).is_none())
         .map(|id| {
             spot.problem(
@@ -124,8 +139,7 @@ fn check_ids(spot: &Spot, phase: &Phase, own: &BTreeMap<String, String>) -> Vec<
         .into_iter()
         .filter_map(Result::err)
         .map(|error| spot.problem("V11", "checks", error.to_string()));
-    let needs_repo =
-        phase.edits.changes_the_product() && !phase.checks.iter().any(|check| check == REPO);
+    let needs_repo = phase.changes_the_product() && !phase.checks.iter().any(|check| check == REPO);
     let no_repo = needs_repo.then(|| {
         let text = "it changes the repository, so it needs the check 'repo'";
         spot.problem("V11", "checks", text)
@@ -169,6 +183,9 @@ fn gate_form(spot: &Spot, gate: &Gate) -> Vec<Problem> {
 
 fn edits(spot: &Spot, phase: &Phase) -> Vec<Problem> {
     let mut found = Vec::new();
+    if !phase.work.has_a_teammate() {
+        return found;
+    }
     let has_review = !matches!(phase.review, None | Some(Review::None));
     if phase.edits.changes_the_product() && phase.review.is_none() {
         let text = "a phase that changes the product needs a review: none, light or full";

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Liquid Glass is a dynamic material introduced in iOS that combines the optical properties of glass with a sense of fluidity. It blurs content behind it, reflects color and light from surrounding content, and reacts to touch and pointer interactions in real time. This guide covers how to implement and customize Liquid Glass effects in SwiftUI applications.
+Liquid Glass is a dynamic material introduced in iOS 26 that combines the optical properties of glass with a sense of fluidity. It blurs content behind it, reflects color and light from surrounding content, and reacts to touch and pointer interactions in real time. This guide covers how to implement and customize Liquid Glass effects in SwiftUI applications.
 
 Key features of Liquid Glass:
 - Blurs content behind the material
@@ -232,17 +232,7 @@ ScrollView(.horizontal, showsIndicators: false) {
 
 ## Best Practices
 
-1. **Container Usage**: Always use `GlassEffectContainer` when applying Liquid Glass to multiple views for better performance and morphing effects.
-
-2. **Effect Order**: Apply the `.glassEffect()` modifier after other modifiers that affect the appearance of the view.
-
-3. **Spacing Consideration**: Carefully choose spacing values in containers to control how and when glass effects merge.
-
-4. **Animation**: Use animations when changing view hierarchies to enable smooth morphing transitions.
-
-5. **Interactivity**: Add `.interactive()` to glass effects that should respond to user interaction.
-
-6. **Consistent Design**: Maintain consistent shapes and styles across your app for a cohesive look and feel.
+The rules, each with its reason, have one home: "Core Guidelines" in `SKILL.md`.
 
 ## Example: Custom Badge with Liquid Glass
 

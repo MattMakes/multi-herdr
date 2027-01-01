@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-ai-navigation
-source_digest: "sha256:a539df394cc0a73f5bfdd1678fc55ebd75610361b6964de6b68d0fb6f1e82b65"
+source_digest: "sha256:0d8c1439735940ee576b9a732df4b7cc7ee6d073c8dbe566e8cb3421043abcee"
 kind: reference
 category: unreal
 intent: >-
@@ -185,8 +185,8 @@ topics:
     source: {file: SKILL.md, section: "Nav Areas, Filters and Off-Mesh Links"}
   - id: eqs-basics
     title: "EQS from C++"
-    triggers: ["FEnvQueryRequest", "UEnvQueryManager", "EEnvQueryRunMode", "AEQSTestingPawn"]
-    summary: "Build an FEnvQueryRequest with the pawn as querier, execute with a run mode and a finished delegate, and preview queries in-editor with AEQSTestingPawn."
+    triggers: ["FEnvQueryRequest", "UEnvQueryManager", "EEnvQueryRunMode"]
+    summary: "Build an FEnvQueryRequest with the pawn as querier and execute with a run mode and a finished delegate."
     source: {file: SKILL.md, section: EQS Environment Query System}
   - id: state-tree-ai
     title: "State Tree for AI"
@@ -276,7 +276,7 @@ topics:
   - id: bt-debugging
     title: "Behavior tree debugging"
     triggers: ["Gameplay Debugger", "ai.debug.DrawPaths", "ai.debug.nav.DrawDistance"]
-    summary: "Open the Gameplay Debugger on a possessed pawn and use the ai.debug console variables for paths, icons and navmesh drawing."
+    summary: "The ai.debug console variables draw paths, icons and the navmesh; the Gameplay Debugger check is in the Verify section of SKILL.md."
     source: {file: references/behavior-tree-patterns.md, section: Debugging}
   - id: eqs-architecture
     title: "EQS architecture"
@@ -321,5 +321,5 @@ topics:
   - id: verify
     title: "Verify AI behavior"
     triggers: ["prove the AI moves", "Gameplay Debugger check", "AI functional test"]
-    summary: "Build and test with ue-build-verify, check the tree, blackboard, perception and navmesh in the Gameplay Debugger, confirm every latent task finishes, and add a functional test that asserts the AI reaches its goal."
+    summary: "Build and test with ue-build-verify, check the tree, blackboard, perception and navmesh in the Gameplay Debugger, confirm every latent task finishes, and add a functional test that asserts the AI reaches its goal; without an editor, report the interactive checks as not done."
     source: {file: SKILL.md, section: Verify}

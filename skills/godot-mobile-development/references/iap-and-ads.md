@@ -62,7 +62,7 @@ Godot ships no first-party ad SDK. AdMob, Unity Ads, etc. are integrated as Andr
 
 ## Verify on a real device
 
-A purchase flow passes only on a physical device with a test account. The editor and desktop builds have no store.
+A purchase flow passes only on a physical device with a test account. The editor and desktop builds have no store. With no phone or store account, follow SKILL.md, "When you have no device or credentials".
 
 1. **Android:** upload the build to an internal testing track in the Play Console and add the test Google account to the tester list in the Play Console setup for test purchases. Install the build from the track on a phone signed in with that account. Check: a purchase completes without a real charge, `PURCHASED` arrives, and the item is acknowledged or consumed. Kill the app before the acknowledgement once, restart it, and check that the restored purchase is acknowledged.
 2. **Android pending state:** use the slow test card that the Play Console gives that test account. Check: the game does not award the item while the state is `PENDING`.

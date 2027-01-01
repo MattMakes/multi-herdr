@@ -46,7 +46,7 @@ class DragGesture {
 
   placeAt(point) {
     const { node, start, canvas: { viewport: { zoom } } } = this;
-    return { x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) };
+    return { ...node, x: snap(node.x + (point.x - start.x) / zoom), y: snap(node.y + (point.y - start.y) / zoom) };
   }
 
   isStill(point) {
@@ -57,9 +57,9 @@ class DragGesture {
     return this.isStill(point) || this.moveTo(this.placeAt(point));
   }
 
-  end() {
-    const { x, y } = this.place;
-    return this.place !== this.node && this.canvas.hooks.onMove(this.node.id, { x, y });
+  end(point, event) {
+    const { place: { x, y }, node, canvas: { hooks } } = this;
+    return this.place === node ? hooks.onTap(node.id, event) : hooks.onMove(node.id, { x, y });
   }
 
   cancel() {

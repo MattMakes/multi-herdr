@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-project-setup
-source_digest: "sha256:8fcbb87ef0c1fb687df507bf38c9338111242b38a6683adb0d32c940611d8cb3"
+source_digest: "sha256:ec7c1686a24d30fec21505368c7091814b618b99b610255b07046ec24b7bdb39"
 kind: procedure
 category: godot
 intent: >-
@@ -28,7 +28,7 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: Project Settings}
   - phrase: "define input actions or rebind controls"
-    when: "the task adds Input Map actions or saves custom bindings"
+    when: "the task adds Input Map actions"
     depth: 1
     source: {file: SKILL.md, section: Input Map}
   - phrase: "register GameManager, EventBus or other autoloads"
@@ -98,7 +98,7 @@ scenes:
     steps:
       - id: choose-layout
         when: "the project has no layout yet"
-        do: "Pick the split layout, the co-located layout or the feature-folder layout; follow the existing layout when the project has one."
+        do: "Use GDScript unless the task names C#, and the split layout unless the task names the co-located or the feature-folder layout; follow the existing layout and language when the project has one."
         check: "1 layout is named and recorded in the project README"
         source: {file: SKILL.md, section: Recommended Directory Structure (Split Layout)}
   - id: scaffold
@@ -127,35 +127,39 @@ scenes:
         needs: [create-folders]
         source: {file: SKILL.md, section: .gitattributes}
       - id: set-display
-        when: "project.godot exists"
-        do: "Set viewport size, stretch mode and aspect; set aspect keep explicitly, because new 4.7 projects default to expand; use stretch mode viewport and nearest texture filter for pixel art."
+        when: "the folders exist"
+        do: "Write project.godot as text when it does not exist; set viewport size, stretch mode and aspect; set aspect keep explicitly, because new 4.7 projects default to expand; use stretch mode viewport and nearest texture filter for pixel art."
         check: "project.godot holds the 4 display keys with the chosen values"
         needs: [create-folders]
         source: {file: SKILL.md, section: Display}
       - id: define-input-actions
         when: "the game reads player input"
-        do: "Define Input Map actions and read them by action name; never test a hard-coded key."
+        do: "Define Input Map actions under [input] in project.godot and read them by action name; never test a hard-coded key."
         check: "every player input has an action and no script tests a KEY_ constant"
         needs: [create-folders]
         source: {file: SKILL.md, section: Input Map}
       - id: enable-typed-warnings
-        when: "the project is new and the team wants typed code"
-        do: "Set gdscript/warnings/untyped_declaration to 1 under [debug], or to 2 when the headless parse check must enforce it; keep the res://addons directory rule."
-        check: "project.godot [debug] holds the warning keys and the addons rule is unchanged"
+        when: "the project is new"
+        do: "Set gdscript/warnings/untyped_declaration to 1 under [debug]; set 2, or the other warning keys, only when the task asks; keep the res://addons directory rule."
+        check: "project.godot [debug] holds untyped_declaration=1 and the addons rule is unchanged"
         needs: [set-display]
-        optional: true
-        report_skip_reason: true
         source: {file: references/settings-and-metadata.md, section: Make untyped code a warning}
       - id: register-autoloads
         when: "the game needs global state, a signal relay, audio or saves"
         do: "Write GameManager and EventBus under res://scripts/autoloads/ (split layout) or res://autoloads/ (co-located layout) and register that path; add AudioManager from godot-audio-system and SaveManager from godot-save-load only when the game needs them; keep each one small."
-        check: "each autoload script exists and each name is registered in the Autoload settings"
+        check: "each autoload script exists and each name is registered under [autoload] in project.godot"
         needs: [create-folders]
         source: {file: SKILL.md, section: Autoloads}
+      - id: create-main-scene
+        when: "application/run/main_scene is not set"
+        do: "Write a minimal main scene and set application/run/main_scene to its res:// path."
+        check: "the scene file exists at the path that [application] names"
+        needs: [create-folders]
+        source: {file: SKILL.md, section: Project Settings}
       - id: setup-csharp
         when: "the project uses C#"
-        do: "Keep the csproj that the editor generates (Godot.NET.Sdk at the editor version, net8.0, net9.0 for Android) and add only a RootNamespace and Nullable; declare every node class partial and every signal with [Signal] and an EventHandler delegate."
-        check: "the csproj targets net8.0 and no Godot class is declared without partial"
+        do: "Keep the csproj that the editor generates (Godot.NET.Sdk at the editor version; as of 4.7.2 net8.0, and net9.0 for Android) and add only a RootNamespace and Nullable; declare every node class partial and every signal with [Signal] and an EventHandler delegate."
+        check: "the csproj is the editor-generated file with RootNamespace and Nullable added, dotnet build reports 0 errors, and no Godot class is declared without partial"
         needs: [create-folders]
         optional: true
         source: {file: SKILL.md, section: C# Project Setup}
@@ -183,18 +187,18 @@ scenes:
         when: "the scaffold is complete"
         do: "Walk the Project Setup Checklist item by item and fix each gap."
         check: "every applicable checklist item is satisfied"
-        needs: [write-vcs-files, set-display, define-input-actions, register-autoloads]
+        needs: [write-vcs-files, set-display, define-input-actions, register-autoloads, create-main-scene]
         report_skip_reason: true
         source: {file: SKILL.md, section: Project Setup Checklist}
       - id: load-project
         when: "the checklist items are satisfied"
-        do: "Run godot --headless --path . --import, then godot --headless --path . --quit with the main scene set; for C# run dotnet build first."
+        do: "Run godot --headless --path . --import, then godot --headless --path . --quit with the main scene set; for C# run dotnet build first. On an ERROR: line fix the cause and run again; after 3 failed runs on the same line stop and report it. With no godot binary, report the check as not run."
         check: "the import exits 0 and neither run prints an ERROR: line"
         needs: [run-checklist]
         source: {file: SKILL.md, section: Project Setup Checklist}
       - id: parse-check
-        when: "a CI pipeline is set up"
-        do: "Run a headless check that load()s every GDScript file and fails on errors; do not use the exit code of godot --headless --check-only."
+        when: "the task asks for a CI pipeline"
+        do: "Run a headless check that load()s every GDScript file and fails on errors, such as scripts/parse_check.gd of godot-headless-runs; do not use the exit code of godot --headless --check-only."
         check: "the parse check fails on a deliberate parse error and passes on the scaffold"
         needs: [run-checklist]
         optional: true
@@ -208,7 +212,7 @@ scenes:
     steps:
       - id: initial-commit
         when: "the checklist passes"
-        do: "Make the initial commit on main before adding game content."
+        do: "Make the initial commit on main before adding game content; skip it and say so when the task forbids commits."
         check: "git log shows 1 initial commit on main"
         needs: [load-project]
         source: {file: SKILL.md, section: Project Setup Checklist}

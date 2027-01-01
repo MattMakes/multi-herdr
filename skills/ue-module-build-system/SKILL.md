@@ -8,19 +8,21 @@ metadata:
 
 # UE Module & Build System
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers and UnrealBuildTool sources; older forms are listed under "Deprecated — do not use".
+Goal: after your edit the affected target builds cleanly and a new module loads at runtime. Done when [Verify](#verify) passes.
 
-This skill covers UnrealBuildTool (UBT) `ModuleRules` (`*.Build.cs`) and `TargetRules` (`*.Target.cs`), the `.uproject` and `.uplugin` descriptors, module registration (`IModuleInterface` and `IMPLEMENT_MODULE` in `Modules/ModuleManager.h`, module `Core`), plugin discovery (`IPluginManager` in `Interfaces/IPluginManager.h`, module `Projects`), and the compiler, linker, UHT and UBT errors those files cause.
+It covers UnrealBuildTool (UBT) `ModuleRules` (`*.Build.cs`) and `TargetRules` (`*.Target.cs`), the `.uproject` and `.uplugin` descriptors, module registration (`IModuleInterface` and `IMPLEMENT_MODULE` in `Modules/ModuleManager.h`, module `Core`), plugin discovery (`IPluginManager` in `Interfaces/IPluginManager.h`, module `Projects`), and the compiler, linker, UnrealHeaderTool (UHT) and UBT errors those files cause.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). Do not stop if it is missing.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+**Engine version first.** This skill was checked against **UE 5.8**. Before editing, read `EngineAssociation` in the `.uproject` and the values the project's `Target.cs` files pin. On every engine: pin the `BuildSettingsVersion` and `IncludeOrderVersion` of the project's engine, never `Latest`, and emit no field that engine marks `[Obsolete]`. On another engine, each `V7`, `Unreal5_8` and "Deprecated" row here is a starting point: confirm it in that engine's `ModuleRules.cs`, `TargetRules.cs` and `*.Obsolete.cs` (UnrealBuildTool, `Configuration/Rules/`), or use what the project's files use. Do not raise pinned values unless the task asks for it.
+
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
 
 | Request is about… | Go to |
 |---|---|
-| Dependencies, include paths, PCH, warnings in an existing `Build.cs` | [Build.cs Anatomy](#buildcs-anatomy) |
+| Dependencies, include paths, precompiled headers (PCH), warnings in an existing `Build.cs` | [Build.cs Anatomy](#buildcs-anatomy) |
 | `Target.cs`, `BuildSettingsVersion`, `IncludeOrderVersion`, target types | [Target.cs](#targetcs) |
 | `.uproject`, module `Type`, `LoadingPhase`, enabling plugins | [.uproject File](#uproject-file) |
 | Adding a module (`IMPLEMENT_MODULE`, module interface, `StartupModule`) | [Creating a New Module](#creating-a-new-module) |
@@ -89,11 +91,11 @@ UBT discovers `Public/`, `Internal/` and `Private/` automatically; `PublicInclud
 #include "GameFramework/PlayerController.h"
 ```
 
-`IWYUSupport` defaults to `IWYUSupport.Full`, which lets `UnrealBuildTool -Mode=IWYU` rewrite the module's includes; set `IWYUSupport = IWYUSupport.KeepAsIs` for code you maintain by hand.
+`IWYUSupport` (IWYU = include what you use) defaults to `IWYUSupport.Full`, which lets `UnrealBuildTool -Mode=IWYU` rewrite the module's includes; set `IWYUSupport = IWYUSupport.KeepAsIs` for code you maintain by hand. Include what each file uses directly: a header reached only through `Engine/World.h` breaks when a newer `IncludeOrderVersion` trims that header's includes.
 
 ### API Export Macro
 
-UBT defines `<MODULENAME>_API` (module name upper-cased plus `_API`) as `DLLEXPORT` while compiling the module and `DLLIMPORT` for importers; monolithic builds define it empty. Anything referenced from another module needs it:
+UBT defines `<MODULENAME>_API` (module name upper-cased plus `_API`) as `DLLEXPORT` while compiling the module and `DLLIMPORT` for importers; monolithic builds define it empty. Monolithic = one executable (default for `Game`, `Client`, `Server` targets); modular = one DLL per module (default for `Editor`). Anything referenced from another module needs it:
 
 ```cpp
 // Source/MyGame/Public/MyGameTypes.h
@@ -109,16 +111,10 @@ public:
 MYGAME_API void MyGameFreeFunction();
 ```
 
-Engine headers wrap this as `#define UE_API CORE_API` at the top of a file and `#undef UE_API` at the bottom (`Async/Mutex.h`). That is an engine-only convention; project code writes `MYGAME_API` directly. Missing `MYGAME_API` on a class another module references is the most common cause of LNK2019.
-
 ### Warnings and Compiler Flags
 
 ```csharp
-bWarningsAsErrors = true;
-CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Error;   // MSVC C4456/C4458/C4459
-CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning; // MSVC C4244/C4838
-CppCompileWarningSettings.DeprecationWarningLevel = WarningLevel.Error;      // MSVC C4996 from UE_DEPRECATED
-
+bWarningsAsErrors = true;                // per-category levels: "Warnings" in the reference
 bEnableExceptions = false;               // default; enable only for third-party code that throws
 bUseRTTI = false;                        // default; enable only for third-party dynamic_cast/typeid
 CppStandard = CppStandardVersion.Cpp20;  // per-module override; the engine default is Cpp20
@@ -153,17 +149,10 @@ public class MyGameTarget : TargetRules
 
 `Source/MyGameEditor.Target.cs` declares `MyGameEditorTarget` with the same body except `Type = TargetType.Editor;` and `ExtraModuleNames.AddRange(new string[] { "MyGame", "MyGameEditor" });`.
 
-- `BuildSettingsVersion.V7` is what 5.8 project templates emit (`Latest` also equals `V7`). Pin the explicit value; `Latest` changes meaning on every engine upgrade.
-- `EngineIncludeOrderVersion.Unreal5_8` selects the `UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8` define that keeps removed implicit engine includes available to your code. `Unreal5_1`–`Unreal5_5` are `[Obsolete]` and unsupported; `Unreal5_6` is deprecated. A module may override with `ModuleRules.IncludeOrderVersion`.
+- `BuildSettingsVersion.V7` is what 5.8 project templates emit (there `Latest` also equals `V7`). Pin the explicit value; `Latest` changes meaning on every engine upgrade.
+- `EngineIncludeOrderVersion.Unreal5_8` selects the `UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8` define that keeps removed implicit engine includes available to your code. In 5.8, `Unreal5_1` to `Unreal5_5` are `[Obsolete]` and unsupported and `Unreal5_6` is deprecated. A module may override with `ModuleRules.IncludeOrderVersion`.
 
-| `BuildSettingsVersion` | Defaults it turns on |
-|---|---|
-| `V2` | `PCHUsage = UseExplicitOrSharedPCHs`, `bLegacyPublicIncludePaths = false` |
-| `V3` | `bLegacyParentIncludePaths = false` |
-| `V4` | `CppStandard` default becomes `Cpp20`, `WindowsPlatform.bStrictConformanceMode = true` |
-| `V5` | `bValidateFormatStrings = true` |
-| `V6` | `WindowsPlatform.bStrictInlineConformance = true`, `UndefinedIdentifierWarningLevel = Error` |
-| `V7` (= `Latest`) | `ReturnTypeWarningLevel`, `DanglingWarningLevel`, `UnreachableCodeWarningLevel` = `Error` |
+The defaults each `BuildSettingsVersion` turns on: "BuildSettingsVersion" in [references/build-cs-reference.md](references/build-cs-reference.md).
 
 | `TargetType` | Builds |
 |---|---|
@@ -173,7 +162,7 @@ public class MyGameTarget : TargetRules
 | `Server` | Dedicated server, no renderer |
 | `Program` | Standalone tool (needs `bCompileAgainstEngine`/`bCompileAgainstCoreUObject` choices) |
 
-Build configurations (`UnrealTargetConfiguration`): `Debug`, `DebugGame` (engine optimized, game unoptimized), `Development` (default), `Test`, `Shipping`. Useful target switches: `bUseUnityBuild`, `bUseLoggingInShipping`, `bUseChecksInShipping`, `bWithLiveCoding`, `LinkType = TargetLinkType.Monolithic`, `GlobalDefinitions`/`ProjectDefinitions`, and `bOverrideBuildEnvironment = true` to "ignore violations to the shared build environment (eg. editor targets modifying definitions)".
+Build configurations (`Debug` to `Shipping`) and target switches such as `bUseUnityBuild`, `bWithLiveCoding` and `LinkType` are in the same reference.
 
 ## .uproject File
 
@@ -209,7 +198,7 @@ Build configurations (`UnrealTargetConfiguration`): `Debug`, `DebugGame` (engine
 | `Runtime` | Any target using the UE runtime (the default for game code) |
 | `RuntimeNoCommandlet` | Any target except commandlets |
 | `RuntimeAndProgram` | Any target or program |
-| `CookedOnly` / `UncookedOnly` | Cooked builds only / uncooked (editor, PIE) builds only — `UncookedOnly` is the type for Blueprint node (K2Node) modules |
+| `CookedOnly` / `UncookedOnly` | Cooked builds only / uncooked (editor, Play In Editor) builds only; `UncookedOnly` is the type for Blueprint node (K2Node) modules |
 | `Developer` | Only when developer-tool support is enabled (deprecated: use `DeveloperTool`) |
 | `DeveloperTool` | Any target where `bBuildDeveloperTools` is enabled |
 | `Editor` / `EditorNoCommandlet` | Editor only / editor but not commandlets |
@@ -227,13 +216,26 @@ Build configurations (`UnrealTargetConfiguration`): `Debug`, `DebugGame` (engine
 | `PostSplashScreen` | First screen after the system splash |
 | `PreEarlyLoadingScreen` | After `PostConfigInit`, before CoreUObject initializes |
 | `PreLoadingScreen` | Before the loading screen triggers |
-| `PreDefault` | Right before `Default` — asset types, custom classes other modules need |
+| `PreDefault` | Right before `Default`: asset types, custom classes other modules need |
 | `Default` | During engine init, after game modules load (most modules) |
 | `PostDefault` | Right after `Default` |
 | `PostEngineInit` | After the engine is fully initialized |
 | `None` | Never auto-loaded; use `FModuleManager::Get().LoadModule()` |
 
 ## Creating a New Module
+
+1. Create `Source/<Name>/` with `<Name>.Build.cs`, `Public/` and `Private/`. Check: the `Build.cs` class name equals the module name.
+2. Add `Private/<Name>.cpp` with one macro from the table below. Check: its second argument equals the module name.
+3. Choose `Type` and `LoadingPhase`: `Runtime` and `Default`, unless the module is editor-only (`Editor`, see `ue-editor-tools`) or registers asset types, `UClass`es or console variables that other modules read at `Default` (`PreDefault`).
+4. Register it ([Registration](#registration)). Check: each part of its case is done.
+5. Run [Verify](#verify).
+
+### Registration
+
+The only copy of this rule.
+
+- **Project module:** a `Modules` entry in the `.uproject`; `ExtraModuleNames` in each `Target.cs` that should contain it (an `Editor`-type module only in the Editor target); the dependency lists of the modules that use it.
+- **Plugin module:** a `Modules` entry in the `.uplugin`; the dependency lists of the modules that use it. No `Target.cs` edit: a module in an enabled plugin's `.uplugin` needs no `ExtraModuleNames` entry.
 
 ```
 Source/
@@ -292,13 +294,17 @@ IMPLEMENT_MODULE(FMyModule, MyModule)
 |---|---|
 | `IMPLEMENT_MODULE(FMyModule, MyModule)` | Modules without gameplay classes (tools, editor, libraries) |
 | `IMPLEMENT_GAME_MODULE(FMyModule, MyModule)` | Modules that contain gameplay `UCLASS`es; expands to `IMPLEMENT_MODULE` |
-| `IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyGame, "MyGame")` | Exactly one per game; in monolithic builds it defines the project name from `UE_PROJECT_NAME`; the third argument is `DEPRECATED_GameName` (`ModuleManager.h:1100`) and unused |
+| `IMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyGame, "MyGame")` | Exactly one per game; in monolithic builds it defines the project name from `UE_PROJECT_NAME`; the third argument is `DEPRECATED_GameName` and unused |
 
-`FDefaultModuleImpl` and `FDefaultGameModuleImpl` are ready-made classes for modules with no startup logic; `FDefaultGameModuleImpl::IsGameModule()` returns true so hot-reload tooling treats it as game code. The second macro argument must equal the `Build.cs` module name; both the monolithic and modular forms of the macro check it against `UE_MODULE_NAME` with `UE_STATIC_ASSERT_WARN` (`ModuleManager.h:950`, `:968`), which emits a "Module name mismatch" deprecation-style *warning*, an error only under `bWarningsAsErrors`. Other `IModuleInterface` hooks: `PreUnloadCallback()`, `PostLoadCallback()`, `SupportsDynamicReloading()`, `SupportsAutomaticShutdown()`.
-
-Then register the module in three places: the `.uproject` (or `.uplugin`) `Modules` array, `ExtraModuleNames` in every `Target.cs` that should build it, and the dependency lists of modules that use it. Editor-only modules (`"Type": "Editor"`, `PrivateDependencyModuleNames.Add("UnrealEd")` inside `if (Target.bBuildEditor)`) are covered in `ue-editor-tools`.
+`FDefaultModuleImpl` and `FDefaultGameModuleImpl` are ready-made classes for modules with no startup logic; `FDefaultGameModuleImpl::IsGameModule()` returns true so hot-reload tooling treats it as game code. The second macro argument must equal the `Build.cs` module name; both the monolithic and modular forms of the macro check it against `UE_MODULE_NAME` with `UE_STATIC_ASSERT_WARN` (in `Modules/ModuleManager.h`), which emits a "Module name mismatch" deprecation-style *warning*, an error only under `bWarningsAsErrors`. A mismatched module also fails to load in monolithic builds: the linker looks for `IMPLEMENT_MODULE_<ModuleName>`. Other `IModuleInterface` hooks: `PreUnloadCallback()`, `PostLoadCallback()`, `SupportsDynamicReloading()`, `SupportsAutomaticShutdown()`.
 
 ## Creating a Plugin
+
+1. Create `Plugins/<Name>/<Name>.uplugin` and the folders below. Editor code goes in its own `Editor`-type module.
+2. For each module, do steps 1 to 3 of [Creating a New Module](#creating-a-new-module), with `IMPLEMENT_MODULE` or `IMPLEMENT_GAME_MODULE`.
+3. Register each module as a plugin module ([Registration](#registration)). Check: each `Name` in `Modules` equals a `Build.cs` class name.
+4. Enable the plugin in the `.uproject` `Plugins` array unless `EnabledByDefault` is true.
+5. Run [Verify](#verify).
 
 ```
 Plugins/
@@ -334,7 +340,7 @@ Plugins/
     "IsExperimentalVersion": false,
     "Installed": false,
     "Modules": [
-        { "Name": "MyPlugin", "Type": "Runtime", "LoadingPhase": "PreDefault" },
+        { "Name": "MyPlugin", "Type": "Runtime", "LoadingPhase": "Default" },
         { "Name": "MyPluginEditor", "Type": "Editor", "LoadingPhase": "Default", "PlatformAllowList": [ "Win64", "Mac", "Linux" ] }
     ],
     "Plugins": [
@@ -344,13 +350,12 @@ Plugins/
 }
 ```
 
-- Declare every plugin whose modules you depend on in `Plugins`; UBT warns "Plugin 'MyPlugin' does not list plugin 'X' as a dependency, but module 'MyPlugin' depends on module 'Y'" otherwise.
+- Declare every plugin whose modules you depend on in `Plugins`; UBT warns "Plugin 'MyPlugin' does not list plugin 'X' as a dependency, but module 'MyPlugin' depends on module 'Y'" otherwise, and the plugin breaks when the other plugin is disabled.
 - `IsExperimentalVersion` / `IsBetaVersion` are what the editor shows as maturity; `EnabledByDefault: true` enables the plugin in every project without a `.uproject` entry.
 - Content-only plugins omit `Modules` entirely and keep `"CanContainContent": true`.
-- Game Feature plugins (`UGameFeatureData`, actions) are owned by `ue-game-features`.
 
 ```csharp
-// Plugins/MyPlugin/Source/MyPlugin/MyPlugin.Build.cs — runtime module
+// Plugins/MyPlugin/Source/MyPlugin/MyPlugin.Build.cs - runtime module
 using UnrealBuildTool;
 
 public class MyPlugin : ModuleRules
@@ -358,13 +363,14 @@ public class MyPlugin : ModuleRules
     public MyPlugin(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        // Public only when their types appear in this module's Public/ headers; otherwise private
         PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "GameplayAbilities" });
     }
 }
 ```
 
 ```csharp
-// Plugins/MyPlugin/Source/MyPluginEditor/MyPluginEditor.Build.cs — editor module
+// Plugins/MyPlugin/Source/MyPluginEditor/MyPluginEditor.Build.cs - editor module
 using UnrealBuildTool;
 
 public class MyPluginEditor : ModuleRules
@@ -372,13 +378,14 @@ public class MyPluginEditor : ModuleRules
     public MyPluginEditor(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+        // Same rule as the runtime module
         PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
         PrivateDependencyModuleNames.AddRange(new string[] { "MyPlugin", "UnrealEd", "ToolMenus", "PropertyEditor" });
     }
 }
 ```
 
-The runtime module never includes editor headers; gate editor code with `#if WITH_EDITOR` and editor dependencies with `if (Target.bBuildEditor)`.
+The runtime module never includes editor headers: `Editor.h` or an `UnrealEd` dependency there breaks `Game`, `Client` and `Server` targets. Gate editor code with `#if WITH_EDITOR` and editor dependencies with `if (Target.bBuildEditor)`, or move it to the `Editor`-type module.
 
 **Engine vs project plugins:** `Engine/Plugins/` is shared by every project on that install; `<Project>/Plugins/` travels with the project and wins on a name clash. **Installed (Launcher) engines** ship only precompiled engine modules: depending on an engine module that was not precompiled fails with "Missing precompiled manifest for 'X'. This module can not be referenced in a monolithic precompiled build, remove this reference or migrate to a fully compiled source build."
 
@@ -398,7 +405,7 @@ Look the type up in "Common Engine Module Reference" in [references/build-cs-ref
 | `Circular dependency for 'X.Build.cs' detected` | Extract a shared module or switch one side to `DynamicallyLoadedModuleNames` |
 | `Missing precompiled manifest for 'X'` | Installed engine cannot compile that engine module; remove the dependency or use a source build |
 | `Plugin 'X' failed to load because module 'Y' could not be found` | Rebuild the plugin; module not compiled for this target |
-| `Module 'X' not found - its StaticallyLinkedModuleInitializers function is null` | Monolithic build did not link the module; add it to `ExtraModuleNames` or a `.uplugin` |
+| `Module 'X' not found - its StaticallyLinkedModuleInitializers function is null` | Monolithic build did not link the module; register it as in [Registration](#registration) |
 
 Full messages, causes, MSVC warning-level mapping, Live Coding limits and cooking failures are in [references/common-build-errors.md](references/common-build-errors.md).
 
@@ -406,14 +413,18 @@ Full messages, causes, MSVC warning-level mapping, Live Coding limits and cookin
 
 After every edit to a `Build.cs`, `Target.cs`, `.uproject` or `.uplugin` file:
 
-1. Regenerate project files if you added, removed or renamed a module or plugin.
+1. If you added, removed or renamed a module or plugin, regenerate project files (`UnrealBuildTool -Mode=GenerateProjectFiles`, or the `.uproject` context menu). Check: no error.
 2. Build the affected target with the `ue-build-verify` skill. Do not report the edit done until that build passes.
-3. If the build fails, match the error text in the table above and fix it, then build again.
-4. For a new module, start the editor or game and check that the module loads in its `LoadingPhase`.
+3. If the build fails, match the error text in the table above, then in [references/common-build-errors.md](references/common-build-errors.md), fix it and build again.
+4. For a new module, start the editor or game. Check: the log holds no `LogModuleManager` warning that names the module ("Runtime Module-Load Failures" in that reference lists them).
 
-## Deprecated — do not use
+**When blocked:** stop when the build or the editor cannot run here, when the error matches no row in the table or the reference, or when the same error is still there after 3 fixes (a starting limit). Report the edit as "not verified", not done, with the exact error text and what you tried, to whoever gave you the task.
 
-| Do not emit | Use in 5.8 | Source |
+## Deprecated - do not use
+
+Checked on 5.8; on another engine, search for the Source cell's text in that engine.
+
+| Do not emit | Use instead (5.8) | Source |
 |---|---|---|
 | `bEnforceIWYU = true` | `IWYUSupport = IWYUSupport.Full` (already the default) | `[Obsolete("Deprecated in UE5.2 - Use IWYUSupport instead.")]` in `Configuration/Rules/ModuleRules.Obsolete.cs` |
 | `bUseAVX = true` | `MinCpuArchX64 = MinimumCpuArchitectureX64.AVX2` | `[Obsolete("bUseAVX is obsolete ... replace with MinCpuArchX64")]` in `ModuleRules.Obsolete.cs` |
@@ -425,37 +436,17 @@ After every edit to a `Build.cs`, `Target.cs`, `.uproject` or `.uplugin` file:
 | `bCompileChaos`, `bUseChaos`, `bCompilePhysX`, `bCompileAPEX`, `bCompileNvCloth` | Remove; Chaos is always enabled | `[Obsolete("Deprecated in UE5.1 ...")]` in `TargetRules.Obsolete.cs` |
 | `bDisableDebugInfo = true` | `DebugInfo = DebugInfoMode.None` | `[Obsolete("Deprecated in UE5.4 - Replace with TargetRules.DebugInfo")]` in `TargetRules.Obsolete.cs` |
 | `bUseFastPDBLinking = true` | Remove | `[Obsolete("Deprecated in UE5.7 - No longer recommended")]` in `TargetRules.Obsolete.cs` |
-| `IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_1` … `Unreal5_5` | `EngineIncludeOrderVersion.Unreal5_8` | `[Obsolete("The Unreal 5.5 include order is unsupported.")]` in `Configuration/Rules/TargetRules.cs` |
+| `IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_1` to `Unreal5_5` | `EngineIncludeOrderVersion.Unreal5_8` | `[Obsolete("The Unreal 5.5 include order is unsupported.")]` in `Configuration/Rules/TargetRules.cs` |
 | `EngineIncludeOrderVersion.Unreal5_6` | `Unreal5_8` | `[Obsolete("... deprecated and will be unsupported in 5.9.")]` in `TargetRules.cs` |
 | `"WhitelistPlatforms"`, `"BlacklistPlatforms"`, `"WhitelistTargets"` in descriptors | `"PlatformAllowList"`, `"PlatformDenyList"`, `"TargetAllowList"` | deprecated-fallback readers in `Configuration/Descriptors/ModuleDescriptor.cs` |
 | `"Type": "Developer"` | `"Type": "DeveloperTool"` | "The 'Developer' module type has been deprecated in 4.24" in `ModuleDescriptor.cs` |
 | `EngineIncludeOrderVersion.Latest`, `BuildSettingsVersion.Latest` in a shipped project | Pin `Unreal5_8` / `V7` | UBT doc: "Using Latest comes with a high risk of introducing compile errors" (`TargetRules.cs`) |
 
-## Common Mistakes
-
-**Everything in `PublicDependencyModuleNames`:** every downstream module inherits the include paths and recompiles more often. Keep a dependency private until one of your `Public/` headers needs it.
-
-**Missing `MYGAME_API`:** the class compiles inside its own module and fails with LNK2019 from any other module. Add the macro to the class or free-function declaration, not the definition.
-
-**`IMPLEMENT_MODULE` name mismatch:** `IMPLEMENT_MODULE(FMyModule, MyGameplay)` in a module whose `Build.cs` is `MyModule` emits the "Module name mismatch" warning (`UE_STATIC_ASSERT_WARN`, not a hard error) and, separately, fails to load in monolithic builds because the linker looks for `IMPLEMENT_MODULE_MyModule`. The second argument is the module name, not the class.
-
-**Editor code in a runtime module:** `#include "Editor.h"` or `UnrealEd` in `PublicDependencyModuleNames` breaks `Game`, `Client` and `Server` targets. Wrap with `#if WITH_EDITOR` and `if (Target.bBuildEditor)`, or move the code to an `Editor`-type module.
-
-**Module registered in one place only:** a module must appear in `.uproject`/`.uplugin` `Modules` *and* in `ExtraModuleNames` of each `Target.cs`; missing either gives "Could not find definition for module" or a module that never loads.
-
-**Wrong `LoadingPhase` for registration:** asset types, custom `UClass` registrations and console variables that other modules read at `Default` must load at `PreDefault`.
-
-**Plugin dependency not declared:** a `.uplugin` module depending on another plugin's module without a `Plugins` entry produces the UBT dependency warning and breaks when the other plugin is disabled.
-
-**Relying on transitive includes:** a header that compiled because `Engine/World.h` happened to pull it in breaks when that engine header trims its includes under a newer `IncludeOrderVersion`. Include what you use.
-
-**Wrong header path:** including `Actor.h` or `Engine/Actor.h` fails with C1083; the file is `GameFramework/Actor.h` under `Engine/Classes`.
-
 ## Related Skills
 
-- `ue-cpp-foundations` — `UCLASS`/`UPROPERTY`/`UFUNCTION` specifiers, `GENERATED_BODY`, what UHT needs in public headers
-- `ue-editor-tools` — editor-only modules, `UnrealEd`/`ToolMenus`/`PropertyEditor` dependencies, `UEditorSubsystem`
-- `ue-testing-debugging` — `UE_LOG` categories and `bUseLoggingInShipping`, automation test modules and targets
-- `ue-game-features` — Game Feature plugins, `UGameFeatureData`, `UGameFeatureAction`, Modular Gameplay
-- `ue-project-context` — the `.agents/ue-project-context.md` file that records module names, targets and enabled plugins
-- `ue-data-assets-tables` — the asset code that needs `Engine` (`UAssetManager`, `UDataTable`, `FStreamableManager`); the module table shows that no extra dependency is needed for them
+- `ue-cpp-foundations` - `UCLASS`/`UPROPERTY`/`UFUNCTION` specifiers, `GENERATED_BODY`, what UHT needs in public headers
+- `ue-editor-tools` - editor-only modules and their `UnrealEd`/`ToolMenus`/`PropertyEditor` dependencies
+- `ue-testing-debugging` - `UE_LOG` categories, `bUseLoggingInShipping`, automation test modules and targets
+- `ue-game-features` - Game Feature plugins, `UGameFeatureData`, `UGameFeatureAction`
+- `ue-project-context` - the `.agents/ue-project-context.md` file (module names, targets, enabled plugins)
+- `ue-data-assets-tables` - asset code (`UAssetManager`, `UDataTable`, `FStreamableManager`) that needs only `Engine`

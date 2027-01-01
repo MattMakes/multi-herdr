@@ -1,10 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use crate::clock::civil::{DateTime, Utc};
-use anyhow::{Context, Result};
+use crate::clock::civil::{DateTime, FixedOffset, Utc};
+use anyhow::{bail, Context, Result};
 
 use super::backend::Backend;
 use super::bins::{BinOverrides, HarnessBins};
@@ -193,10 +193,12 @@ pub struct Settings {
     pub self_update_dir: Option<PathBuf>,
     pub release_api: Option<String>,
     pub npm_registry: Option<String>,
+    pub tz_offset: FixedOffset,
+    pub hook_skip: bool,
 }
 
 impl Settings {
-    fn from_env(env: &dyn EnvSource) -> Settings {
+    fn from_env(env: &dyn EnvSource) -> Result<Settings> {
         let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
         let millis = |key: &str| {
             nonempty(key)
@@ -206,7 +208,7 @@ impl Settings {
         let is_1 = |key: &str| env.var(key).as_deref() == Some("1");
         let raw_now = env.var("HORCH_NOW").filter(|s| !s.trim().is_empty());
         let now = raw_now.as_deref().and_then(crate::clock::parse);
-        Settings {
+        Ok(Settings {
             now_unparsable: raw_now.filter(|_| now.is_none()),
             now,
             test_mail_clock_file: nonempty_path(env, "HORCH_TEST_MAIL_CLOCK_FILE"),
@@ -248,7 +250,12 @@ impl Settings {
             self_update_dir: nonempty_path(env, "HORCH_SELF_UPDATE_DIR"),
             release_api: nonempty("HORCH_RELEASE_API"),
             npm_registry: nonempty("HORCH_NPM_REGISTRY"),
-        }
+            tz_offset: match nonempty("HORCH_TZ_OFFSET") {
+                Some(raw) => tz_offset(&raw).with_context(|| format!("HORCH_TZ_OFFSET={raw:?}"))?,
+                None => *crate::clock::local::in_local_zone(Utc::now()).offset(),
+            },
+            hook_skip: is_1("HORCH_HOOK_SKIP"),
+        })
     }
 }
 
@@ -293,6 +300,7 @@ pub struct Inherited {
     pub codex_home: Option<PathBuf>,
     pub claude_config_dir: Option<PathBuf>,
     pub claude_code_effort_level: Option<String>,
+    pub pi_agent_dir: Option<PathBuf>,
     pub pi_session_dir: Option<PathBuf>,
     pub opencode_db: Option<PathBuf>,
     pub xdg_data_home: Option<PathBuf>,
@@ -309,12 +317,17 @@ pub struct Inherited {
     pub claude_code_auto_compact_window: Option<String>,
     pub prime_agent_dir: Option<PathBuf>,
     pub shell: Option<String>,
+    pub present_env_keys: BTreeSet<String>,
 }
 
 pub(crate) const DEFAULT_ENV_YIELD: [&str; 2] =
     ["OPENCODE_DISABLE_EXTERNAL_SKILLS", "RLM_MAX_DEPTH"];
 
 impl Inherited {
+    pub fn has_env_key(&self, key: &str) -> bool {
+        self.present_env_keys.contains(key)
+    }
+
     pub fn operator_env(&self, key: &str) -> Option<&str> {
         match key {
             "OPENCODE_DISABLE_EXTERNAL_SKILLS" => self.opencode_disable_external_skills.as_deref(),
@@ -325,6 +338,9 @@ impl Inherited {
 
     pub fn from_env(env: &dyn EnvSource) -> Inherited {
         let nonempty = |key: &str| env.var(key).filter(|s| !s.is_empty());
+        let home = super::paths::home_dir(env);
+        let pi_agent_dir = nonempty_path(env, "PI_CODING_AGENT_DIR");
+        let present_env_keys = present_pi_key_vars(env, &home, pi_agent_dir.as_deref());
         Inherited {
             home_var: env.var_os("HOME"),
             path: env.var_os("PATH"),
@@ -338,6 +354,7 @@ impl Inherited {
             codex_home: nonempty_path(env, "CODEX_HOME"),
             claude_config_dir: nonempty_path(env, "CLAUDE_CONFIG_DIR"),
             claude_code_effort_level: env.var("CLAUDE_CODE_EFFORT_LEVEL"),
+            pi_agent_dir,
             pi_session_dir: nonempty_path(env, "PI_CODING_AGENT_SESSION_DIR"),
             opencode_db: nonempty_path(env, "HORCH_OPENCODE_DB"),
             xdg_data_home: nonempty_path(env, "XDG_DATA_HOME"),
@@ -353,8 +370,24 @@ impl Inherited {
             rlm_max_depth: env.var("RLM_MAX_DEPTH"),
             claude_code_auto_compact_window: env.var("CLAUDE_CODE_AUTO_COMPACT_WINDOW"),
             prime_agent_dir: nonempty_path(env, "PRIME_AGENT_CODING_AGENT_DIR"),
+            present_env_keys,
         }
     }
+}
+
+fn present_pi_key_vars(
+    env: &dyn EnvSource,
+    home: &std::path::Path,
+    pi_agent_dir: Option<&std::path::Path>,
+) -> BTreeSet<String> {
+    let dir = crate::harness::pi::agent_dir(home, pi_agent_dir);
+    crate::harness::pi::configured_key_env_vars(&dir)
+        .into_iter()
+        .filter(|key| {
+            !crate::harness::launch::FORBIDDEN_ENV.contains(&key.as_str())
+                && env.var(key).is_some_and(|v| !v.is_empty())
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -438,7 +471,7 @@ impl RuntimeContext {
             paths: Paths::from_env(env),
             herdr,
             bins: Bins::from_env(env, &inherited),
-            settings: Settings::from_env(env),
+            settings: Settings::from_env(env)?,
             inherited,
             worker: WorkerEnv::from_env(env),
             report_socket: nonempty_path(env, crate::messaging::report::ENV),
@@ -474,6 +507,28 @@ pub(crate) fn tiling(raw: Option<&str>) -> TilingMode {
         "0" | "false" | "no" | "off" => TilingMode::Disabled,
         _ => TilingMode::Automatic,
     }
+}
+
+pub fn tz_offset(raw: &str) -> Result<FixedOffset> {
+    let two_digits = |part: &str| {
+        (part.len() == 2 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<i32>().ok())
+            .flatten()
+    };
+    let (sign, rest) = match raw.strip_prefix('+') {
+        Some(rest) => (1, rest),
+        None => (-1, raw.strip_prefix('-').unwrap_or_default()),
+    };
+    let Some((Some(hours), Some(minutes))) = rest
+        .split_once(':')
+        .map(|(hours, minutes)| (two_digits(hours), two_digits(minutes)))
+    else {
+        bail!("expected [+-]HH:MM");
+    };
+    if hours > 23 || minutes > 59 {
+        bail!("expected hours 00-23 and minutes 00-59");
+    }
+    FixedOffset::east_opt(sign * (hours * 3600 + minutes * 60)).context("offset out of range")
 }
 
 fn horch_exe(current_exe: Option<&std::path::Path>, inherited: &Inherited) -> PathBuf {
@@ -921,6 +976,66 @@ mod tests {
         };
         assert!(read(Some("1")));
         assert!(!read(Some("0")));
+        assert!(!read(None));
+    }
+
+    #[test]
+    fn the_tz_offset_reads_hh_mm_and_defaults_to_the_host_offset() {
+        let offset = |value: &str| {
+            RuntimeContext::from_env(&MapEnv::new("/").with("HORCH_TZ_OFFSET", value))
+                .map(|ctx| ctx.settings.tz_offset)
+        };
+        assert_eq!(
+            offset("-07:00").unwrap(),
+            FixedOffset::east_opt(-7 * 3600).unwrap()
+        );
+        assert_eq!(
+            offset("+09:00").unwrap(),
+            FixedOffset::east_opt(9 * 3600).unwrap()
+        );
+        assert_eq!(
+            offset("+05:45").unwrap(),
+            FixedOffset::east_opt(5 * 3600 + 45 * 60).unwrap()
+        );
+        let host = *crate::clock::local::in_local_zone(Utc::now()).offset();
+        assert_eq!(offset("").unwrap(), host);
+        assert_eq!(
+            RuntimeContext::from_env(&MapEnv::new("/"))
+                .unwrap()
+                .settings
+                .tz_offset,
+            host
+        );
+        for bad in [
+            "+25:00",
+            "7",
+            "+07:60",
+            "07:00",
+            "+7:00",
+            "+07:00:00",
+            "UTC",
+        ] {
+            let err = offset(bad).unwrap_err();
+            assert!(
+                format!("{err:#}").contains("HORCH_TZ_OFFSET"),
+                "{bad:?}: {err:#}"
+            );
+        }
+    }
+
+    #[test]
+    fn hook_skip_reads_only_1() {
+        let read = |value: Option<&str>| {
+            let env = match value {
+                Some(v) => MapEnv::new("/").with("HORCH_HOOK_SKIP", v),
+                None => MapEnv::new("/"),
+            };
+            RuntimeContext::from_env(&env).unwrap().settings.hook_skip
+        };
+        assert!(read(Some("1")));
+        assert!(!read(Some("0")));
+        assert!(!read(Some("")));
+        assert!(!read(Some("true")));
         assert!(!read(None));
     }
 

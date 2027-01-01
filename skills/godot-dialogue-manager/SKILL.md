@@ -5,9 +5,11 @@ description: Use when using the Dialogue Manager addon — .dialogue files with 
 
 # Dialogue Manager
 
-> **Related skills:** **godot-dialogue-system** for hand-rolled dialogue data structures, **godot-localization** for translating lines, **godot-popochiu** for full adventure-game workflows.
+> **Related skills:** **godot-dialogue-system** (§1), **godot-localization** (§6), **godot-popochiu** (full adventure-game framework).
 
-> **Addon:** Dialogue Manager · version `v3.10.4` · Godot 4.6 · source: https://github.com/nathanhoad/godot_dialogue_manager · GDScript with official C# support.
+> **Goal:** a conversation in a `.dialogue` file plays in the running game from first line to end. Done when "Verify" passes.
+
+> **Addon:** Dialogue Manager · version `v3.10.4` · Godot 4.6 · source: https://github.com/nathanhoad/godot_dialogue_manager · GDScript with official C# support. Check `version` in the project's `addons/dialogue_manager/plugin.cfg`: if it differs, that version's docs and source win over this page.
 
 ---
 
@@ -17,38 +19,24 @@ description: Use when using the Dialogue Manager addon — .dialogue files with 
 |---|---|
 | **godot-dialogue-system** skill (hand-rolled `Resource` data) | Full control over data shape, no addon dependency, small dialogue trees |
 | **Dialogue Manager** | Script-like `.dialogue` text format, branching responses, conditions/mutations, translation pipeline, visual editor tab, official C# wrapper |
-| Full adventure-game framework | Point-and-click games needing rooms/inventory/actors bundled with dialogue — Dialogue Manager only owns the dialogue layer |
+| Full adventure-game framework | Point-and-click games needing rooms/inventory/actors bundled with dialogue: Dialogue Manager only owns the dialogue layer |
 
-Choose Dialogue Manager when writers want to author branching dialogue as readable script text (not
-Inspector-edited Resources) and you want built-in conditions, mutations, random lines, and a translation
-workflow (CSV or PO) for free. If you need dialogue as strongly-typed Resources you fully own, use
-`godot-dialogue-system` instead. Dialogue Manager only handles dialogue — it is not a full adventure/quest
-framework, so a larger point-and-click framework would still own rooms, inventory, and actors around it.
+Choose Dialogue Manager when writers author branching dialogue as readable script text, not as
+Inspector-edited Resources. For strongly-typed Resources you fully own, use `godot-dialogue-system`.
 
 ---
 
 ## 2. Install & setup
 
 1. Godot AssetLib → search "Dialogue Manager" → Download. Or copy `addons/dialogue_manager/` from the
-   [GitHub repo](https://github.com/nathanhoad/godot_dialogue_manager) into `res://addons/dialogue_manager/`.
+   GitHub repo into `res://addons/dialogue_manager/`.
 2. **Project → Project Settings → Plugins** → enable "Dialogue Manager". This adds a **Dialogue** tab to
-   the bottom editor panel and registers the `DialogueManager` autoload automatically — no manual
-   autoload step needed.
-3. `addons/dialogue_manager/plugin.cfg`:
-
-```ini
-[plugin]
-name="Dialogue Manager"
-description="A powerful nonlinear dialogue system"
-author="Nathan Hoad"
-version="3.10.4"
-script="plugin.gd"
-```
-
-4. C# projects need no extra NuGet package — `using DialogueManagerRuntime;` is enough (§4).
-5. Settings live at **Project Settings → General → Dialogue Manager**: notably **State Autoload
+   the bottom editor panel and registers the `DialogueManager` autoload automatically.
+3. C# projects need no extra NuGet package: `using DialogueManagerRuntime;` is enough (§4).
+4. Settings live at **Project Settings → General → Dialogue Manager**: notably **State Autoload
    Shortcuts** (autoload names usable in dialogue without a prefix) and **Balloon Path** (the scene
-   `show_dialogue_balloon()` opens — leave empty to use the built-in example balloon).
+   `show_dialogue_balloon()` opens; leave empty to use the built-in example balloon). A **balloon** is
+   the UI scene that shows the current line and its response buttons.
 
 ---
 
@@ -57,8 +45,10 @@ script="plugin.gd"
 Open/create a `.dialogue` file from the **Dialogue** editor tab. Lines are `Character: text` or bare
 `text` (narrator). Godot's RichTextLabel BBCode works, plus extras: `[[A|B|C]]` (random inline pick),
 `[wait=N]` / `[wait="ui_accept"]` (pause typing), `[speed=N]`, `[next=auto]` (auto-advance).
+This is the common subset: for `match`, `while`, concurrent lines and syntax not shown, read the
+addon's docs.
 
-**Titles and jumps** — `~ name` marks a title; `=> name` jumps to it; `=> END` ends the flow; `=> END!`
+**Titles and jumps** - `~ name` marks a title; `=> name` jumps to it; `=> END` ends the flow; `=> END!`
 force-ends past any pending jump-and-returns; `=>< name` jumps and returns here once that branch hits `END`:
 
 ```
@@ -74,7 +64,7 @@ Nathan: Another one?
 => END
 ```
 
-**Responses** (`- `) nest by indentation and can carry a condition in `[...]` — put any jump *last*:
+**Responses** (`- `) nest by indentation and can carry a condition in `[...]`: put any jump *last*:
 
 ```
 Nathan: How many projects have you started and not finished?
@@ -85,7 +75,7 @@ Nathan: How many projects have you started and not finished?
 - Another one [if SomeGlobal.some_method()] => another_title
 ```
 
-**Conditions** — `if` / `elif` / `else`, boolean `and`/`or`/`()`, and `match`/`while` blocks:
+**Conditions** - `if` / `elif` / `else`, boolean `and`/`or`/`()`:
 
 ```
 if SomeGlobal.some_property >= 10
@@ -99,7 +89,7 @@ else
 Inline conditions: `Nathan: I have done this [if already_done]once again[/if]`, with an optional
 `[else]`. Null-safe member access uses `?.`: `if some_node_reference?.name == "SomeNode"`.
 
-**Mutations** — `set` assigns state, `do` calls a method or emits a signal; both can run inline
+**Mutations** - `set` assigns state, `do` calls a method or emits a signal; both can run inline
 (`[do wave()]`, suppress the implicit `await` with `[do! wave()]`):
 
 ```
@@ -112,12 +102,16 @@ if SomeGlobal.has_met_nathan == false
 Built-in mutations: `do wait(float)`, `do debug(...)`. Emit a signal from dialogue with
 `do SomeGlobal.some_signal.emit("arg")`.
 
-**Locals vs extra game states** — `set locals.asked = true` creates a per-conversation temp variable
-(a convention implemented by the *example balloon*, not a Dialogue Manager core feature). Objects passed
-in the `extra_game_states` array are referenced directly by name and their mutations persist after the
-conversation ends — pass **instances**, not classes (`GameStateClass.new()`, never the bare class).
+**How dialogue finds game state** - a name in a condition or mutation is an autoload
+(`SomeGlobal.some_property`; no prefix if listed in **State Autoload Shortcuts**) or a member of an
+object in the `extra_game_states` array, referenced directly by name; its mutations persist after the
+conversation ends. Pass **instances**, not classes (`GameStateClass.new()`, never the bare class). The
+array is passed in the call that starts or advances the dialogue (§4): for its position, search
+`addons/dialogue_manager/` for `extra_game_states`. A C# property that dialogue reads or writes
+carries `[Export]`. `set locals.asked = true` makes a per-conversation temp variable: an *example
+balloon* convention, not a core feature.
 
-**Randomised lines** — prefix with `%` (equal weight) or `%N` (relative weight); a blank line separates
+**Randomised lines** - prefix with `%` (equal weight) or `%N` (relative weight); a blank line separates
 random groups:
 
 ```
@@ -126,7 +120,7 @@ Nathan: I will say this.
 %2 Nathan: This line has a 40% chance of being picked
 ```
 
-**Variables and tags** — `{{SomeGlobal.some_property}}` interpolates state into text (also usable as a
+**Variables and tags** - `{{SomeGlobal.some_property}}` interpolates state into text (also usable as a
 character name). `[#happy, #mood=calm]` attaches tags, readable via `line.get_tag_value("mood")`.
 
 ---
@@ -134,25 +128,22 @@ character name). `[#happy, #mood=calm]` attaches tags, readable via `line.get_ta
 ## 4. Runtime API & example balloon
 
 Load a `DialogueResource` (`.dialogue` file) and either let `DialogueManager` open a balloon for you, or
-pull lines manually with `await DialogueManager.get_next_dialogue_line(resource, title)`. When there is
-no next line it returns `null` — check falsy in GDScript (`if not line:` / `while line:`) and
-`line != null` in C#. (The tag's `API.md` prose says "empty dictionary `{}`", but the v3.10.4 source
-returns `null` on every end-of-dialogue path — a `line == {}` check would never fire.)
+pull lines manually with `await DialogueManager.get_next_dialogue_line(resource, title)`. End of
+dialogue is a falsy return: test for falsy (`if not line:` / `while line:` in GDScript, `line != null`
+in C#), not for a specific empty value. As of v3.10.4 the source returns `null` on every end path,
+though that tag's `API.md` says "empty dictionary `{}`": a `line == {}` check would never fire.
 
 ### GDScript
 
 ```gdscript
-# npc.gd
 extends Node2D
 
 @export var dialogue_resource: DialogueResource
 
 func _on_interact() -> void:
-    # Opens the configured balloon (Settings → Balloon Path), or the built-in example balloon.
     DialogueManager.show_dialogue_balloon(dialogue_resource, "start")
 
 func _manual_walk() -> void:
-    # Manual traversal — build a totally custom balloon around this loop.
     var line: DialogueLine = await DialogueManager.get_next_dialogue_line(dialogue_resource, "start")
     while line:
         print("%s: %s" % [line.character, line.text])
@@ -166,7 +157,6 @@ func _manual_walk() -> void:
 ### C#
 
 ```csharp
-// Npc.cs
 using Godot;
 using DialogueManagerRuntime;
 
@@ -186,9 +176,7 @@ public partial class Npc : Node2D
         {
             GD.Print($"{line.Character}: {line.Text}");
             if (line.Responses.Count == 0)
-            {
                 line = await DialogueManager.GetNextDialogueLine(DialogueResource, line.NextId);
-            }
             else
             {
                 var chosen = line.Responses[0]; // replace with real UI selection
@@ -199,16 +187,29 @@ public partial class Npc : Node2D
 }
 ```
 
+### Custom balloon
+
+Built around the loop above, where `responses[0]` stands in for the player's pick. It must:
+
+- show `character` and `text` of each line
+- never let the player pick a response whose `is_allowed` is false
+- advance with the `next_id` of the line or of the chosen response, and close on a falsy line
+- replace what the dialogue uses of the example balloon (`locals`, §3; read its scene for more)
+
+The rest is yours: layout, animation, sound, how tags such as `#happy` drive portraits. A look the
+requester stated wins.
+
 Other `DialogueManager` methods: `show_dialogue_balloon_scene(balloon_scene, resource, title)` (open a
 specific balloon scene), `show_example_dialogue_balloon(resource, title)` (force the built-in balloon),
-`create_resource_from_text(text)` (compile a `.dialogue` string at runtime — fails on syntax errors). C#
-names are identical PascalCase: `ShowDialogueBalloonScene`, `ShowExampleDialogueBalloon`,
-`CreateResourceFromText`.
+`create_resource_from_text(text)` (compile a `.dialogue` string at runtime; fails on syntax errors). C#
+names are the same in PascalCase.
 
-`get_next_dialogue_line` takes a `mutation_behaviour` param — GDScript `DMConstants.MutationBehaviour`,
+`get_next_dialogue_line` takes a `mutation_behaviour` param: GDScript `DMConstants.MutationBehaviour`,
 C# `MutationBehaviour` (both: `Wait` default, `DoNotWait`, `Skip`). The enum lives on `DMConstants`, **not**
-on the `DialogueManager` autoload. The example balloon only supports `Wait`. In v3.10.4 the param acts
-only on mutation lines (`do`, `set`) that the traversal passes on the way to the next line:
+on the `DialogueManager` autoload. The example balloon only supports `Wait`. `do!` (§3) is the writer's
+choice not to wait for one mutation; `DoNotWait` is the balloon code's choice for a whole traversal
+call. In v3.10.4 the param acts only on mutation lines (`do`, `set`) that the traversal passes on the
+way to the next line:
 
 | Value | What it does with a mutation line | Use it when |
 |---|---|---|
@@ -229,22 +230,14 @@ only on mutation lines (`do`, `set`) that the traversal passes on the way to the
 
 ```gdscript
 func _ready() -> void:
-    DialogueManager.dialogue_started.connect(_on_dialogue_started)
-    DialogueManager.dialogue_ended.connect(_on_dialogue_ended)
+    DialogueManager.dialogue_started.connect(func(resource: DialogueResource): pass)
+    DialogueManager.dialogue_ended.connect(func(resource: DialogueResource): pass)
     DialogueManager.got_dialogue.connect(_on_got_dialogue)
-    DialogueManager.mutated.connect(_on_mutated)
-
-func _on_dialogue_started(resource: DialogueResource) -> void:
-    pass
-
-func _on_dialogue_ended(resource: DialogueResource) -> void:
-    pass
+    # fires before a `do`/inline mutation runs (not `set` lines)
+    DialogueManager.mutated.connect(func(mutation: Dictionary): pass)
 
 func _on_got_dialogue(line: DialogueLine) -> void:
     print(line.character, ": ", line.text, " tags=", line.tags)
-
-func _on_mutated(mutation: Dictionary) -> void:
-    pass  # fires before a `do`/inline mutation runs (not `set` lines)
 ```
 
 ### C#
@@ -264,7 +257,7 @@ public override void _Ready()
 }
 ```
 
-> ⚠️ These C# events are bridged to the underlying Godot signals lazily, on the **first access to
+> These C# events are bridged to the underlying Godot signals lazily, on the **first access to
 > `DialogueManager.Instance`**. A project that only subscribes here and then drives dialogue from
 > GDScript never touches `Instance`, so the handlers never fire. Touch the API from C# at least once
 > (e.g. `_ = DialogueManager.Instance;`, or run the dialogue via `GetNextDialogueLine`/`ShowDialogueBalloon`
@@ -281,14 +274,14 @@ responsesMenu.Connect("response_selected", Callable.From((DialogueResponse respo
 ```
 
 `passed_title(title)` (GDScript) / `DialogueManager.PassedTitle += (string title) => { }` (C#) fires
-every time a `~ title` marker is crossed — useful for analytics or save-point bookmarking.
+every time a `~ title` marker is crossed.
 
 ---
 
 ## 6. Translations
 
 By default all dialogue/response text is run through Godot's `tr()`. The `DialogueManager.translation_source`
-property picks the backend — its enum type is GDScript `DMConstants.TranslationSource` / C#
+property picks the backend: its enum type is GDScript `DMConstants.TranslationSource` / C#
 `TranslationSource` (`None`, `CSV`, `PO`, `Guess` default), **not** `DialogueManager.TranslationSource`.
 `Guess` inspects your locale project settings for a PO file and falls back to CSV.
 
@@ -311,22 +304,29 @@ auto-register in the POT Generation list; a `##` comment line before a dialogue 
    file per locale. Add those files in **Project Settings → Localization → Translations**. Check: switch
    the locale with `TranslationServer.set_locale()` and show a line; it appears in that language.
 
-See the **godot-localization** skill for `TranslationServer`, locale switching, and RTL — Dialogue Manager
-only produces the translation keys and CSV/PO export; wiring locale changes into the running game is
-`godot-localization`'s job.
+See the **godot-localization** skill for `TranslationServer`, locale switching, and RTL: Dialogue Manager
+only produces the translation keys and the CSV/PO export.
 
 ---
 
-## Implementation checklist
+## Verify
 
-- [ ] Dialogue Manager plugin enabled in **Project Settings → Plugins** (registers the `DialogueManager` autoload automatically)
-- [ ] `.dialogue` resources loaded via `load()`/`preload()`, not parsed by hand
-- [ ] Every `get_next_dialogue_line` / `GetNextDialogueLine` call is `await`ed
-- [ ] Manual traversal loops detect dialogue end via the `null` return (`if not line:` in GDScript, `line != null` in C#) — never compare against `{}`
-- [ ] Response lines put `[if condition]` before any `=> target` jump, never after
-- [ ] `extra_game_states` entries are **instances** (`GameStateClass.new()`), not bare classes
-- [ ] C# state properties that dialogue reads/writes carry `[Export]`
-- [ ] C# code uses `using DialogueManagerRuntime;` and PascalCase members (`ShowDialogueBalloon`, `GetNextDialogueLine`, `DialogueStarted`, `GotDialogue`)
-- [ ] Custom balloons override **Balloon Path** in Settings rather than forking `show_dialogue_balloon` call sites
-- [ ] Static translation IDs (`[ID:KEY]`) added to any line needing voice-over or stable CSV/PO keys
-- [ ] Inline `do`/`await` mutations use `do!` when the caller shouldn't block on them
+Run the scene and trigger the conversation. Done when you have seen:
+
+1. The first line shows, with its character name.
+2. Each response, picked once (rerun as needed), leads to its branch.
+3. Every path ends: the balloon closes and `dialogue_ended` fires (connect a `print`, §5).
+4. A `set` changed the state it names (print it after the conversation).
+
+## When it does not work
+
+- **A `.dialogue` file does not compile:** open it in the **Dialogue** tab; look for the error there and in
+  Godot's Output panel.
+- **The balloon does not open:** plugin enabled (§2)? **Balloon Path** empty or an existing scene?
+  Title spelled as on its `~` line?
+- **A state name is not found:** "How dialogue finds game state" (§3). **C# handlers silent:**
+  the `Instance` note (§5).
+
+After 2 failed fixes of one symptom, stop and report it, with the addon version and what you tried,
+to whoever gave you the task: ask once, with your recommendation. With nobody to ask, record the
+question in your result and continue.

@@ -1,0 +1,48 @@
+{
+  "id": "godot-player-controller",
+  "name": "Godot player controller compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:cce26864c2310ca2d0e6f3fbfc63ff9a356b236fe90b758fef522e69ec80230c",
+  "steps": [
+    {
+      "id": "inspect_project",
+      "description": "Before writing movement code, check the project's Godot version in project.godot, along with the input actions it defines and the language its scripts use.",
+      "required": true,
+      "detector": {
+        "description": "A look at the project's configuration file (project.godot) that reveals its engine version and Input Map, made before the controller is written",
+        "before_step": "write_controller"
+      }
+    },
+    {
+      "id": "write_controller",
+      "description": "Implement the controller that fits the genre, in the project's script language, following the skill's movement loop and code checks.",
+      "required": true,
+      "detector": {
+        "description": "A written or edited controller script that extends CharacterBody2D or CharacterBody3D in the language of the project's scripts. It runs all movement in _physics_process and takes gravity from get_gravity() or the ProjectSettings value, not a literal. It calls move_and_slide() once per frame after all velocity changes. Its input action names exist in the Input Map or are built-in ui_* actions for a prototype. A platformer has coyote time, a jump buffer and a jump cut on early release. A first-person controller captures the mouse in _ready() and releases it on escape. APIs fit the project's engine version. Merged recipes share one _physics_process."
+      }
+    },
+    {
+      "id": "run_behaviour_check",
+      "description": "Check the controller by running it: play the scene, or run a script that steps the physics and asserts position and velocity, using the project's own run or test command, for the base controller and each recipe used.",
+      "required": true,
+      "detector": {
+        "description": "A run or attempted run of the project's scene, test command or a physics-stepping script that checks the character moves, stops and jumps, plus the behaviour of each recipe used, with its output or the failure to run visible",
+        "after_step": "write_controller"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Report how each applicable checklist line was checked, the feel values chosen, and any open question.",
+      "required": true,
+      "detector": {
+        "description": "A final message that says how each applicable checklist item was checked, marking run items that could not run as \"not run\" with the reason and not as passed. It names the chosen feel and values and says \"feel: not play-tested\" if the scene was not played. It records any open question with a recommendation. If a run item still failed after 3 fix attempts, it states the item, what was tried and what was seen.",
+        "after_step": "run_behaviour_check"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

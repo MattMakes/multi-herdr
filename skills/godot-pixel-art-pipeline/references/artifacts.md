@@ -1,15 +1,26 @@
 # Artifacts to build
 
-The skill ships the source of 2 scripts: the check script and the contrast table. Each other
-script below has no source here. You write it in the project with the Python standard
-library or Pillow, from the steps that the bullet names. The Method steps are in `SKILL.md`.
+The skill ships the source of the check script and the contrast table. Each other script
+below has no source here. You write it in the project with the Python standard library or
+Pillow, from the steps that the bullet names. The Method steps are in `SKILL.md`.
 
 - **Palette file**: 1 hex colour per line. It is the single source for every check and script.
 - **Art manifest**: JSON with 1 row per file: path, cell size, frame count, frame order,
   anchor, owner, description. Code and tests read cell counts from it.
 - **Pixelize script** (you write it, from Method step 4): source image in, exact-size
   palette-locked cell out. Options for the size, the key colour, the key threshold, the
-  outline colour, the anchor and a preview.
+  outline colour, the anchor and a preview. Two things are fixed, because the check script
+  tests them: the output has exactly the cell size, with the outline inside it, and every
+  alpha value is 0 or 255. The rest is yours to decide. Starting points, to change when a
+  source needs it (note the change in the prompt record):
+  - Crop to the bounds of the pixels that are not the key colour, not to a fixed box, so
+    the subject fills the cell.
+  - Resize to the cell size minus the room that the outline needs, and place the art by
+    the anchor of the manifest row.
+  - Key: a pixel is background when its colour distance to the key colour is under the
+    key threshold.
+  - Snap: take the palette colour with the smallest RGB distance.
+  - Add the outline last, in the outline colour, so no later step changes it.
 - **Prompt record**: 1 Markdown file per asset group, with the shared prefix, each prompt,
   the source file name and the divergences.
 - **Check script**: size, palette, hard alpha, grid, outline and preserved cells, with PASS or

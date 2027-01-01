@@ -284,6 +284,13 @@ tr:has(+ .rb-god-row) > td { border-bottom: 0 }
 .rb-phase-state .rb-solid { fill: currentColor }
 .rb-phase-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); padding: 0 var(--s2) 0 var(--s3); font-size: var(--xs); color: var(--muted) }
 .rb-phase-foot .rb-phase-state { color: var(--ink) }
+.rb-graph :is(.cv-node-team, .cv-node-orchestrator) .cv-head { background: color-mix(in srgb, var(--bar-color) 40%, var(--panel)); color: var(--ink) }
+.rb-members { display: flex; gap: var(--s1); height: 24px; align-items: center; margin: 0; padding: 0 var(--s3); font-size: var(--sm); font-weight: 600 }
+.rb-members span:last-child:not(:first-child) { margin-inline-start: var(--s1) }
+.rb-crew-text { height: 40px; color: var(--muted) }
+.rb-member svg { display: block; width: 16px; height: 16px; fill: none; stroke: var(--rb-c); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+.rb-member .rb-solid { fill: var(--rb-c) }
+.rb-crew { list-style: none; display: grid; gap: var(--s2); margin: var(--s2) 0 0; padding-inline-start: var(--s3); border-inline-start: 2px solid var(--rule) }
 .rb-phases { margin: 0; padding-inline-start: var(--s6); display: grid; gap: var(--s3); font-size: var(--sm) }
 .rb-phases li > .meta { display: block; line-height: 1.6 }
 .rb-phase-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3) }

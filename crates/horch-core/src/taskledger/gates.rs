@@ -2,6 +2,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{params, Connection, Row};
 
+use super::loops;
 use super::map;
 use super::model::{Actor, EventKind, FileMode, RunStatus, TaskStatus};
 use super::outbox;
@@ -255,7 +256,7 @@ impl Gate {
     }
 }
 
-fn is_active(conn: &Connection, run: &Run) -> Result<bool> {
+pub(super) fn is_active(conn: &Connection, run: &Run) -> Result<bool> {
     Ok(runs::get(conn, &run.run_id)?.status == RunStatus::Active.as_str())
 }
 
@@ -314,7 +315,12 @@ pub(super) fn record_operator_answer(
 }
 
 pub fn releases(conn: &Connection, task_id: &str) -> Result<Vec<Release>> {
-    Ok(gate_notes(conn, task_id)?
+    let mut notes = match loops::fix_before_review(conn, task_id)? {
+        Some(fix) => gate_notes(conn, &fix)?,
+        None => Vec::new(),
+    };
+    notes.extend(gate_notes(conn, task_id)?);
+    Ok(notes
         .iter()
         .filter_map(|note| {
             let read = |start, by| {

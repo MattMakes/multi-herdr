@@ -46,6 +46,8 @@ struct ContentView: View {
 
 ## Stopwatch and Timer (Xcode 16+)
 
+Xcode 16 names the SDK that ships these styles. The OS version that runs them is in their `@available` annotation: check that against the deployment target.
+
 SwiftUI-only format styles that output live-updating `AttributedString` values. These are not part of Foundation - they exist only in SwiftUI.
 
 ### Stopwatch

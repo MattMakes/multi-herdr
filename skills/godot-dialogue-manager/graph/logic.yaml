@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-dialogue-manager
-source_digest: "sha256:131ca4ef07fb6fada6304fab48fd16470f45917111a9820055134eb4b2637226"
+source_digest: "sha256:ab6cdecb13d3355f9c9983f1a7ce91902010acc1d91ccc0b52d47235bd67924d"
 kind: reference
 category: godot
 intent: >-
@@ -82,12 +82,17 @@ topics:
   - id: state-and-random
     title: "Game state, locals and random lines"
     triggers: ["extra_game_states", "locals", "%3 random line", "{{variable}}", "tags"]
-    summary: "Pass instances in extra_game_states; locals is an example balloon convention; % and %N weight random lines; {{x}} interpolates and [#tag] attaches tags."
+    summary: "A name resolves to an autoload or to a member of an instance in extra_game_states; C# state properties carry [Export]; locals is an example balloon convention; % and %N weight random lines; {{x}} interpolates and [#tag] attaches tags."
     source: {file: SKILL.md, section: 3. .dialogue syntax}
   - id: runtime-api
     title: "Runtime API and manual traversal"
     triggers: ["show_dialogue_balloon", "get_next_dialogue_line", "create_resource_from_text", "mutation_behaviour"]
     summary: "Open a balloon or loop over awaited get_next_dialogue_line calls until it returns null; MutationBehaviour lives on DMConstants: Wait for normal play, DoNotWait for a custom balloon that shows the next line during a long do, Skip for a side-effect-free text walk."
+    source: {file: SKILL.md, section: 4. Runtime API & example balloon}
+  - id: custom-balloon
+    title: "Custom balloon"
+    triggers: ["custom balloon", "is_allowed", "Balloon Path scene"]
+    summary: "A custom balloon must show character and text, never offer a pick whose is_allowed is false, advance by next_id, close on a falsy line and replace what the dialogue uses of the example balloon; layout, animation, sound and tag use are the worker's to design."
     source: {file: SKILL.md, section: 4. Runtime API & example balloon}
   - id: csharp-runtime
     title: "C# runtime API"
@@ -109,9 +114,14 @@ topics:
     triggers: ["translation_source", "[ID:KEY]", "CSV or PO export", "TRANSLATORS note"]
     summary: "Text runs through tr(); TranslationSource is Guess by default; static IDs give stable translation_key values; the CSV re-import from the Translations menu matches by static key only, and Godot imports the locale columns as .translation files to add in Localization settings."
     source: {file: SKILL.md, section: 6. Translations}
-  - id: implementation-checklist
-    title: "Implementation checklist"
+  - id: verify
+    title: "Verify"
     triggers: ["Dialogue Manager review", "Dialogue Manager done"]
-    summary: "11 checks: plugin enabled, awaited calls, null end detection, [if] before jumps, instance states, C# [Export] and naming, Balloon Path, static IDs, do!."
-    source: {file: SKILL.md, section: Implementation checklist}
+    summary: "Done when a run shows the first line, each response leads to its branch, every path ends with the balloon closed and dialogue_ended fired, and a set changed the state it names."
+    source: {file: SKILL.md, section: Verify}
+  - id: when-it-does-not-work
+    title: "When it does not work"
+    triggers: ["balloon does not open", ".dialogue file does not compile", "state name not found"]
+    summary: "First checks per symptom; after 2 failed fixes of one symptom, report it with the addon version and what was tried to whoever gave the task, or record the question and continue."
+    source: {file: SKILL.md, section: When it does not work}
 findings: []

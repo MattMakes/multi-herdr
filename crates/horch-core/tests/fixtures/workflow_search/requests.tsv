@@ -1,0 +1,94 @@
+I want an iOS app where runners log their training and see it on their watch	wf-apple-app	tune
+My mother needs a pill reminder on her iPhone that works offline	wf-apple-app	tune
+Write me an iPad sketchbook with pencil support	wf-apple-app	holdout
+Our whole system crawls since we got more customers and every change touches ten modules	wf-architecture-optimization	tune
+Adding customers makes the entire platform slower, and teams keep stepping on each other's code	wf-architecture-optimization	tune
+With every new shop we open, our ordering system gets slower, and it takes weeks to alter anything in it	wf-architecture-optimization	holdout
+We need a new service that takes payments over HTTP, with its own database.	wf-backend-service	tune
+we need to take payments over HTTP with a database	wf-backend-service	tune
+Build the server side for a parking meter: devices post their readings to it and it keeps them	wf-backend-service	tune
+Other companies should be able to ask our server for the current stock level by HTTP	wf-backend-service	holdout
+I need low-poly trees and rocks with textures that I can drop into my level	wf-blender-assets	tune
+I want a sword, a shield and a helmet as meshes that my engine can load	wf-blender-assets	tune
+Model a small medieval village for me, houses, a well and a market stall	wf-blender-assets	holdout
+The total on the invoice is off by one cent when there is a discount	wf-bug-fix	tune
+Emails arrive twice when somebody resets their password	wf-bug-fix	tune
+When I sort the table by date, March comes before January	wf-bug-fix	holdout
+I thought of a tool that helps neighbours share garden tools. See if people like it and then make the first release	wf-create-app	tune
+I dreamt up a service that matches retired teachers with pupils. Try it with real people, then ship a small version	wf-create-app	tune
+An app that tells you which plants survive on a dark balcony, would that work? Try the concept and launch a first cut	wf-create-app	holdout
+My bakery has no web presence. Put up one page that shows what we sell and how to order	wf-create-website	tune
+My sister opens a yoga studio in May and needs something online with prices and a map	wf-create-website	tune
+Our band wants a site with tour dates and a place to buy shirts	wf-create-website	holdout
+Customers can now have several addresses, but the table holds only one. Move the existing rows over safely	wf-data-model	tune
+A product belongs to one category now and should belong to several. Change the storage without losing anything	wf-data-model	tune
+We store phone numbers as free text. Give them a proper structure and convert what is there	wf-data-model	holdout
+Map our insurance business into subdomains and aggregates with a shared language before anyone codes	wf-ddd-design	tune
+Sales and warehouse mean different things by "order". Sort out the domain and the boundaries with domain experts	wf-ddd-design	tune
+We want to model a hospital the domain-driven way before anyone builds something	wf-ddd-design	holdout
+We are about to start a chat product. Should it be a monolith or microservices, and how do the parts talk to each other?	wf-design-code-architecture	tune
+Which building blocks should our future ticketing platform have, and where does each piece of data live? No programming yet	wf-design-code-architecture	tune
+Plan the structure of a new delivery platform for us, only on paper	wf-design-code-architecture	holdout
+My old Godot platformer feels stiff and ugly. Make it fun without breaking the save files	wf-game-overhaul	tune
+The Godot shooter I published last year needs nicer art, better weapons and fairer enemies	wf-game-overhaul	tune
+Give my finished Godot racing game better sound, nicer menus and smarter opponents	wf-game-overhaul	holdout
+I would like a simple tower defense game that runs on my PC	wf-godot-game	tune
+Create a little fishing game with a shop and a day-night cycle	wf-godot-game	tune
+Make me a card battle game for the desktop	wf-godot-game	holdout
+I found a good prompt pack for agents on GitHub. Can our workers get it, if it is safe?	wf-import-skill	tune
+A colleague sent me a link to a skill for writing SQL. Add it to our agents after a safety check	wf-import-skill	tune
+There is a public agent skill for translating text. Bring it into our fleet	wf-import-skill	holdout
+People get lost on the checkout screen of our shipped app and leave. We want the experience better, with no new feature.	wf-improve-app	tune
+Older patients struggle with our appointment app and phone the desk instead	wf-improve-app	tune
+New members of our fitness app do not understand how to start a workout	wf-improve-app	holdout
+Nobody dares to touch the billing code because it has no tests	wf-improve-code-quality	tune
+The tax module works, but there is not a single test and people avoid it	wf-improve-code-quality	tune
+I am scared every time I have to change the shipping code	wf-improve-code-quality	holdout
+Lots of people see our homepage, but almost nobody signs up	wf-improve-website	tune
+Visitors read our pricing page and then disappear	wf-improve-website	tune
+Hardly any of our visitors ask for a quote	wf-improve-website	holdout
+Let users export their reports as CSV	wf-new-feature	tune
+Add reminders to our calendar app so that members get an email the day before	wf-new-feature	tune
+I want customers to be able to pause their subscription	wf-new-feature	holdout
+Opening the customer list needs eight seconds	wf-performance-fix	tune
+Search results take six seconds to show up	wf-performance-fix	tune
+Generating the monthly PDF takes four minutes	wf-performance-fix	holdout
+I have a hunch that dentists would buy scheduling software. Find that out before we spend money on development	wf-product-discovery	tune
+Would farmers pay for drone photos of their fields? I need to know before I hire anyone	wf-product-discovery	tune
+Is there a market for renting out camping gear? Talk me through finding out	wf-product-discovery	holdout
+There is a commercial note-taking program I like. Make us our own one that behaves the same, legally clean	wf-recreate-app	tune
+Give me our own replacement for a spreadsheet plugin we used to license, based only on how it behaves	wf-recreate-app	tune
+Rebuild an old DOS accounting program for today's computers, we only have the running program	wf-recreate-app	holdout
+Our dashboard looks like it is from 2005. Make it modern, but everything must keep working the same way	wf-redesign	tune
+Give the admin area fresh typography and spacing, but leave every button where it does its job	wf-redesign	tune
+Our intranet is ugly. Give it a clean contemporary style with the same pages and functions	wf-redesign	holdout
+This class does five things. Break it up, nothing should change for the callers	wf-refactor	tune
+The payment helper is 900 lines long. Cut it into sensible pieces with identical behaviour	wf-refactor	tune
+Two thousand lines in one file is too much, separate them without altering what the program does	wf-refactor	holdout
+Can we publish version 2.0 tomorrow or are there blockers?	wf-release-readiness	tune
+Is the 3.4 candidate good enough to go out, or should we hold it back?	wf-release-readiness	tune
+We want to ship on Monday. Check whether the build is fit for release	wf-release-readiness	holdout
+Our fifteen year old PHP monolith is a mess all over. Get it into shape step by step	wf-remove-technical-debt	tune
+We inherited a ten year old system full of workarounds and old packages. Clean it up gradually	wf-remove-technical-debt	tune
+Nobody has updated this legacy application since 2012. Bring it up to date bit by bit	wf-remove-technical-debt	holdout
+What do studies say about four-day work weeks? I want references	wf-research	tune
+How well do heat pumps work in cold climates? Cite the sources	wf-research	tune
+Compare what scientists have published on microplastics in drinking water	wf-research	holdout
+Our Rust command line tool needs a flag for JSON output	wf-rust-feature	tune
+Extend our Rust crate so that it also reads TOML files	wf-rust-feature	tune
+Our parser written in Rust should understand dates	wf-rust-feature	holdout
+Could a hacker get into our site? Check and close the gaps	wf-security-audit	tune
+Try to break into our API and repair whatever you manage to exploit	wf-security-audit	tune
+Are there any holes in our login that an attacker could use?	wf-security-audit	holdout
+Everything is green in CI but production still breaks. Are our checks worth anything?	wf-trust-the-tests	tune
+We have 95 percent coverage and customers still report defects. Do the tests check anything?	wf-trust-the-tests	tune
+Find out whether our test suite would notice a mistake in the code	wf-trust-the-tests	holdout
+Prototype a first-person shooter in UE5	wf-unreal-game	tune
+I want a parkour system for my hero in Unreal	wf-unreal-game	tune
+Build an Unreal level where the player flies a spaceship	wf-unreal-game	holdout
+I need a 30 second trailer for our product with a voice and music	wf-video	tune
+Produce a one minute clip that explains how our app works	wf-video	tune
+Film a walkthrough of our software with captions and background music	wf-video	holdout
+The requirements for the booking portal are done. Build it so that customers can use it in Chrome	wf-web-app	tune
+We know exactly what the inventory tool must do. Create it as a browser application for the warehouse staff	wf-web-app	tune
+Build us a room reservation system that runs in the browser, all the requirements are in the document	wf-web-app	holdout

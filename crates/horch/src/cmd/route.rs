@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use horch_core::clock;
+use horch_core::harness::HarnessKind;
 use horch_core::routing::balance::touched_pools;
 use horch_core::routing::decision::{self, Decision, GateFlags, PoolLine};
 use horch_core::routing::snapshot;
@@ -19,7 +20,10 @@ pub fn route(
 ) -> Result<ExitCode> {
     let roster_dir = super::path_text(ctx.bins.roster_override.as_deref());
     let roster = super::load_resolved_roster(ctx, roster_dir.as_deref())?;
-    let teammate = roster.require(name)?.clone();
+    let mut teammate = roster.require(name)?.clone();
+    if teammate.agent == HarnessKind::Pi && teammate.model.is_none() {
+        teammate.model = teammate.agent.adapter().resolve_default_model(ctx);
+    }
     let root = ctx.paths.state_root.clone();
     let policy = super::quotacmd::load_policy(ctx, &root)?;
     let view = snapshot::obtain(
@@ -40,12 +44,12 @@ pub fn route(
     let pools = touched_pools(&teammate, &roster, &view);
     let refused = matches!(decision, Decision::Refuse { .. });
     let selected = match &decision {
-        Decision::Substitute { via, .. } => via.as_str(),
-        _ => teammate.name.as_str(),
+        Decision::Substitute { via, .. } => roster.get(via),
+        _ => Some(&teammate),
     };
-    let model = roster.get(selected).map(|t| {
+    let model = selected.map(|t| {
         let alias = roster
-            .model_alias(selected)
+            .model_alias(&t.name)
             .map(|alias| format!(" ({alias})"))
             .unwrap_or_default();
         format!(

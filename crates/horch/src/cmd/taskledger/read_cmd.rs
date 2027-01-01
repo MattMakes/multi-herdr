@@ -11,12 +11,14 @@ use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::sql_words::word;
 use horch_core::taskledger::status;
 use horch_core::taskledger::tasks::{self, NewTask};
+use horch_core::taskledger::teams;
 use horch_core::taskledger::workers;
 use horch_core::taskledger::Store;
 
 use super::queue_cmd::{ticket_path, ticket_title};
 use super::{exit_of, json, project_root, resolve_run, worker_id_opt, RunArg};
 use crate::cmd::taskledger_claim::{self, run_to_change};
+use crate::cmd::workflow::shown_approvals;
 use crate::output;
 
 pub(super) fn events_cmd(
@@ -253,6 +255,9 @@ pub(super) fn status_cmd(
     let run = resolve_run(ctx, store, arg)?;
     let mut report = status::report(store.conn(), &run)?;
     report.seat = taskledger_claim::status_line(ctx, store, &run)?;
+    let tasks: Vec<&tasks::Task> = report.tasks.iter().map(|line| &line.task).collect();
+    let shown = shown_approvals(ctx, &tasks);
+    report.shown_approvals = shown;
     print_status(&report, as_json)
 }
 
@@ -291,20 +296,28 @@ fn show_task(store: &Store, t: &tasks::Task, as_json: bool) -> Result<ExitCode> 
     let attempts = workers::attempts_at(conn, &t.task_id)?;
     let blockers = tasks::blockers(conn, &t.task_id)?;
     let skill_steps = status::list_skill_steps(conn, &t.task_id)?;
+    let team = teams::view(conn, t)?;
     if as_json {
         let own = tasks::files(
             conn,
             &t.task_id,
             horch_core::taskledger::model::FileMode::Own,
         )?;
-        json(&serde_json::json!({
+        let mut shown = serde_json::json!({
             "task": t, "events": events, "attempts": attempts,
             "blocked_by": blockers.iter().map(|b| b.short()).collect::<Vec<_>>(),
             "own": own, "skill_steps": skill_steps,
-        }))?;
+        });
+        if let Some(team) = team {
+            shown["team"] = serde_json::to_value(team)?;
+        }
+        json(&shown)?;
     } else {
         print_task(t, &blockers, &attempts, &events);
         print_skill_steps(&skill_steps);
+        if let Some(team) = team {
+            output::print(&team.to_string());
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -439,3 +452,17 @@ pub(super) const READS: &[&str] = &[
     "show",
     "status",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cmd::taskledger::tests::orchestrator_with_worker_id;
+
+    #[test]
+    fn orchestrator_with_worker_id_can_read_status_without_a_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, store, _) = orchestrator_with_worker_id(dir.path());
+        let status = status_cmd(&ctx, &store, &RunArg::default(), false).unwrap();
+        assert_eq!(status, ExitCode::SUCCESS);
+    }
+}

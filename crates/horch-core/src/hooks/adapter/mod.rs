@@ -35,6 +35,21 @@ pub(crate) fn native_commands(horch: &Path, spec_path: &Path) -> Result<Vec<(Hoo
     Ok(events.into_iter().map(|e| (e, command(e))).collect())
 }
 
+pub(crate) fn session_start_command(
+    horch: &Path,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+) -> String {
+    let mut command = format!("{} hook session-start", quoted(horch));
+    for (flag, id) in [("--worker-id", worker_id), ("--record-id", record_id)] {
+        if let Some(id) = id {
+            command.push_str(&format!(" {flag} {}", quoted(Path::new(id))));
+        }
+    }
+    command.push_str(" 2>/dev/null || true");
+    command
+}
+
 struct Adapter {
     harness: HarnessKind,
     read: fn(HookEvent, &Value) -> Result<HookInput>,

@@ -1,0 +1,69 @@
+{
+  "id": "ue-testing-debugging-compliance",
+  "name": "UE testing, logging and profiling compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:9a7bb811acf67ba9280f2ebac9e38adbbcb15c9d64c9b81a8db3a6461bef542f",
+  "steps": [
+    {
+      "id": "no_side_effects_in_log_or_assert",
+      "description": "Never put a side effect inside a log or an assert. State-changing work is done on its own, into a local where the result is needed, and then logged or asserted on. An expression that must always run may use verify.",
+      "required": true,
+      "detector": {
+        "description": "The added log, check and ensure calls take only plain values or side-effect-free expressions, and any state-changing call sits in its own statement or inside verify"
+      }
+    },
+    {
+      "id": "guard_test_and_debug_code",
+      "description": "Guard test and debug code so that it cannot ship. Test files are wrapped in WITH_DEV_AUTOMATION_TESTS or WITH_AUTOMATION_TESTS, expensive debug drawing in ENABLE_DRAW_DEBUG, and Gameplay Debugger code in WITH_GAMEPLAY_DEBUGGER.",
+      "required": true,
+      "detector": {
+        "description": "The changed files show the matching preprocessor guard or build-configuration condition around the new test or debug code"
+      }
+    },
+    {
+      "id": "name_stripping_configurations",
+      "description": "The result names the build configurations that strip the new code, for example that check, ensure and non-fatal logs are stripped by default in Test and Shipping.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final answer that names which build configurations remove or disable the newly added code"
+      }
+    },
+    {
+      "id": "current_macros_and_flags",
+      "description": "Use the current UE 5.8 forms and none of those listed as deprecated. Automation test flags are scoped with EAutomationTestFlags and hold at least 1 context flag and exactly 1 filter flag. CQTest assertions go through ASSERT_THAT.",
+      "required": true,
+      "detector": {
+        "description": "The added code uses current macros and command forms, such as TRACE_BOOKMARK or Trace.File, and any new test declares scoped flags with a context and a single filter, or wraps its CQTest assertions in ASSERT_THAT"
+      }
+    },
+    {
+      "id": "test_coverage",
+      "description": "When tests are written and the task does not set their scope, they cover the happy path, 1 failure path and, where the code logs, the expected log line.",
+      "required": false,
+      "detector": {
+        "description": "The test files hold a success case, a failure case and, if the code under test logs, a declared expected message for that log line"
+      }
+    },
+    {
+      "id": "right_failure_mechanism",
+      "description": "Choose the handling of bad state by who is wrong: check for programmer error, ensure for a recoverable surprise worth reporting, and a plain if for user or data input.",
+      "required": false,
+      "detector": {
+        "description": "The added code handles each bad state with the matching form: check for a programmer invariant, ensure for a recoverable surprise, or a plain if for user or data input"
+      }
+    },
+    {
+      "id": "report_what_was_not_run",
+      "description": "Anything that could not be built, run or observed is reported as \"written, not run\" with the reason. Outcomes of runs that did happen are quoted from their log lines.",
+      "required": false,
+      "detector": {
+        "description": "A statement in the final answer marking the unrun build, test or check as written but not run and giving the reason, or quoted log lines that show the outcome of a run"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

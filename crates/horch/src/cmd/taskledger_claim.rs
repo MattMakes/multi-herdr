@@ -17,7 +17,7 @@ use horch_core::taskledger::{catch_up, outbox, Store};
 use horch_core::workspace::PaneHost;
 
 use super::recipes::PaneIdentity;
-use super::taskledger::{project_root, resolve_run, worker_id_opt, RunArg};
+use super::taskledger::{project_root, resolve_run, RunArg};
 use super::taskledger_wake;
 use crate::output;
 
@@ -80,8 +80,50 @@ pub fn at_launch(ctx: &RuntimeContext, launch: &Launch) -> Result<Option<Run>> {
         by: By::Launch,
     };
     let claim = take(ctx, &mut store, run, &seat)?;
+    if matches!(claim.claimed, Claimed::Changed(_) | Claimed::Unchanged) {
+        record_claimed_launch(&mut store, &run.run_id, launch)?;
+    }
     report_launch(run, &claim.claimed, launch.respawn.is_some())?;
     Ok(claim.digest.is_some().then(|| run.clone()))
+}
+
+fn record_claimed_launch(store: &mut Store, run_id: &str, launch: &Launch<'_>) -> Result<()> {
+    let run = runs::get(store.conn(), run_id)?;
+    let Some(worker_id) = run.orchestrator_worker_id.as_deref() else {
+        return Ok(());
+    };
+    if run.workspace_id.as_deref() == Some(launch.workspace)
+        && run.status == RunStatus::Active.as_str()
+        && launch.identity.record_id.is_some()
+    {
+        record_launch_identity(store, worker_id, launch.identity, None)?;
+    }
+    Ok(())
+}
+
+pub(super) fn record_launch_identity(
+    store: &mut Store,
+    worker_id: &str,
+    identity: &PaneIdentity,
+    transcript_path: Option<&str>,
+) -> Result<()> {
+    if let Some(record_id) = identity.record_id.as_deref() {
+        store.immediate(|tx| {
+            tx.execute(
+                "UPDATE workers SET session_id = NULL, transcript_path = NULL
+                 WHERE worker_id = ?1 AND legacy_record_id IS NOT ?2 AND session_id IS NOT ?3",
+                rusqlite::params![worker_id, record_id, identity.session_id],
+            )?;
+            workers::set_record(tx, worker_id, record_id)
+        })?;
+    }
+    workers::update_session(
+        store.conn(),
+        worker_id,
+        identity.session_id.as_deref(),
+        transcript_path,
+    )?;
+    Ok(())
 }
 
 fn rivals(ctx: &RuntimeContext, store: &Store, workspace: &str, pane: &str) -> Result<Vec<Rival>> {
@@ -278,13 +320,16 @@ struct Caller {
     pane: String,
 }
 
-fn is_worker(ctx: &RuntimeContext, store: &Store) -> Result<bool> {
+pub(super) fn is_worker(ctx: &RuntimeContext, store: &Store) -> Result<bool> {
     let role = ctx.worker.as_ref().and_then(|w| w.role.as_deref());
     if role.is_some_and(|r| r != orchestrator::ROLE) {
         return Ok(true);
     }
-    let row = worker_id_opt(ctx)
-        .map(|id| workers::find(store.conn(), &id))
+    let row = ctx
+        .worker
+        .as_ref()
+        .and_then(|w| w.worker_id.as_deref())
+        .map(|id| workers::find(store.conn(), id))
         .transpose()?
         .flatten();
     Ok(row.is_some_and(|w| w.kind == WorkerKind::Worker.as_str()))
@@ -427,6 +472,21 @@ mod tests {
     use horch_core::taskledger::workers::NewWorker;
 
     use super::*;
+
+    #[test]
+    fn orchestrator_with_worker_id_is_never_classified_as_a_worker() {
+        let (_dir, mut ctx, store, run) = run_with_an_unclear_orchestrator();
+        ctx.worker = Some(horch_core::runtime::WorkerEnv {
+            role: Some(orchestrator::ROLE.into()),
+            worker_id: run.orchestrator_worker_id,
+            ..Default::default()
+        });
+        assert!(!is_worker(&ctx, &store).unwrap());
+        assert_eq!(super::super::taskledger::worker_id_opt(&ctx), None);
+        ctx.worker.as_mut().unwrap().role = None;
+        assert!(!is_worker(&ctx, &store).unwrap());
+        assert_eq!(super::super::taskledger::worker_id_opt(&ctx), None);
+    }
 
     struct AnotherWriterDuringThePaneQuestion {
         ledger: PathBuf,

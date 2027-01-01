@@ -8,13 +8,24 @@ metadata:
 
 # UE Mass Entity
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Mass is Unreal's Entity Component System (ECS) for simulating thousands of agents with cache-friendly data and multi-threaded processors. The model: an entity is only an id. Fragments are its data columns and tags are markers with no data. The set of fragment and tag types on an entity is its archetype. Entities of one archetype are stored together in memory chunks, each fragment type contiguous. A processor is a function that runs over every chunk that matches a query.
 
-Mass is an archetype Entity Component System for simulating thousands of agents with cache-friendly data layouts and multi-threaded processors. The core lives in the always-available runtime modules `MassEntity` and `MassCore` (plus `MassSignals`, `MassEngine`); gameplay-facing pieces (spawning, representation, movement, LOD, replication, actor bridging) come from the **MassGameplay (Experimental in 5.8)** plugin, and navigation/behavior from **MassAI (Experimental in 5.8)** and **MassCrowd (Experimental in 5.8)**.
+The core is the always-available runtime modules `MassEntity` and `MassCore` (plus `MassSignals`, `MassEngine`). Spawning, representation, movement, level of detail (LOD), replication and actor bridging come from the **MassGameplay** plugin, navigation and behavior from **MassAI** and **MassCrowd** (all three Experimental in 5.8).
+
+Terms from neighbouring skills: ISM (Instanced Static Mesh), State Tree (the state machine asset that drives entity behavior), ZoneGraph (the lanes that crowd entities follow), PCG (Procedural Content Generation), GAS (Gameplay Ability System).
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). The path is relative to the Unreal project root, the folder with the `.uproject`; the `ue-project-context` skill creates the file. If it is missing, do not stop: read the `.uproject` for the engine version (`EngineAssociation`) and the enabled plugins, and the module's `Build.cs` for the module name and its dependencies.
+
+**Engine version.** Every signature, enum value, header path, deprecation version and "Experimental" label here is a **UE 5.8** fact. Check the project's engine version first. If it is not 5.8, treat each one as a hint and confirm it in that engine's Mass headers (folders: top of the patterns file) before you write it. A `UE_DEPRECATED` macro gives the version, and its message usually names the replacement. Where a header and this skill differ, the header wins: follow it and say so in your result.
+
+These rules hold on any engine version; the API names are their 5.8 form:
+
+- A composition change moves the entity to another archetype and every held view dangles: inside iteration, defer it.
+- A query declares everything its processor reads or writes, with the true access. Views and parallel safety depend on it.
+- A handle or a view is no proof that the entity is alive: ask the entity manager, and build a fresh view at each use.
+- A wrong processor name in an ordering is no error: the ordering is silently lost.
 
 Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
 
@@ -26,6 +37,7 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Writing a processor, scheduling, phases | [UMassProcessor](#umassprocessor) |
 | Selecting entities, requirements, filtering | [FMassEntityQuery](#fmassentityquery) |
 | Reading/writing fragment data in a loop | [Iteration and FMassExecutionContext](#iteration-and-fmassexecutioncontext) |
+| Serial or parallel, subsystem access | [Thread Safety and Parallel Iteration](#thread-safety-and-parallel-iteration) |
 | Adding/removing fragments during iteration | [Deferred Commands](#deferred-commands) |
 | Reacting to fragment/tag add or remove | [UMassObserverProcessor](#umassobserverprocessor) |
 | One entity outside a processor, fluent build | [Single-Entity Access and FEntityBuilder](#single-entity-access-and-fentitybuilder) |
@@ -33,13 +45,27 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Traits, config assets, `AMassSpawner` | [Traits, Config Assets and Spawning](#traits-config-assets-and-spawning) |
 | ISM rendering, LOD, actor promotion | [Representation and LOD](#representation-and-lod) |
 | Crowds, lanes, entity AI | [Crowd, Navigation and Behavior](#crowd-navigation-and-behavior) |
+| Old Mass code, a migration | [Deprecated - do not use](#deprecated---do-not-use) |
+| Debugging | [Common Mistakes](#common-mistakes): match the symptom |
 | Proving a processor or spawner change works | [Verify](#verify) |
 
-Longer templates live in [mass-entity-patterns.md](references/mass-entity-patterns.md); built-in types and fields in [mass-fragment-reference.md](references/mass-fragment-reference.md).
+Each section gives the rule and a fragment. The full templates are in [mass-entity-patterns.md](references/mass-entity-patterns.md) ("the patterns file" below); built-in types, fields and enum values are in [mass-fragment-reference.md](references/mass-fragment-reference.md) ("the fragment reference").
+
+## Order of Work
+
+The usual job: "add a behaviour to a crowd". A **code** step edits text files. An **editor** step changes an asset or a level in the Unreal editor: do it only if you have a tool that drives the editor; otherwise write the exact steps in your result for whoever gave you the task.
+
+1. **code** - Add the modules to `Build.cs` and enable the plugins in the `.uproject`.
+2. **code** - Declare the fragments and tags.
+3. **code** - Put them on entities: a trait's `BuildTemplate`, or `FEntityBuilder` for entities made in code.
+4. **editor** - Add the trait to a `UMassEntityConfigAsset` and reference it from an `AMassSpawner` in the level.
+5. **code** - Write the processor and its query, and order it against the processors it depends on.
+6. **code** - Defer every structural change, and run the check list in Thread Safety and Parallel Iteration if it is not serial.
+7. Verify.
 
 ## Modules and Build.cs
 
-There is no MassEntity plugin to enable. `MassEntity` and `MassCore` are runtime modules that ship with the engine — add them to `Build.cs` and they link. Only the gameplay layers are plugins, and those must be enabled in the `.uproject`.
+There is no MassEntity plugin to enable. `MassEntity` and `MassCore` are runtime modules that ship with the engine: add them to `Build.cs` and they link. Only the gameplay layers are plugins, and those must be enabled in the `.uproject`.
 
 ```cs
 PublicDependencyModuleNames.AddRange(new string[] {
@@ -74,43 +100,11 @@ For `USTRUCT` and `UCLASS` reflection rules and module layout, use `ue-cpp-found
 | Const shared fragment | `FMassConstSharedFragment` | Immutable shared configuration |
 | Archetype | `FMassArchetypeHandle` | A unique fragment/tag composition |
 
-All of these derive from `FMassElement` and are declared in `Mass/EntityElementTypes.h`.
+All derive from `FMassElement` (`Mass/EntityElementTypes.h`). Each is a `USTRUCT()` with `GENERATED_BODY()`, for example `struct FMyDeadTag : public FMassTag { GENERATED_BODY() };`. All kinds but the sparse fragment are in the patterns file (Element type declarations); the `FMy...` types here come from there.
 
-```cpp
-// MyMassTypes.h
-#pragma once
-#include "Mass/EntityElementTypes.h"
-#include "MyMassTypes.generated.h"
+Entities with the same composition share an archetype, and each fragment type is stored contiguously per chunk. Adding or removing a fragment or tag moves the entity to another archetype: that is why structural change is deferred during iteration. Sparse fragments and sparse tags exist precisely to avoid that move.
 
-USTRUCT()
-struct FMyHealthFragment : public FMassFragment
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, Category = "Mass")
-    float Current = 100.f;
-
-    UPROPERTY(EditAnywhere, Category = "Mass")
-    float Max = 100.f;
-};
-
-USTRUCT()
-struct FMyAliveTag : public FMassTag { GENERATED_BODY() };
-
-USTRUCT()
-struct FMyDeadTag : public FMassTag { GENERATED_BODY() };
-
-USTRUCT()
-struct FMySquadSharedFragment : public FMassSharedFragment
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, Category = "Mass")
-    int32 SquadID = 0;
-};
-```
-
-Entities with the same composition share an archetype, and each fragment type is stored contiguously per chunk. Adding or removing a fragment or tag moves the entity to another archetype — that is why structural change is deferred during iteration. Sparse fragments and sparse tags exist precisely to avoid that move.
+Which kind to declare is your decision. A value per entity is an `FMassFragment`. One value for a group of entities is an `FMassSharedFragment`, or an `FMassConstSharedFragment` when it is fixed configuration. Data or a marker that is added and removed often on a live entity is sparse, because it causes no archetype move.
 
 ## FMassEntityManager
 
@@ -149,7 +143,7 @@ EntityManager.IsEntityBuilt(Handle);   // reserved handle has been built
 EntityManager.IsEntityActive(Handle);  // valid and built
 ```
 
-Outside processor iteration, direct structural mutation is legal. The add/tag/swap calls take `TNotNull<const UScriptStruct*>` (`RemoveFragmentFromEntity` still takes a plain `const UScriptStruct*`, `MassEntityManager.h:430`), so pass `T::StaticStruct()` and never a possibly-null pointer.
+Outside processor iteration, direct structural mutation is legal. The add/tag/swap calls take `TNotNull<const UScriptStruct*>` (`RemoveFragmentFromEntity` in `MassEntityManager.h` still takes a plain `const UScriptStruct*`), so pass `T::StaticStruct()` and never a possibly-null pointer.
 
 ```cpp
 EntityManager.AddFragmentToEntity(Handle, FMyHealthFragment::StaticStruct());
@@ -166,74 +160,27 @@ Entity storage is concurrent: `FMassEntityManager::Initialize(const FMassEntityM
 Subclass `UMassProcessor`, construct the query with `*this` so it registers itself, and override the two virtuals exactly as declared.
 
 ```cpp
-// MyMovementProcessor.h
-#pragma once
-#include "MassProcessor.h"
-#include "MassEntityQuery.h"
-#include "MyMovementProcessor.generated.h"
-
-UCLASS()
-class MYGAME_API UMyMovementProcessor : public UMassProcessor
-{
-    GENERATED_BODY()
-public:
-    UMyMovementProcessor();
-protected:
-    virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
-    virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
-private:
-    FMassEntityQuery MovementQuery;
-};
+virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
+virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+FMassEntityQuery MovementQuery;   // constructor initializer list: MovementQuery(*this)
 ```
 
-```cpp
-// MyMovementProcessor.cpp
-#include "MyMovementProcessor.h"
-#include "MassCommonTypes.h"        // UE::Mass::ProcessorGroupNames
-#include "MassExecutionContext.h"
-#include "MassMovementFragments.h"   // FMassVelocityFragment, FMassMovementParameters
-#include "MassSignalSubsystem.h"
-#include "Mass/EntityFragments.h"    // FTransformFragment
-#include "MyMassTypes.h"             // FMyHealthFragment, FMyDeadTag, FMySquadSharedFragment
+In the constructor set `ProcessingPhase` (an `EMassProcessingPhase`), `ExecutionFlags` (`static_cast<int32>(EProcessorExecutionFlags::AllNetModes)`), `ExecutionOrder` and `bRequiresGameThreadExecution`. Full header and source: the patterns file (Processor). Enum values: the fragment reference (Enums).
 
-UMyMovementProcessor::UMyMovementProcessor()
-    : MovementQuery(*this)
-{
-    ProcessingPhase = EMassProcessingPhase::PrePhysics;
-    ExecutionFlags = static_cast<int32>(EProcessorExecutionFlags::AllNetModes);
-    ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Movement;
-    ExecutionOrder.ExecuteAfter.Add(TEXT("MassApplyMovementProcessor")); // class FName: no U prefix
-    bRequiresGameThreadExecution = false;
-}
-```
-
-`EMassProcessingPhase`: `PrePhysics`, `StartPhysics`, `DuringPhysics`, `EndPhysics`, `PostPhysics`, `FrameEnd`, `MAX`.
-
-`EProcessorExecutionFlags`: `None`, `Standalone`, `Server`, `Client`, `Editor`, `EditorWorld`, `AllNetModes` (Standalone|Server|Client), `AllWorldModes` (AllNetModes|EditorWorld), `All`.
-
-`FMassProcessorExecutionOrder` carries `ExecuteInGroup` (an `FName`) plus `ExecuteBefore` and `ExecuteAfter` arrays of processor or group names. A processor's name is its class `FName` without the `U` prefix (`MassProcessorDependencySolver.cpp:560`) — prefer `UOther::StaticClass()->GetFName()`; a mistyped name just becomes a dummy node with a Log-verbosity message (`:705`), so the ordering is silently lost. Named groups come from `UE::Mass::ProcessorGroupNames`: `UpdateWorldFromMass`, `SyncWorldToMass`, `Behavior`, `Tasks`, `Avoidance`, `ApplyForces`, `Movement`.
+`FMassProcessorExecutionOrder` carries `ExecuteInGroup` (an `FName`) plus `ExecuteBefore` and `ExecuteAfter` arrays of processor or group names. A processor's name is its class `FName` without the `U` prefix, so prefer `UOther::StaticClass()->GetFName()`: the dependency solver (`MassProcessorDependencySolver.cpp`) turns a mistyped name into a dummy node with only a Log-verbosity message, so the ordering is silently lost. Named groups come from `UE::Mass::ProcessorGroupNames` (`MassCommonTypes.h`): `UpdateWorldFromMass`, `SyncWorldToMass`, `Behavior`, `Tasks`, `Avoidance`, `ApplyForces`, `Movement`.
 
 ## FMassEntityQuery
 
-Declare requirements in `ConfigureQueries` — never in the constructor, because the query is bound to the entity manager just before `ConfigureQueries` runs. Queries built with `FMassEntityQuery(UMassProcessor& Owner)` are already registered; a default-constructed member still needs `RegisterQuery(Query)`.
+Declare requirements in `ConfigureQueries`, never in the constructor, because the query is bound to the entity manager just before `ConfigureQueries` runs. Queries built with `FMassEntityQuery(UMassProcessor& Owner)` are already registered; a default-constructed member still needs `RegisterQuery(Query)`.
 
 ```cpp
-void UMyMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
-{
-    MovementQuery.AddRequirement<FTransformFragment>(
-        EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
-    MovementQuery.AddRequirement<FMassVelocityFragment>(
-        EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
-    MovementQuery.AddRequirement<FMyHealthFragment>(
-        EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
-    MovementQuery.AddTagRequirement<FMyDeadTag>(EMassFragmentPresence::None);
-    MovementQuery.AddSharedRequirement<FMySquadSharedFragment>(
-        EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
-    MovementQuery.AddConstSharedRequirement<FMassMovementParameters>(
-        EMassFragmentPresence::All);
-    MovementQuery.AddSubsystemRequirement<UMassSignalSubsystem>(
-        EMassFragmentAccess::ReadWrite);
-}
+// inside ConfigureQueries: one line per kind of requirement
+MovementQuery.AddRequirement<FTransformFragment>(EMassFragmentAccess::ReadWrite, EMassFragmentPresence::All);
+MovementQuery.AddRequirement<FMyHealthFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+MovementQuery.AddTagRequirement<FMyDeadTag>(EMassFragmentPresence::None);
+MovementQuery.AddSharedRequirement<FMySquadSharedFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::All);
+MovementQuery.AddConstSharedRequirement<FMassMovementParameters>(EMassFragmentPresence::All);
+MovementQuery.AddSubsystemRequirement<UMassSignalSubsystem>(EMassFragmentAccess::ReadWrite);
 ```
 
 | `EMassFragmentAccess` | Meaning |
@@ -249,113 +196,85 @@ void UMyMovementProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>
 | `None` | The element must be absent |
 | `Optional` | Bound when present, skipped when absent |
 
-`AddChunkRequirement<T>(Access, Presence)` binds a `FMassChunkFragment`. `SetChunkFilter(const FMassChunkConditionFunction&)` takes a `TFunction<bool(const FMassExecutionContext&)>` evaluated once per chunk, so the predicate may read chunk fragments, shared fragments and constant data — never per-entity fragments.
+`AddChunkRequirement<T>(Access, Presence)` binds a `FMassChunkFragment`. `SetChunkFilter(const FMassChunkConditionFunction&)` takes a `TFunction<bool(const FMassExecutionContext&)>` evaluated once per chunk, so the predicate may read chunk fragments, shared fragments and constant data, never per-entity fragments.
 
 ## Iteration and FMassExecutionContext
 
 ```cpp
-void UMyMovementProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+MovementQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
 {
-    MovementQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
-    {
-        const int32 NumEntities = Context.GetNumEntities();
-        const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
-        const TConstArrayView<FMassVelocityFragment> Velocities = Context.GetFragmentView<FMassVelocityFragment>();
-        const float DeltaTime = Context.GetDeltaTimeSeconds();
-
-        for (int32 Index = 0; Index < NumEntities; ++Index)
-        {
-            Transforms[Index].GetMutableTransform().AddToTranslation(Velocities[Index].Value * DeltaTime);
-        }
-    });
-}
+    const TArrayView<FTransformFragment> Transforms = Context.GetMutableFragmentView<FTransformFragment>();
+    const TConstArrayView<FMassVelocityFragment> Velocities = Context.GetFragmentView<FMassVelocityFragment>();
+    for (int32 Index = 0; Index < Context.GetNumEntities(); ++Index) { /* Transforms[Index], Velocities[Index] */ }
+});
 ```
 
-The lambda takes only `FMassExecutionContext&`; there is no entity-manager parameter. Other accessors: `GetEntities()` (`TConstArrayView<FMassEntityHandle>`), `GetFragmentView<T>()`, `GetMutableFragmentView<T>()`, `GetChunkFragment<T>()`, `GetConstSharedFragment<T>()`, `GetMutableSharedFragment<T>()`, `GetSubsystem<T>()`, `GetMutableSubsystem<T>()` and `Defer()`.
+The lambda takes only `FMassExecutionContext&`; there is no entity-manager parameter. Other accessors: `GetEntities()` (`TConstArrayView<FMassEntityHandle>`), `GetFragmentView<T>()`, `GetMutableFragmentView<T>()`, `GetChunkFragment<T>()`, `GetConstSharedFragment<T>()`, `GetMutableSharedFragment<T>()`, `GetDeltaTimeSeconds()`, `GetSubsystem<T>()`, `GetMutableSubsystem<T>()` and `Defer()`.
 
-**Parallel:** `ParallelForEachEntityChunk(Context, Lambda, FMassEntityQuery::EParallelExecutionFlags::Default)`; the nested enum's flags are `Default`, `Force` and `AutoBalance` (`MassEntityQuery.h:67`).
+**Time-slicing:** `ForEachEntityChunk(Context, Limiter, Lambda)` takes a `UE::Mass::FExecutionLimiter&` built from an entity count, stops once that many entities have been visited (always finishing the current chunk) and resumes from the stored position on the next call. Keep the limiter alive across frames as a processor member: a fresh one restarts from the beginning, and the limiter does not notice entities created or destroyed between calls.
 
-**Time-slicing:** `ForEachEntityChunk(Context, Limiter, Lambda)` takes a `UE::Mass::FExecutionLimiter&` built from an entity count, stops once that many entities have been visited (always finishing the current chunk) and resumes from the stored position on the next call. Keep the limiter alive across frames as a processor member — a fresh one restarts from the beginning, and the limiter does not notice entities created or destroyed between calls.
+## Thread Safety and Parallel Iteration
+
+Serial or parallel is your decision. Start with `ForEachEntityChunk`. Use `ParallelForEachEntityChunk(Context, Lambda, FMassEntityQuery::EParallelExecutionFlags::Default)` (flags `Default`, `Force`, `AutoBalance`, nested enum in `MassEntityQuery.h`) only when every line of this check list holds:
+
+- Every fragment the lambda reads or writes is declared in the query with its true access.
+- The lambda touches no `UObject` and no other game-thread-only data.
+- Every subsystem it uses is declared through `AddSubsystemRequirement` and has a `TMassExternalSubsystemTraits` specialisation that states the truth.
+- Every structural change goes through `Context.Defer()`.
+
+If a line fails or you cannot tell, stay serial. A processor that must touch `UObject`s sets `bRequiresGameThreadExecution = true`.
+
+The traits live in `Mass/ExternalSubsystemTraits.h`. `TMassExternalSubsystemTraits` defaults `GameThreadOnly = true`, so a subsystem that is safe off the game thread must opt out. `TMassSharedFragmentTraits` defaults `GameThreadOnly = false`. `TMassFragmentTraits` has no threading flag, only `AuthorAcceptsItsNotTriviallyCopyable = false`. Specialise only when the default is wrong; the template is in the patterns file (Subsystem thread-safety traits). Fundamentals: `ue-async-threading`.
 
 ## Deferred Commands
 
 Inside `ForEachEntityChunk` never mutate composition through the entity manager: the entity moves archetype and the views you are holding dangle. Queue the change on `Context.Defer()`.
 
 ```cpp
-MovementQuery.ForEachEntityChunk(Context, [](FMassExecutionContext& Context)
-{
-    const TConstArrayView<FMassEntityHandle> Entities = Context.GetEntities();
-    const TConstArrayView<FMyHealthFragment> Healths = Context.GetFragmentView<FMyHealthFragment>();
-
-    for (int32 Index = 0; Index < Context.GetNumEntities(); ++Index)
-    {
-        if (Healths[Index].Current <= 0.f)
-        {
-            Context.Defer().SwapTags<FMyAliveTag, FMyDeadTag>(Entities[Index]);
-            Context.Defer().RemoveFragment<FMyHealthFragment>(Entities[Index]);
-        }
-    }
-});
+// inside the chunk lambda; Entities is Context.GetEntities()
+Context.Defer().SwapTags<FMyAliveTag, FMyDeadTag>(Entities[Index]);
+Context.Defer().RemoveFragment<FMyHealthFragment>(Entities[Index]);
 ```
 
-Convenience calls on `FMassCommandBuffer`: `AddFragment<T>`, `RemoveFragment<T>`, `AddTag<T>`, `RemoveTag<T>`, `SwapTags<TOld, TNew>`, `AddElements<T...>`, `RemoveElements<T...>`, `DestroyEntity`, `DestroyEntities`. The add/remove helpers forward to `FMassCommandAddElements<T...>` / `FMassCommandRemoveElements<T...>`, which handle any mix of fragments and tags in a single entity move (`SwapTags` uses `FMassCommandSwapTagsInternal`, `MassCommandBuffer.h:264`).
+Convenience calls on `FMassCommandBuffer`: `AddFragment<T>`, `RemoveFragment<T>`, `AddTag<T>`, `RemoveTag<T>`, `SwapTags<TOld, TNew>`, `AddElements<T...>`, `RemoveElements<T...>`, `DestroyEntity`, `DestroyEntities`. The add/remove helpers forward to `FMassCommandAddElements<T...>` / `FMassCommandRemoveElements<T...>`, which handle any mix of fragments and tags in a single entity move (`SwapTags` uses `FMassCommandSwapTagsInternal`).
 
-To add a fragment *and* its value, push the command type directly:
+To add a fragment *and* its value, push the command type directly: `Context.Defer().PushCommand<FMassCommandAddFragmentInstances<FMyHealthFragment>>(Entity, FMyHealthFragment{});`
 
-```cpp
-Context.Defer().PushCommand<FMassCommandAddFragmentInstances<FMyHealthFragment>>(
-    Entities[Index], FMyHealthFragment{});
-```
+For arbitrary deferred work push a lambda through `FMassDeferredCommand<OpType>`: `Context.Defer().PushCommand<FMassDeferredSetCommand>([Entity](FMassEntityManager& Manager) { ... });` (aliases `FMassDeferredCreate/Add/Remove/ChangeComposition/Set/DestroyCommand` in `MassCommands.h`). For a reusable typed command, subclass `FMassBatchedCommand`, override `Run(FMassEntityManager&)` (the const `Execute` is `UE_DEPRECATED(5.7)`) and call `PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&&)`.
 
-For arbitrary deferred work push a lambda through `FMassDeferredCommand<OpType>`: `Context.Defer().PushCommand<FMassDeferredSetCommand>([Entity](FMassEntityManager& Manager) { ... });` (aliases `FMassDeferredCreate/Add/Remove/ChangeComposition/Set/DestroyCommand`, `MassCommands.h:1686-1744`). For a reusable typed command, subclass `FMassBatchedCommand`, override `Run(FMassEntityManager&)` (the const `Execute` is `UE_DEPRECATED(5.7)`, `MassCommands.h:202`) and call `PushUniqueCommand(TUniquePtr<FMassBatchedCommand>&&)`.
-
-Commands flush by `EMassCommandOperationType` bucket, not enum order: `Create` → `Add` → `ChangeComposition` → `Set` → `Remove` and `Destroy` (one shared bucket, push order) → the unclassified `None` last (`MassCommandBuffer.cpp:110-119`). That ordering guarantees entities exist before they are modified and fragments exist before values are written.
+Commands flush by `EMassCommandOperationType` bucket, not enum order: `Create` → `Add` → `ChangeComposition` → `Set` → `Remove` and `Destroy` (one shared bucket, push order) → the unclassified `None` last (the flush in `MassCommandBuffer.cpp`). That ordering guarantees entities exist before they are modified and fragments exist before values are written.
 
 ## UMassObserverProcessor
 
-Observers run when an observed fragment or tag is added or removed. Fill `ObservedTypes` (an array — one observer can watch several types) and `ObservedOperations`.
+Observers run when an observed fragment or tag is added or removed. Fill `ObservedTypes` (an array: one observer can watch several types) and `ObservedOperations`.
 
 ```cpp
-// MyHealthObserver.cpp
-UMyHealthObserver::UMyHealthObserver()
-    : ObserverQuery(*this)
-{
-    ObservedTypes.Add(FMyHealthFragment::StaticStruct());
-    ObservedOperations = EMassObservedOperationFlags::Add;
-}
+// in the constructor
+ObservedTypes.Add(FMyHealthFragment::StaticStruct());
+ObservedOperations = EMassObservedOperationFlags::Add;
 ```
 
-`EMassObservedOperationFlags`: `None`, `AddElement`, `RemoveElement`, `CreateEntity`, `DestroyEntity`, plus the composites `Add` (= `AddElement | CreateEntity`), `Remove` (= `RemoveElement | DestroyEntity`) and `All`. Use `Add`/`Remove` unless you deliberately want to ignore entity creation — `AddElement` alone does not fire for entities that are born with the fragment.
+`Add` is `AddElement | CreateEntity` and `Remove` is `RemoveElement | DestroyEntity`. Use them unless you deliberately want to ignore entity creation: `AddElement` alone does not fire for entities that are born with the fragment. Full flag list: the fragment reference (Enums).
 
-Override `Register()` to customise which types get registered, and read them back with `GetObservedTypes()` or `GetSingleObservedTypeChecked()`. Full observer template in [mass-entity-patterns.md](references/mass-entity-patterns.md).
+Override `Register()` to customise which types get registered, and read them back with `GetObservedTypes()` or `GetSingleObservedTypeChecked()`. Full template: the patterns file (Observer processor).
 
 ## Single-Entity Access and FEntityBuilder
 
-`FMassEntityView` gives typed access to one entity. It is transient — archetype memory relocates, so build a fresh view every time and never cache one.
+`FMassEntityView` gives typed access to one entity. It is transient: archetype memory relocates, so build a fresh view every time and never cache one.
 
 ```cpp
-if (EntityManager.IsEntityValid(Handle))
-{
-    FMassEntityView View(EntityManager, Handle);
-    if (FMyHealthFragment* Health = View.GetFragmentDataPtr<FMyHealthFragment>())
-    {
-        Health->Current -= Damage;
-    }
-    const bool bDead = View.HasTag<FMyDeadTag>();
-}
+FMassEntityView View(EntityManager, Handle);   // only after EntityManager.IsEntityValid(Handle)
+FMyHealthFragment* Health = View.GetFragmentDataPtr<FMyHealthFragment>();   // nullptr when absent
+const bool bDead = View.HasTag<FMyDeadTag>();
 ```
 
 `UE::Mass::FEntityBuilder` (`MassEntityBuilder.h`) composes an entity fluently and commits once, which beats repeated `AddFragmentToEntity` calls.
 
 ```cpp
-#include "MassEntityBuilder.h"
-
 UE::Mass::FEntityBuilder Builder(EntityManager);
 Builder.Add<FTransformFragment>(SpawnTransform);
-Builder.Add<FMyHealthFragment>();
 Builder.Add<FMyAliveTag>();
-FMyHealthFragment& Health = Builder.GetOrCreate<FMyHealthFragment>();
-Health.Current = 50.f;
+Builder.GetOrCreate<FMyHealthFragment>().Current = 50.f;
 const FMassEntityHandle NewEntity = Builder.Commit();
 ```
 
@@ -366,146 +285,97 @@ const FMassEntityHandle NewEntity = Builder.Commit();
 Relations model typed links between entities. A relation type derives from `FMassRelation` (itself an `FMassTag`); the engine ships `FMassChildOfRelation` with `FMassChildOfFragment` in `Relations/MassChildOf.h`. Instances are created and queried through `UE::Mass::FRelationManager`, reached with `EntityManager.GetRelationManager()`.
 
 ```cpp
-#include "MassRelationManager.h"
-#include "Relations/MassChildOf.h"
-
-UE::Mass::FRelationManager& Relations = EntityManager.GetRelationManager();
+UE::Mass::FRelationManager& Relations = EntityManager.GetRelationManager();   // MassRelationManager.h
 Relations.CreateRelationInstance<FMassChildOfRelation>(ChildEntity, ParentEntity);
-TArray<FMassEntityHandle> Children = Relations.GetRelationSubjects(
-    FMassChildOfRelation::StaticStruct(), ParentEntity);
+TArray<FMassEntityHandle> Children = Relations.GetRelationSubjects(FMassChildOfRelation::StaticStruct(), ParentEntity);
 ```
 
 Deferred equivalent: `Context.Defer().PushCommand<FMassCommandMakeRelation<FMassChildOfRelation>>(ChildEntity, ParentEntity)`. Builders take `AddRelation<T>(OtherEntity)`.
 
-Archetype groups let a query process archetypes in a controlled order. `EntityManager.FindOrAddArchetypeGroupType(GroupName)` returns a `UE::Mass::FArchetypeGroupType`; `EntityManager.BatchGroupEntities(UE::Mass::FArchetypeGroupHandle(GroupType, UE::Mass::FArchetypeGroupID(N)), Entities)` assigns entities (`Mass/ArchetypeGroup.h:100`); `Query.GroupBy(GroupType)` (optionally with a sort predicate) makes iteration walk groups together.
+Archetype groups let a query process archetypes in a controlled order: `EntityManager.FindOrAddArchetypeGroupType(GroupName)`, then `EntityManager.BatchGroupEntities(GroupHandle, Entities)`, then `Query.GroupBy(GroupType)`, optionally with a sort predicate. The types are in `Mass/ArchetypeGroup.h`; the code is in the patterns file (Archetype groups).
 
 ## Traits, Config Assets and Spawning
 
 `UMassEntityConfigAsset` (a `UDataAsset`) holds a list of traits that build an entity template. Traits subclass `UMassEntityTraitBase` and implement `BuildTemplate`; both virtuals are const and `ValidateTemplate` takes three parameters.
 
-```cpp
-// MyHealthTrait.h
-#pragma once
-#include "MassEntityTraitBase.h"
-#include "MyHealthTrait.generated.h"
-
-UCLASS(meta = (DisplayName = "My Health"))
-class MYGAME_API UMyHealthTrait : public UMassEntityTraitBase
-{
-    GENERATED_BODY()
-public:
-    UPROPERTY(EditAnywhere, Category = "Health")
-    float DefaultHealth = 100.f;
-
-protected:
-    virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext,
-                               const UWorld& World) const override;
-    virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext,
-                                  const UWorld& World,
-                                  FAdditionalTraitRequirements& OutTraitRequirements) const override;
-};
-```
-
-`FMassEntityTemplateBuildContext` (declared in `MassEntityTemplateRegistry.h`) offers `AddFragment<T>()`, `AddFragment_GetRef<T>()`, `AddTag<T>()`, `AddChunkFragment<T>()`, `AddSharedFragment(const FSharedStruct&)`, `AddConstSharedFragment(const FConstSharedStruct&)` and `AddTranslator<T>()`.
+The trait header and source, and the list of `FMassEntityTemplateBuildContext` methods (`AddFragment<T>()`, `AddTag<T>()` and the rest), are in the patterns file (Custom trait).
 
 `UMassAssortedFragmentsTrait` (`MassAssortedFragmentsTrait.h`) adds an editor-authored list of fragments and tags without any C++. `AMassSpawner` references config assets through `EntityTypes` and drives `Count`, `DoSpawning()` and `DoDespawning()`. When a PCG graph or ISM authoring places the spawn points, build that side with `ue-procedural-generation`.
 
 ## Representation and LOD
 
-`UMassRepresentationSubsystem` pools Instanced Static Mesh components and spawned actors so thousands of entities render without one actor each.
+`UMassRepresentationSubsystem` pools Instanced Static Mesh (ISM) components and spawned actors so thousands of entities render without one actor each.
 
-| `EMassRepresentationType` | Use |
-|---|---|
-| `HighResSpawnedActor` | Full actor, closest entities |
-| `LowResSpawnedActor` | Cheap actor at medium range |
-| `SkinnedMeshInstance` | Instanced skinned mesh |
-| `StaticMeshInstance` | ISM, the bulk of the crowd |
-| `None` | Not rendered |
-
-`EMassLOD::Type` is `High`, `Medium`, `Low`, `Off`, `Max`, stored as `TEnumAsByte<EMassLOD::Type>`; visibility is `EMassVisibility` (`CanBeSeen`, `CulledByFrustum`, `CulledByDistance`, `Max`). `UMassMovableVisualizationTrait` and `UMassStationaryVisualizationTrait` configure meshes, actor classes and LOD distances. Animation of promoted actors and skinned instances belongs to `ue-animation-system`. The actor and component side of `UMassAgentComponent` belongs to `ue-actor-component-architecture`.
-
-Thread-safety for anything a query touches is declared through traits in `Mass/ExternalSubsystemTraits.h`. `TMassExternalSubsystemTraits` defaults `GameThreadOnly = true`; `TMassSharedFragmentTraits` defaults `GameThreadOnly = false`. `TMassFragmentTraits` has no threading flag — only `AuthorAcceptsItsNotTriviallyCopyable = false` (`Mass/ExternalSubsystemTraits.h:57-66`). Specialise only when the default is wrong:
-
-```cpp
-template<>
-struct TMassExternalSubsystemTraits<UMyMassSubsystem> final
-{
-    enum
-    {
-        GameThreadOnly = false,
-        ThreadSafeWrite = false
-    };
-};
-```
+Each entity is shown as one `EMassRepresentationType` (a spawned actor, an instanced mesh or nothing) chosen by its `EMassLOD::Type` and `EMassVisibility`; the values are in the fragment reference (Enums). `UMassMovableVisualizationTrait` and `UMassStationaryVisualizationTrait` configure meshes, actor classes and LOD distances. Animation of promoted actors and skinned instances belongs to `ue-animation-system`. The actor and component side of `UMassAgentComponent` belongs to `ue-actor-component-architecture`.
 
 ## Crowd, Navigation and Behavior
 
-`UMassCrowdSubsystem` (MassCrowd, Experimental in 5.8) tracks ZoneGraph lane occupancy, density and waiting slots. Entities carry `FMassCrowdTag` and `FMassCrowdLaneTrackingFragment`; `UMassCrowdMemberTrait` wires them up. The subsystem specialises `TMassExternalSubsystemTraits<UMassCrowdSubsystem>` with `GameThreadOnly = false`, so parallel processors may declare it via `AddSubsystemRequirement`.
+`UMassCrowdSubsystem` (MassCrowd, Experimental in 5.8) tracks ZoneGraph lane occupancy, density and waiting slots. Entities carry `FMassCrowdTag` and `FMassCrowdLaneTrackingFragment`; `UMassCrowdMemberTrait` wires them up. The subsystem's `TMassExternalSubsystemTraits` set `GameThreadOnly = false`, so parallel processors may declare it via `AddSubsystemRequirement`.
 
 Movement targets live in `FMassMoveTargetFragment` (`MassNavigationFragments.h`, module `MassNavigation`). ZoneGraph itself and Smart Objects are covered by `ue-ai-navigation`.
 
-Entity behavior runs on State Trees: `UMassStateTreeTrait` attaches the asset, `UMassStateTreeProcessor` derives from `UMassSignalProcessorBase` and ticks only signalled entities, and `FMassStateTreeSharedFragment` is a const shared fragment. Signal an entity with `UMassSignalSubsystem::SignalEntity(FName SignalName, FMassEntityHandle Entity)` — signal name first. Task and evaluator authoring belongs to `ue-state-trees`.
+Entity behavior runs on State Trees: `UMassStateTreeTrait` attaches the asset, `UMassStateTreeProcessor` derives from `UMassSignalProcessorBase` and ticks only signalled entities, and `FMassStateTreeSharedFragment` is a const shared fragment. Signal an entity with `UMassSignalSubsystem::SignalEntity(FName SignalName, FMassEntityHandle Entity)`: signal name first. Task and evaluator authoring belongs to `ue-state-trees`.
 
 To drive full Mover pawns from entities, use the `MoverIntegrations` traits described in `ue-mover` (Integration Points).
 
-## Deprecated — do not use
+## Deprecated - do not use
 
-| Do not emit | Use in 5.8 | Source |
+The first 7 rows are met by any processor or observer.
+
+| Do not emit | Use in 5.8 | Deprecated in, header |
 |---|---|---|
-| `ObservedType = T::StaticStruct();` | `ObservedTypes.Add(T::StaticStruct());` | `UE_DEPRECATED(5.8)` in `MassObserverProcessor.h` |
-| `Operation = EMassObservedOperation::AddElement;` | `ObservedOperations = EMassObservedOperationFlags::Add;` | `UE_DEPRECATED(5.7)` in `MassObserverProcessor.h` |
-| `GetObservedTypeChecked()` | `GetSingleObservedTypeChecked()` | `UE_DEPRECATED(5.8)` in `MassObserverProcessor.h` |
-| `virtual void ConfigureQueries()` | `ConfigureQueries(const TSharedRef<FMassEntityManager>&)` | `UE_DEPRECATED(5.6)` in `MassProcessor.h` |
-| `virtual void Initialize(UObject&)` | `InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&)` | `UE_DEPRECATED(5.6)` in `MassProcessor.h` |
-| `ForEachEntityChunk(EntityManager, Context, Fn)` | `ForEachEntityChunk(Context, Fn)` | `UE_DEPRECATED(5.6)` in `MassEntityQuery.h` |
-| `ParallelForEachEntityChunk(EntityManager, …)`, `EParallelForMode` | `ParallelForEachEntityChunk(Context, Fn, EParallelExecutionFlags)` | `UE_DEPRECATED(5.6)` in `MassEntityQuery.h` |
-| `FMassEntityQuery Query{ FMyFragment::StaticStruct() };` | `FMassEntityQuery Query{*this};` + requirements in `ConfigureQueries` | `UE_DEPRECATED(5.6)` in `MassEntityQuery.h` |
-| `Defer().AddTag_RuntimeCheck<T>()` and the other `*_RuntimeCheck` calls | `Defer().AddTag<T>()`, `AddFragment<T>()`, `RemoveFragment<T>()`, `RemoveTag<T>()`, `SwapTags<A,B>()` | `UE_DEPRECATED(5.8)` in `MassCommandBuffer.h` |
-| `FMassCommandAddTagsInternal`, `FMassCommandAddFragmentsInternal` | `FMassCommandAddElements<T...>` | `UE_DEPRECATED(5.8)` in `MassCommands.h` |
-| `FMassCommandRemoveTagsInternal`, `FMassCommandRemoveFragmentsInternal` | `FMassCommandRemoveElements<T...>` | `UE_DEPRECATED(5.8)` in `MassCommands.h` |
+| `virtual void ConfigureQueries()` | `ConfigureQueries(const TSharedRef<FMassEntityManager>&)` | 5.6, `MassProcessor.h` |
+| `ForEachEntityChunk(EntityManager, Context, Fn)` | `ForEachEntityChunk(Context, Fn)` | 5.6, `MassEntityQuery.h` |
+| `FMassEntityQuery Query{ FMyFragment::StaticStruct() };` | `FMassEntityQuery Query{*this};` + requirements in `ConfigureQueries` | 5.6, `MassEntityQuery.h` |
+| `ObservedType = T::StaticStruct();` | `ObservedTypes.Add(T::StaticStruct());` | 5.8, `MassObserverProcessor.h` |
+| `Operation = EMassObservedOperation::AddElement;` | `ObservedOperations = EMassObservedOperationFlags::Add;` | 5.7, `MassObserverProcessor.h` |
+| `Defer().AddTag_RuntimeCheck<T>()` and the other `*_RuntimeCheck` calls | `Defer().AddTag<T>()`, `AddFragment<T>()`, `RemoveFragment<T>()`, `RemoveTag<T>()`, `SwapTags<A,B>()` | 5.8, `MassCommandBuffer.h` |
 | `#include "MassExternalSubsystemTraits.h"`, `"MassEntityElementTypes.h"`, `"MassEntityFragments.h"`, `"MassEntityHandle.h"` | `Mass/ExternalSubsystemTraits.h`, `Mass/EntityElementTypes.h`, `Mass/EntityFragments.h`, `Mass/EntityHandle.h` | `UE_DEPRECATED_HEADER(5.8)` in each shim |
-| `FMassEntityManager::Initialize()` | `Initialize(FMassEntityManagerStorageInitParams)` with `FMassEntityManager_InitParams_Concurrent` | `UE_DEPRECATED(5.8)` in `MassEntityManager.h` |
-| `UMassRepresentationSubsystem::GetOrSpawnActorFromTemplate` | `GetOrRequestSpawnActorFromTemplate` | `UE_DEPRECATED(5.8)` in `MassRepresentationSubsystem.h:246` |
-| `FMassLookAtTargetTag` | `FMassLookAtTargetFragment` | `UE_DEPRECATED(5.6)` in `MassLookAtFragments.h` |
+| **Rare:** | | |
+| `GetObservedTypeChecked()` | `GetSingleObservedTypeChecked()` | 5.8, `MassObserverProcessor.h` |
+| `virtual void Initialize(UObject&)` | `InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&)` | 5.6, `MassProcessor.h` |
+| `ParallelForEachEntityChunk(EntityManager, …)`, `EParallelForMode` | `ParallelForEachEntityChunk(Context, Fn, EParallelExecutionFlags)` | 5.6, `MassEntityQuery.h` |
+| `FMassCommandAddTagsInternal`, `FMassCommandAddFragmentsInternal` | `FMassCommandAddElements<T...>` | 5.8, `MassCommands.h` |
+| `FMassCommandRemoveTagsInternal`, `FMassCommandRemoveFragmentsInternal` | `FMassCommandRemoveElements<T...>` | 5.8, `MassCommands.h` |
+| `FMassEntityManager::Initialize()` | `Initialize(FMassEntityManagerStorageInitParams)` with `FMassEntityManager_InitParams_Concurrent` | 5.8, `MassEntityManager.h` |
+| `UMassRepresentationSubsystem::GetOrSpawnActorFromTemplate` | `GetOrRequestSpawnActorFromTemplate` | 5.8, `MassRepresentationSubsystem.h` |
+| `FMassLookAtTargetTag` | `FMassLookAtTargetFragment` | 5.6, `MassLookAtFragments.h` |
 
 ## Common Mistakes
 
-**Treating Mass as a plugin:** `MassEntity` and `MassCore` are runtime modules with no `.uplugin`. Adding `"MassEntity"` to `Build.cs` is enough; only MassGameplay, MassAI and MassCrowd need enabling in the `.uproject`.
+Each line: symptom, cause, fix. Read the section it names for the reason.
 
-**Wrong header for `FTransformFragment`:** it lives in `Mass/EntityFragments.h` (module `MassCore`). `MassCommonFragments.h` merely includes it; `MassCommon` and `MassEntity` list `MassCore` as a public dependency so it resolves transitively, but include `Mass/EntityFragments.h` and list `MassCore` explicitly rather than relying on that.
-
-**Structural change during iteration:** calling `EntityManager.AddFragmentToEntity(...)` inside `ForEachEntityChunk` relocates the entity and invalidates every view in flight. Use `Context.Defer().AddFragment<T>(Entity)`.
-
-**Requirements declared in the constructor:** the query is bound to its entity manager just before `ConfigureQueries` runs, so `AddRequirement` in the constructor trips the "Modifying requirements before initialization" check. Declare requirements only in `ConfigureQueries`.
-
-**Forgetting to register a default-constructed query:** `FMassEntityQuery MyQuery;` silently matches nothing until `RegisterQuery(MyQuery)` runs. Prefer `MyQuery(*this)` in the constructor initializer list.
-
-**Caching an `FMassEntityView`:** views point into archetype memory that moves. Rebuild the view from the handle at each use.
-
-**`IsSet()` as an existence test:** a handle to a destroyed entity still reports `IsSet()`/`IsValid()` true. Ask `EntityManager.IsEntityValid(Handle)`.
-
-**Access mismatch:** requesting `ReadOnly` and then calling `GetMutableFragmentView<T>()` asserts. Match the view to the declared `EMassFragmentAccess`.
-
-**Observing only `AddElement`:** entities created with the fragment already present raise `CreateEntity`, not `AddElement`. Use `EMassObservedOperationFlags::Add`.
-
-**Touching `UObject`s from a parallel processor:** set `bRequiresGameThreadExecution = true`, or declare the subsystem through `AddSubsystemRequirement` and give it a `TMassExternalSubsystemTraits` specialisation that states the truth.
+- **No MassEntity plugin to enable:** it is a runtime module. Add it to `Build.cs` (Modules and Build.cs).
+- **`FTransformFragment` resolves only through `MassCommonFragments.h`:** that header merely includes it. Include `Mass/EntityFragments.h` and list `MassCore` explicitly.
+- **Views are invalid after a change inside `ForEachEntityChunk`:** `EntityManager.AddFragmentToEntity(...)` relocated the entity. Use `Context.Defer().AddFragment<T>(Entity)` (Deferred Commands).
+- **The "Modifying requirements before initialization" check trips:** `AddRequirement` was called in the constructor. Declare requirements only in `ConfigureQueries` (FMassEntityQuery).
+- **A query silently matches nothing:** it was default-constructed and never registered. Use `MyQuery(*this)`, or call `RegisterQuery(MyQuery)`.
+- **A stored `FMassEntityView` is wrong later:** archetype memory moves. Rebuild the view from the handle at each use.
+- **A destroyed entity still passes `IsSet()`/`IsValid()`:** they only test the handle. Ask `EntityManager.IsEntityValid(Handle)` (FMassEntityManager).
+- **`GetMutableFragmentView<T>()` asserts:** the requirement was declared `ReadOnly`. Match the view to the declared `EMassFragmentAccess`.
+- **An observer misses entities created with the fragment:** they raise `CreateEntity`, not `AddElement`. Use `EMassObservedOperationFlags::Add` (UMassObserverProcessor).
+- **A parallel processor touches a `UObject`:** run the check list in Thread Safety and Parallel Iteration.
 
 ## Verify
 
+Goal: prove on the project's own engine that the change does what was asked. Done when all 3 checks hold, or each one that could not run is reported as "not verified" with its reason.
+
 1. Build the changed target and run its automation tests with `ue-build-verify`. Check: 0 build errors, and exact test counts.
 2. For a new processor or observer, write an automation test with `ue-testing-debugging` that creates entities through `FMassEntityManager`, runs the processor, and asserts on the fragment values. Check: the test fails before the change and passes after it.
-3. Run Play In Editor with the spawner or config asset that the change uses. Check: the entity count equals `AMassSpawner` `Count`, and the Output Log has no ensure or error from a Mass module.
+3. Run Play In Editor (an editor step) with the spawner or config asset that the change uses. Check: the live entity count equals the number the spawner should produce, and the Output Log has no ensure or error from a Mass module. For the live count, log from a temporary processor the sum of `Context.GetNumEntities()` over the chunks of a query that matches the spawned entities, and remove the log afterwards. The expected number starts from `AMassSpawner` `Count`: check the `AMassSpawner` header for a setting that scales it, and report which number you compared with.
+
+**When blocked.** Retry a failing step at most 2 times, each after a real change to the code or the command. Then report to whoever gave you the task: the step, the command, the error text and what you tried. Ask once, with your recommendation; with nobody to ask, record the question in your result and continue with the steps that can still run. A step that cannot run (no engine, no drivable editor, a build broken by code outside the change) is "not verified" with the reason, never passed.
 
 ## Related Skills
 
-- `ue-build-verify` — builds the target and runs the automation tests in Verify
-- `ue-testing-debugging` — automation test patterns for a processor regression test
-
-- `ue-state-trees` — State Tree assets, tasks, evaluators and the Mass State Tree schema
-- `ue-ai-navigation` — ZoneGraph, Smart Objects, NavMesh and perception
-- `ue-async-threading` — task graph, `ParallelFor` and thread-safety fundamentals
-- `ue-actor-component-architecture` — actors and components on the other side of `UMassAgentComponent`
-- `ue-cpp-foundations` — `USTRUCT`/`UCLASS` reflection, subsystems, module layout
-- `ue-animation-system` — animation for entities promoted to actors or skinned instances
-- `ue-procedural-generation` — PCG and ISM authoring that feeds Mass spawning
-- `ue-mover` — the Mover plugin: movement modes, layered moves and rollback networking
+- `ue-build-verify` - builds the target and runs the automation tests in Verify
+- `ue-testing-debugging` - automation test patterns for a processor regression test
+- `ue-project-context` - creates `.agents/ue-project-context.md`, which the Context section reads
+- `ue-state-trees` - State Tree assets, tasks, evaluators and the Mass State Tree schema
+- `ue-ai-navigation` - ZoneGraph, Smart Objects, NavMesh and perception
+- `ue-async-threading` - task graph, `ParallelFor` and thread-safety fundamentals
+- `ue-actor-component-architecture` - actors and components on the other side of `UMassAgentComponent`
+- `ue-cpp-foundations` - `USTRUCT`/`UCLASS` reflection, subsystems, module layout
+- `ue-animation-system` - animation for entities promoted to actors or skinned instances
+- `ue-procedural-generation` - PCG and ISM authoring that feeds Mass spawning
+- `ue-mover` - the Mover plugin: movement modes, layered moves and rollback networking

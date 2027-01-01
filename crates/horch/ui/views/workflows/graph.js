@@ -1,14 +1,16 @@
-import { COLUMN, NODE_W, PORT_Y, ROW, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
+import { COLUMN, GRID, NODE_W, PORT_Y, ROW, columnAfter, freePlace, snap, sourcesOf, targetsOf } from '../../canvas/layout.js';
+import { makeRoom } from '../../canvas/spread.js';
+import { sizeOf, sized, withSkills } from './kinds.js';
 
-export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, description: 500, instructions: 4000 });
+export const LIMITS = Object.freeze({ nodes: 60, edges: 400, name: 80, description: 500, instructions: 4000, prompt: 4000, skills: 3 });
 
 export const emptyGraph = () => ({ version: 1, id: '', name: '', description: '', nodes: [], edges: [] });
 
-const SLUG_LENGTH = 63;
+export const SLUG_LENGTH = 63;
 export const slugOf = name => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, ' ').trim().replaceAll(' ', '-').slice(0, SLUG_LENGTH);
 
 const idNumber = node => Number(/^n(\d+)$/.exec(node.id)?.[1] ?? 0);
-const nextId = graph => `n${Math.max(0, ...graph.nodes.map(idNumber)) + 1}`;
+export const nextId = graph => `n${Math.max(0, ...graph.nodes.map(idNumber)) + 1}`;
 const isFull = graph => graph.nodes.length >= LIMITS.nodes;
 const withNode = (graph, fields) => ({ ...graph, nodes: [...graph.nodes, { id: nextId(graph), ...fields }] });
 export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph, fields);
@@ -16,6 +18,12 @@ export const addNode = (graph, fields) => isFull(graph) ? graph : withNode(graph
 const patched = (id, patch) => node => node.id === id ? { ...node, ...patch } : node;
 export const updateNode = (graph, id, patch) => ({ ...graph, nodes: graph.nodes.map(patched(id, patch)) });
 export const nodeOf = (graph, id) => graph.nodes.find(node => node.id === id);
+const placedAs = places => (node, index) => ({ ...node, x: places[index].x, y: places[index].y });
+export function resized(graph, id, patch) {
+  const roomy = makeRoom(graph.nodes.map(sized), id, sizeOf({ ...nodeOf(graph, id), ...patch }));
+  return updateNode({ ...graph, nodes: graph.nodes.map(placedAs(roomy)) }, id, patch);
+}
+export const setSkills = (graph, id, skills) => updateNode(graph, id, withSkills(nodeOf(graph, id), skills));
 
 const touches = id => edge => edge.from === id || edge.to === id;
 const isApart = id => edge => !touches(id)(edge);
@@ -34,8 +42,8 @@ export function reaches(graph, from, goal) {
 }
 
 const REFUSALS = [
-  [(graph, from, to) => from === to, 'A node cannot link to itself.'],
-  [hasEdge, 'These 2 nodes are already linked.'],
+  [(graph, from, to) => from === to, 'A step cannot link to itself.'],
+  [hasEdge, 'These 2 steps are already linked.'],
   [graph => graph.edges.length >= LIMITS.edges, `A workflow has at most ${LIMITS.edges} links.`],
   [(graph, from, to) => reaches(graph, to, from), 'This link would close a cycle, and a run needs an end.']
 ];
@@ -55,18 +63,18 @@ export function link(graph, old, { from, to }) {
   return result.refused ? { graph, refused: result.refused } : result;
 }
 
-const beside = (graph, node, side) => side === 'in'
-  ? { x: node.x - COLUMN, y: node.y + ROW * sourcesOf(graph, node.id).length }
-  : { x: node.x + COLUMN, y: node.y + ROW * targetsOf(graph, node.id).length };
+const beside = (graph, node, side, size) => side === 'in'
+  ? { x: node.x - (COLUMN - NODE_W) - size.w, y: node.y + ROW * sourcesOf(graph, node.id).length }
+  : { x: columnAfter(sized(node)), y: node.y + ROW * targetsOf(graph, node.id).length };
 const isAtSpot = (near, side) => !side || (near.isWire && side === near.side);
-const spotPlace = (spot, side) => ({ x: side === 'in' ? spot.x - NODE_W : spot.x, y: spot.y - PORT_Y });
-const wantedPlace = (graph, { near, spot }, side) => isAtSpot(near, side) ? spotPlace(spot, side) : beside(graph, nodeOf(graph, near.id), side);
+const spotPlace = (spot, side, size) => ({ x: side === 'in' ? spot.x - size.w : spot.x, y: spot.y - PORT_Y });
+const wantedPlace = (graph, { near, spot }, side, size) => isAtSpot(near, side) ? spotPlace(spot, side, size) : beside(graph, nodeOf(graph, near.id), side, size);
 const snapped = ({ x, y }) => ({ x: snap(x), y: snap(y) });
-const placeFor = (graph, pick, side) => freePlace(graph.nodes, snapped(wantedPlace(graph, pick, side)));
+const placeFor = (graph, pick, side, size) => freePlace(graph.nodes.map(sized), { ...snapped(wantedPlace(graph, pick, side, size)), w: size.w, h: size.h + GRID });
 const pairWith = (near, side, id) => side === 'in' ? [id, near.id] : [near.id, id];
 
-export function addPicked(graph, row, pick, teammate) {
-  const side = row.place ?? pick.near?.side;
-  const added = addNode(graph, { skill: row.id, teammate, ...placeFor(graph, pick, side) });
+export function addWork(graph, work, pick, side) {
+  const added = addNode(graph, { ...work, ...placeFor(graph, pick, side, sizeOf(work)) });
   return side ? connect(added, ...pairWith(pick.near, side, added.nodes.at(-1).id)).graph : added;
 }
+export const addPicked = (graph, row, pick, teammate) => addWork(graph, { skill: row.id, teammate }, pick, row.place ?? pick.near?.side);

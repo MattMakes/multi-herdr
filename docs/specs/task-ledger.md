@@ -58,8 +58,10 @@ One SQLite file for every project on the machine:
   a started worker or the result of a long check when they give up.
 - The file must be on a local disk. SQLite locking is not safe on a
   network share.
-- `PRAGMA user_version` holds the schema version. horch migrates forward
-  on open. `horch ledger step-back` sets it 1 version back and keeps every
+- `PRAGMA user_version` holds the schema version, and `PRAGMA application_id`
+  the lowest schema version of a horch that can use the file
+  ([ADR 0297](../adr/0297-an-older-horch-keeps-its-ledger-and-a-fleet-runs-from-the-folder-of-its-build.md)).
+  horch migrates forward on open. `horch ledger step-back` sets it 1 version back and keeps every
   row ([ADR 0274](../adr/0274-the-ledger-can-go-1-schema-back.md)).
 
 All timestamps are RFC 3339 UTC text, taken from the writer's clock at the
@@ -629,6 +631,16 @@ Older migrations hold 2 more tables:
    with no `--run` joins only the active run of its own workspace. A run
    with no `workspace_id` (made outside herdr by an older horch) needs
    `--run <slug>`. A `--resume` spawn inside a run claims too.
+   When the next task of the persona has a choice in `Runs on`
+   ([ticket-format.md](ticket-format.md)), the spawn sets
+   `workers.target_task_id` to it and starts with that harness, model and
+   effort. A worker claims only a task with the choice that it started with.
+   `ledger refresh` and `ledger fallback` refuse to change the choice or the
+   teammate while a worker that started for the task is on its way.
+   A resumed worker keeps what it ran with. The spawn reserves the task that
+   its session worked on, which horch finds by `--replaces` or by the session.
+   While that task has not ended, the worker claims no other one, and the
+   spawn is refused when it cannot get it.
 4. Quota: `horch quota` and a REFUSED/NOTE line from spawn are warnings.
    The orchestrator tells the operator that a pool is low, then goes on
    unless the operator says stop. If the primary truly cannot start (the
@@ -653,7 +665,9 @@ Older migrations hold 2 more tables:
    attempts: their `summary`, `transcript_path` and the worktree they left.
    The snapshot is the ticket; the file is context only, and can differ.
    When the last attempt ended `handed_off`, the claim prints
-   `PRIOR WORK: read <path> first` before the snapshot.
+   `PRIOR WORK: read <path> first` before the snapshot. For a task with a
+   phase, the claim also prints what to do with an open choice between 2
+   gates ([ADR 0309](../adr/0309-the-claim-tells-a-worker-of-a-phase-not-to-wait-between-2-gates.md)).
 5. **Handoff:** `horch ledger handoff <path>` (worker, path must exist).
    In 1 transaction the worker ends `incomplete` with `end_reason =
    handed_off` and `handoff_path`; the task returns to `queued` first in
@@ -736,13 +750,19 @@ so `ledger show` explains a reap.
 
 Each wait of a pass has a limit
 ([ADR 0269](../adr/0269-the-watchdog-and-the-spawns-have-time-limits.md)). The
-orchestrator gets 1 `held` wake when one is reached:
+orchestrator gets 1 `held` wake when one is reached, or as the item says:
 
 - A pane host call ends after 10 s. The state of the pane is then unknown: the
   verdict is `no_progress` with the same `stall_rounds`, and the pane never
   counts as gone.
 - A pane that shows a line of `USAGE_LIMIT_LINES` gives `no_progress` with
   `stall_rounds = 0` for 6 h after `last_progress_at`. Then step 6 applies.
+- A program that the harness started in its own process group after the claim
+  gives `no_progress` with `stall_rounds = 0` for 6 h after `last_progress_at`,
+  in place of the verdict of step 4, 5 or 6. The wake comes at the first such
+  check. It names the program, its age and the time of the reap. Then the
+  verdicts of the steps apply
+  ([ADR 0303](../adr/0303-a-running-background-program-keeps-a-quiet-worker-for-6-hours.md)).
 - A `background` wait of 2 h is told with its reason. It still holds for 24 h.
 - While the question files cannot be read, a worker whose process runs is not
   reaped. The checks go on.
@@ -834,8 +854,9 @@ applies. Else the first rule that matches decides:
 1. The task has the run's `max_attempts` failed attempts: it is held (5.7).
 2. The persona in `claimable_by` has fewer than 2 of them: the same persona
    tries again.
-3. The task has a fallback persona that is not in `claimable_by`: it moves
-   there. `fallback_reason` and the `fallback` event, with the actor `horch`,
+3. The task has an unused fallback: another persona, or the same persona with
+   another choice in the field `Runs on` of the ticket. It moves there, and
+   the attempts before the move do not count in rule 2. `fallback_reason` and the `fallback` event, with the actor `horch`,
    name the end of each attempt.
 4. Otherwise it is held.
 
@@ -962,6 +983,15 @@ folder is gone. It never judges the main checkout for a worktree task.
    a language that the analyser (TypeScript, JavaScript, Python) or clippy
    (Rust) reads.
 4. **recheck** - the `land_check` again, because steps 2 and 3 changed code.
+   When nothing changed since the last check that passed, the check does not
+   run again in `recheck`, also when a review ended the earlier `finish`, or in
+   the `land` of the same `finish`
+   ([ADR 0310](../adr/0310-a-finish-runs-the-check-1-time-for-each-state-of-the-code.md)):
+   the folder, the commit, the command, its sandbox, variables and `PATH`, and
+   each file, also an ignored one, are the same. The verdict of the step then says
+   `passed on the same code at <time>`, and the evidence of `recheck` is the
+   log of that run. After a failed check, for a replacement worker, for a `land`
+   that starts a later `finish` and in the shared checkout, the check runs.
 5. **land** - rebases on `run_branch`, runs `land_check` outside the
    landing lock, then under the lock fast-forwards `run_branch` (only when
    it did not move meanwhile; else it rebases and checks again), pushes it
@@ -1058,6 +1088,11 @@ folder is gone. It never judges the main checkout for a worktree task.
 `unlanded`, and tells the orchestrator. The task is parked (held with
 `held_reason = unlanded`) with its worktree: its dependents stay blocked
 on it, and `horch ledger requeue` resumes it on the same worktree.
+`done` also refuses while the worktree has commits after the land that are not
+on the run branch, and the next `finish` lands them. A member of a shared
+worktree may close before its group lands, because the group land checks and
+lands every commit of the branch; after the group landed, `done` refuses the
+late commits of that member too.
 
 A worker in shared mode (no worktree) runs the same steps; `land` is a
 pathspec commit plus push, and `cleanup` is `not_applicable`.
@@ -1223,8 +1258,9 @@ The `Gate` cell reads
 
 **Fan-out**
 ([ADR 0286](../adr/0286-fan-out-phases-expand-with-add-map-into.md)). A ticket
-with `Fan-out` and `Team` is a placeholder that no worker claims. It waits at
-its gate, and `requeue` refuses it.
+with `Fan-out` is a placeholder that no worker claims. It waits at its gate,
+and `requeue` refuses it. With no gate it is a step of the orchestrator: horch
+spawns no worker for it, and `status` names the command that expands it.
 
 ```bash
 horch ledger add-map <MAP.md> --into T-<n> --dry-run
@@ -1234,11 +1270,64 @@ horch ledger add-map <MAP.md> --into T-<n> --answer "<words of the operator>"
 1 transaction queues the tickets of the map, makes each open task that waits
 for T-n also wait for every new ticket, and ends T-n as `done` with the summary
 `expanded into T-a to T-b`. It queues nothing when a blocker of T-n is not
-done, when a primary or a fallback is not in `Team`, when a ticket has
+done, when a primary or a fallback is not in `Team` or a `Member` line, when
+the map has too many or too few of a `Member` kind, when a ticket has
 `Check: none`, or when T-n waits at a gate and there is no `--answer`. Each new
 ticket gets the phase of T-n, at least its `Review` mode, and its `Reviewers`.
 horch reads the map from the tip of the run branch, and from the project
 folder when the branch does not have it.
+
+**Steps of the orchestrator**
+([ADR 0302](../adr/0302-a-ticket-says-that-the-orchestrator-or-a-team-does-it.md)).
+A ticket with `Orchestrator` is a task that the orchestrator does itself. It
+has no hold: `orchestrator_steps::next_action` reads it from the stored ticket,
+and the board, the claim, the spawns, `status`, the heartbeat and the run state
+ask that 1 function. So a restart, a compaction or a requeue cannot give it to
+a worker.
+
+- When its blockers are done, horch wakes the orchestrator 1 time with the
+  paths of their reports. The heartbeat then names the step every 30 minutes,
+  the text after a restart names it, and a dead watchdog starts again at the
+  next command.
+- `horch ledger orchestrator-step show T-<n>` prints the prompt, the paths of
+  the reports, the members of a team that gave no result, and the next command.
+- `horch ledger orchestrator-step done T-<n> --result <file>` ends a `decide`
+  step. It copies the file to the evidence folder, and the claim of each next
+  task names the copy. The same file again changes nothing. Another file is
+  refused.
+- `horch ledger add-map <MAP.md> --into T-<n>` ends a `plan` step.
+
+**Teams.** A ticket with `Member` lines is a placeholder too.
+
+- Each ticket of the team gets `**In team:** `T-<n>``, and the harness, the
+  model, the effort and the skills of its `Member` line. A choice in the
+  `Member` line wins over the one in the map. `refresh` keeps them.
+- With no `Fan-out`, horch makes the tickets itself when the blockers are done,
+  in 1 transaction. A gate of the team opens first, and each member shows its
+  answer.
+- `horch ledger show T-<n>` prints the goal, the state and the present role of
+  each member, and the notes of all members. The claim of a member of a
+  `together` team prints the same. Members write with `horch ledger note` and
+  `horch tell <role>`. They do not always run at the same time: the limits of
+  workers, load and pace stay in force.
+- A task that is added later with `--blocked-by T-<n>` waits for each member too.
+- With `at least <n>`, the team goes on when n members are done and each
+  other member is cancelled, is held after failed attempts, or waits for such a
+  member. horch cancels those members, and the claim of each next task names
+  them. A member that works, or that the operator or a safeguard holds, is
+  never cancelled: the team waits for it.
+- A member that is ready and only waits for its shared worktree counts as done.
+  When no open task is left in the group, horch wakes the orchestrator with
+  `horch ledger group land <group>`, and the heartbeat repeats it. The group
+  lands without the cancelled members, and then the next tasks start.
+- A group does not land while its worktree holds a commit or an uncommitted file
+  of a cancelled member or of an unknown author. The refusal and the wake name
+  the task, the commits and the files. A member reverts the commits, or the
+  orchestrator lands them with `--with-cancelled <T-n or commit> --reason
+  "<why>"`, which the ledger keeps. horch deletes and reverts nothing.
+- The fix task of a review loop goes to a member and never to the orchestrator,
+  also when horch made the tickets of the team.
+- 1 wrong team stops no other team: each team changes in its own transaction.
 
 **Review loops**
 ([ADR 0287](../adr/0287-artifact-review-loops-advance-in-completion-transaction.md)).
@@ -1247,10 +1336,12 @@ A ticket with `Loop` is a review whose report ends with `Verdict: accept` or
 `not-run`, or with a verdict that disagrees with its open findings (lines that
 start with `- [ ]`). On `changes`, the transaction that marks the review done
 queues a fix task and a new review, and each task that waited for the review
-also waits for the new one. The loop stops at `max` rounds, or when a round has
+also waits for the new one. The fix task owns the `Own` paths of its fix phases
+and each file that their tasks changed. The loop stops at `max` rounds, or when a round has
 no fewer open findings than the round before it. The waiting tasks then go on
 the hold `gate: Phase <id> still asks for changes after <n> rounds.
-Continue?`, which has no default.
+Continue?`, which has no default. When no waiting task can take the question,
+the fix task gets it, and the claim of the next review also shows the answer.
 
 ### 5.6 Done and "is the run done?"
 
@@ -1454,6 +1545,8 @@ All under `horch ledger`. `--json` on every read command.
 | `add-map <MAP.md> --into T-<n> [--answer "<text>"] [--dry-run]` | orchestrator | queue the tickets of the map in place of a fan-out ticket, and end it (5.5c). `--into` excludes `--again` |
 | `gate ask <task>` | orchestrator | print the question of a gate with a default, and restart its time 1 time (5.5c) |
 | `gate answer <task> yes\|no` | orchestrator | record the answer of the operator (5.5c) |
+| `orchestrator-step show <task>` | all | print the prompt, the reports and the next command of a step of the orchestrator (5.5c) |
+| `orchestrator-step done <task> --result <file>` | orchestrator | end a `decide` step with its result (5.5c) |
 | `run new <slug> [--title "<text>"] [--check "<cmd>"] [--remote <name>\|--no-push] [--max-attempts <n>]` | orchestrator | create the run and its run branch from the main branch; `--title` sets the PR title, `--check` sets `default_check`, `--remote` names a configured remote, `--no-push` makes a local-only run (5.6). The line `Reviews:` of its output names the review steps of the run |
 | `run gate [--check "<cmd>"]` | orchestrator | run the whole-run check on the run-branch tip (added by trace-fixes) |
 | `run close [--pr-declined "<reason>"\|--abandon "<reason>"]`, `run list` | orchestrator | close a settled, gated run with a merged or declined PR; list the project's runs (added after v0.3.0) |
@@ -1477,7 +1570,7 @@ All under `horch ledger`. `--json` on every read command.
 | `checkin` | `horch worker` (internal) | write `last_checkin_at = now` |
 | `watch` | the watchdog (internal) | the check loop of 5.3 |
 | `import [--dry-run]` | operator, once | section 11 |
-| `step-back` | operator | set the ledger from schema 16 to 15 for horch 0.7.16 and keep every record; it refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
+| `step-back` | operator | set the ledger from schema 17 to 15 for horch v0.8.1 and keep every record. The command saves standalone orchestrator claim links for the next upgrade and refuses while a process of the new horch runs ([order](../ledger-schema-change.md)) |
 | `unfinished [--json]` | orchestrator | open findings: work that never landed |
 | `reopen <finding> --file <ticket> --primary <p>` | orchestrator | queue a task for a finding |
 | `dismiss <finding> "<reason>" [--cleanup]` | orchestrator | close a finding |

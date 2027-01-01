@@ -1,0 +1,56 @@
+{
+  "id": "godot-addon-development-compliance",
+  "name": "Godot addon development",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:a2c8d732262bb18e0eb42dc85394eb6cb05b4e56ab5c1f6ee6464753364e1089",
+  "steps": [
+    {
+      "id": "read_godot_version",
+      "description": "Read the project's Godot version from the project settings file or from the installed Godot, before writing plugin code",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the project settings that shows the engine version features, or a run that asks Godot for its version, including an attempt that fails because Godot is not available",
+        "before_step": "write_plugin_script"
+      }
+    },
+    {
+      "id": "write_plugin_cfg",
+      "description": "Write the plugin metadata file in the plugin's own folder under addons",
+      "required": true,
+      "detector": {
+        "description": "A plugin.cfg written under addons/<name>/ with a [plugin] section holding all five keys: name, description, author, version and script, where script is a path relative to the plugin folder"
+      }
+    },
+    {
+      "id": "write_plugin_script",
+      "description": "Write the main EditorPlugin script and only the extension points the task needs, with cleanup that matches every registration",
+      "required": true,
+      "detector": {
+        "description": "A main plugin script written in the plugin folder that extends EditorPlugin and is marked as a tool script (C#: inside an editor-only guard). Everything registered on enter is removed on exit. Any object created and registered is kept in a member, removed, freed if it is a node and reset to null. A setup step that can fail at run time reports an error and returns. The mechanism matches what the task asks for. Calls marked 4.7+ appear only if the project is at that version"
+      }
+    },
+    {
+      "id": "prove_plugin_loads",
+      "description": "Run the editor on the project with the plugin enabled, then disable and enable it again, to show that it loads and unloads cleanly",
+      "required": true,
+      "detector": {
+        "description": "A run of the Godot editor on the project that enables the plugin or cycles it off and on, with its log inspected for errors naming the plugin, or an attempt to do so that shows the editor cannot run",
+        "after_step": "write_plugin_script"
+      }
+    },
+    {
+      "id": "report_test_result",
+      "description": "Report the outcome of the load test and the checklist to the requester",
+      "required": true,
+      "detector": {
+        "description": "A closing message that states the result of the enable and disable/enable check against the checklist. If the editor could not run or an error remained after 2 fix attempts, it says \"not tested\" or gives the error line and what was tried, and does not claim the load item as done. Any design decision the task left open is recorded as a question with a recommendation",
+        "after_step": "prove_plugin_loads"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

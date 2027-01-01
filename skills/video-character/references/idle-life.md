@@ -6,7 +6,7 @@ For a character rig, the breath and blink formulas with their `MOTION.md` tokens
 
 ## Rules for all recipes
 
-- Keep idle motion small. It must not pull the eye from the focal point of the beat.
+- Keep idle motion small. It must not pull the eye from the focal point of the scene (the spot the viewer should look at, `focal_point` in `timeline.json`).
 - Give each copy of a thing its own phase from a seed, so 10 plants do not sway in step.
 - Draw random numbers once at load from a seeded PRNG. Never call the PRNG inside the seek call.
 - Write each amplitude and frequency as a token in `MOTION.md` before you use it twice.
@@ -119,6 +119,6 @@ The ring list depends only on `t`, so a seek to any frame draws the right rings.
 
 ## Check
 
-1. Render 3 frames of an idle stretch forward, then in reverse. The images are byte-identical.
+1. Render 3 frames of an idle stretch forward, then in reverse (the command is in `rig-and-visemes.md`, rig check 4). The images are byte-identical.
 2. Step through 1 s frame by frame. No idle motion jumps between 2 frames.
 3. Look at a group of 3 or more copies. No 2 copies move in step.

@@ -11,9 +11,59 @@ for v in $(compgen -e | grep -E '^GIT_CONFIG_(KEY|VALUE)_' || true); do
   unset "$v"
 done
 
+choice=$(python3 scripts/affected.py "$@")
+echo "$choice"
+SCRIPT_TESTS_BASE=$(awk -F'\t' '$1 == "base" { print $2 }' <<<"$choice")
+export SCRIPT_TESTS_BASE
+
+suite_of() {
+  case "$*" in
+    "cargo fmt "*) echo format ;;
+    "cargo build "*) echo build ;;
+    "cargo clippy "*" --release "*) echo release-lint ;;
+    "cargo clippy "*) echo clippy ;;
+    *" cargo doc "*) echo docs ;;
+    "cargo test "*) echo tests ;;
+    named_tests) echo read-tests ;;
+    *" teammates --check") echo roster ;;
+    scripts/check-req-coverage.sh) echo requirements ;;
+    scripts/check-deps.sh) echo dependencies ;;
+    scripts/verify-telemetry-e2e.sh) echo telemetry ;;
+    "scripts/script-tests.sh "*) echo "$2" ;;
+    godot_skills) echo godot ;;
+    *) echo text ;;
+  esac
+}
+
 step() {
-  echo "==> gate: $*"
-  "$@"
+  local suite crates argument command=()
+  suite=$(suite_of "$@")
+  if ! grep -q "^run"$'\t'"$suite"$'\t' <<<"$choice"; then
+    echo "==> gate: skipped: $*"
+    return 0
+  fi
+  read -ra crates <<<"$(arguments_of "$suite" | head -1)"
+  for argument in "$@"; do
+    if [ "$argument" = --workspace ]; then
+      command+=("${crates[@]}")
+    else
+      command+=("$argument")
+    fi
+  done
+  echo "==> gate: ${command[*]}"
+  "${command[@]}"
+}
+
+arguments_of() {
+  awk -F'\t' -v suite="$1" '$1 == "run" && $2 == suite { print $3 }' <<<"$choice"
+}
+
+named_tests() {
+  local tests failed=0
+  while read -ra tests; do
+    cargo test --no-fail-fast "${tests[@]}" </dev/null || failed=1
+  done < <(arguments_of read-tests)
+  return "$failed"
 }
 
 no_spec_todo() {
@@ -75,10 +125,13 @@ step cargo clippy --workspace --all-targets -- -D warnings
 step cargo clippy --workspace --bins --release -- -D warnings
 step env RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 step cargo test --workspace --no-fail-fast
+step named_tests
 step env HORCH_TEAMMATES_DIR=teammates cargo run --quiet --bin horch -- teammates --check
 step scripts/check-req-coverage.sh
 step scripts/check-deps.sh
 step scripts/verify-telemetry-e2e.sh
-step scripts/script-tests.sh
+step scripts/script-tests.sh other
+step scripts/script-tests.sh skill-intake
+step scripts/script-tests.sh app-recreate
 step godot_skills
 echo "GATE GREEN"

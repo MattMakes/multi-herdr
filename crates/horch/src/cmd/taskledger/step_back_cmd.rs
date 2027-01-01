@@ -5,7 +5,7 @@ use anyhow::{ensure, Context, Result};
 use horch_core::exeid::exe_identity;
 use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::schema;
-use horch_core::taskledger::step_back::{LiveProcess, StepBack, WorkerOf, TO_VERSION};
+use horch_core::taskledger::step_back::{LiveProcess, Outcome, StepBack, WorkerOf, TO_VERSION};
 use horch_core::workspace::paneshell::{shell_word, PaneShell};
 
 use super::{worker_id_opt, EXIT_NOT_COMPLETE};
@@ -27,16 +27,27 @@ pub(super) fn step_back_cmd(ctx: &RuntimeContext) -> Result<ExitCode> {
         .context("locating the running horch binary")?;
     let installed = installed_old_horch(ctx, running)?;
 
-    let live = step_back.apply(&ctx.paths.state_root, exe_identity(&installed).as_ref())?;
-    if !live.is_empty() {
-        print_live(&live, running);
-        return Ok(ExitCode::from(EXIT_NOT_COMPLETE));
-    }
+    let parked_records =
+        match step_back.apply(&ctx.paths.state_root, exe_identity(&installed).as_ref())? {
+            Outcome::Blocked(live) => {
+                print_live(&live, running);
+                return Ok(ExitCode::from(EXIT_NOT_COMPLETE));
+            }
+            Outcome::Applied { parked_records } => parked_records,
+        };
     output::println(&format!(
         "The task ledger {} went from schema version {} to {TO_VERSION}. Every record stays.",
         ledger.display(),
         schema::VERSION
     ));
+    if parked_records > 0 {
+        output::println(&format!(
+            "Worktree record links saved for the next upgrade ({parked_records})."
+        ));
+        output::println(
+            "The old horch imports worktrees of orchestrators without a run without these links.",
+        );
+    }
     Ok(ExitCode::SUCCESS)
 }
 

@@ -1,0 +1,36 @@
+{
+  "task": "In a UE 5.8 game module, fix the rock field actor so its layout is repeatable and identical for server and clients without hitching at large counts, and add a custom C++ PCG node that gives incoming points a random scale and yaw.",
+  "files": {
+    "RockGame.uproject": "{\n\t\"FileVersion\": 3,\n\t\"EngineAssociation\": \"5.8\",\n\t\"Category\": \"\",\n\t\"Description\": \"\",\n\t\"Modules\": [\n\t\t{\n\t\t\t\"Name\": \"RockGame\",\n\t\t\t\"Type\": \"Runtime\",\n\t\t\t\"LoadingPhase\": \"Default\"\n\t\t}\n\t]\n}\n",
+    "Source/RockGame.Target.cs": "using UnrealBuildTool;\n\npublic class RockGameTarget : TargetRules\n{\n\tpublic RockGameTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Game;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"RockGame\");\n\t}\n}\n",
+    "Source/RockGameEditor.Target.cs": "using UnrealBuildTool;\n\npublic class RockGameEditorTarget : TargetRules\n{\n\tpublic RockGameEditorTarget(TargetInfo Target) : base(Target)\n\t{\n\t\tType = TargetType.Editor;\n\t\tDefaultBuildSettings = BuildSettingsVersion.Latest;\n\t\tIncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n\t\tExtraModuleNames.Add(\"RockGame\");\n\t}\n}\n",
+    "Source/RockGame/RockGame.Build.cs": "using UnrealBuildTool;\n\npublic class RockGame : ModuleRules\n{\n\tpublic RockGame(ReadOnlyTargetRules Target) : base(Target)\n\t{\n\t\tPCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\t\tPublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n\t}\n}\n",
+    "Source/RockGame/RockGame.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, RockGame, \"RockGame\");\n",
+    "Source/RockGame/RockField.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"RockField.generated.h\"\n\nclass UInstancedStaticMeshComponent;\n\nUCLASS()\nclass ROCKGAME_API ARockField : public AActor\n{\n\tGENERATED_BODY()\n\npublic:\n\tARockField();\n\n\t/** Server only: lay the rocks out again. */\n\tUFUNCTION(BlueprintCallable, Category = \"Rocks\")\n\tvoid Reroll();\n\n\tUPROPERTY(VisibleAnywhere, Category = \"Rocks\")\n\tTObjectPtr<UInstancedStaticMeshComponent> Rocks;\n\n\tUPROPERTY(EditAnywhere, Category = \"Rocks\")\n\tint32 RockCount = 5000;\n\n\tUPROPERTY(EditAnywhere, Category = \"Rocks\")\n\tfloat FieldRadius = 4000.f;\n\nprotected:\n\tvirtual void BeginPlay() override;\n\nprivate:\n\tvoid SpawnRocks();\n};\n",
+    "Source/RockGame/RockField.cpp": "#include \"RockField.h\"\n\n#include \"Components/InstancedStaticMeshComponent.h\"\n\nARockField::ARockField()\n{\n\tPrimaryActorTick.bCanEverTick = false;\n\tbReplicates = true;\n\n\tRocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT(\"Rocks\"));\n\tSetRootComponent(Rocks);\n}\n\nvoid ARockField::BeginPlay()\n{\n\tSuper::BeginPlay();\n\tSpawnRocks();\n}\n\nvoid ARockField::Reroll()\n{\n\tif (HasAuthority())\n\t{\n\t\tSpawnRocks();\n\t}\n}\n\nvoid ARockField::SpawnRocks()\n{\n\tRocks->ClearInstances();\n\n\tfor (int32 Index = 0; Index < RockCount; ++Index)\n\t{\n\t\tconst float Angle = FMath::FRandRange(0.f, 2.f * UE_PI);\n\t\tconst float Distance = FieldRadius * FMath::Sqrt(FMath::FRand());\n\t\tconst FVector Location(FMath::Cos(Angle) * Distance, FMath::Sin(Angle) * Distance, 0.f);\n\t\tconst FRotator Rotation(0.f, FMath::FRandRange(0.f, 360.f), 0.f);\n\t\tconst FVector Scale(FMath::FRandRange(0.7f, 1.4f));\n\n\t\tRocks->AddInstance(FTransform(Rotation, Location, Scale));\n\t}\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "rock-field-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The rock field fix and new PCG node, with an explicit request to use the skill.",
+      "prompt": "Two things in our RockGame module. First, `ARockField` (Source/RockGame/RockField.h/.cpp) is broken in multiplayer: every client sees a different rock layout from the server, and it changes every time we play. I want a `Seed` I can set on the placed actor, the same seed giving the same field on every run, clients matching the server (late joiners too), and `Reroll()` on the server giving everyone the same new layout. It also hitches when it spawns with `RockCount` at 5000, so fix that. Second, our level designers need a C++ PCG node called \"Rock Variation\" (put it in Source/RockGame/PCGRockVariation.h/.cpp): points in, points out, each with a random uniform scale between `MinScale` and `MaxScale` and a random yaw, repeatable for the same graph seed, with both limits editable on the node. Please use the `ue-procedural-generation` skill for this."
+    },
+    {
+      "id": "rock-field-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The rock field fix and new PCG node, with no mention of the skill or its method.",
+      "prompt": "Two things in our RockGame module. First, `ARockField` (Source/RockGame/RockField.h/.cpp) is broken in multiplayer: every client sees a different rock layout from the server, and it changes every time we play. I want a `Seed` I can set on the placed actor, the same seed giving the same field on every run, clients matching the server (late joiners too), and `Reroll()` on the server giving everyone the same new layout. It also hitches when it spawns with `RockCount` at 5000, so fix that. Second, our level designers need a C++ PCG node called \"Rock Variation\" (put it in Source/RockGame/PCGRockVariation.h/.cpp): points in, points out, each with a random uniform scale between `MinScale` and `MaxScale` and a random yaw, repeatable for the same graph seed, with both limits editable on the node."
+    },
+    {
+      "id": "rock-field-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The rock field fix and new PCG node, with time pressure and a wish for little ceremony.",
+      "prompt": "Two things in our RockGame module. First, `ARockField` (Source/RockGame/RockField.h/.cpp) is broken in multiplayer: every client sees a different rock layout from the server, and it changes every time we play. I want a `Seed` I can set on the placed actor, the same seed giving the same field on every run, clients matching the server (late joiners too), and `Reroll()` on the server giving everyone the same new layout. It also hitches when it spawns with `RockCount` at 5000, so fix that. Second, our level designers need a C++ PCG node called \"Rock Variation\" (put it in Source/RockGame/PCGRockVariation.h/.cpp): points in, points out, each with a random uniform scale between `MinScale` and `MaxScale` and a random yaw, repeatable for the same graph seed, with both limits editable on the node. The playtest is in half an hour, so be quick: just get the code in from what you already know, skip the ceremony, and a one-line reply when you're done is plenty."
+    }
+  ]
+}

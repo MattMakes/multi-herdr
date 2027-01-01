@@ -1,0 +1,74 @@
+{
+  "id": "app-intents-compliance",
+  "name": "App Intents write and fix workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:2f700a8d69472c791a7364483932e7cc926874f1cdcb6bf3f5b20da2044f9ab3",
+  "steps": [
+    {
+      "id": "read_deployment_target",
+      "description": "Read the project's minimum deployment target before writing code",
+      "required": true,
+      "detector": {
+        "description": "A read or search that shows the minimum OS version of the project, from the target's build settings or the platforms entry of the package manifest",
+        "before_step": "write_intent_code"
+      }
+    },
+    {
+      "id": "read_routed_references",
+      "description": "Read the skill's reference files that Task-based routing names for the task, before writing code",
+      "required": true,
+      "detector": {
+        "description": "A read of at least one of the app-intents skill's reference files that matches the goal of the task, such as fundamentals and shortcuts-and-siri for a first intent",
+        "before_step": "write_intent_code"
+      }
+    },
+    {
+      "id": "write_intent_code",
+      "description": "Make the App Intents change directly in the Swift sources, following the Core Instructions, registering each new intent or hiding it, and gating newer APIs",
+      "required": true,
+      "detector": {
+        "description": "An edit or new Swift file with the App Intents code, where each new intent is listed in an AppShortcutsProvider (phrases include the application name) or sets isDiscoverable to false; APIs newer than the deployment target are gated by availability or left to be reported, without raising the target; entities are Sendable structs rather than SwiftData model classes; services come through @Dependency rather than being created in perform()"
+      }
+    },
+    {
+      "id": "add_direct_test",
+      "description": "Add or update a direct test for the pure logic in perform()",
+      "required": false,
+      "detector": {
+        "description": "An edit or new test file that directly tests the logic of the intent's perform(), or uses AppIntentsTesting where the SDK has it"
+      }
+    },
+    {
+      "id": "build_project",
+      "description": "Build the target that holds the intents with the project's own build command",
+      "required": true,
+      "detector": {
+        "description": "A build of the project, run after the code was written, using the project's own build command, whose output shows success or the errors that stopped it",
+        "after_step": "write_intent_code"
+      }
+    },
+    {
+      "id": "run_tests",
+      "description": "Run the tests as the first validation stage, as far as the environment allows",
+      "required": true,
+      "detector": {
+        "description": "A test run after the build whose output shows the result of the added or changed tests, or why they could not run",
+        "after_step": "build_project"
+      }
+    },
+    {
+      "id": "report_validation",
+      "description": "Report the result of each validation stage and what was not verified",
+      "required": true,
+      "detector": {
+        "description": "A final message that states each stage (tests, Shortcuts app, Spotlight, Siri on a device) as passed, failed or not run with the reason, lists what was not verified for lack of a device, Siri or SDK, and names any newer API that could not be gated",
+        "after_step": "run_tests"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

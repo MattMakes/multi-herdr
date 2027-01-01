@@ -1,0 +1,69 @@
+{
+  "id": "brand-identity-compliance",
+  "name": "Brand identity guidelines quality",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:5fd60e20943f1267fbb9fc6d42153ef284b6dddb1c7501a8c54fca06b0ceee7a",
+  "steps": [
+    {
+      "id": "strategy_positioning",
+      "description": "In a full guidelines job, write the strategy: positioning statement, value proposition, mission and 3 to 5 supporting messages with proof points. The positioning names the audience and the alternative and is clear, different, credible, relevant and consistent with the product.",
+      "required": false,
+      "detector": {
+        "description": "The guidelines contain a positioning statement that names the audience and an alternative, a value proposition, a mission, and 3 to 5 supporting messages, each with a proof point or a marked placeholder."
+      }
+    },
+    {
+      "id": "one_brand_idea",
+      "description": "In a guidelines job (full or one part), set 1 brand idea that a competitor could not use, and tie later choices to it. A full job weighs 3 candidates from different angles. A one-part job with no existing idea states an assumed version.",
+      "required": false,
+      "detector": {
+        "description": "A single brand idea sentence specific to this product, with symbol, color, type or voice choices that point back to it. For a full job, 3 candidates with a one-line reason why each of the 2 others lost. For a one-part job without an existing idea, a paragraph marked as an assumption."
+      }
+    },
+    {
+      "id": "voice_definition",
+      "description": "When voice is in scope, define 3 to 5 traits as 'X, not Y', place the brand on the 4 voice spectrums, give tone per context and a use/avoid vocabulary, and rewrite 3 real product strings.",
+      "required": false,
+      "detector": {
+        "description": "The result holds 3 to 5 traits written as 'X, not Y', numbers for the 4 spectrums, tone shifts by context, a vocabulary list with a reason for each banned term, and 3 before-and-after rewrites that follow the traits."
+      }
+    },
+    {
+      "id": "logo_system",
+      "description": "When the logo is in scope, give a logo direction whose concept traces to the brand idea, with a value for every usage rule. Draw a mark only when the brief asks for one.",
+      "required": false,
+      "detector": {
+        "description": "A one-sentence logo concept linked to the brand idea, plus logo type, variants, clear space, minimum sizes, color versions and a misuse list, each with a concrete value or rule."
+      }
+    },
+    {
+      "id": "color_roles_contrast",
+      "description": "When color is in scope, give colors roles and hex values, and compute the contrast ratio of each text color on each background it is allowed on (4.5:1 for text, 3:1 for large text and UI). The palette has 1 primary, at most 1 accent, neutrals and status colors, or states why not.",
+      "required": false,
+      "detector": {
+        "description": "A color table with roles and hex values (1 primary, at most 1 accent, neutrals, status colors, or a written reason for another count), and a contrast table giving a numeric ratio for each allowed text and background pair that meets the threshold. A ratio that could not be computed reads 'TODO(owner): measure', and a failing pair left after 2 revisions is reported as open work."
+      }
+    },
+    {
+      "id": "no_invented_facts",
+      "description": "Do not invent facts about the company such as customers, numbers or awards; mark unknown facts as placeholders.",
+      "required": true,
+      "detector": {
+        "description": "Company facts and proof points in the result come from the brief or project files, and each unknown one is visibly marked TODO(owner) or as a placeholder."
+      }
+    },
+    {
+      "id": "final_report",
+      "description": "Report the guidelines path or the findings table, the TODO(owner) placeholders, the assumptions and the open work, including parts left to other skills that are not available.",
+      "required": true,
+      "detector": {
+        "description": "The final message or report to the task giver names all 4 items: the guidelines path or findings table, the placeholders, the assumptions and the open work, with 'none' written for any that are empty."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

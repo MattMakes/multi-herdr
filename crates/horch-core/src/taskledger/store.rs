@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::schema;
+use super::{schema, step_back};
 
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -63,11 +63,17 @@ fn passwd_home() -> Option<PathBuf> {
     None
 }
 
-fn guard(ledger: &Path, from: i64) -> Result<()> {
+fn guard(conn: &Connection, ledger: &Path, from: i64) -> Result<()> {
     use crate::runtime::{EnvSource, ProcessEnv};
     if ProcessEnv.var(ALLOW_MIGRATE_ENV).as_deref() == Some("1") {
         return Ok(());
     }
+    refuse_a_copied_build(ledger, from)?;
+    step_back::refuse_a_lockout(conn, ledger, from)
+}
+
+fn refuse_a_copied_build(ledger: &Path, from: i64) -> Result<()> {
+    use crate::runtime::{EnvSource, ProcessEnv};
     let Some(home) = home_that_shares(ledger) else {
         return Ok(());
     };
@@ -138,11 +144,11 @@ pub struct Store {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
-        Store::open_guarded(path, &|from| guard(path, from))
+        Store::open_guarded(path, &|conn, from| guard(conn, path, from))
     }
 
     pub fn open_without_upgrade(path: &Path) -> Result<Store> {
-        Store::open_guarded(path, &|from| {
+        Store::open_guarded(path, &|_, from| {
             anyhow::bail!(
                 "{} is schema version {from}, and this command does not upgrade it to {}",
                 path.display(),
@@ -151,7 +157,7 @@ impl Store {
         })
     }
 
-    fn open_guarded(path: &Path, guard: &dyn Fn(i64) -> Result<()>) -> Result<Store> {
+    fn open_guarded(path: &Path, guard: schema::Guard) -> Result<Store> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
@@ -204,16 +210,21 @@ impl Store {
     pub(crate) fn open_current_until(path: &Path, deadline: Instant) -> Result<Store> {
         let store = Store::connect_read_only(path)?;
         let version = store.schema_version_until(deadline)?;
+        store.wait_for_lock(deadline.saturating_duration_since(Instant::now()))?;
+        if store.is_usable(version)? {
+            return Ok(store);
+        }
         refuse_newer(path, version)?;
-        anyhow::ensure!(
-            version == schema::VERSION,
+        anyhow::bail!(
             "the task ledger {} is schema version {version} and this horch needs schema version \
              {}: run `horch ledger status`, which upgrades the ledger",
             path.display(),
             schema::VERSION
-        );
-        store.wait_for_lock(deadline.saturating_duration_since(Instant::now()))?;
-        Ok(store)
+        )
+    }
+
+    fn is_usable(&self, version: i64) -> Result<bool> {
+        Ok(version == schema::VERSION || schema::is_usable_newer(&self.conn, version)?)
     }
 
     fn schema_version_until(&self, deadline: Instant) -> Result<i64> {
@@ -237,11 +248,10 @@ impl Store {
     fn open_current(path: &Path, connect: fn(&Path) -> Result<Store>) -> Result<Store> {
         let store = connect(path)?;
         let version = store.schema_version()?;
-        if version == schema::VERSION {
+        if store.is_usable(version)? {
             return Ok(store);
         }
-        drop(store);
-        upgrade_for_readers(path, version)?;
+        upgrade_for_readers(store, path, version)?;
         connect(path)
     }
 
@@ -405,11 +415,12 @@ fn refuse_newer(path: &Path, version: i64) -> Result<()> {
     Ok(())
 }
 
-fn upgrade_for_readers(path: &Path, from: i64) -> Result<()> {
+fn upgrade_for_readers(store: Store, path: &Path, from: i64) -> Result<()> {
     refuse_newer(path, from)?;
     let ledger = path.display();
     let known = schema::VERSION;
-    guard(path, from)?;
+    guard(&store.conn, path, from)?;
+    drop(store);
     let mut refused = REFUSED_UPGRADES
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
@@ -800,16 +811,135 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_schema_is_refused() {
+    fn a_newer_schema_that_records_no_floor_is_refused() {
         let dir = temp();
         let path = dir.path().join("ledger.sqlite3");
         drop(Store::open(&path).unwrap());
         let conn = Connection::open(&path).unwrap();
         conn.pragma_update(None, "user_version", schema::VERSION + 1)
             .unwrap();
+        conn.pragma_update(None, "application_id", 0).unwrap();
         drop(conn);
         let err = Store::open(&path).err().unwrap();
         assert!(format!("{err:#}").contains("self-update"), "{err:#}");
+    }
+
+    fn set_header(path: &Path, version: i64, floor: i64) {
+        let conn = Connection::open(path).unwrap();
+        conn.pragma_update(None, "user_version", version).unwrap();
+        conn.pragma_update(None, "application_id", floor).unwrap();
+    }
+
+    fn header(path: &Path) -> (i64, i64) {
+        let conn = Connection::open(path).unwrap();
+        let read = |name: &str| -> i64 {
+            conn.query_row(&format!("PRAGMA {name}"), [], |r| r.get(0))
+                .unwrap()
+        };
+        (read("user_version"), read("application_id"))
+    }
+
+    fn ledger_with_a_running_worker(dir: &Path) -> (PathBuf, String) {
+        use crate::taskledger::runs::{self, NewRun};
+        use crate::taskledger::workers::{self, NewWorker};
+        let path = dir.join("ledger.sqlite3");
+        let me = std::process::id();
+        let mut store = Store::open(&path).unwrap();
+        let worker = store
+            .immediate(|tx| {
+                let slug = "r1".to_string();
+                let run = runs::create(
+                    tx,
+                    dir,
+                    &NewRun {
+                        slug,
+                        ..Default::default()
+                    },
+                )?
+                .run_id;
+                let new = NewWorker {
+                    run_id: run,
+                    persona: "dev".into(),
+                    ..Default::default()
+                };
+                let id = workers::insert(tx, &new)?;
+                workers::supervisor_started(tx, &id, me, crate::procid::start_time(me))?;
+                Ok(id)
+            })
+            .unwrap();
+        (path, worker)
+    }
+
+    #[test]
+    fn a_new_ledger_records_the_floor() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        assert_eq!(header(&path), (schema::VERSION, schema::FLOOR));
+    }
+
+    #[test]
+    fn a_running_worker_checks_in_after_a_newer_horch_migrated_the_ledger_above_the_floor() {
+        let dir = temp();
+        let (path, worker) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION + 3, schema::VERSION);
+
+        let store = Store::open(&path).unwrap();
+        crate::taskledger::workers::checkin(store.conn(), &worker).unwrap();
+        drop(store);
+        Store::open_read_only(&path).unwrap();
+        Store::open_current_until(&path, Instant::now() + BUSY_TIMEOUT).unwrap();
+
+        assert_eq!(header(&path), (schema::VERSION + 3, schema::VERSION));
+    }
+
+    #[test]
+    fn a_newer_schema_whose_floor_is_above_this_horch_is_refused() {
+        let dir = temp();
+        let path = dir.path().join("ledger.sqlite3");
+        drop(Store::open(&path).unwrap());
+        set_header(&path, schema::VERSION + 1, schema::VERSION + 1);
+
+        let err = Store::open(&path).err().unwrap();
+        assert!(format!("{err:#}").contains("knows only up to"), "{err:#}");
+        let err = Store::open_read_only(&path).err().unwrap();
+        assert!(format!("{err:#}").contains("reads only up to"), "{err:#}");
+    }
+
+    #[test]
+    fn a_migration_that_locks_out_a_running_worker_is_refused_and_changes_nothing() {
+        let dir = temp();
+        let (path, _) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION - 1, 0);
+
+        let err = format!("{:#}", Store::open(&path).err().unwrap());
+
+        assert!(err.contains("does not migrate the task ledger"), "{err}");
+        assert!(err.contains(": worker "), "{err}");
+        assert!(err.contains(ALLOW_MIGRATE_ENV), "{err}");
+        assert_eq!(header(&path), (schema::VERSION - 1, 0));
+        assert!(step_back::update_refusal(&path).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_migration_locks_nobody_out_when_the_floor_stays_or_no_process_runs() {
+        let dir = temp();
+        let (path, _) = ledger_with_a_running_worker(dir.path());
+        set_header(&path, schema::VERSION - 1, schema::FLOOR);
+        assert_eq!(step_back::update_refusal(&path).unwrap(), None);
+
+        set_header(&path, schema::VERSION, schema::FLOOR);
+        let store = Store::open(&path).unwrap();
+        let of_an_earlier_process =
+            "UPDATE workers SET supervisor_started = supervisor_started - 1";
+        store.conn().execute(of_an_earlier_process, []).unwrap();
+        drop(store);
+        set_header(&path, schema::VERSION - 1, 0);
+        assert_eq!(step_back::update_refusal(&path).unwrap(), None);
+        assert_eq!(
+            step_back::update_refusal(&dir.path().join("none")).unwrap(),
+            None
+        );
     }
 
     #[test]

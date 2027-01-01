@@ -196,17 +196,25 @@ pub(crate) fn build_row(src: &Sources, record: Record, workspace: Option<&str>) 
     let decision = recorded.unwrap_or_else(|| decide_now(src, &record));
 
     let transcript_window = reading.as_ref().ok().and_then(|r| r.window);
-    let window =
-        transcript_window.or_else(|| window::model_window(kind.as_str(), &model, caps.trigger));
-    let native = window::native_trigger(
-        caps.trigger,
-        kind.as_str(),
-        &model,
-        decision.tokens,
-        transcript_window,
-    );
+    let model_spec = kind.adapter().model_context_spec(src.ctx, &model);
+    let window = transcript_window
+        .or_else(|| model_spec.map(|s| s.window))
+        .or_else(|| window::model_window(kind.as_str(), &model, caps.trigger));
+    let native = model_spec.map(|s| s.native_trigger).or_else(|| {
+        window::native_trigger(
+            caps.trigger,
+            kind.as_str(),
+            &model,
+            decision.tokens,
+            transcript_window,
+        )
+    });
     let compact_at = launched_teammate(src, &record).and_then(|t| t.compact_at);
-    let threshold = window::threshold(policy::watch_base(compact_at), native);
+    let threshold = match (compact_at, model_spec) {
+        (Some(at), _) => window::threshold(at, native),
+        (None, Some(spec)) => spec.threshold,
+        (None, None) => window::threshold(policy::watch_base(None), native),
+    };
 
     let job_dir = record_job_dir(src.ctx, &record, workspace);
     let job = jobfile::liveness(&job_dir, &record.record_id, Utc::now());
@@ -695,7 +703,11 @@ fn window_row(
 ) -> Vec<String> {
     let kind = teammate.agent;
     let trigger = kind.capabilities().compaction.trigger;
-    let model = teammate.model.clone().unwrap_or_default();
+    let model = teammate
+        .model
+        .clone()
+        .or_else(|| kind.adapter().resolve_default_model(ctx))
+        .unwrap_or_default();
     let decision = launch::window_decision(
         ctx,
         teammate,
@@ -703,8 +715,15 @@ fn window_row(
         workdir,
         roster.fleet_window(teammate, &model),
     );
-    let native = window::native_trigger(trigger, kind.as_str(), &model, decision.tokens, None);
-    let threshold = window::threshold(policy::watch_base(teammate.compact_at), native);
+    let model_spec = kind.adapter().model_context_spec(ctx, &model);
+    let native = model_spec
+        .map(|s| s.native_trigger)
+        .or_else(|| window::native_trigger(trigger, kind.as_str(), &model, decision.tokens, None));
+    let threshold = match (teammate.compact_at, model_spec) {
+        (Some(at), _) => window::threshold(at, native),
+        (None, Some(spec)) => spec.threshold,
+        (None, None) => window::threshold(policy::watch_base(None), native),
+    };
     vec![
         teammate.name.clone(),
         kind.as_str().into(),

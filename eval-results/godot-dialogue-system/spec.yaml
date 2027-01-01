@@ -1,0 +1,69 @@
+{
+  "id": "godot-dialogue-system",
+  "name": "Godot dialogue system compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:9506c72ed472940c0d9a489ed2e27b4c24edfd263e7e9d80389dac5d01e97b46",
+  "steps": [
+    {
+      "id": "resource_data_layer",
+      "description": "Dialogue content is data held apart from the manager and UI. DialogueData maps line ids to lines and names a start line. DialogueLine carries speaker, text, choices, next_line_id and condition. An empty next_line_id is the only end marker. If the project already had a dialogue system or addon, it is extended and no second one is built.",
+      "required": true,
+      "detector": {
+        "description": "The changed files hold DialogueData and DialogueLine Resource types with these fields (with [GlobalClass] in C#), and lines that end with an empty next_line_id and no other end marker. In a project that already had a dialogue system or addon, the changes instead extend its own data format and manager."
+      }
+    },
+    {
+      "id": "autoload_manager_signals",
+      "description": "A DialogueManager autoload starts, advances, branches and ends conversations and drives the UI through signals, so the UI can be replaced without changing the manager or data. Starting asserts that the data is non-null, and advancing does nothing while choices are pending.",
+      "required": true,
+      "detector": {
+        "description": "The changed files register the manager as an Autoload and show it emitting signals for line display, choices and dialogue end. The UI only listens and calls advance and choose. The code guards against null data at start and returns from advance when the line has choices. An existing dialogue system that was extended satisfies this through its equivalent manager."
+      }
+    },
+    {
+      "id": "visible_choice_index",
+      "description": "Choices whose condition is false are hidden, and choosing uses the index in the filtered visible list, not in the raw choices array.",
+      "required": true,
+      "detector": {
+        "description": "The code filters the choices by condition before presenting them, choose() indexes that filtered list, and each choice button or caller passes its visible-list index."
+      }
+    },
+    {
+      "id": "single_condition_format",
+      "description": "All conditions use one format: an Expression string in which only GameState is bound and only query methods are called. A C# project whose GameState Expression cannot call uses the prefix form for every condition instead.",
+      "required": false,
+      "detector": {
+        "description": "The condition evaluator parses with GameState as the only bound name and passes no base instance, and every condition string in the data calls GameState query methods. In the C# fallback case, every condition uses the prefix form and no Expression is used."
+      }
+    },
+    {
+      "id": "dialogue_ui_rules",
+      "description": "The dialogue UI reveals text with a typewriter through visible_characters, completes the text on the first confirm press and advances on the next, and frees old choice buttons before creating new ones.",
+      "required": true,
+      "detector": {
+        "description": "The UI code changes RichTextLabel.visible_characters (or visible_ratio) without slicing the string, has a confirm handler that first reveals the full text and otherwise advances, and calls queue_free on old choice buttons before adding new ones."
+      }
+    },
+    {
+      "id": "graph_validator_test",
+      "description": "A graph validator is built and run over every dialogue file in a test or headless check. It reports missing jump targets, unreachable lines and graphs with no path to an end.",
+      "required": true,
+      "detector": {
+        "description": "The changed files hold a validator that returns one message per problem for a missing start or target line, an unreachable line and no reachable end, plus a test or headless script that applies it to every dialogue file and fails on any message."
+      }
+    },
+    {
+      "id": "proof_of_done_reported",
+      "description": "The agent proves completion: the validator test returns no message and one conversation is played from start to end in the running game. If either still fails after 3 fixes, or cannot be done, it says so.",
+      "required": true,
+      "detector": {
+        "description": "The final text or messages state the validator result and that a conversation was played from start to end in the running game, or plainly state which of these failed or could not be run. A repeated failure is reported with the message, the dialogue file and what was tried."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

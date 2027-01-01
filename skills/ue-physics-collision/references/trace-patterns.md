@@ -1,6 +1,6 @@
 # Trace, Sweep and Overlap Patterns
 
-Target engine: **UE 5.8**. Gameplay patterns built on the `UWorld` query API (`Engine/Classes/Engine/World.h:2128-2441`) with `FCollisionQueryParams` (`Engine/Public/CollisionQueryParams.h`) and `FCollisionShape` (`PhysicsCore/Public/CollisionShape.h`). The Blueprint-callable wrappers with built-in debug drawing live in `UKismetSystemLibrary` and are covered at the end.
+Target engine: **UE 5.8**; the project's own headers are the authority (version rule in SKILL.md). Gameplay patterns built on the `UWorld` query API (`Engine/Classes/Engine/World.h`) with `FCollisionQueryParams` (`Engine/Public/CollisionQueryParams.h`) and `FCollisionShape` (`PhysicsCore/Public/CollisionShape.h`). The Blueprint-callable wrappers with built-in debug drawing live in `UKismetSystemLibrary` and are covered at the end.
 
 ---
 
@@ -72,7 +72,7 @@ bool UMyWeaponComponent::FireHitscan(const FVector& MuzzleLocation, const FVecto
 }
 ```
 
-`ENABLE_DRAW_DEBUG` is 0 in Shipping, where `DrawDebugHelpers.h` supplies empty inline stubs (`Engine/Public/DrawDebugHelpers.h:185`), so the guard is about intent rather than link errors — but keep it so the argument expressions are compiled out too.
+`ENABLE_DRAW_DEBUG` is 0 in Shipping, where `DrawDebugHelpers.h` supplies empty inline stubs (`Engine/Public/DrawDebugHelpers.h`), so the guard is about intent rather than link errors - but keep it so the argument expressions are compiled out too.
 
 ---
 
@@ -386,59 +386,59 @@ void UMySensorComponent::OnSensorHit(const FHitResult& Hit)
 }
 ```
 
-`EAsyncTraceType` (`WorldCollision.h:148`) is `Test` (bool only), `Single` (first block) or `Multi` (block plus touches). `QueryTraceData` returns false until the batch completes; `QueryOverlapData` is the equivalent for `AsyncOverlapByChannel`. Passing a `FTraceDelegate*` to the async call replaces the polling with a callback (`DECLARE_DELEGATE_TwoParams(FTraceDelegate, const FTraceHandle&, FTraceDatum&)`, `WorldCollision.h:137`).
+`EAsyncTraceType` (`WorldCollision.h`) is `Test` (bool only), `Single` (first block) or `Multi` (block plus touches). `QueryTraceData` returns false until the batch completes; `QueryOverlapData` is the equivalent for `AsyncOverlapByChannel`. Passing a `FTraceDelegate*` to the async call replaces the polling with a callback (`DECLARE_DELEGATE_TwoParams(FTraceDelegate, const FTraceHandle&, FTraceDatum&)`, `WorldCollision.h`).
 
 ---
 
 ## FCollisionQueryParams quick reference
 
-`Engine/Public/CollisionQueryParams.h:42`.
+`Engine/Public/CollisionQueryParams.h`.
 
 ```cpp
 FCollisionQueryParams Params(
-	TEXT("MyTraceTag"),   // TraceTag :45   also drives the named-tag trace debugger
-	false,                // bTraceComplex :51   true = per-triangle, several times the cost
+	TEXT("MyTraceTag"),   // TraceTag: also drives the named-tag trace debugger
+	false,                // bTraceComplex: true = per-triangle, several times the cost
 	GetOwner()            // convenience ignored actor
 );
 
-Params.bFindInitialOverlaps    = true;   // :54  report shapes already overlapping at Start
-Params.bReturnFaceIndex        = false;  // :57  fills Hit.FaceIndex; expensive
-Params.bReturnPhysicalMaterial = false;  // :60  fills Hit.PhysMaterial
-Params.bIgnoreBlocks           = false;  // :63  drop blocking results, keep touches
-Params.bIgnoreTouches          = false;  // :66  drop touches, keep blocks
-Params.bSkipNarrowPhase        = false;  // :69  overlaps only: skip narrow-phase checks
-Params.MobilityType            = EQueryMobilityType::Any;   // :78  Any | Static | Dynamic
+Params.bFindInitialOverlaps    = true;   // report shapes already overlapping at Start
+Params.bReturnFaceIndex        = false;  // fills Hit.FaceIndex; expensive
+Params.bReturnPhysicalMaterial = false;  // fills Hit.PhysMaterial
+Params.bIgnoreBlocks           = false;  // drop blocking results, keep touches
+Params.bIgnoreTouches          = false;  // drop touches, keep blocks
+Params.bSkipNarrowPhase        = false;  // overlaps only: skip narrow-phase checks
+Params.MobilityType            = EQueryMobilityType::Any;   // Any | Static | Dynamic
 
-Params.AddIgnoredActor(SomeActor);            // :243
-Params.AddIgnoredActors(ArrayOfActors);       // :257
-Params.AddIgnoredComponent(SomeComponent);    // :267
-Params.AddIgnoredComponents(ArrayOfComps);    // :272
+Params.AddIgnoredActor(SomeActor);
+Params.AddIgnoredActors(ArrayOfActors);
+Params.AddIgnoredComponent(SomeComponent);
+Params.AddIgnoredComponents(ArrayOfComps);
 ```
 
-`FCollisionResponseParams` (`:323`) wraps an `FCollisionResponseContainer` and is the optional trailing argument on every `*ByChannel` query — use it to run one query with responses that differ from the querier's component.
+`FCollisionResponseParams` wraps an `FCollisionResponseContainer` and is the optional trailing argument on every `*ByChannel` query - use it to run one query with responses that differ from the querier's component.
 
-`FCollisionObjectQueryParams` (`:453`): construct from a channel or add with `AddObjectTypesToQuery(ECollisionChannel)` (`:557`). Read and write the set through `GetObjectTypesToQuery()` / `SetObjectTypesToQuery()`; the old `int32 ObjectTypesToQuery` field is deprecated.
+`FCollisionObjectQueryParams`: construct from a channel or add with `AddObjectTypesToQuery(ECollisionChannel)`. Read and write the set through `GetObjectTypesToQuery()` / `SetObjectTypesToQuery()`; the old `int32 ObjectTypesToQuery` field is deprecated.
 
 ---
 
 ## FCollisionShape quick reference
 
-`PhysicsCore/Public/CollisionShape.h:20`.
+`PhysicsCore/Public/CollisionShape.h`.
 
 ```cpp
-FCollisionShape Line;                                                  // default ctor => Line (:51)
-FCollisionShape Sphere  = FCollisionShape::MakeSphere(50.f);           // :300 radius
-FCollisionShape Box     = FCollisionShape::MakeBox(FVector(50.f, 30.f, 80.f)); // :284 half-extents
-FCollisionShape Capsule = FCollisionShape::MakeCapsule(34.f, 88.f);    // :308 radius, half-height
+FCollisionShape Line;                                                  // default ctor => Line
+FCollisionShape Sphere  = FCollisionShape::MakeSphere(50.f);           // radius
+FCollisionShape Box     = FCollisionShape::MakeBox(FVector(50.f, 30.f, 80.f)); // half-extents
+FCollisionShape Capsule = FCollisionShape::MakeCapsule(34.f, 88.f);    // radius, half-height
 
-const bool bIsSphere    = Sphere.IsSphere();                  // :69   IsBox :63, IsCapsule :75, IsLine :57
-const float Radius      = Sphere.GetSphereRadius();           // :198
-const float HalfHeight  = Capsule.GetCapsuleHalfHeight();     // :210  includes the end radius
-const float ShaftHalf   = Capsule.GetCapsuleAxisHalfLength(); // :185  HalfHeight - Radius
-const FVector HalfExtent = Box.GetBox();                      // :192
+const bool bIsSphere    = Sphere.IsSphere();                  // also IsBox, IsCapsule, IsLine
+const float Radius      = Sphere.GetSphereRadius();
+const float HalfHeight  = Capsule.GetCapsuleHalfHeight();     // includes the end radius
+const float ShaftHalf   = Capsule.GetCapsuleAxisHalfLength(); // HalfHeight - Radius
+const FVector HalfExtent = Box.GetBox();
 ```
 
-`MakeBox` also accepts an `FVector3f` (`:292`) and `MakeCapsule` an `FVector` extent (`:316`). A sweep with a default-constructed (Line) shape behaves like the corresponding `LineTrace*` call.
+`MakeBox` also accepts an `FVector3f` and `MakeCapsule` an `FVector` extent. A sweep with a default-constructed (Line) shape behaves like the corresponding `LineTrace*` call.
 
 ---
 
@@ -454,27 +454,27 @@ FHitResult Hit;
 
 UKismetSystemLibrary::LineTraceSingle(this, Start, End,
 	ETraceTypeQuery::TraceTypeQuery1, /*bTraceComplex=*/false, ActorsToIgnore,
-	EDrawDebugTrace::ForDuration, Hit, /*bIgnoreSelf=*/true);            // :1270
+	EDrawDebugTrace::ForDuration, Hit, /*bIgnoreSelf=*/true);
 
 UKismetSystemLibrary::SphereTraceSingle(this, Start, End, /*Radius=*/50.f,
 	ETraceTypeQuery::TraceTypeQuery1, false, ActorsToIgnore,
-	EDrawDebugTrace::ForOneFrame, Hit, true);                            // :1300
+	EDrawDebugTrace::ForOneFrame, Hit, true);
 
 UKismetSystemLibrary::BoxTraceSingle(this, Start, End, FVector(50.f), FRotator::ZeroRotator,
 	ETraceTypeQuery::TraceTypeQuery1, false, ActorsToIgnore,
-	EDrawDebugTrace::None, Hit, true);                                   // :1332
+	EDrawDebugTrace::None, Hit, true);
 
 UKismetSystemLibrary::CapsuleTraceSingle(this, Start, End, 34.f, 88.f,
 	ETraceTypeQuery::TraceTypeQuery1, false, ActorsToIgnore,
-	EDrawDebugTrace::None, Hit, true);                                   // :1366
+	EDrawDebugTrace::None, Hit, true);
 
 UKismetSystemLibrary::LineTraceSingleByProfile(this, Start, End, TEXT("BlockAll"),
-	false, ActorsToIgnore, EDrawDebugTrace::None, Hit, true);            // :1528
+	false, ActorsToIgnore, EDrawDebugTrace::None, Hit, true);
 ```
 
-Each also takes trailing `FLinearColor TraceColor`, `FLinearColor TraceHitColor` and `float DrawTime = 5.0f`. `EDrawDebugTrace::Type` (`:30`) is `None`, `ForOneFrame`, `ForDuration`, `Persistent`.
+Each also takes trailing `FLinearColor TraceColor`, `FLinearColor TraceHitColor` and `float DrawTime = 5.0f`. `EDrawDebugTrace::Type` is `None`, `ForOneFrame`, `ForDuration`, `Persistent`.
 
-The raw drawing helpers differ: `UKismetSystemLibrary::DrawDebugLine(WorldContextObject, Start, End, FLinearColor, Duration, Thickness, DepthPriority)` (`:1664`) versus the C++ `DrawDebugLine(const UWorld*, Start, End, FColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)` (`DrawDebugHelpers.h:22`). Mixing up the bool/float pair is the usual reason a debug line never appears.
+The raw drawing helpers differ: `UKismetSystemLibrary::DrawDebugLine(WorldContextObject, Start, End, FLinearColor, Duration, Thickness, DepthPriority)` versus the C++ `DrawDebugLine(const UWorld*, Start, End, FColor, bool bPersistentLines, float LifeTime, uint8 DepthPriority, float Thickness)` (`DrawDebugHelpers.h`). Mixing up the bool/float pair is the usual reason a debug line never appears.
 
 ---
 
@@ -492,7 +492,7 @@ The raw drawing helpers differ: `UKismetSystemLibrary::DrawDebugLine(WorldContex
 | "Everything inside a volume right now" | `OverlapMultiByObjectType` / `OverlapMultiByChannel` |
 | "Is this volume occupied at all?" | `OverlapAnyTestByChannel` (blocks or touches) / `OverlapBlockingTestByChannel` (blocks only) |
 | "What is my own component already touching?" | `UPrimitiveComponent::GetOverlappingActors` / `ComponentOverlapComponent` |
-| "Does this one actor intersect this ray?" | `AActor::ActorLineTraceSingle` (`GameFramework/Actor.h:3350`) |
+| "Does this one actor intersect this ray?" | `AActor::ActorLineTraceSingle` (`GameFramework/Actor.h`) |
 
 ---
 

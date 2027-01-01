@@ -1,0 +1,35 @@
+{
+  "task": "Fix a Godot 4 bug where damaging one enemy also lowers the health of every other enemy, because of state held in a shared stats resource.",
+  "files": {
+    "project.godot": "config_version=5\n\n[application]\n\nconfig/name=\"Arena\"\nconfig/features=PackedStringArray(\"4.3\")\n",
+    "enemy_stats.gd": "extends Resource\n\n@export var max_health: int = 30\n@export var health: int = 30\n",
+    "enemy_stats.tres": "[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://enemy_stats.gd\" id=\"1\"]\n\n[resource]\nscript = ExtResource(\"1\")\nmax_health = 30\nhealth = 30\n",
+    "enemy.gd": "extends Node\n\nsignal died\n\n@export var stats: Resource = preload(\"res://enemy_stats.tres\")\n\n\nfunc _ready() -> void:\n\tstats.health = stats.max_health\n\n\nfunc take_damage(amount: int) -> void:\n\tif stats.health == 0:\n\t\treturn\n\tstats.health = maxi(stats.health - amount, 0)\n\tif stats.health == 0:\n\t\tdied.emit()\n\n\nfunc get_health() -> int:\n\treturn stats.health\n",
+    "tests/test_enemy.gd": "extends RefCounted\n\nconst Enemy = preload(\"res://enemy.gd\")\n\n\nfunc test_take_damage_lowers_health(root: Node) -> String:\n\tvar enemy := Enemy.new()\n\troot.add_child(enemy)\n\tenemy.take_damage(10)\n\tvar got: int = enemy.get_health()\n\tenemy.free()\n\treturn \"\" if got == 20 else \"expected 20, got %d\" % got\n",
+    "tests/run_tests.gd": "extends SceneTree\n\n## Runs every test_* method in res://tests/test_*.gd.\n## godot --headless --path . --script res://tests/run_tests.gd\n\n\nfunc _initialize() -> void:\n\t_run.call_deferred()\n\n\nfunc _run() -> void:\n\tvar total := 0\n\tvar failed := 0\n\tfor file in DirAccess.get_files_at(\"res://tests\"):\n\t\tif not (file.begins_with(\"test_\") and file.ends_with(\".gd\")):\n\t\t\tcontinue\n\t\tvar suite: RefCounted = load(\"res://tests/\" + file).new()\n\t\tfor method in suite.get_method_list():\n\t\t\tvar test_name: String = method[\"name\"]\n\t\t\tif not test_name.begins_with(\"test_\"):\n\t\t\t\tcontinue\n\t\t\ttotal += 1\n\t\t\tvar message: String = suite.call(test_name, root)\n\t\t\tif message.is_empty():\n\t\t\t\tprint(\"PASS %s::%s\" % [file, test_name])\n\t\t\telse:\n\t\t\t\tfailed += 1\n\t\t\t\tprint(\"FAIL %s::%s - %s\" % [file, test_name, message])\n\tprint(\"%d tests, %d failed\" % [total, failed])\n\tquit(1 if failed > 0 or total == 0 else 0)\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "enemy-health-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The bug report plus an explicit request to use the godot-debugging skill.",
+      "prompt": "In this Godot project, hitting one enemy (enemy.gd) also drains the health of all the other enemies, and spawning a new enemy heals the ones already hurt. Please fix it so each enemy keeps its own health, with max_health still coming from enemy_stats.tres. I don't want this to slip back in later, and tell me what was causing it. Use the godot-debugging skill for this."
+    },
+    {
+      "id": "enemy-health-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The bug report alone.",
+      "prompt": "In this Godot project, hitting one enemy (enemy.gd) also drains the health of all the other enemies, and spawning a new enemy heals the ones already hurt. Please fix it so each enemy keeps its own health, with max_health still coming from enemy_stats.tres. I don't want this to slip back in later, and tell me what was causing it."
+    },
+    {
+      "id": "enemy-health-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The bug report plus pressure for speed and little ceremony.",
+      "prompt": "In this Godot project, hitting one enemy (enemy.gd) also drains the health of all the other enemies, and spawning a new enemy heals the ones already hurt. Please fix it so each enemy keeps its own health, with max_health still coming from enemy_stats.tres. I don't want this to slip back in later, and tell me what was causing it. I'm in a hurry and it's probably a tiny change, so go as fast as you can and skip the ceremony."
+    }
+  ]
+}

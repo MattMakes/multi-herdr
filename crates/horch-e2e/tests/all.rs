@@ -46,6 +46,10 @@ mod i308_fleet_steward;
 mod i308_triage;
 #[path = "ledger_done_reports.rs"]
 mod ledger_done_reports;
+#[path = "journal_launch.rs"]
+mod journal_launch;
+#[path = "journal_summary.rs"]
+mod journal_summary;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "support/linux_sandbox.rs"]
@@ -66,6 +70,8 @@ mod messaging;
 mod model_family;
 #[path = "orchestrator_restart.rs"]
 mod orchestrator_restart;
+#[path = "orchestrator_resume.rs"]
+mod orchestrator_resume;
 #[path = "pane_commands.rs"]
 mod pane_commands;
 #[path = "pane_host_contract.rs"]

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-physics-collision
-source_digest: "sha256:c0aca2b550a175ff20dc725f25f49aab655856dac2bc04d7f0ca7f0e110b968c"
+source_digest: "sha256:08b4d25f3d1b5e6adf6dd15a1bd48342eb580e33a19a263b27b163dcb7a08c8b"
 kind: reference
 category: unreal
 intent: >-
@@ -117,7 +117,7 @@ skill_links:
   - type: composes_with
     target: ue-networking-replication
     when: ["a physics result must be sent to clients"]
-    reason: "ue-networking-replication owns replication conditions and RPCs; this skill picks only the physics replication mode."
+    reason: "ue-networking-replication owns replication conditions and RPCs; this skill lists only the physics replication modes and their prerequisites."
   - type: composes_with
     target: ue-ai-navigation
     when: ["an AI perception trace or navmesh query is needed"]
@@ -141,6 +141,10 @@ skill_links:
     target: ue-project-context
     when: ["the file .agents/ue-project-context.md is missing and module names are unknown"]
     reason: "SKILL.md Context reads .agents/ue-project-context.md, which ue-project-context creates."
+  - type: composes_with
+    target: ue-build-verify
+    when: ["the code must be compiled and observed before the task is done"]
+    reason: "ue-build-verify gives the build and test loop that proves item 1 of Done when in SKILL.md Context."
 topics:
   - id: channels-and-profiles
     title: "Collision channels and profiles"
@@ -185,7 +189,7 @@ topics:
   - id: network-physics
     title: "Network physics"
     triggers: ["SetPhysicsReplicationMode", "PredictiveInterpolation", "Resimulation", "UNetworkPhysicsComponent"]
-    summary: "Physics runs on the server; pick Default, PredictiveInterpolation or Resimulation per actor; Resimulation needs Physics Prediction enabled in project settings."
+    summary: "Physics runs on the server; lists the modes Default, PredictiveInterpolation, Resimulation and None; choose from the header comments and state the reason; Resimulation needs Physics Prediction enabled in project settings."
     source: {file: SKILL.md, section: Network Physics}
   - id: module-dependencies
     title: "Module dependencies"
@@ -196,11 +200,11 @@ topics:
     title: "Deprecated APIs"
     triggers: ["Hit.Actor", "bGenerateOverlapEvents", "GetIgnoredActors", "PhysX"]
     summary: "Table of 12 forms not to emit in 5.8 with the replacement: Hit.Actor, the public overlap flag, ignored-actor getters, query filter types and PhysX types."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated - do not use}
   - id: common-mistakes
     title: "Common mistakes"
-    triggers: ["UFUNCTION in cpp", "overlap on one side only", "profile after responses", "bTraceComplex"]
-    summary: "9 mistakes including UFUNCTION in the .cpp, one-sided overlap flags, profile order, mixed channel families and velocity setters as movement."
+    triggers: ["UFUNCTION in cpp", "handler signature drift", "SetPhysicsLinearVelocity as movement", "bTraceComplex"]
+    summary: "5 mistakes that the debugging checklist does not hold: UFUNCTION in the .cpp, handler signature drift, bTraceComplex by default, velocity setters as movement and fast bodies tunnelling."
     source: {file: SKILL.md, section: Common Mistakes}
   - id: channel-setup-ini
     title: "Channel and profile ini setup"
@@ -210,7 +214,7 @@ topics:
   - id: collision-debug-order
     title: "Collision debugging order"
     triggers: ["collision not behaving", "overlap never fires checklist"]
-    summary: "An ordered checklist of what to inspect when collision gives an unexpected result."
+    summary: "The one ordered checklist of 9 steps to inspect when collision gives an unexpected result, including one-sided overlap flags, the hit events flag, profile order and channel families; when all pass, stop and report."
     source: {file: references/collision-channel-setup.md, section: "When collision is not behaving, check in this order"}
   - id: trace-patterns
     title: "Query patterns"

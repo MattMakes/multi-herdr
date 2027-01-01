@@ -1,6 +1,6 @@
 schema_version: 1
 skill: blender-simulation
-source_digest: "sha256:9319a46e0a12fac78cafdc2527cd2b17df4b75525baf8f1772522d40205dc2a4"
+source_digest: "sha256:af47589b1a8b051e2accff6e84f6f97add04d0862f44396a7f8075af54ce2b9b"
 kind: workflow
 category: blender
 intent: >-
@@ -150,14 +150,14 @@ scenes:
         source: {file: scripts/sim_setup.py, section: run}
       - id: setup-gn-dynamics
         when: "the solver is 5.2 node-based Cloth Dynamics (Experimental) or Hair Dynamics"
-        do: "For cloth, run scripts/sim_setup.py with --gn-cloth, --colliders, optional --pin and --set Name=value (or Name=@attr) to append Cloth Dynamics and Collider assets into Effectors Collection; for hair, use Add -> Empty Hair (Capture Rest Geometry) with Hair Dynamics; add a Custom Force for wind and pin the Blender version."
+        do: "For cloth, run scripts/sim_setup.py with --gn-cloth, --colliders, optional --pin and --set Name=value (or Name=@attr) to append Cloth Dynamics and Collider assets into Effectors Collection, taking the input names from the interface of the appended node group (the listed names are a 5.2 snapshot); for hair, use Add -> Empty Hair (Capture Rest Geometry) with Hair Dynamics; add a Custom Force for wind and pin the Blender version."
         check: "the object holds the appended dynamics node group and colliders carry Collider modifiers inside Effectors Collection"
         needs: [choose-solver]
         optional: true
         source: {file: SKILL.md, section: "Node-based dynamics (5.2, experimental)"}
       - id: setup-mantaflow-fluid
         when: "the solver is Mantaflow liquid, smoke or fire"
-        do: "Add a FLUID DOMAIN modifier (LIQUID or GAS, resolution 64 preview / 128-256 final, cache directory set, cache_type ALL for headless), add FLOW objects (LIQUID/SMOKE/FIRE, INFLOW/GEOMETRY) and EFFECTOR obstacles."
+        do: "Write the setup yourself (sim_setup.py does not set up fluids), in order: add a FLUID DOMAIN modifier (LIQUID or GAS), set resolution 64 for the first bake and 128-256 for the final one, set the cache directory and cache_type ALL for headless, then add FLOW objects (LIQUID/SMOKE/FIRE, INFLOW/GEOMETRY) and EFFECTOR obstacles; confirm the 5.2 property names against the build."
         check: "domain, flow and effector FLUID modifiers exist with cache_type ALL and a cache directory set"
         needs: [choose-solver]
         optional: true
@@ -192,10 +192,10 @@ scenes:
       - id: verify-contact-and-frames
         when: "baking finishes"
         do: "Compare reported final positions and min_z against collider top heights, then inspect frames with MCP look(mode=\"frames\") from blender-core in a live session, or headless call sim_setup.run(bake=True) and review_shots.run() from blender-asset-qa in one background run."
-        check: "min_z matches the collider top height within tolerance and inspected frames show no tunnelling or explosion"
+        check: "min_z matches the collider top height within tolerance, and inspected frames show no tunnelling, jitter or explosion, a material that reads as the brief asked and motion settled by the last frame unless the brief wants it moving"
         needs: [bake-simulation]
         report_skip_reason: true
-        source: {file: SKILL.md, section: Rules}
+        source: {file: SKILL.md, section: Verify}
       - id: verify-fluid-bake
         when: "a Mantaflow bake finishes"
         do: "List the cache directory and read the domain at the last frame."
@@ -212,10 +212,24 @@ scenes:
         source: {file: SKILL.md, section: Hair Dynamics check}
   - id: recover
     type: RECOVER
-    goal: "Repair tunnelling, exploding cloth and invalidated caches, then re-bake."
-    entry_conditions: ["verification shows tunnelling or explosion, or parameters changed after baking"]
-    exit_conditions: ["defects are fixed and fresh caches are baked"]
+    goal: "Repair a failed run, tunnelling, exploding cloth and invalidated caches, then re-bake, and stop with a report after 3 re-bakes."
+    entry_conditions: ["the script reports ok false, verification shows tunnelling or explosion, or parameters changed after baking"]
+    exit_conditions: ["defects are fixed and fresh caches are baked, or the open symptom is reported"]
     steps:
+      - id: fix-failed-run
+        when: "sim_setup.py emits JSON with ok false"
+        do: "Read error: for objects not found or a bare KeyError with an object name, list the scene object names and retry; for a bare KeyError with a --set input name, read the input names of the node group and retry; for an asset not found (needs Blender 5.2+) or an OSError on the assets file, fall back to classic cloth and say so in the report; for ValueError, add the flag that the message names."
+        check: "the re-run emits JSON with ok true"
+        needs: [choose-solver]
+        optional: true
+        source: {file: SKILL.md, section: When it fails}
+      - id: stop-and-report
+        when: "3 re-bakes leave the same symptom, or the same error returns after one correction"
+        do: "Stop tuning and report to whoever gave the task: the command, the error or the min_z numbers, the picture, what changed in each round and what to try next."
+        check: "the report holds the command, the numbers or error, the picture and the changes of each round"
+        needs: [choose-solver]
+        optional: true
+        source: {file: SKILL.md, section: When it fails}
       - id: fix-tunnelling
         when: "objects tunnel through colliders"
         do: "Thicken thin colliders, raise rigid-body substeps or cloth quality steps, or increase collision distance, then re-bake."

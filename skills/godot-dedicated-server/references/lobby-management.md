@@ -1,10 +1,12 @@
 # Lobby Management
 
-Reference for `skills/godot-dedicated-server/SKILL.md` — full lobby system: per-player state dictionary, max-players cap, ready-toggle RPC, GDScript and C#.
+Reference for `skills/godot-dedicated-server/SKILL.md` - full lobby system: per-player state dictionary, max-players cap, ready-toggle RPC, GDScript and C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 The full-lobby kick uses the `Kicker` autoload from [host-security.md](host-security.md) section 6: a reliable RPC with the reason, then `disconnect_peer()` on the server after a short delay. Add that autoload on server and client.
+
+The ready toggle, the default user name and the kick text are an example to adapt (SKILL.md section 3). The lobby never starts the game: it emits `all_players_ready`, and `MatchManager` ([match-flow.md](match-flow.md)) owns the countdown and the scene change.
 
 ---
 ## 3. Lobby System
@@ -12,10 +14,10 @@ The full-lobby kick uses the `Kicker` autoload from [host-security.md](host-secu
 ### GDScript
 
 ```gdscript
-# lobby_manager.gd — autoload named LobbyManager, runs on server only
+# lobby_manager.gd - autoload named LobbyManager, runs on server only
 extends Node
 
-## Maximum concurrent players. Set via --max-players CLI argument.
+## Maximum concurrent players. Read from ServerConfig in _ready().
 var max_players: int = 8
 
 ## player_list[peer_id] = { "username": String, "ready": bool }
@@ -29,6 +31,7 @@ signal all_players_ready()
 func _ready() -> void:
     if not multiplayer.is_server():
         return
+    max_players = get_node("/root/ServerConfig").max_players
     multiplayer.peer_connected.connect(_on_peer_connected)
     multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 
@@ -81,9 +84,9 @@ func _check_all_ready() -> void:
     for data in player_list.values():
         if not data["ready"]:
             return
-    print("[Lobby] All players ready — starting game")
+    print("[Lobby] All players ready")
+    # MatchManager (match-flow.md) listens and owns the countdown and the scene change.
     all_players_ready.emit()
-    _start_game.rpc()
 
 
 # ── RPCs to clients ───────────────────────────────────────────────────────────
@@ -108,24 +111,19 @@ func _notify_player_left(peer_id: int, username: String) -> void:
 func _notify_ready_changed(peer_id: int, is_ready: bool) -> void:
     print("[Lobby] Peer %d ready: %s" % [peer_id, str(is_ready)])
 
-
-@rpc("authority", "reliable", "call_local")
-func _start_game() -> void:
-    # Transition to gameplay scene on all peers.
-    get_tree().change_scene_to_file("res://scenes/game.tscn")
 ```
 
 ### C#
 
 ```csharp
-// LobbyManager.cs — autoload named LobbyManager, runs on server only
+// LobbyManager.cs - autoload named LobbyManager, runs on server only
 using System.Collections.Generic;
 using Godot;
 using Godot.Collections;
 
 public partial class LobbyManager : Node
 {
-    /// <summary>Maximum concurrent players. Set via --max-players CLI argument.</summary>
+    /// <summary>Maximum concurrent players. Read from ServerConfig in _Ready().</summary>
     public int MaxPlayers { get; set; } = 8;
 
     /// <summary>PlayerList[peerId] = { "username": string, "ready": bool }</summary>
@@ -140,6 +138,7 @@ public partial class LobbyManager : Node
     public override void _Ready()
     {
         if (!Multiplayer.IsServer()) return;
+        MaxPlayers = GetNode<ServerConfig>("/root/ServerConfig").MaxPlayers;
         Multiplayer.PeerConnected    += OnPeerConnected;
         Multiplayer.PeerDisconnected += OnPeerDisconnected;
     }
@@ -188,9 +187,8 @@ public partial class LobbyManager : Node
         foreach (var data in _playerList.Values)
             if (!data.Ready) return;
 
-        GD.Print("[Lobby] All players ready — starting game");
+        GD.Print("[Lobby] All players ready");
         EmitSignal(SignalName.AllPlayersReady);
-        Rpc(MethodName.StartGame);
     }
 
     // ── RPCs to clients ────────────────────────────────────────────────────────
@@ -212,11 +210,6 @@ public partial class LobbyManager : Node
          TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
     private void NotifyReadyChanged(long peerId, bool isReady)
         => GD.Print($"[Lobby] Peer {peerId} ready: {isReady}");
-
-    [Rpc(MultiplayerApi.RpcMode.Authority, CallLocal = true,
-         TransferMode = MultiplayerPeer.TransferModeEnum.Reliable)]
-    private void StartGame()
-        => GetTree().ChangeSceneToFile("res://scenes/game.tscn");
 
     private Godot.Collections.Dictionary BuildLobbyStateDict()
     {

@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::warm::write_warmed;
+
 const WS_PATH: &str = "/devtools/browser/mcp-test";
 const WAIT: Duration = Duration::from_secs(120);
 
@@ -129,7 +131,7 @@ impl World {
     fn fake_npx(&self) {
         let path = self.file("fake-npx");
         let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\n\
+            "#!/bin/sh\n[ \"$1\" = warm ] && exit 0\nprintf '%s\\n' \"$@\" > '{args}'\n\
              pwd > '{folder}'\nprintf '%s\\n' \"$HORCH_MCP_DIR\" > '{server_folder}'\n\
              while IFS= read -r line; do\n\
              printf '%s\\n' \"$line\" >> '{seen}'\n\
@@ -144,8 +146,7 @@ impl World {
             mute = self.file("mute").display(),
             eof = self.file("eof").display(),
         );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(write_warmed(&path, &script, &["warm"]).status.success());
     }
 
     fn command(&self, server: &str) -> Command {
@@ -340,12 +341,16 @@ fn playwright_child_gets_cdp_endpoint_and_isolated() {
 }
 
 #[test]
-fn chrome_devtools_child_gets_ws_endpoint() {
-    assert_child(
-        "chrome-devtools",
-        "chrome-devtools-mcp@1.17.0",
-        "chrome-devtools-mcp --wsEndpoint WS_URL",
-    );
+fn chrome_devtools_child_gets_a_url_that_reaches_chrome_through_horch() {
+    let (chrome, _world, args) = launch_args("chrome-devtools");
+    let script = args.last().unwrap();
+    let url = script
+        .strip_prefix("cd \"$HORCH_MCP_DIR\" && exec chrome-devtools-mcp --wsEndpoint ")
+        .unwrap_or_else(|| panic!("{script}"));
+    assert_eq!(args[2], "--package=chrome-devtools-mcp@1.17.0");
+    assert!(url.starts_with("ws://127.0.0.1:"), "{url}");
+    assert!(url.ends_with(WS_PATH), "{url}");
+    assert_ne!(url, chrome.ws_url());
 }
 
 fn on_path(name: &str) -> Option<PathBuf> {

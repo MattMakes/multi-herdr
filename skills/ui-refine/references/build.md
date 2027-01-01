@@ -36,7 +36,7 @@
 
 6. Choose light or dark. Write one sentence about the physical scene of use (who, where, which light, how long). Decide from that sentence, not from the product category.
 7. Record the picked direction in `.ui-refine/briefs/<target-slug>.md` (the surface brief), then start code.
-8. Build to the floor in `references/quality-floor.md`.
+8. Build to the floor in `references/quality-floor.md`, then finish as `SKILL.md` section 6 says.
 
 ## New work inside an existing visual world
 

@@ -1,4 +1,4 @@
-Adds translated dialogue (translation keys, plurals, context), voice-over per line, text-to-speech, and portraits by speaker and mood. Read it when the game ships in more than one language, has recorded voice, or shows a portrait that changes with the line.
+Adds translated dialogue (translation keys, plurals, context), voice-over per line, text-to-speech, and portraits by speaker and mood. Read it when the game ships in more than one language, has recorded voice, or shows a portrait that changes with the line. The code is GDScript only; a C# project ports it.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -22,7 +22,7 @@ BLACKSMITH_GREET_01,"Welcome, {player_name}.","Willkommen, {player_name}."
 SPEAKER_BLACKSMITH,Blacksmith,Schmied
 ```
 
-Translate first, then fill placeholders. If you format first, the translated table never matches the key.
+Translate first, then fill placeholders. If you format first, the translated table never matches the key. In a translated game, `DialogueText.render` below takes the place of the `_interpolate()` helper of SKILL.md section 8.
 
 ```gdscript
 # dialogue_text.gd
@@ -128,7 +128,7 @@ func stop() -> void:
 
 ## Portraits by speaker and mood
 
-Keep portraits in data, keyed by speaker id and mood, so writers can change a face without code.
+Keep portraits in data, keyed by speaker id and mood, so writers can change a face without code. The typed `Dictionary[K, V]` below needs a newer Godot 4 minor than 4.3 (4.4 when this was written): check the project's engine version, and use an untyped `Dictionary` on an older one.
 
 ```gdscript
 # portrait_set.gd

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: video-character
-source_digest: "sha256:0ea95de7309c443133fcf6031e38fe1b99f8727bd1730ab236ceed6b660cc911"
+source_digest: "sha256:268429e1e6c75f63714ccbce2a0bc01e90d15988c96ac7a4aff26462cd2f3eeb"
 kind: procedure
 category: video
 intent: >-
@@ -15,10 +15,10 @@ intent: >-
   envelope command, viseme table and rig check.
 triggers:
   - phrase: "video scene needs a character, mascot or expressive icon that moves"
-    when: "a scene in timeline.json has a character, mascot or expressive icon layer"
+    when: "a scene in timeline.json has kind character, or any scene has a character, mascot or expressive icon layer"
     depth: 0
     source: {file: SKILL.md}
-  - phrase: "MOTION.md asks for a character or the archetype is character-spot"
+  - phrase: "MOTION.md asks for a character"
     when: "the motion identity names a character"
     depth: 1
     source: {file: SKILL.md, section: When to use}
@@ -37,7 +37,7 @@ triggers:
   - phrase: "idle life for things other than a character: sway, flicker, ripple"
     when: "a scene needs idle motion of a non-character thing"
     depth: 1
-    source: {file: SKILL.md, section: Inputs}
+    source: {file: SKILL.md, section: When to use}
   - phrase: "flicker for a flame or neon sign"
     when: "a thing needs uneven brightness change"
     depth: 2
@@ -64,6 +64,9 @@ skill_links:
   - type: composes_with
     target: video-storyboard
     reason: "the storyboard defines the scenes and timeline.json cues where the character appears."
+  - type: composes_with
+    target: video-render
+    reason: "render_frames.mjs of video-render renders the forward and reverse frames of the rig check."
   - type: similar_to
     target: video-motion-craft
     reason: "both shape how drawn things move; this skill covers a character rig and video-motion-craft covers general motion craft."
@@ -116,16 +119,16 @@ scenes:
     steps:
       - id: write-cues
         when: "the character changes state during the scene"
-        do: "Write the cue list of {t, state} entries to cues.json and blend poses over 150-300 ms with the enter ease after the anticipation frames."
-        check: "cues.json lists times in seconds and every state is one of idle, point, celebrate, think, warn, talk"
+        do: "Write the cue list of {t, state} entries to cues.json and blend poses over 150-300 ms with the enter ease after the anticipation. Start from the 6 default states and add or drop states to fit the script."
+        check: "cues.json lists times in seconds of scene time and every state is in the states token of MOTION.md"
         needs: [write-render-character]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: 3. Reaction states}
       - id: precompute-lipsync
         when: "the voice-over plays in the scene"
-        do: "Precompute the amplitude envelope with ffmpeg, offset by the voice-over start in scene time (option A), or the viseme table from audio/sync-sheet.json word timings minus the scene start_sec (option B), letting the envelope decide open or closed when timing is estimated; shift the shapes 1-2 frames early. Never analyse audio in the browser."
-        check: "envelope.json or visemes.json exists, holds each shape for at least 2 frames and closes the mouth within 3 frames after a word ends"
+        do: "Precompute the amplitude envelope with ffmpeg, offset by the voice-over start in scene time (option A), or the viseme table from audio/sync-sheet.json word timings minus the scene start_sec (option B), letting the envelope decide open or closed when timing is estimated. Choose B when the word timings are measured and the mouth is large on screen, else A. Shift the shapes early by the lead of 15-35 ms (1-2 frames at 60 fps). Never analyse audio in the browser."
+        check: "envelope.json or visemes.json exists, holds each shape for at least 2 frames and closes the mouth within 50 ms (3 frames at 60 fps) after a word ends"
         needs: [write-render-character]
         optional: true
         report_skip_reason: true
@@ -145,8 +148,8 @@ scenes:
         source: {file: references/rig-and-visemes.md, section: 6. Rig check}
       - id: render-forward-reverse
         when: "the rig check passes"
-        do: "Render 3 frames forward and in reverse."
-        check: "the 3 frames match in both orders"
+        do: "After the last edit, render 3 frames forward and in reverse with render_frames.mjs of video-render (rig check 4 has the command). After 3 failed fixes, stop and report the frames that differ."
+        check: "the same-named files of both orders are byte-identical"
         needs: [run-rig-check]
         source: {file: SKILL.md, section: Workflow}
   - id: finalize

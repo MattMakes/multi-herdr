@@ -7,7 +7,11 @@ description: Use when using the LimboAI addon — behavior trees and hierarchica
 
 > **Related skills:** **godot-ai-navigation** for movement the tasks drive, **godot-state-machine** for core-engine FSM (when you don't need an addon), **godot-brainstorming** for choosing an AI approach, **godot-beehave** for the lighter GDScript-only behavior tree that section 1 compares.
 
-> **Addon:** LimboAI · version `v1.8.0` · Godot 4.6+ (GDExtension) · source: https://github.com/limbonaut/limboai · written in C++ (GDExtension; engine-module build also available). GDExtension exposes GDScript; **C# requires the module build** (not GDExtension in v1.8.0), and the v1.8.0 module build targets **Godot 4.7**.
+> **Goal:** give a Godot agent (enemy, NPC) working AI with LimboAI (a behavior tree, a state machine, or both) so that the closing checklist holds.
+
+> **Addon:** LimboAI · source: https://github.com/limbonaut/limboai · C++. GDExtension build: GDScript only. Engine-module build (custom engine): **required for C#**.
+>
+> **Version rule:** the supported Godot version is the one the upstream README gives for the LimboAI release you install, not `compatibility_minimum` in the shipped `.gdextension` manifest (only the lowest API that Godot will load; do not edit it). Verified against v1.8.0: GDExtension on Godot 4.6+, module build on Godot 4.7. Check the project's version with `godot --version` or `config/features` in `project.godot`.
 
 ---
 
@@ -17,59 +21,58 @@ description: Use when using the LimboAI addon — behavior trees and hierarchica
 |---|---|
 | Core-engine FSM (`godot-state-machine` skill) | Simple agents, < 5 states, no addon |
 | **Beehave** (GDScript addon) | Lightweight BT, GDScript-only projects |
-| **LimboAI** | BT **and** HSM together, visual editor, C++ performance, C# support (module build) |
+| **LimboAI** | BT **and** HSM together, visual editor and debugger, C++ task speed, C# support (module build) |
 
-Choose LimboAI when you need a behavior tree with a polished visual debugger, want to combine it with a hierarchical state machine (`BTState` bridges them), or need C++ task execution speed. Note: LimboAI requires **Godot 4.6+** and is not usable on 4.3–4.5. For a simpler GDScript-only behavior tree, Beehave is a lighter alternative. For plain state machines without a BT, use the built-in `godot-state-machine` skill instead.
+Inside LimboAI the structure is your decision: report which you picked and why. Starting points:
+
+| Structure | When |
+|---|---|
+| `LimboHSM` | A few distinct modes with clear events between them (idle, patrol, combat) |
+| Behavior tree | Prioritized, reactive decisions inside one mode (attack in range, else approach) |
+| HSM of `BTState`s ([references/hsm.md](references/hsm.md)) | Both: each mode runs its own tree |
 
 ---
 
 ## 2. Install & setup
 
-### GDExtension (recommended — no custom engine)
+### GDExtension (recommended, no custom engine)
 
 1. **Godot AssetLib** → search "LimboAI" → Download → Reload project.  
    Or download from GitHub Releases and place `addons/limboai/` in `res://addons/limboai/`.
 2. Enable the plugin: **Project → Project Settings → Plugins** → tick LimboAI.
-3. The `.gdextension` manifest ships at `res://addons/limboai/bin/`:
+3. Check: `var p: BTPlayer` parses in a script.
 
-```ini
-[configuration]
-entry_symbol = "limboai_init"
-compatibility_minimum = "4.2"
-
-[libraries]
-windows.debug.x86_64   = "res://addons/limboai/bin/liblimboai.windows.editor.x86_64.dll"
-windows.release.x86_64 = "res://addons/limboai/bin/liblimboai.windows.template_release.x86_64.dll"
-linux.debug.x86_64     = "res://addons/limboai/bin/liblimboai.linux.editor.x86_64.so"
-linux.release.x86_64   = "res://addons/limboai/bin/liblimboai.linux.template_release.x86_64.so"
-macos.debug            = "res://addons/limboai/bin/liblimboai.macos.editor.framework"
-macos.release          = "res://addons/limboai/bin/liblimboai.macos.template_release.framework"
-# ... (additional platform entries for linux arm64/rv64, android, iOS, web)
-```
-
-The v1.8.0 release ships this file with `compatibility_minimum = "4.2"`. Do not edit it, and do not read it as the supported range. The field is only the lowest GDExtension API that Godot accepts before it loads the library. The upstream README gives the supported engine for v1.8.0 as Godot 4.6, so the rule above stands: use Godot 4.6 or later, not 4.3 to 4.5.
-
-**GDExtension limitations:** no in-editor documentation tooltips; `BBParam` property editor not available in the inspector.
+**GDExtension limitations:** no in-editor documentation tooltips; no inspector editor for `BBParam` properties (a parameter type not used here; read its class reference first).
 
 ### Module version (C# or full editor integration)
 
-Download pre-compiled editor + export templates from [GitHub Releases](https://github.com/limbonaut/limboai/releases). Requires the custom engine for export. v1.8.0 module builds are based on **Godot 4.7** (GDExtension supports 4.6+). The module build ships a NuGet package for C#:
-
-```ini
-# Add local NuGet source to your project:
-# dotnet nuget add source path/to/nupkgs --name LimboNugetSource
-```
+Download pre-compiled editor + export templates from [GitHub Releases](https://github.com/limbonaut/limboai/releases). Requires the custom engine for export. Required before any C# example compiles: add the NuGet package that the module build ships as a local source (`dotnet nuget add source path/to/nupkgs --name LimboNugetSource`), then follow the upstream C# setup page. Write only the language the project already uses.
 
 ---
 
 ## 3. Behavior trees
 
-A `BehaviorTree` resource holds the task tree. `BTPlayer` runs it each physics frame (or idle/manual). Add `BTPlayer` as a child of the agent node and assign a `BehaviorTree` resource.
+- **Agent**: the node the AI controls: the parent of `BTPlayer`, or the node passed to `hsm.initialize()`. Tasks and states read it as `agent`.
+- **Tick**: one run of the tree. Each task returns a **status**: `SUCCESS`, `FAILURE` or `RUNNING` (tick me again).
+
+A `BehaviorTree` resource holds the task tree and `BTPlayer` runs it. Add `BTPlayer` as a child of the agent node and assign a `BehaviorTree` resource.
+
+### Building the tree
+
+A tree is composites over leaf tasks (section 4), ticked from the root down; each task returns its status to its parent.
+
+- **Sequence**: children in order; fails at the first failure, succeeds when all succeed.
+- **Selector**: children in order; succeeds at the first success, fails when all fail. Order is priority.
+- **Decorator**: wraps one child and changes its result or timing (invert, repeat, cooldown).
+
+Example with the section 4 tasks (`Attack` is yours to write): `BTDynamicSelector[ Sequence[InRange, Attack], MoveToward ]` attacks when in range else approaches. It restarts at the first child each tick; a plain one resumes its `RUNNING` child.
+
+Author the `BehaviorTree` in the LimboAI editor panel and assign the saved resource (for example `res://ai/trees/patrol.tres`) to `BTPlayer`, or build it in code (the way without editor access). The other class names and the tree-building calls are in the class reference of your release.
 
 ### GDScript
 
 ```gdscript
-# EnemyAI.gd — assign behavior_tree in the Inspector or here
+# EnemyAI.gd - assign behavior_tree in the Inspector or here
 extends CharacterBody2D
 
 @onready var bt_player: BTPlayer = $BTPlayer
@@ -171,7 +174,7 @@ func _tick(_delta: float) -> Status:
 ### C#
 
 ```csharp
-// MoveTowardTask.cs — place in res://ai/tasks/
+// MoveTowardTask.cs - place in res://ai/tasks/
 using Godot;
 
 [Tool]
@@ -237,8 +240,6 @@ Task lifecycle: `_setup()` once before first tick → `_enter()` when status tra
 
 The `Blackboard` is a `RefCounted` key/value store shared by all tasks in a tree. Use `StringName` keys (`&"key"`) and export them as task properties so the inspector shows a picker.
 
-### GDScript
-
 ```gdscript
 @tool
 extends BTAction
@@ -259,45 +260,22 @@ func _tick(delta: float) -> Status:
     return RUNNING
 ```
 
-### C#
+C#: there is no generic `GetVar<T>`; cast the returned `Variant` as the section 4 tasks do.
 
-```csharp
-// C# has no generic GetVar<T> — cast the returned Variant.
-using Godot;
+Other methods: `has_var(name)`, `erase_var(name)`, `print_state()` (debug); `bind_var_to_property(name, obj, prop)` ties a variable to an object's property; `link_var(name, target_bb, target_name)` ties it to a variable of another blackboard.
 
-[Tool]
-public partial class SampleTask : BTAction
-{
-    [Export] public StringName SpeedVar { get; set; } = "speed";
-    [Export] public StringName TargetVar { get; set; } = "target";
-
-    public override Status _Tick(double delta)
-    {
-        float speed = (float)Blackboard.GetVar(SpeedVar, 100f);
-        var obj = Blackboard.GetVar(TargetVar, default(Variant)).As<GodotObject>();
-        if (!GodotObject.IsInstanceValid(obj))
-            return Status.Failure;
-
-        Blackboard.SetVar(SpeedVar, speed * 1.1f);
-        return Status.Running;
-    }
-}
-```
-
-Useful `Blackboard` methods: `has_var(name)`, `erase_var(name)`, `list_vars()`, `get_vars_as_dict()`, `bind_var_to_property(name, obj, prop)`, `link_var(name, target_bb, target_name)`, `print_state()` (debug).
-
-`BlackboardPlan` defines the variable schema (types, defaults, hints) and is edited in the Inspector on `BTPlayer` or `LimboHSM`. Call `blackboard_plan.create_blackboard(scene_root)` to create a scoped `Blackboard` at runtime.
+`BlackboardPlan` defines the variable schema (types, defaults, hints) and is edited in the Inspector on `BTPlayer` or `LimboHSM`. Call `blackboard_plan.create_blackboard(scene_root)` to create a `Blackboard` at runtime; as `scene_root` (and for `set_scene_root_hint` in the reference) pass what the examples pass: `self` in the agent script.
 
 ---
 
 ## 6. Hierarchical state machine (LimboHSM)
 
-`LimboHSM` is a `LimboState` node that manages child `LimboState` nodes. Transitions fire when a state calls `dispatch(event)`. See [references/hsm.md](references/hsm.md) for advanced patterns (any-state transitions, `BTState`, nested HSMs, guards).
+`LimboHSM` is a `LimboState` node that manages child `LimboState` nodes. Transitions fire when a state calls `dispatch(event)`. An event is a `StringName`; `EVENT_FINISHED` is the one every `LimboState` already has, for "this state is done". See [references/hsm.md](references/hsm.md) for the C# form of both scripts below and advanced patterns (any-state transitions, `BTState`, nested HSMs, guards).
 
-### GDScript — scene-tree setup
+### GDScript - scene-tree setup
 
 ```gdscript
-# Character.gd — scene tree: Character → LimboHSM → IdleState, MoveState
+# Character.gd - scene tree: Character → LimboHSM → IdleState, MoveState
 extends CharacterBody2D
 
 @onready var hsm: LimboHSM = $LimboHSM
@@ -311,29 +289,7 @@ func _ready() -> void:
     hsm.set_active(true)
 ```
 
-### C# — scene-tree setup
-
-```csharp
-// Character.cs
-using Godot;
-
-public partial class Character : CharacterBody2D
-{
-    [Export] private LimboHSM _hsm;
-    [Export] private LimboState _idle;
-    [Export] private LimboState _move;
-
-    public override void _Ready()
-    {
-        _hsm.AddTransition(_idle, _move, _idle.EventFinished);
-        _hsm.AddTransition(_move, _idle, _move.EventFinished);
-        _hsm.Initialize(this);
-        _hsm.SetActive(true);
-    }
-}
-```
-
-### GDScript — state script
+### GDScript - state script
 
 ```gdscript
 # IdleState.gd
@@ -353,43 +309,25 @@ func _update(delta: float) -> void:
         dispatch(EVENT_FINISHED)
 ```
 
-### C# — state script
-
-```csharp
-// IdleState.cs
-using Godot;
-
-public partial class IdleState : LimboState
-{
-    public override void _Setup() { }
-
-    public override void _Enter()
-    {
-        Agent.GetNode<AnimationPlayer>("AnimationPlayer").Play("idle");
-    }
-
-    public override void _Exit() { }
-
-    public override void _Update(double delta)
-    {
-        if (Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down").Length() > 0.1f)
-            Dispatch(EventFinished);
-    }
-}
-```
-
 ---
 
 ## Implementation checklist
 
+Done when each line that applies holds:
+
 - [ ] `BTPlayer` added as a child of the agent; `behavior_tree` resource assigned
 - [ ] Custom tasks annotated with `@tool` (GDScript) or `[Tool]` (C#) for editor display
-- [ ] Every `_tick` returns `SUCCESS`, `FAILURE`, or `RUNNING` — never `void`/`null`
+- [ ] Every `_tick` returns `SUCCESS`, `FAILURE`, or `RUNNING`, never `void`/`null`
 - [ ] Blackboard keys documented as exported `StringName` properties (suffix `_var`)
 - [ ] C# Blackboard reads cast the `Variant` explicitly (`(float)Blackboard.GetVar(...)`)
 - [ ] C# uses module build (not GDExtension) for C# support
 - [ ] `BTPlayer.updated` signal used (not deprecated `behavior_tree_finished`)
 - [ ] HSM: all `LimboState` nodes wired with `add_transition` before `initialize()`
 - [ ] HSM: `set_active(true)` called after `initialize()`
-- [ ] HSM transitions are exhaustive — every reachable state has an exit path
+- [ ] HSM transitions are exhaustive: every reachable state has an exit path
 - [ ] `BBParam` inspector binding: use module build; GDExtension lacks the param editor UI
+- [ ] Runtime: the scene runs without script errors and you saw each requested behavior (visual debugger, `blackboard.print_state()`, or a `print` in each `_enter`)
+
+### When blocked
+
+Stop and report, with no workaround, when the addon, a supported Godot version, the module build (for C#) or editor access (to enable the plugin) is missing, when `BTPlayer` or `LimboHSM` is not found after the install, or when the same fix failed 2 times. Report to whoever gave you the task: what is missing, what you checked, what you recommend. Ask once; with nobody to ask, record the question in your result and continue with the rest.

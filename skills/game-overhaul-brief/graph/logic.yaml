@@ -1,6 +1,6 @@
 schema_version: 1
 skill: game-overhaul-brief
-source_digest: "sha256:9f303a2ef69332a2c12812c01b2ba24469ab6bd63c4e192f6e440e114349495f"
+source_digest: "sha256:8f98455bd47efc39f5202113c1bd4d5cc067b2140d3f0f5aab96c90de57d6a67"
 kind: workflow
 category: game-design
 intent: >-
@@ -68,7 +68,7 @@ triggers:
 skill_links:
   - type: depends_on
     target: orchestrate
-    reason: "the body says to use orchestrate for the ledger commands and for the creative council section."
+    reason: "the body says to load orchestrate first for the run terms, the run setup and the ledger commands, and for the creative council section."
   - type: composes_with
     target: creative-council
     when: ["a design problem has no settled direction"]
@@ -100,7 +100,7 @@ scenes:
       - id: read-git-state
         when: "the run starts"
         do: "Run git status --short and git log --oneline -20 on the game."
-        check: "the branch is known and no uncommitted work is at risk"
+        check: "the branch and each uncommitted file are known; uncommitted work is not touched and the dirty files are named to the operator"
         source: {file: SKILL.md, section: "Step 1: read the game"}
       - id: read-unfinished
         when: "the git state is read"
@@ -111,7 +111,7 @@ scenes:
       - id: find-start-command
         when: "the git state is read"
         do: "Find the command that builds and starts the game in justfile, README or scripts/."
-        check: "the file that defines the command exists, or the brief says not found"
+        check: "the file that defines the command exists, or the brief says not found and a task that creates the command is queued"
         needs: [read-git-state]
         source: {file: SKILL.md, section: "Step 1: read the game"}
   - id: settle-questions
@@ -155,30 +155,30 @@ scenes:
       - id: queue-3-reviews
         when: "the brief is written"
         do: "Queue the 3 reviews at once with addictive-game-design-reviewer or opus, godot-tech-lead (ue-tech-lead for Unreal, opus for another engine) and researcher; the reviews edit no game file."
-        check: "test -s passes for review/gameplay.md, review/gaps.md and review/fun.md"
+        check: "test -s passes for review/gameplay.md, review/gaps.md and review/fun.md; each finding has a severity and each gaps.md line ends in a state"
         needs: [copy-brief-template]
         source: {file: SKILL.md, section: "Stage 1: review of the built game"}
   - id: design-stage
     type: ACT
     goal: "Turn the reviews into 1 spec."
     entry_conditions: ["the 3 reviews exist"]
-    exit_conditions: ["the design files and ai_docs/plans/<slug>/spec.md exist and are not empty"]
+    exit_conditions: ["the design files and <plan>/spec.md exist and are not empty"]
     steps:
       - id: queue-design-files
         when: "the 3 reviews exist"
         do: "Queue juice, look (when the brief's look line is yes) and sound (when the brief's sound line is yes) at once with the 3 reviews as inputs."
-        check: "test -s passes for design/juice.md and each other design file the brief requires"
+        check: "test -s passes for design/juice.md and each other design file the brief requires, and each holds what stage 2 asks"
         needs: [queue-3-reviews]
         source: {file: SKILL.md, section: "Stage 2: design"}
       - id: queue-spec
         when: "the design files exist"
         do: "Queue spec-writer so that each requirement names its source finding or idea and each feature the operator named is a requirement."
-        check: "test -s ai_docs/plans/<slug>/spec.md passes"
+        check: "test -s <plan>/spec.md passes"
         needs: [queue-design-files]
         source: {file: SKILL.md, section: "Stage 2: design"}
       - id: send-to-council
         when: "a problem has no settled direction"
-        do: "Send the problem to the creative council (orchestrate section 10, Creative work)."
+        do: "Send the problem to the creative council (orchestrate, the section Creative work)."
         check: "the council result is in the spec or in decisions.md"
         needs: [queue-design-files]
         optional: true
@@ -186,19 +186,19 @@ scenes:
         source: {file: SKILL.md, section: "Stage 2: design"}
   - id: balance-stage
     type: VERIFY
-    goal: "Prove the demo length, the full length, each wall and each upgrade price."
+    goal: "Prove that a player reaches each point of progression in the planned time, for the demo and the full length; for an incremental game also each wall and each upgrade price."
     entry_conditions: ["the spec exists"]
     exit_conditions: ["balance/report.md exists and its verdict is ready or ready (simulated)"]
     steps:
       - id: run-balance-proof
         when: "the spec exists"
-        do: "Queue game-design-incremental-specialist for an incremental game, else godot-qa-engineer with the godot-bot-balance-loop skill."
+        do: "Queue game-design-incremental-specialist for an incremental game, else godot-qa-engineer with the godot-bot-balance-loop skill; for a game that does not use Godot the QA seat uses the game's own test tools."
         check: "test -s balance/report.md passes"
         needs: [queue-spec]
         source: {file: SKILL.md, section: "Stage 3: balance proof"}
       - id: fix-spec-and-rerun
         when: "the verdict is not ready"
-        do: "Stop each ticket that holds a number, fix the spec and run the proof again."
+        do: "Stop each ticket that holds a number, fix the spec and run the proof again, at most 2 more times; then the run is not done and the operator gets the numbered list."
         check: "the new report says ready or ready (simulated)"
         needs: [run-balance-proof]
         optional: true
@@ -207,12 +207,12 @@ scenes:
     type: ACT
     goal: "Split the spec into tickets that own 1 unit and its files."
     entry_conditions: ["the spec exists"]
-    exit_conditions: ["ai_docs/plans/<slug>/tickets/MAP.md passes the dry run"]
+    exit_conditions: ["<plan>/tickets/MAP.md passes the dry run"]
     steps:
       - id: write-tickets
         when: "the spec exists"
         do: "Queue ticket-writer; 1 ticket owns 1 unit and its files, a shared file gets a Blocked by edge, and the map has a test lever ticket."
-        check: "horch ledger add-map --dry-run ai_docs/plans/<slug>/tickets/MAP.md exits 0"
+        check: "horch ledger add-map --dry-run <plan>/tickets/MAP.md exits 0"
         needs: [queue-spec]
         source: {file: SKILL.md, section: "Stage 4: tickets"}
   - id: build-stage
@@ -223,7 +223,7 @@ scenes:
     steps:
       - id: spawn-build-workers
         when: "the map is added"
-        do: "Run horch ledger plan-workers and spawn what it says, with the seat of each ticket from the stage 5 table."
+        do: "horch spawns the workers; while it does not, spawn what horch ledger plan-workers says, with the seat of each ticket from the stage 5 table."
         check: "horch ledger status shows each task landed or cancelled with a reason"
         needs: [write-tickets, run-balance-proof]
         source: {file: SKILL.md, section: "Stage 5: build"}

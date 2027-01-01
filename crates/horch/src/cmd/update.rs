@@ -41,6 +41,7 @@ pub fn run_step(ctx: &RuntimeContext, harnesses: &[HarnessKind], skip_fresh: boo
 
 pub fn before_fleet(ctx: &RuntimeContext, no_update: bool) {
     super::selfupdate::update_before_fleet(ctx, no_update);
+    super::selfupdate::run_kept_copy(ctx);
     if no_update || ctx.settings.no_update {
         return;
     }

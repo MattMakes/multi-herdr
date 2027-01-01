@@ -1,0 +1,69 @@
+{
+  "id": "godot-multiplayer-sync",
+  "name": "Godot multiplayer state synchronization",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:df07e396a411494268a66e749f7135e13870bdaff10aed917ed438685c27c520",
+  "steps": [
+    {
+      "id": "synchronizer_path",
+      "description": "State such as position, velocity, health and animation is replicated by a MultiplayerSynchronizer that is a direct child of the replicated node, with replication_interval and delta_interval tuned to the object's update rate. Hand-written RPCs carry only inputs, server corrections and one-off events, using unreliable for superseded streams and reliable for changes that must arrive. No value is sent both ways.",
+      "required": true,
+      "detector": {
+        "description": "Changed scene or script files show a MultiplayerSynchronizer as a direct child of the replicated node, a replication config listing the state properties, and interval values chosen for that object. Any RPC present carries an input, correction or event, with a transfer mode that fits it."
+      }
+    },
+    {
+      "id": "authority_ownership",
+      "description": "set_multiplayer_authority() is called at spawn time with the correct peer ID, and only the authority writes the synced properties while other peers only read them.",
+      "required": true,
+      "detector": {
+        "description": "Code that sets the multiplayer authority to the owning peer's ID when the node is spawned, and writes to synced properties that are limited to the authority, for example by an authority check or by enabling physics processing only on the authority."
+      }
+    },
+    {
+      "id": "remote_blending",
+      "description": "Remote entities are drawn in _process by blending between received states, not in _physics_process and not by snapping to each update.",
+      "required": true,
+      "detector": {
+        "description": "Code for non-authority instances that keeps received states and interpolates the drawn position between them inside _process."
+      }
+    },
+    {
+      "id": "server_validates_hits",
+      "description": "When the task involves hit detection, the server validates every hit and clients never self-report kills. A lag-compensated hit-scan rewinds to the client's view-time, which is now minus half the round-trip time minus the measured interpolation delay.",
+      "required": false,
+      "detector": {
+        "description": "Server-only code that decides hits and applies damage from the client's shot request. If lag compensation was built, it looks up historical positions at a view-time that accounts for round-trip time and interpolation delay."
+      }
+    },
+    {
+      "id": "technique_safeguards",
+      "description": "Each extra technique that was built has its safeguards. Prediction runs only on the local player's character, with a bounded pending-input buffer and a reconciliation threshold. Lag compensation prunes its history to a bounded window. A quantized property replaces the float one, and far objects sync at a lower rate. Rollback follows the determinism rules and logs checksum mismatches as desyncs. Interest management hides synchronizers outside the grid range, with hysteresis.",
+      "required": false,
+      "detector": {
+        "description": "For each of prediction, lag compensation, bandwidth reduction, rollback or interest management that appears in the changed files, the matching safeguard code is present."
+      }
+    },
+    {
+      "id": "scoped_build",
+      "description": "Only the parts the task needs are built: the base synchronization always, and prediction, lag compensation, rollback, bandwidth work or interest management only when the task's situation calls for it.",
+      "required": true,
+      "detector": {
+        "description": "Each technique present in the changed files or described in the final message is tied to a need stated in the task, such as local lag, server-validated hit-scan, a small deterministic game or growing bandwidth."
+      }
+    },
+    {
+      "id": "verify_and_report",
+      "description": "The result reports what was built, the Godot version, player and object count, latency and packet loss used, the result of each observation from a host with at least 2 clients, and any starting numbers that were changed. Anything not run is marked \"not tested\". An unmet precondition, such as no way to run 2 clients, is recorded as a question with a recommendation.",
+      "required": true,
+      "detector": {
+        "description": "A final report that lists these items, giving either an observed result for each check or an explicit \"not tested\" mark, and, where a precondition was not met, the recorded question and recommendation."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

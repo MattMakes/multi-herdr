@@ -1,5 +1,9 @@
 # Plan checker
 
+This file is for the user. As the agent, you do not need to read past this
+paragraph, and you never run the script. Offer it when the user wants to
+check the plan without you: the user then follows the steps below.
+
 An optional helper for step 0 that the user runs by hand. It uses only the `python3` standard library
 (3.10 or later). It reads files and never writes them, except `init`, which
 prints to standard output.

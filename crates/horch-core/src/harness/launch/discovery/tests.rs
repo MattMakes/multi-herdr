@@ -1,5 +1,68 @@
 use super::*;
 use crate::execution::store::STATE_DB;
+use crate::taskledger::{workers, Store};
+
+#[test]
+fn record_worker_session_updates_workers_row_by_record_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, store) = orchestrator_with_record(dir.path());
+    record_worker_session(&ctx, HarnessKind::Codex, "rec-9", "codex-sid-1");
+    let row = workers::find_by_record(store.conn(), "rec-9")
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.session_id.as_deref(), Some("codex-sid-1"));
+}
+
+#[test]
+fn record_worker_session_records_transcript_when_present() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ctx, store) = orchestrator_with_record(dir.path());
+    let sessions = crate::usage::Locations::from_context(&ctx).codex_sessions;
+    let rollout = sessions.join("rollout-2026-12-31-codex-sid-2.jsonl");
+    std::fs::create_dir_all(&sessions).unwrap();
+    std::fs::write(&rollout, "").unwrap();
+
+    record_worker_session(&ctx, HarnessKind::Codex, "rec-9", "codex-sid-2");
+
+    let row = workers::find_by_record(store.conn(), "rec-9")
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.session_id.as_deref(), Some("codex-sid-2"));
+    assert_eq!(row.transcript_path.as_deref(), rollout.to_str());
+}
+
+fn orchestrator_with_record(root: &Path) -> (RuntimeContext, Store) {
+    let ctx = RuntimeContext::from_env(
+        &crate::runtime::MapEnv::new(root)
+            .with("CODEX_HOME", root.join("codex").to_str().unwrap())
+            .with(
+                "HORCH_LEDGER_DB",
+                root.join("ledger.sqlite3").to_str().unwrap(),
+            ),
+    )
+    .unwrap();
+    let store = Store::open(&ctx.paths.ledger_db).unwrap();
+    workers::insert_orchestrator(
+        store.conn(),
+        &workers::NewOrchestrator {
+            project_root: root.display().to_string(),
+            persona: "orchestrator".into(),
+            harness: Some("codex".into()),
+            model: None,
+            effort: None,
+            workspace_id: Some("ws-9".into()),
+            pane_id: Some("p9".into()),
+            legacy_record_id: Some("rec-9".into()),
+            session_id: None,
+            transcript_path: None,
+            resumed_from_session: None,
+            previous_worker_id: None,
+            backend: ctx.herdr.backend,
+        },
+    )
+    .unwrap();
+    (ctx, store)
+}
 
 fn fast_timing() -> crate::messaging::delivery::Timing {
     crate::messaging::delivery::Timing {
@@ -242,10 +305,10 @@ fn a_session_is_not_taken_while_the_ledger_cannot_say_whose_it_is() {
     assert_eq!(found("r1").unwrap(), None);
 
     let newer = crate::taskledger::schema::VERSION + 1;
-    rusqlite::Connection::open(ledger.db())
-        .unwrap()
-        .pragma_update(None, "user_version", newer)
-        .unwrap();
+    let conn = rusqlite::Connection::open(ledger.db()).unwrap();
+    for header in ["user_version", "application_id"] {
+        conn.pragma_update(None, header, newer).unwrap();
+    }
     assert!(found("r1").is_err());
 }
 

@@ -1,13 +1,15 @@
 schema_version: 1
 skill: godot-player-controller
-source_digest: "sha256:48917fb0fc492695d10f3f2db6716a75e23c770121e9ce775367b10ffb2c0871"
+source_digest: "sha256:cce26864c2310ca2d0e6f3fbfc63ff9a356b236fe90b758fef522e69ec80230c"
 kind: reference
 category: godot
 intent: >-
   Reference for Godot 4.3+ player movement on CharacterBody2D and
   CharacterBody3D: the movement loop, top-down, platformer and first-person
-  controllers in GDScript and C#, dash and wall jump recipes, pitfalls and a
-  checklist. The deep branches target Godot 4.7 and cover platformer feel (air control, ceiling bonk,
+  controllers in GDScript (C# versions in a reference), how to merge recipes
+  into one loop, how to tune the feel, dash and wall jump recipes, pitfalls and
+  a checklist split into code checks and run checks. The deep branches were
+  written against Godot 4.7 and cover platformer feel (tuning levers, air control, ceiling bonk,
   wall slide with wall-coyote, decaying knockback, dash invulnerability, jump
   arc view), collision response (slide-collision loop, floor properties,
   one-way platforms with drop-through, moving platforms, 2D step-up) and
@@ -118,12 +120,17 @@ topics:
   - id: core-concepts
     title: "CharacterBody versus RigidBody and the movement loop"
     triggers: ["CharacterBody vs RigidBody", "move_and_slide", "_physics_process"]
-    summary: "Use CharacterBody for players and enemies where you set velocity and call move_and_slide(); use RigidBody for projectiles and props."
+    summary: "Use CharacterBody for players and enemies where you set velocity and call move_and_slide(); use RigidBody for projectiles and props. Gravity comes from the engine (ProjectSettings value or get_gravity()), one source per controller."
     source: {file: SKILL.md, section: 1. Core Concepts}
+  - id: combining-recipes
+    title: "Combining recipes in one loop"
+    triggers: ["one _physics_process per body", "order of dash, gravity and knockback"]
+    summary: "A body has one _physics_process: timers, then overrides that replace velocity, then gravity, jump and input, then added terms, then pre-move tests and move_and_slide(), then post-move checks."
+    source: {file: SKILL.md, section: Combining recipes}
   - id: top-down-controller
     title: "2D top-down controller"
     triggers: ["top-down movement", "8-way movement", "Input.get_vector"]
-    summary: "Read an input vector, scale by speed, assign velocity and call move_and_slide(); GDScript and C# versions."
+    summary: "Read an input vector, scale by speed, assign velocity and call move_and_slide(); GDScript here, C# under Base controllers (C#) in references/common-movement-recipes.md."
     source: {file: SKILL.md, section: 2. 2D Top-Down Controller}
   - id: platformer-controller
     title: "2D platformer controller"
@@ -140,6 +147,11 @@ topics:
     triggers: ["dash cooldown", "one dash per airtime", "GetWallNormal wall jump"]
     summary: "Dash is a timed velocity override with a cooldown and one use per airtime; wall jump bounces off the wall normal on jump press."
     source: {file: references/common-movement-recipes.md, section: Dash (GDScript)}
+  - id: tuning-feel
+    title: "Tuning the feel"
+    triggers: ["game feel", "tune the jump", "starting values"]
+    summary: "Every exported number is a starting value. The requester decides the kind of feel, the worker the values; the levers are in references/platformer-feel.md; only a human play test proves feel, else report 'feel: not play-tested'."
+    source: {file: SKILL.md, section: Tuning the feel}
   - id: pitfalls
     title: "Common pitfalls"
     triggers: ["player sticks to walls", "jittery movement", "slides down slopes", "inverted mouse look", "cannot drop through a one-way platform", "body stops at a low ledge"]
@@ -148,7 +160,7 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["controller review", "controller done"]
-    summary: "7 base checks (_physics_process only, exact InputMap names, gravity from ProjectSettings, move_and_slide last, coyote and buffer, mouse capture, variable jump) and 5 checks for the fleet additions: wall-coyote, knockback decay, one-way platforms, moving platforms and pixel snapping."
+    summary: "7 checks by reading the code (_physics_process only, exact InputMap names, gravity from the engine, move_and_slide once and last, coyote, buffer and variable jump, mouse capture, pixel snapping) and 10 checks by running the scene: the base controller, then one per recipe: air control and bonk, dash, wall-coyote, knockback decay, one-way platforms, moving platforms, step-up, tank controls, off-screen bodies. A run item that cannot be run is reported as not run; after 3 failed fix attempts stop and report."
     source: {file: SKILL.md, section: 7. Implementation Checklist}
   - id: air-control-bonk
     title: "Air control and ceiling bonk"

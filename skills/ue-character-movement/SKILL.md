@@ -8,15 +8,21 @@ metadata:
 
 # UE Character Movement
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: CMC code that compiles against the project's engine without deprecated forms, follows the engine's simulation and prediction pipeline, and does not desync under latency.
 
-This skill covers `UCharacterMovementComponent` (CMC) and `ACharacter`: the movement-mode pipeline, floor detection and step-up, custom movement modes, client-side prediction and correction, root motion, custom gravity, and the 5.8 movement-base rework. Everything here ships in the `Engine` module — no plugin and no extra `Build.cs` entry beyond `"Engine"`. Public headers: `GameFramework/CharacterMovementComponent.h` (which already pulls in `GameFramework/RootMotionSource.h`, `GameFramework/CharacterMovementReplication.h`, `CharacterMovementComponentAsync.h` and `Interfaces/MovementBaseInterface.h`), `GameFramework/Character.h`.
+The signatures below were checked against **UE 5.8**. Before you use one:
+
+1. Find the project's engine version: `EngineAssociation` in the `.uproject`, or `.agents/ue-project-context.md`.
+2. The project's own engine headers are the authority. Where a header differs from this skill, follow the header and say so in your result.
+3. On another engine version, check every type and signature in the header before you use it. The movement-base types and the 5.8 rows of the "Deprecated" table are the most version-bound.
+
+This skill covers `UCharacterMovementComponent` (CMC) and `ACharacter`: the movement-mode pipeline, floor detection and step-up, custom movement modes, client-side prediction and correction, root motion, custom gravity, and the 5.8 movement-base rework. Everything here ships in the `Engine` module - no plugin and no extra `Build.cs` entry beyond `"Engine"`. Public headers: `GameFramework/CharacterMovementComponent.h` (it pulls in the root motion, replication, async and movement-base headers), `GameFramework/Character.h`.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, Gameplay Ability System (GAS) and networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Identify the area from the request and the codebase.
 
 | Request is about… | Go to |
 |---|---|
@@ -33,7 +39,23 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Jump/crouch/launch from gameplay code | [ACharacter API](#acharacter-api) |
 | Speeds, friction, braking, rotation flags | [Key Properties](#key-properties) |
 
-Deep templates live in [cmc-extension-patterns.md](references/cmc-extension-patterns.md); per-mode internals and flow diagrams live in [movement-pipeline.md](references/movement-pipeline.md).
+Deep templates live in [cmc-extension-patterns.md](references/cmc-extension-patterns.md); per-mode internals, flow diagrams and a symptom table live in [movement-pipeline.md](references/movement-pipeline.md).
+
+## Done when
+
+- The code compiles against the project's engine, with no deprecation warning for a form in the "Deprecated" table.
+- No entry of "Common Mistakes" applies to the change.
+- Movement state that a client predicts (a custom mode, a flag, move data) passes the checklist in section 8 of cmc-extension-patterns.md.
+- A bug fix: the reported symptom no longer shows in a play test, with simulated latency for anything networked.
+- Your result says what you verified by running it (compile, play test, latency test) and what you did not, for example "not tested under latency: no editor available".
+
+## When blocked
+
+- **Two plausible readings would produce different code:** ask whoever gave you the task, once, with your recommendation. With nobody to ask, take the more likely reading, record the question in your result and continue.
+- **No engine headers on disk:** use the signatures here and mark them "not verified against the project's engine" in your result.
+- **Cannot compile or play-test:** say so in your result. Do not claim that the code works.
+- **A compile error or a desync that 3 fix attempts did not clear:** stop and report the error or the correction log, what you tried and the likely cause to whoever gave you the task.
+- **The request is about the Mover plugin or the transport layer:** hand over to `ue-mover` or `ue-networking-replication`. Do not improvise.
 
 ## CMC vs Mover
 
@@ -57,7 +79,7 @@ Mover details belong to `ue-mover`. Do not mix the two components on one pawn.
 UActorComponent -> UMovementComponent -> UNavMovementComponent -> UPawnMovementComponent -> UCharacterMovementComponent
 ```
 
-`UNavMovementComponent` also implements `INavMovementInterface`; `UCharacterMovementComponent` additionally implements `IRVOAvoidanceInterface` and `INetworkPredictionInterface`, and is declared `UCLASS(MinimalAPI)`.
+`UNavMovementComponent` also implements `INavMovementInterface`; `UCharacterMovementComponent` additionally implements `IRVOAvoidanceInterface` and `INetworkPredictionInterface`.
 
 CMC is a default subobject on `ACharacter` (`ACharacter::CharacterMovementComponentName`). `ACharacter` owns the capsule, mesh and high-level verbs (`Jump`, `Crouch`, `LaunchCharacter`); CMC owns simulation, floor detection and prediction.
 
@@ -86,7 +108,9 @@ virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 Pre
 
 ## Movement Base
 
-The movement base is the object a character stands on and moves with. In 5.8 it is no longer a `UPrimitiveComponent*`: it is `FMovementBaseInterfaceData` (`Interfaces/MovementBaseInterface.h`), which holds a `TWeakObjectPtr<UObject> PhysicsObjectOwner` plus the `IPhysicsBodyInstanceOwner` that supplies the base behaviour. This lets non-component physics objects act as bases.
+The movement base is the object a character stands on and moves with. Principle: never assume the base is a `UPrimitiveComponent`. Read it through the engine's base accessor and cast only when you need a component.
+
+As of UE 5.8 the base is no longer a `UPrimitiveComponent*`: it is `FMovementBaseInterfaceData` (`Interfaces/MovementBaseInterface.h`), which holds a `TWeakObjectPtr<UObject> PhysicsObjectOwner` plus the `IPhysicsBodyInstanceOwner` that supplies the base behaviour. This lets non-component physics objects act as bases. Check: the project's engine has that header. If not, keep the principle and take the names from the project's headers.
 
 ### Reading the base
 
@@ -100,25 +124,7 @@ const FMovementBaseInterfaceData* GetLastServerMovementBaseInterfaceData() const
 
 `APawn` declares `GetMovementBaseObject()`, `GetMovementBaseInterfaceData()` and `GetMovementBaseInterfaceData_Mutable()`; `ACharacter` overrides all three as `final`. `FMovementBaseInterfaceData` itself exposes `IsValid()`, `Clear()`, `Set()`, `GetBodyInstanceOwner()`, `GetMovementBaseObject()` and `GetMovementBaseObjectOwner()`.
 
-```cpp
-static void MyLogCurrentBase(const UCharacterMovementComponent& Movement)
-{
-    const FMovementBaseInterfaceData* BaseData = Movement.GetMovementBaseInterfaceData();
-    if (!MovementBaseUtility::IsMovementBaseDataValid(BaseData))
-    {
-        return;
-    }
-
-    const FName BoneName = Movement.GetCharacterOwner()->GetBasedMovement().BoneName;
-    const FVector BaseVelocity = MovementBaseUtility::GetMovementBaseVelocity(BaseData, BoneName);
-
-    // Component-specific work now needs an explicit cast.
-    if (const UPrimitiveComponent* BaseComponent = Cast<UPrimitiveComponent>(BaseData->GetMovementBaseObject()))
-    {
-        UE_LOG(LogMyGame, Verbose, TEXT("Based on %s at %s"), *BaseComponent->GetName(), *BaseVelocity.ToString());
-    }
-}
-```
+Worked example (validity check, base velocity, explicit cast): section 6 of [cmc-extension-patterns.md](references/cmc-extension-patterns.md).
 
 ### Setting the base
 
@@ -142,21 +148,15 @@ Every `MovementBaseUtility` helper now takes `FMovementBaseInterfaceData*` inste
 
 ### Stored and replicated base state
 
-| Old member | 5.8 member | Holder |
-|---|---|---|
-| `MovementBase` | `MovementBaseInterfaceData` | `FBasedMovementInfo` |
-| `MovementBase` | `PhysicsObjectOwner` | `FRepRootMotionMontage` |
-| `MovementBase` | `MovementBasePhysicsObjectOwner` | `FCharacterNetworkMoveData` |
-| `StartBase` / `EndBase` | `StartMovementBaseInterfaceData` / `EndMovementBaseInterfaceData` | `FSavedMove_Character` |
-| `LastServerMovementBase` | `LastMovementBaseInterfaceData` | `UCharacterMovementComponent` |
+The members that store the base were renamed in 5.8: the old and new names are in the "Deprecated" table.
 
-Every server-authority and correction virtual that used to take a `UPrimitiveComponent* ClientMovementBase` now has an `FMovementBaseInterfaceData*` overload: `ServerMoveHandleClientError`, `ServerCheckClientError`, `ServerExceedsAllowablePositionError`, `ServerShouldUseAuthoritativePosition`, `ClientAdjustPosition_Implementation`, `ClientVeryShortAdjustPosition_Implementation`, `ClientAdjustRootMotionPosition_Implementation`, `ClientAdjustRootMotionSourcePosition_Implementation`, `OnClientCorrectionReceived` (plus the non-virtual `RevertMove`). Override the new overload — overriding the deprecated one silently stops being called.
+Every server-authority and correction virtual that used to take a `UPrimitiveComponent* ClientMovementBase` now has an `FMovementBaseInterfaceData*` overload: `ServerMoveHandleClientError`, `ServerCheckClientError`, `ServerExceedsAllowablePositionError`, `ServerShouldUseAuthoritativePosition`, `ClientAdjustPosition_Implementation`, `ClientVeryShortAdjustPosition_Implementation`, `ClientAdjustRootMotionPosition_Implementation`, `ClientAdjustRootMotionSourcePosition_Implementation`, `OnClientCorrectionReceived` (plus the non-virtual `RevertMove`). Which overload to override: "Common Mistakes".
 
 `ACharacter::BaseChange()` and `ACharacter::OnRep_ReplicatedBasedMovement()` are the notification hooks; `ACharacter::GetBasedMovement()` returns the `FBasedMovementInfo`.
 
 ## Movement Pipeline
 
-`PerformMovement(float DeltaTime)` (protected) is the autonomous-path entry point; simulated proxies go through `SimulatedTick`, which calls `PerformMovement` only while root motion is active and otherwise `SimulateMovement` (a `MoveSmooth` extrapolation that skips the `Phys*` functions). `PerformMovement` reaches `StartNewPhysics(float deltaTime, int32 Iterations)`, which dispatches on `MovementMode`. All `Phys*` functions are `virtual`; `PhysFalling` is public (`CharacterMovementComponent.h:1663`), the other five are protected (`:1995-2007`):
+`PerformMovement(float DeltaTime)` (protected) is the autonomous-path entry point (roles are defined under "Network Prediction"); simulated proxies go through `SimulatedTick`, which calls `PerformMovement` only while root motion is active and otherwise `SimulateMovement` (a `MoveSmooth` extrapolation that skips the `Phys*` functions). `PerformMovement` reaches `StartNewPhysics(float deltaTime, int32 Iterations)`, which dispatches on `MovementMode`. All `Phys*` functions are `virtual`; in the 5.8 `CharacterMovementComponent.h`, `PhysFalling` is public and the other five are protected:
 
 ```cpp
 virtual void PhysWalking(float deltaTime, int32 Iterations);
@@ -178,11 +178,11 @@ virtual bool SafeMoveUpdatedComponent(const FVector& Delta, const FQuat& NewRota
                                       FHitResult& OutHit, ETeleportType Teleport = ETeleportType::None);
 ```
 
-`SafeMoveUpdatedComponent` wraps `MoveUpdatedComponent` and calls `ResolvePenetration` on initial overlap — always prefer it inside custom `Phys*` code. When overriding it, add `using UMovementComponent::SafeMoveUpdatedComponent;` next to the declaration or the `FRotator` overload is hidden.
+`SafeMoveUpdatedComponent` wraps `MoveUpdatedComponent` and calls `ResolvePenetration` on initial overlap. When overriding it, add `using UMovementComponent::SafeMoveUpdatedComponent;` next to the declaration or the `FRotator` overload is hidden.
 
-On a blocking hit, CMC's override of `SlideAlongSurface(const FVector& Delta, float Time, const FVector& Normal, FHitResult& Hit, bool bHandleImpact)` projects the remaining delta along the surface (and refuses to slide up unwalkable slopes while walking). Corner hits go through `TwoWallAdjust(FVector& WorldSpaceDelta, const FHitResult& Hit, const FVector& OldHitNormal) const`. During walking, `ComputeGroundMovementDelta(const FVector& Delta, const FHitResult& RampHit, const bool bHitFromLineTrace) const` reorients the delta along the ramp, and `MaintainHorizontalGroundVelocity()` flattens velocity afterwards (rescaling to preserve magnitude when `bMaintainHorizontalGroundVelocity` is false).
+On a blocking hit, CMC's override of `SlideAlongSurface(const FVector& Delta, float Time, const FVector& Normal, FHitResult& Hit, bool bHandleImpact)` projects the remaining delta along the surface (and refuses to slide up unwalkable slopes while walking). Corner hits go through `TwoWallAdjust(FVector& WorldSpaceDelta, const FHitResult& Hit, const FVector& OldHitNormal) const`.
 
-`SetUpdatedComponent(USceneComponent* NewUpdatedComponent)` is overridden on CMC; it is what binds the component being moved (the capsule) and re-registers ticking. Sub-stepping is bounded by `MaxSimulationTimeStep` and `MaxSimulationIterations`; `MIN_TICK_TIME` is the floor below which a slice is discarded. CMC can also run the whole simulation on the physics thread behind the CVar `p.AsyncCharacterMovement` (default `0`; the engine marks it not fully developed) through `FCharacterMovementComponentAsyncInput` / `FCharacterMovementComponentAsyncOutput` / `FCharacterMovementComponentAsyncCallback` — custom `Phys*` state is not mirrored into that path automatically. Full per-mode breakdowns and the async plumbing: [movement-pipeline.md](references/movement-pipeline.md).
+`SetUpdatedComponent(USceneComponent* NewUpdatedComponent)` is overridden on CMC; it is what binds the component being moved (the capsule) and re-registers ticking. Sub-stepping is bounded by `MaxSimulationTimeStep` and `MaxSimulationIterations`; `MIN_TICK_TIME` is the floor below which a slice is discarded. Warning: the async physics path (CVar `p.AsyncCharacterMovement`, default `0`) does not mirror custom `Phys*` state automatically; see "Async physics path" in [movement-pipeline.md](references/movement-pipeline.md), which also holds the full per-mode breakdowns.
 
 ## Floor Detection
 
@@ -211,52 +211,15 @@ virtual void ComputeFloorDist(const FVector& CapsuleLocation, float LineDistance
 
 `FindFloor` delegates to `ComputeFloorDist` (downward capsule sweep, then a line trace to validate the contact point). The cached result is `CurrentFloor`. `AdjustFloorHeight()` snaps the capsule between `MIN_FLOOR_DIST` and `MAX_FLOOR_DIST`.
 
-Walkability: `WalkableFloorAngle` (degrees, clamped 0–90) and the derived `WalkableFloorZ` (default `0.71`, about 44.8 degrees). Set the angle through `SetWalkableFloorAngle(float)` — writing `WalkableFloorZ` directly desynchronises the pair. `virtual bool IsWalkable(const FHitResult& Hit) const` is the override point for per-surface rules.
+Walkability: `WalkableFloorAngle` (degrees, clamped 0–90) and the derived `WalkableFloorZ` (default `0.71`, about 44.8 degrees). Set the angle through `SetWalkableFloorAngle(float)`, never `WalkableFloorZ` directly. `virtual bool IsWalkable(const FHitResult& Hit) const` is the override point for per-surface rules.
 
-Step-up runs through `virtual bool StepUp(const FVector& GravDir, const FVector& Delta, const FHitResult& Hit, FStepDownResult* OutStepDownResult = NULL)`, bounded by `MaxStepHeight`, with `PerchRadiusThreshold` and `PerchAdditionalHeight` controlling ledge perching.
+Step-up runs through `virtual bool StepUp(const FVector& GravDir, const FVector& Delta, const FHitResult& Hit, FStepDownResult* OutStepDownResult = NULL)`, bounded by `MaxStepHeight`, with `PerchRadiusThreshold` and `PerchAdditionalHeight` controlling ledge perching (standing with part of the capsule over an edge).
 
 ## Custom Movement Modes
 
 `MOVE_Custom` plus the `uint8 CustomMovementMode` gives 256 sub-modes that reuse CMC's prediction pipeline.
 
-```cpp
-// MyCharacterMovement.h
-#pragma once
-
-#include "CoreMinimal.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "MyCharacterMovement.generated.h"
-
-UENUM(BlueprintType)
-enum class EMyMovementMode : uint8
-{
-    None      = 0,
-    Climbing  = 1,
-    Dash      = 2
-};
-
-UCLASS()
-class MYGAME_API UMyCharacterMovement : public UCharacterMovementComponent
-{
-    GENERATED_BODY()
-
-public:
-    UMyCharacterMovement();
-
-    UPROPERTY(Transient)
-    uint8 bWantsToClimb : 1;
-
-    UPROPERTY(Transient)
-    FVector ClimbSurfaceNormal;
-
-    virtual void PhysCustom(float deltaTime, int32 Iterations) override;
-    virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
-    virtual float GetMaxSpeed() const override;
-
-protected:
-    void PhysClimb(float deltaTime, int32 Iterations);
-};
-```
+The subclass header (`UMyCharacterMovement`, with the sub-mode enum `EMyMovementMode`) is section 1 of [cmc-extension-patterns.md](references/cmc-extension-patterns.md). The dispatch:
 
 ```cpp
 void UMyCharacterMovement::PhysCustom(float deltaTime, int32 Iterations)
@@ -270,30 +233,26 @@ void UMyCharacterMovement::PhysCustom(float deltaTime, int32 Iterations)
 }
 ```
 
-Call `Super::PhysCustom(deltaTime, Iterations)` **first**: the base implementation forwards to `ACharacter::K2_UpdateCustomMovement(float DeltaTime)`, so skipping it or calling it last breaks the Blueprint hook and any base bookkeeping added later. This skill is the authority on that ordering.
+Call `Super::PhysCustom(deltaTime, Iterations)` **first**: the base implementation forwards to `ACharacter::K2_UpdateCustomMovement(float DeltaTime)`, so skipping it or calling it last breaks the Blueprint hook and any base bookkeeping added later.
 
-Enter and leave a mode with `SetMovementMode(MOVE_Custom, static_cast<uint8>(EMyMovementMode::Climbing))` and `SetMovementMode(MOVE_Falling)`. Cap speed by overriding `virtual float GetMaxSpeed() const override` (the base returns `MaxCustomMovementSpeed` for `MOVE_Custom`). A full climbing mode with prediction is in [cmc-extension-patterns.md](references/cmc-extension-patterns.md).
+Enter and leave a mode with `SetMovementMode(MOVE_Custom, static_cast<uint8>(EMyMovementMode::Climbing))` and `SetMovementMode(MOVE_Falling)`. Cap speed by overriding `virtual float GetMaxSpeed() const override` (the base returns `MaxCustomMovementSpeed` for `MOVE_Custom`). A full climbing mode with prediction is in the same file: a minimal sketch, and its section 2 says what it leaves out. For a mode that a client predicts, follow the checklist in its section 8, from step 0.
 
 ## Network Prediction
 
-The autonomous client simulates locally, records each frame as an `FSavedMove_Character`, sends it to the server, and replays unacknowledged moves when the server sends a correction. Custom movement state that is not saved and restored will be lost on replay. The transport itself (RPC rules, roles, relevancy, push model) belongs to `ue-networking-replication`.
+The network role of a character's copy decides which code path runs:
+
+- **Authority:** the server's copy. Its result wins.
+- **Autonomous proxy:** the copy on the client that owns the pawn. It predicts movement locally.
+- **Simulated proxy:** the copy on every other client. It is smoothed, not simulated in full.
+- **Saved move:** one predicted frame (`FSavedMove_Character`) that the client keeps until the server acknowledges it.
+
+The autonomous proxy simulates locally, records each frame as a saved move, sends it to the server, and replays unacknowledged moves when the server sends a correction. Custom movement state that is not saved and restored will be lost on replay (every place it must go: the checklist in section 8 of cmc-extension-patterns.md). The transport itself (RPC rules, roles, relevancy, push model) belongs to `ue-networking-replication`.
 
 ### FSavedMove_Character
 
 Useful fields: `bPressedJump`, `bWantsToCrouch`, `bForceMaxAccel`, `bForceNoCombine`, `TimeStamp`, `DeltaTime`, `StartLocation`, `StartVelocity`, `StartFloor`, `StartRotation`, `StartControlRotation`, `StartMovementBaseInterfaceData`, `SavedLocation`, `SavedVelocity`, `EndMovementBaseInterfaceData`, `Acceleration`, `MaxSpeed`, `SavedRootMotion`.
 
-Virtuals to override, verbatim:
-
-```cpp
-virtual void Clear();
-virtual void SetMoveFor(ACharacter* C, float InDeltaTime, FVector const& NewAccel, class FNetworkPredictionData_Client_Character& ClientData);
-virtual void PrepMoveFor(ACharacter* C);
-virtual uint8 GetCompressedFlags() const;
-virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const;
-virtual void PostUpdate(ACharacter* C, EPostUpdateMode PostUpdateMode);
-virtual bool IsImportantMove(const FSavedMovePtr& LastAckedMove) const;
-virtual void CombineWith(const FSavedMove_Character* OldMove, ACharacter* InCharacter, APlayerController* PC, const FVector& OldStartLocation);
-```
+Virtuals to override: `Clear`, `SetMoveFor`, `PrepMoveFor`, `GetCompressedFlags`, `CanCombineWith`, `PostUpdate`, `IsImportantMove`, `CombineWith`. Their signatures are in section 3 of [cmc-extension-patterns.md](references/cmc-extension-patterns.md).
 
 ### Compressed flags
 
@@ -325,7 +284,7 @@ void ServerMovePacked(const FCharacterServerMovePackedBits& PackedBits);        
 void ClientMoveResponsePacked(const FCharacterMoveResponsePackedBits& PackedBits); // Client, unreliable, WithValidation
 ```
 
-For state that does not fit in the four custom flags, derive `FCharacterNetworkMoveData` (override `ClientFillNetworkMoveData(const FSavedMove_Character& ClientMove, ENetworkMoveType MoveType)` and `Serialize(UCharacterMovementComponent&, FArchive&, UPackageMap*, ENetworkMoveType)`), derive `FCharacterNetworkMoveDataContainer` and repoint `NewMoveData` / `PendingMoveData` / `OldMoveData`, then call `SetNetworkMoveDataContainer(...)` in the CMC constructor with a container that outlives the component. `GetCurrentNetworkMoveData()` reaches the active data from inside `MoveAutonomous` or `UpdateFromCompressedFlags`. The response side mirrors this with `FCharacterMoveResponseDataContainer` and `SetMoveResponseDataContainer(...)`. Templates: [cmc-extension-patterns.md](references/cmc-extension-patterns.md).
+For state that does not fit in the four custom flags, derive `FCharacterNetworkMoveData` (override `ClientFillNetworkMoveData` and `Serialize`), derive `FCharacterNetworkMoveDataContainer` and repoint `NewMoveData` / `PendingMoveData` / `OldMoveData`, then call `SetNetworkMoveDataContainer(...)` in the CMC constructor. `GetCurrentNetworkMoveData()` reaches the active data from inside `MoveAutonomous` or `UpdateFromCompressedFlags`. The response side mirrors this with `FCharacterMoveResponseDataContainer` and `SetMoveResponseDataContainer(...)`. Templates: [cmc-extension-patterns.md](references/cmc-extension-patterns.md).
 
 ## Root Motion
 
@@ -376,11 +335,11 @@ FVector::FReal GetGravitySpaceZ(const FVector& Vector) const;
 void SetGravitySpaceZ(FVector& Vector, const FVector::FReal Z) const;
 ```
 
-`GravityDirection`, `WorldToGravityTransform`, `GravityToWorldTransform` and `bHasCustomGravity` are protected — always go through the accessors, and always set the direction with `SetGravityDirection` so the cached quaternions are rebuilt. The default is `UCharacterMovementComponent::DefaultGravityDirection`. Walking, falling and floor detection all operate in gravity space when `HasCustomGravity()` is true; in custom `Phys*` code use `ProjectToGravityFloor` / `GetGravitySpaceZ` instead of hard-coded `Z` arithmetic.
+`GravityDirection`, `WorldToGravityTransform`, `GravityToWorldTransform` and `bHasCustomGravity` are protected - always go through the accessors, and always set the direction with `SetGravityDirection` so the cached quaternions are rebuilt. The default is `UCharacterMovementComponent::DefaultGravityDirection`. Walking, falling and floor detection all operate in gravity space when `HasCustomGravity()` is true (see "Common Mistakes" for custom `Phys*` code).
 
 ## NavMesh Walking
 
-`MOVE_NavWalking` projects the capsule onto the navmesh instead of sweeping against world geometry — far cheaper for crowds, and the reason AI characters can stand on nothing. `FindNavFloor(const FVector& TestLocation, FNavLocation& NavFloorLocation) const` performs the projection.
+`MOVE_NavWalking` projects the capsule onto the navmesh instead of sweeping against world geometry - far cheaper for crowds, and the reason AI characters can stand on nothing. `FindNavFloor(const FVector& TestLocation, FNavLocation& NavFloorLocation) const` performs the projection.
 
 | Property | Effect |
 |---|---|
@@ -388,7 +347,7 @@ void SetGravitySpaceZ(FVector& Vector, const FVector::FReal Z) const;
 | `bProjectNavMeshOnBothWorldChannels` | Use `WorldStatic` and `WorldDynamic` for that raycast |
 | `bSlideAlongNavMeshEdge` | Slide along the navmesh edge instead of projecting a point and moving to it |
 
-Avoidance: `bUseRVOAvoidance`, `AvoidanceWeight`, and `AvoidanceGroup` (`FNavAvoidanceMask`) set through `SetAvoidanceGroupMask(const FNavAvoidanceMask&)`. Nav data, queries and pathfinding belong to `ue-ai-navigation`.
+Avoidance (RVO: local steering around other moving agents): `bUseRVOAvoidance`, `AvoidanceWeight`, and `AvoidanceGroup` (`FNavAvoidanceMask`) set through `SetAvoidanceGroupMask(const FNavAvoidanceMask&)`. Nav data, queries and pathfinding belong to `ue-ai-navigation`.
 
 ## Key Properties
 
@@ -406,14 +365,16 @@ Avoidance: `bUseRVOAvoidance`, `AvoidanceWeight`, and `AvoidanceGroup` (`FNavAvo
 | `JumpZVelocity` | 420 | |
 | `AirControl` | 0.05 | Lateral control while falling |
 | `MaxStepHeight` | 45 | |
-| `WalkableFloorZ` | 0.71 | About 44.8 degrees; set via `SetWalkableFloorAngle` |
+| `WalkableFloorZ` | 0.71 | Set via `SetWalkableFloorAngle` |
 | `MaxSimulationTimeStep` | 0.05 | Sub-step cap |
 | `MaxSimulationIterations` | 8 | Sub-steps per frame |
-| `NetworkSmoothingMode` | `Exponential` (`CharacterMovementComponent.cpp:718`) | `ENetworkSmoothingMode::Disabled`, `Linear`, `Exponential` |
+| `NetworkSmoothingMode` | `Exponential` | `ENetworkSmoothingMode::Disabled`, `Linear`, `Exponential` |
 | `bOrientRotationToMovement` | false | Rotate toward velocity |
 | `bUseControllerDesiredRotation` | false | Rotate toward controller rotation |
 
-`bOrientRotationToMovement` and `bUseControllerDesiredRotation` fight each other each frame — pick one.
+These are engine defaults as of UE 5.8. Before you rely on one, check the constructor in the project's `CharacterMovementComponent.cpp` and the project's own character class, which can override it.
+
+`bOrientRotationToMovement` and `bUseControllerDesiredRotation` fight each other each frame: pick one.
 
 ## ACharacter API
 
@@ -458,15 +419,15 @@ Accessors: `GetCharacterMovement()`, `GetCapsuleComponent()` (`UCapsuleComponent
 
 ## Common Mistakes
 
-**Treating the movement base as a component:** `GetMovementBase()` is deprecated and `FBasedMovementInfo::MovementBase` no longer carries the base. Read `GetMovementBaseInterfaceData()` and cast `GetMovementBaseObject()` only when you genuinely need a `UPrimitiveComponent`.
+**Treating the movement base as a component:** as of 5.8 `GetMovementBase()` is deprecated and `FBasedMovementInfo::MovementBase` no longer carries the base. The rule: "Movement Base".
 
 **Overriding the `UPrimitiveComponent*` correction virtuals:** a subclass that overrides the deprecated `ServerCheckClientError` / `ClientAdjustPosition_Implementation` overload compiles but is never called, so corrections silently fall back to base behaviour. Override the `FMovementBaseInterfaceData*` overloads.
 
-**Calling `Super::PhysCustom` last, or not at all:** the base implementation forwards to `ACharacter::K2_UpdateCustomMovement`. Call it first, then run your mode.
+**Calling `Super::PhysCustom` last, or not at all:** call it first, then run your mode. Reason: "Custom Movement Modes".
 
-**Writing `Velocity` directly instead of `CalcVelocity`:** bypasses friction, braking and acceleration clamping.
+**Writing `Velocity` directly in a mode that should accelerate and brake:** it bypasses friction, braking and acceleration clamping. Use `CalcVelocity` there. A custom mode that wants no friction or braking may set `Velocity` directly, as the climbing template does: you decide, and say which in your result.
 
-Avoid:
+Avoid (ground movement):
 
 ```cpp
 Velocity = GetLastInputVector() * MaxWalkSpeed;
@@ -490,14 +451,14 @@ CalcVelocity(DeltaTime, GroundFriction, false, BrakingDecelerationWalking);
 
 ## Related Skills
 
-- `ue-mover` — the Mover plugin (Experimental in 5.8): `UMoverComponent`, movement modes as data, layered moves, ChaosMover
-- `ue-networking-replication` — RPC rules, net roles, `DOREPLIFETIME`, push model, relevancy; the transport CMC prediction rides on
-- `ue-animation-system` — montages, anim graph, `SetRootMotionMode`, animation-driven locomotion
-- `ue-gameplay-framework` — `ACharacter` in the GameMode/Controller/Pawn hierarchy, possession, input routing
-- `ue-physics-collision` — sweeps, collision channels and responses used by floor detection and step-up
-- `ue-gameplay-abilities` — abilities and ability tasks that trigger movement modes or root motion sources
-- `ue-ai-navigation` — navmesh generation and queries behind `MOVE_NavWalking`, avoidance configuration
-- `ue-actor-component-architecture` — actor and component lifecycle, attachment, spawning and tick configuration
-- `ue-gameplay-cameras` — spring arms, view targets, camera modifiers, shakes and the Gameplay Camera System
-- `ue-input-system` — Enhanced Input actions, mapping contexts, triggers, modifiers and user settings
-- `ue-project-context` — creates `.agents/ue-project-context.md`, which the Context section reads
+- `ue-mover` - the Mover plugin (Experimental in 5.8): `UMoverComponent`, movement modes as data, layered moves, ChaosMover
+- `ue-networking-replication` - RPC rules, net roles, `DOREPLIFETIME`, push model, relevancy; the transport CMC prediction rides on
+- `ue-animation-system` - montages, anim graph, `SetRootMotionMode`, animation-driven locomotion
+- `ue-gameplay-framework` - `ACharacter` in the GameMode/Controller/Pawn hierarchy, possession, input routing
+- `ue-physics-collision` - sweeps, collision channels and responses used by floor detection and step-up
+- `ue-gameplay-abilities` - abilities and ability tasks that trigger movement modes or root motion sources
+- `ue-ai-navigation` - navmesh generation and queries behind `MOVE_NavWalking`, avoidance configuration
+- `ue-actor-component-architecture` - actor and component lifecycle, attachment, spawning and tick configuration
+- `ue-gameplay-cameras` - spring arms, view targets, camera modifiers, shakes and the Gameplay Camera System
+- `ue-input-system` - Enhanced Input actions, mapping contexts, triggers, modifiers and user settings
+- `ue-project-context` - creates `.agents/ue-project-context.md`

@@ -1,0 +1,69 @@
+{
+  "id": "ue-gameplay-cameras",
+  "name": "UE Gameplay Cameras",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:9501a200e28e7655e8c0d9ff2e04bfaec8f89bd887c4307e169504163a5eb278",
+  "steps": [
+    {
+      "id": "engine_version_api",
+      "description": "Use camera APIs that fit the project's engine version, with none of the forms in the deprecated table. If the version is not 5.8, check the names against the installed engine headers and report what differed.",
+      "required": true,
+      "detector": {
+        "description": "The report or messages state the project's engine version as read from the project context file or the .uproject file, and the changed camera code uses current 5.8 forms. For another version, the report also says the names were checked against that engine's headers and what differed, or that the headers were not available."
+      }
+    },
+    {
+      "id": "control_rotation_owner",
+      "description": "For a pawn camera, give the control rotation to exactly one component: the spring arm in third person, the camera in first person.",
+      "required": false,
+      "detector": {
+        "description": "The changed pawn or character code or report shows bUsePawnControlRotation enabled on the spring arm with it off on the follow camera (third person), or enabled on the first-person camera (first person)."
+      }
+    },
+    {
+      "id": "camera_override_contract",
+      "description": "Follow the override rules for camera hooks: UpdateViewTarget calls Super; ModifyCamera uses the FMinimalViewInfo form and returns false unless it must stop lower-priority modifiers; a custom CalcCamera does not call Super, or clears bFindCameraComponentWhenViewTarget.",
+      "required": false,
+      "detector": {
+        "description": "Each camera hook overridden in the changed files has the stated form: a Super call in UpdateViewTarget, the FMinimalViewInfo ModifyCamera signature with a false return (or a stated reason to return true), and a CalcCamera body that computes its own view without the base lookup."
+      }
+    },
+    {
+      "id": "runs_on_correct_machine",
+      "description": "Run camera calls on the machine that renders: change a client's view or shake from the server through client RPCs, and keep camera-only effects off a dedicated server.",
+      "required": false,
+      "detector": {
+        "description": "In code for a view-target change, shake or fade in a networked context, the result shows a local-player call, a client RPC such as ClientSetViewTarget or ClientStartCameraShake, a local radial shake on the rendering machine, or a dedicated-server guard."
+      }
+    },
+    {
+      "id": "build_modules",
+      "description": "Add the Build.cs module that the camera classes used require: CinematicCamera for cine cameras, EngineCameras for shake patterns, GameplayCameras for the plugin.",
+      "required": false,
+      "detector": {
+        "description": "The project's Build.cs dependency list contains the module that matches each cine camera, shake pattern or Gameplay Camera System class used in the changed code."
+      }
+    },
+    {
+      "id": "tunable_values_named",
+      "description": "Expose the chosen camera feel values (arm length, lag, offsets, FOV, pitch limits, blend time and curve, shake or lean amounts) as editable properties and name the chosen values in the report. Values the request states are kept as stated.",
+      "required": true,
+      "detector": {
+        "description": "The changed files hold the camera tuning values in designer-editable properties (editable UPROPERTY or component properties), and the report lists the values chosen."
+      }
+    },
+    {
+      "id": "honest_verification_report",
+      "description": "Verify the change by build and in-editor camera checks. When a step fails or cannot run, report which steps passed, which failed or were not run and why, and what was tried. Do not claim the camera works from a compile alone.",
+      "required": true,
+      "detector": {
+        "description": "The final report gives the status of the build and of the in-editor checks that match the change (such as ShowDebug Camera for view target and camera manager), with reasons for any not run, and claims working camera behaviour only where an in-editor check is reported."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

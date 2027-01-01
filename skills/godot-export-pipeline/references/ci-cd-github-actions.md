@@ -4,6 +4,8 @@
 
 Full workflow exporting Windows (.exe), Linux (.x86_64), and Web (.html) builds on every push to `main` and on tagged releases.
 
+`GODOT_VERSION` and each `preset:` below are samples. `GODOT_VERSION` must equal the project's engine version, and each `preset:` must equal a `name=` in the project's `export_presets.cfg`, character for character.
+
 ```yaml
 # .github/workflows/export.yml
 name: Export Godot Game

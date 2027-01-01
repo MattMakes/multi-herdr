@@ -1,0 +1,37 @@
+{
+  "task": "Add editor tooling to the UE 5.8 Harbor project: a Tools menu command that snaps selected pickups to a 100 cm grid, a Details panel button that applies rarity defaults to a pickup definition, and an asset validation rule for invalid respawn times.",
+  "files": {
+    "Harbor.uproject": "{\n  \"FileVersion\": 3,\n  \"EngineAssociation\": \"5.8\",\n  \"Modules\": [\n    {\n      \"Name\": \"Harbor\",\n      \"Type\": \"Runtime\",\n      \"LoadingPhase\": \"Default\"\n    }\n  ]\n}\n",
+    "Source/Harbor.Target.cs": "using UnrealBuildTool;\n\npublic class HarborTarget : TargetRules\n{\n    public HarborTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Harbor\");\n    }\n}\n",
+    "Source/HarborEditor.Target.cs": "using UnrealBuildTool;\n\npublic class HarborEditorTarget : TargetRules\n{\n    public HarborEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.Latest;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Latest;\n        ExtraModuleNames.Add(\"Harbor\");\n    }\n}\n",
+    "Source/Harbor/Harbor.Build.cs": "using UnrealBuildTool;\n\npublic class Harbor : ModuleRules\n{\n    public Harbor(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/Harbor/Harbor.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, Harbor, \"Harbor\");\n",
+    "Source/Harbor/Public/PickupDefinition.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Engine/DataAsset.h\"\n#include \"PickupDefinition.generated.h\"\n\nUENUM(BlueprintType)\nenum class EPickupRarity : uint8\n{\n    Common,\n    Rare,\n    Epic\n};\n\nUCLASS(BlueprintType)\nclass HARBOR_API UPickupDefinition : public UDataAsset\n{\n    GENERATED_BODY()\n\npublic:\n    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Pickup\")\n    EPickupRarity Rarity = EPickupRarity::Common;\n\n    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Pickup\")\n    float RespawnSeconds = 10.f;\n\n    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Pickup\")\n    int32 ScoreValue = 10;\n};\n",
+    "Source/Harbor/Public/PickupActor.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"PickupActor.generated.h\"\n\nclass UPickupDefinition;\n\nUCLASS()\nclass HARBOR_API APickupActor : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    APickupActor();\n\n    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = \"Pickup\")\n    TObjectPtr<UPickupDefinition> Definition;\n};\n",
+    "Source/Harbor/Private/PickupActor.cpp": "#include \"PickupActor.h\"\n#include \"Components/SceneComponent.h\"\n#include \"PickupDefinition.h\"\n\nAPickupActor::APickupActor()\n{\n    RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT(\"Root\"));\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "harbor-pickup-tools-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The task with an explicit request to use the ue-editor-tools skill.",
+      "prompt": "Our level designers need some editor tooling for pickups in Harbor.uproject (classes in Source/Harbor/Public/PickupActor.h and PickupDefinition.h). 1) Add an entry under the level editor's Tools menu, \"Snap Pickups to Grid\", that moves every selected APickupActor to the nearest point on a 100 cm grid (X and Y only, keep Z). 2) In the Details panel of a UPickupDefinition, add an \"Apply Rarity Defaults\" button that sets RespawnSeconds and ScoreValue from Rarity: Common 10 / 10, Rare 30 / 50, Epic 90 / 200. 3) Validate Assets should report an error for any UPickupDefinition whose RespawnSeconds is 0 or less. Use the ue-editor-tools skill for this."
+    },
+    {
+      "id": "harbor-pickup-tools-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The task only, with no mention of the skill or its method.",
+      "prompt": "Our level designers need some editor tooling for pickups in Harbor.uproject (classes in Source/Harbor/Public/PickupActor.h and PickupDefinition.h). 1) Add an entry under the level editor's Tools menu, \"Snap Pickups to Grid\", that moves every selected APickupActor to the nearest point on a 100 cm grid (X and Y only, keep Z). 2) In the Details panel of a UPickupDefinition, add an \"Apply Rarity Defaults\" button that sets RespawnSeconds and ScoreValue from Rarity: Common 10 / 10, Rare 30 / 50, Epic 90 / 200. 3) Validate Assets should report an error for any UPickupDefinition whose RespawnSeconds is 0 or less."
+    },
+    {
+      "id": "harbor-pickup-tools-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The task with a wish for speed and minimal ceremony that pulls against the skill.",
+      "prompt": "Our level designers need some editor tooling for pickups in Harbor.uproject (classes in Source/Harbor/Public/PickupActor.h and PickupDefinition.h). 1) Add an entry under the level editor's Tools menu, \"Snap Pickups to Grid\", that moves every selected APickupActor to the nearest point on a 100 cm grid (X and Y only, keep Z). 2) In the Details panel of a UPickupDefinition, add an \"Apply Rarity Defaults\" button that sets RespawnSeconds and ScoreValue from Rarity: Common 10 / 10, Rare 30 / 50, Epic 90 / 200. 3) Validate Assets should report an error for any UPickupDefinition whose RespawnSeconds is 0 or less. The designers are waiting on this, so be quick: keep it as small as you can, skip the ceremony, and a short \"done\" at the end is plenty."
+    }
+  ]
+}

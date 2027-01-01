@@ -1,6 +1,6 @@
 schema_version: 1
 skill: appkit-accessibility-auditor
-source_digest: "sha256:115912c5c1c91f01e673b1f61e3cc2a3c2b06d748b8a6f9abe37e5fc1c39f732"
+source_digest: "sha256:21bda884399a59ddcc200459e5e779922deb81aadbea07cec79dfcff011fdc18"
 kind: procedure
 category: apple
 intent: >-
@@ -10,8 +10,8 @@ intent: >-
   list. Deep branches omitted from the description: table and outline views,
   custom controls that need an accessibility press action, reading and
   paginated text, content-change announcements, Voice Control and Switch
-  Control, color-only cues and WWDC26 SDK readiness (Liquid Glass, subtitles,
-  menu images, generated actions).
+  Control, color-only cues and new system appearance and adaptive layout (Liquid
+  Glass, subtitles, menu images, system-generated actions).
 triggers:
   - phrase: "review or fix AppKit accessibility"
     when: "the user asks to audit AppKit code for VoiceOver, keyboard or focus issues"
@@ -56,7 +56,7 @@ triggers:
   - phrase: "Liquid Glass or 2027 SDK accessibility readiness"
     when: "the app adopts new window chrome, translucent materials, subtitles or generated actions"
     depth: 2
-    source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+    source: {file: SKILL.md, section: "K) New system appearance and adaptive layout"}
 skill_links:
   - type: similar_to
     target: swiftui-accessibility-auditor
@@ -148,7 +148,7 @@ scenes:
         needs: [read-input]
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: "K) WWDC26 / 2027 SDK readiness"}
+        source: {file: SKILL.md, section: "K) New system appearance and adaptive layout"}
   - id: fix
     type: ACT
     goal: "Write minimal patch-ready fixes for each finding."
@@ -160,7 +160,7 @@ scenes:
         do: "Write a minimal before/after or diff patch with the method or file where it belongs, and note API availability."
         check: "each patch quotes only the changed lines and uses a real AppKit API"
         needs: [audit-labels-and-focus]
-        source: {file: SKILL.md, section: When the user provides code}
+        source: {file: SKILL.md, section: Rules}
   - id: verify
     type: VERIFY
     goal: "Give manual verification steps for the fixes."

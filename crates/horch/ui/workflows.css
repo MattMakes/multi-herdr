@@ -7,6 +7,11 @@
 .wf-main [data-region=banner]:empty { display: none }
 .wf-stage { flex: 1; min-height: 0 }
 .wf-bar { min-height: var(--target); row-gap: var(--s2) }
+.wf-title { min-width: 0; max-width: 100% }
+.wf-notice { color: var(--ink); font-size: var(--sm) }
+.wf-start { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) }
+.wf-start + .note { margin-top: var(--s2) }
+.wf-use { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--xs); line-height: 1.4; color: var(--muted) }
 .wf-bar h1 { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--lg); line-height: 1.5 }
 .wf-bar .lineup { margin-inline-start: auto; gap: var(--s2) }
 .wf-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); min-width: 0 }
@@ -21,6 +26,7 @@
 
 .wf-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--s4); padding: var(--s4); max-height: 100%; overflow: auto }
 .wf-panel-head { display: flex; align-items: start; justify-content: space-between; gap: var(--s3) }
+.wf-panel-head button { flex: none }
 .wf-fact { white-space: pre-wrap; overflow-wrap: anywhere }
 .wf-inspector h2 { overflow-wrap: anywhere }
 .wf-inspector h2:focus { outline: none }
@@ -32,7 +38,98 @@
 .wf-entries .flow-list { margin-top: var(--s2) }
 .wf-entries .flow-list li { grid-template-columns: minmax(0, 1fr); gap: 0 }
 .wf-hints { display: grid; gap: var(--s2) }
-.wf-outline { margin: 0; padding-inline-start: var(--s6); font-size: var(--sm) }
+.wf-skills { display: grid; gap: var(--s2) }
+.wf-skills h3 { margin: 0 }
+.wf-skills > button { justify-self: start }
+.wf-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); justify-items: start }
+.wf-choice > :is(label, details) { width: 100% }
+.wf-choice h3 { margin: 0 }
+.cv-color-team { --bar-color: var(--muted) }
+.cv-node-team { --wf-edge: var(--input); box-shadow: 6px 6px 0 -2px var(--raised), 6px 6px 0 0 var(--wf-edge), 12px 12px 0 -2px var(--panel), 12px 12px 0 0 var(--wf-edge) }
+.cv-node-team.is-alert { --wf-edge: var(--exhausted) }
+.cv-node-team.is-selected { --wf-edge: var(--accent) }
+.cv-node-team .cv-head { background: color-mix(in srgb, var(--bar-color) 24%, var(--panel)) }
+.cv-node-team .cv-text { height: 40px; font-weight: 600 }
+.cv-node-team:focus-visible { outline-offset: 16px }
+.wf-stage .cv-node-team.is-alert.is-selected:not(:focus-visible) { outline: none }
+.wf-open { position: relative; display: grid; place-items: center; flex: none; width: 32px; min-height: 32px; padding: 0; border-radius: var(--s2); background: var(--bg) }
+.wf-open::after { content: ""; position: absolute; inset: -6px }
+.wf-open svg, .wf-way-icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.wf-open[aria-expanded=true] svg { transform: rotate(180deg) }
+.wf-kinds { list-style: none; margin: var(--s2) 0 0; padding: 0 var(--s3) }
+.wf-kinds li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s2); height: 32px; border-top: 1px solid var(--rule); font-size: var(--sm); color: var(--ink) }
+.wf-kinds b { white-space: nowrap }
+.wf-kinds b::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: var(--s2); border-radius: 2px; background: var(--bar-color) }
+.wf-kinds :is(span, i) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.wf-kinds i { max-width: 150px; font: var(--xs) var(--mono); color: var(--muted) }
+.wf-way { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 var(--s2); align-items: center; margin: 0 var(--s3); padding-top: var(--s2); border-top: 1px solid var(--rule); font-size: var(--sm); line-height: 20px; color: var(--muted) }
+.wf-way b { font-weight: 600; color: var(--ink) }
+.wf-way :is(b, span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.wf-way .wf-way-icon { grid-row: 1 / 3; color: var(--ink) }
+.wf-way-icon { width: 24px; height: 24px }
+.wf-zones { --wf-columns: 2; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--s2); margin: var(--s2) var(--s3) 0; padding-top: var(--s2); border-top: 1px solid var(--rule); line-height: 24px }
+.wf-columns-3 { --wf-columns: 3 }
+.wf-zones > b { font-size: var(--sm); font-weight: 600; color: var(--muted) }
+.wf-crew { display: grid; grid-template-columns: repeat(var(--wf-columns), minmax(0, 1fr)); gap: var(--s2) }
+.wf-mini { display: flex; flex-direction: column; align-items: stretch; justify-content: start; width: 100%; min-height: 0; padding: var(--s1) var(--s2) var(--s1) var(--s3); border: 1px solid var(--input); border-inline-start: 4px solid var(--bar-color); border-radius: var(--s1); background: var(--panel); text-align: start; line-height: 18px }
+.wf-mini.is-on { outline: 2px solid var(--accent); outline-offset: 1px }
+.wf-mini.is-maybe { border-style: dashed; border-inline-start-style: solid; background: var(--clear) }
+.wf-mini.is-wide { width: calc((100% - var(--s2) * (var(--wf-columns) - 1)) / var(--wf-columns)) }
+.wf-mini > * { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--xs); font-weight: 400; color: var(--muted) }
+.wf-mini > strong { font-size: var(--sm); font-weight: 700; color: var(--ink) }
+.wf-plain { font-size: var(--sm); line-height: 24px }
+.wf-shared { display: flex; align-items: center; height: 32px; margin-top: var(--s2); padding: 0 var(--s3); border: 1px dashed var(--input); border-radius: var(--s1); font-size: var(--xs) }
+
+.wf-main { position: relative }
+.wf-marks-place { position: absolute; left: var(--s3); bottom: var(--s3); z-index: var(--floating); max-width: min(560px, calc(100% - 260px)) }
+.wf-marks-place:empty { display: none }
+.wf-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) var(--s3); border: 1px solid var(--accent); border-radius: var(--radius); background: var(--raised); font-size: var(--sm) }
+.wf-marks.is-bad { border-color: var(--tight) }
+.wf-marks p { flex: 1 1 auto }
+.wf-main:has(.wf-marks) .cv-notice { display: none }
+.wf-outline .wf-marks { margin-bottom: var(--s4) }
+.wf-outline .wf-marks p { flex-basis: 100% }
+.wf-members li { grid-template-columns: minmax(0, 1fr) auto; align-items: center }
+.wf-members .text-button { min-height: var(--target); text-align: start }
+.wf-stepper { display: grid; grid-template-columns: 40px auto 40px; align-items: center; border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); text-align: center }
+.wf-stepper button { width: 40px; min-height: 42px; padding: 0; border: 0; background: var(--clear) }
+.wf-stepper button[aria-disabled=true] { opacity: .5; cursor: default }
+.wf-stepper output { min-width: 28px; padding: 0 2px; font-size: var(--sm); white-space: nowrap }
+.wf-inspector .wf-radio { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 0 var(--s2); align-items: center; width: 100%; padding: var(--s2) var(--s3); border: 1px solid var(--rule); border-radius: var(--radius); color: var(--ink); cursor: pointer }
+.wf-radio:has(:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)) }
+.wf-radio:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
+.wf-inspector :is(.wf-radio, .wf-check) input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent) }
+.wf-radio input { outline: none }
+.wf-radio small { grid-column: 2 / -1; font-size: var(--xs); color: var(--muted) }
+.wf-outline .wf-check input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--accent) }
+:is(.wf-inspector, .wf-outline) .wf-check { display: flex; align-items: center; gap: var(--s2); min-height: var(--target); color: var(--ink) }
+#wf-problem-texts:empty { display: none }
+.wf-warn { color: var(--tight); font-size: var(--sm); overflow-wrap: anywhere }
+.wf-second summary { cursor: pointer; padding-block: var(--s1); font-size: var(--sm) }
+.wf-second summary span { display: block; color: var(--muted); overflow-wrap: anywhere }
+.wf-second[open] summary { margin-bottom: var(--s3) }
+.wf-second .wf-choice { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--rule) }
+.wf-skill-line, .wf-text-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s4) }
+.wf-text-tools { justify-content: start }
+.wf-sign h3 { display: flex; align-items: center; gap: var(--s1) }
+.wf-sign svg, .wf-sign-key svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+.wf-sign-key { display: grid; place-items: center }
+.wf-outline { font-size: var(--sm) }
+.wf-outline ol { display: grid; gap: var(--s4); margin: 0; padding-inline-start: var(--s6) }
+.wf-outline h3 { margin-block: var(--s4) var(--s2); font-size: var(--sm); color: var(--muted) }
+.wf-outline p { overflow-wrap: anywhere }
+
+.wf-drop { padding: var(--s3); border: 1px dashed var(--input); border-radius: var(--radius) }
+.is-dropping .wf-drop { border-color: var(--accent); background: var(--control) }
+.wf-drop input { width: 100%; padding: 2px 0; border: 0; background: var(--clear); line-height: var(--target) }
+.wf-drop input::file-selector-button { min-height: var(--target); margin-inline-end: var(--s3); padding: 0 var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); color: var(--ink); font: inherit; line-height: calc(var(--target) - 2px); cursor: pointer }
+#wf-import-text, .wf-json { width: 100%; font: var(--sm)/1.5 var(--mono) }
+#wf-import-status:empty, #wf-import-result:empty { display: none }
+.wf-preview, .wf-refusal, .wf-draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); overflow-wrap: anywhere }
+.wf-warning { color: var(--tight); font-weight: 600 }
+.wf-preview-nodes { display: grid; gap: var(--s4); margin: 0; padding-inline-start: var(--s6) }
+.wf-their-text { margin-top: var(--s2); padding: var(--s2) var(--s3); border-inline-start: 3px solid var(--tight); background: var(--control); white-space: pre-wrap }
+.wf-problem-list { display: grid; gap: var(--s1); margin: 0; padding-inline-start: var(--s6) }
 
 .wf-picker { position: absolute; z-index: var(--floating); width: min(360px, calc(100% - 16px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); padding: var(--s3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--raised); cursor: default }
 .wf-picker input { width: 100% }
@@ -48,6 +145,11 @@
   body:has(.wf-layout) { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100dvh }
   main:has(.wf-layout) { margin-block: 0; padding-block: var(--s4); min-height: 0 }
   #view:has(.wf-layout) { height: 100% }
+  .wf-bar { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-rows: minmax(var(--target), auto) auto }
+  .wf-bar .lineup { grid-column: 1 / -1; margin-inline-start: 0 }
+  .wf-state { flex-wrap: nowrap }
+  .wf-state > * { flex: none }
+  .wf-state > .wf-notice { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere }
 }
 
 @media (min-width: 1241px) {
@@ -78,6 +180,8 @@
 @media (max-width: 540px) {
   .wf-main { height: auto; min-height: 0 }
   .wf-stage { flex: none; height: 460px }
+  .wf-marks-place { position: sticky; max-width: none }
   .wf-bar .lineup { margin-inline-start: 0 }
+  .wf-bar .lineup button { padding-inline: var(--s2) }
   .wf-texts { grid-template-columns: minmax(0, 1fr) }
 }

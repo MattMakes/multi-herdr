@@ -2,12 +2,12 @@
 
 Openverse is a search index of openly licensed media. Its audio index covers several libraries at once, among them Freesound, Jamendo, Wikimedia Commons and ccMixter. Use it in step 2 to find candidates fast. It does not host the files and it does not own the rights: it points to them.
 
-Everything in [rights.md](rights.md) still applies. Openverse makes the search shorter. It does not make the audit shorter.
+Everything in [rights.md](rights.md) still applies.
 
 ## Before you search
 
 - It is a network service. The host must be allowed to reach `api.openverse.org`, and each provider's own host for the download. When a request is refused by the network policy, report it and name the host; do not look for another route.
-- Anonymous use is allowed and rate-limited, with small pages. That is enough for a film. A registered client gets higher limits through a token. A token is a credential: ask the operator, never put one in a file, a command line that is logged, or a manifest.
+- Anonymous use is allowed and rate-limited, with small pages. That is enough for a film. A registered client gets higher limits through a token. A token is a credential: ask the user (whoever gave you the task; with nobody to ask, stay anonymous), never put one in a file, a command line that is logged, or a manifest.
 - Send no personal detail. Use a generic client name in the request header.
 - Check the live API description at `https://api.openverse.org/v1/` when a parameter is refused. Names change.
 
@@ -47,7 +47,7 @@ Each item in `results` carries, among others: `id`, `title`, `creator`, `creator
 
 - Download from the library, 1 file at a time, with a pause between. Follow the per-site notes in [rights.md](rights.md): some libraries give a preview without a login and keep the original behind one. Nothing behind a login is used.
 - Prefer a lossless file. Take a compressed preview only at high quality, and note it in the manifest.
-- Name the file `audio/assets/<category>/<source>-<id>_<slug>.<ext>`, where `<source>` is the library (for example `freesound`), not `openverse`.
+- Name the file `audio/assets/<category>/<source>-<id>_<slug>.<ext>`, where `<source>` is the code of the library (`fs` for Freesound; the codes are in [process.md](process.md), Names), not `openverse`.
 - Fill every field of the manifest entry from the item's own page. Put the Openverse `id` and the search file in `notes`, so that the rights auditor can follow the trail.
 - Audio files only. Never unpack or run anything downloaded.
 

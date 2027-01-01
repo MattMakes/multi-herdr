@@ -8,15 +8,32 @@ metadata:
 
 # UE Gameplay Framework
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: each piece of data and logic sits on the right class, uses a signature the project's engine does not mark deprecated, and behaves correctly on the server and on clients.
+
+The engine header of a class is the authority, and this skill is a copy of it for **UE 5.8**. First find the project's engine version (`EngineAssociation` in the `.uproject`, or `.agents/ue-project-context.md`). If it is not 5.8, or a signature here does not compile, read that header in the project's engine, use the form not marked `UE_DEPRECATED` or `final`, and say so in your report. Forms deprecated by 5.8: the Deprecated table.
 
 The gameplay framework is the set of classes the engine spawns for you — `AGameModeBase`, `AGameStateBase`, `APlayerController`, `APlayerState`, `APawn`, `ACharacter`, `AHUD`, `UGameInstance` — plus the join, spawn, match-state, travel and damage flows that wire them together. All of it ships in the `Engine` module (`Classes/GameFramework`, `Classes/Engine`, `Classes/Kismet`), so Build.cs needs `"Core"`, `"CoreUObject"`, `"Engine"`. Add `"EnhancedInput"` when binding input, and `"OnlineSubsystem"` + `"OnlineSubsystemUtils"` (or `"OnlineServicesInterface"`) only when touching sessions.
 
+## Done when
+
+- The module builds, and the code you touched raises no deprecation warning.
+- Each entry of [Common Mistakes](#common-mistakes) that applies is checked against your diff.
+- Anything replicated or server-only was run with 2 or more players in each network mode the project ships (dedicated server, listen-server host, client). In PIE (Play In Editor), set "Number of Players" to 2 or more.
+- What you could not build or run is reported as "not built" or "not run", with the reason, never as working.
+
+## When blocked
+
+- The project has its own base classes or conventions: follow them over the `AMy*` examples here.
+- The build fails on your change: fix and rebuild, at most 3 times. Then stop and report the error text and what you tried to whoever gave you the task.
+- The task crosses into replication, movement, input, cameras or GAS: load the skill the section names. Do not guess from the one line here.
+
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing; the `ue-project-context` skill creates it.
+Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, networking setup, and whether the project uses GAS, the Gameplay Ability System plugin). If it is missing, go on and read the facts you need from the project itself: the `.uproject` plugins, the Build.cs modules, the existing GameMode class. Run the `ue-project-context` skill, which creates the file, only when you are asked to.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code. Ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question in your result and continue.
+
+A feature normally crosses several classes: read the map first, then each section it touches. A respawn is a PlayerController server RPC, then GameMode `RestartPlayer`, then PlayerState or GameState for what other players see.
 
 | Request is about… | Go to |
 |---|---|
@@ -36,6 +53,10 @@ Presence/authority matrix, the full class declarations these snippets come from,
 
 ## Class Responsibility Map
 
+Put data on the class that exists on every machine that must read it, and logic on the class that exists where the decision is made. The server decides; clients display. Use this rule for data the table does not list.
+
+Network modes (`GetNetMode()`): `NM_Standalone` is single player with no network, `NM_DedicatedServer` is a server process with no local player, `NM_ListenServer` is a server that also runs a local player (the host), `NM_Client` is a remote client.
+
 | Class | Lives on | Owns | Never put here |
 |---|---|---|---|
 | `AGameModeBase` / `AGameMode` | Server and standalone only; `nullptr` on clients | Rules, join approval, spawn selection, match state | Anything a client must read |
@@ -46,7 +67,7 @@ Presence/authority matrix, the full class declarations these snippets come from,
 | `AHUD` | Local players only; never on a dedicated server | Canvas overlay, hit boxes, debug display | Replicated data |
 | `UGameInstance` | One per process, survives every level load | Session handles, cross-level state, subsystems | Per-match state |
 
-`APlayerState` sets `bReplicates = true` and `bAlwaysRelevant = true` in its constructor, which is why scoreboards work at any distance.
+`APlayerState` sets both `bReplicates` and `bAlwaysRelevant` in its constructor, which is why scoreboards work at any distance.
 
 ## GameMode (Server Only)
 
@@ -57,7 +78,7 @@ Presence/authority matrix, the full class declarations these snippets come from,
 | Order | Signature to override | Notes |
 |---|---|---|
 | 1 | `virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)` | Before any player joins; also `virtual void InitGameState()` |
-| 2 | `virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)` | Set `ErrorMessage` non-empty to reject. For a non-blocking credential check override `PreLoginAsync(..., const FOnPreLoginCompleteDelegate& OnComplete)` (`GameModeBase.h:303`) instead; it must always call `OnComplete` (empty string = accept) or the connection hangs, and it must still run the `PreLogin` checks |
+| 2 | `virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)` | Set `ErrorMessage` non-empty to reject. For a non-blocking credential check override `PreLoginAsync(..., const FOnPreLoginCompleteDelegate& OnComplete)` instead; it must always call `OnComplete` (empty string = accept) or the connection hangs, and it must still run the `PreLogin` checks |
 | 3 | `virtual APlayerController* Login(UPlayer* NewPlayer, ENetRole InRemoteRole, const FString& Portal, const FString& Options, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)` | Spawns the `APlayerController` and its `APlayerState` |
 | 4 | `virtual void PostLogin(APlayerController* NewPlayer)` | First point where server→client RPCs are safe |
 | 5 | `virtual void OnPostLogin(AController* NewPlayer)` | Protected; runs at the end of `PostLogin`, last hook before the pawn spawns |
@@ -142,7 +163,7 @@ void AMyGameState::OnRep_MatchTimeRemaining()
 
 Every `ReplicatedUsing = X` needs a matching `UFUNCTION() void X();` declaration, and every `Replicated`/`ReplicatedUsing` property needs a `DOREPLIFETIME` line inside `GetLifetimeReplicatedProps`. Conditions, `COND_*`, push model and RPC rules belong to `ue-networking-replication`.
 
-Inherited: `TArray<TObjectPtr<APlayerState>> PlayerArray` (not itself replicated; each `APlayerState` adds itself on every machine via `AddPlayerState`, which works because PlayerStates are always relevant). Inherited and replicated: `TSubclassOf<AGameModeBase> GameModeClass` (`ReplicatedUsing = OnRep_GameModeClass`), `TSubclassOf<ASpectatorPawn> SpectatorClass`, `bReplicatedHasBegunPlay`, `ReplicatedWorldTimeSecondsDouble`. Accessors: `virtual double GetServerWorldTimeSeconds() const`, `virtual bool HasBegunPlay() const`, `virtual bool HasMatchStarted() const`, `virtual bool HasMatchEnded() const`, `virtual void AddPlayerState(APlayerState* PlayerState)`, `virtual void RemovePlayerState(APlayerState* PlayerState)`. `AGameState` adds `FName MatchState` (`ReplicatedUsing = OnRep_MatchState`) and `int32 ElapsedTime` (`replicatedUsing = OnRep_ElapsedTime`).
+Inherited: `TArray<TObjectPtr<APlayerState>> PlayerArray` (not itself replicated; each `APlayerState` adds itself on every machine via `AddPlayerState`, which works because PlayerStates are always relevant). Accessors: `virtual double GetServerWorldTimeSeconds() const`, `virtual bool HasBegunPlay() const`, `virtual bool HasMatchStarted() const`, `virtual bool HasMatchEnded() const`. The inherited replicated members, the player-list virtuals and what `AGameState` adds are in the reference under "AGameStateBase replicated members".
 
 ## PlayerController
 
@@ -179,11 +200,11 @@ bool AMyPlayerController::ServerRequestRespawn_Validate()
 }
 ```
 
-Declarations for the above (full class body in the reference): `virtual void BeginPlay() override;`, `virtual void SetupInputComponent() override;`, `virtual void OnPossess(APawn* aPawn) override;`, `virtual void OnUnPossess() override;`, and `UFUNCTION(Server, Reliable, WithValidation) void ServerRequestRespawn();`.
+Declarations for the above: `AMyPlayerController.h` in the reference.
 
 `AController::Possess` and `AController::UnPossess` are `virtual final`; override `OnPossess` / `OnUnPossess` instead. `APlayerController::SetupInputComponent()` is a protected virtual declared on `APlayerController` itself — use it for input that outlives possession (menus, spectator keys, global shortcuts). Pawn-specific bindings go in `APawn::SetupPlayerInputComponent`; mapping contexts, actions, modifiers and triggers belong to `ue-input-system`.
 
-Notable members: `TObjectPtr<APawn> AcknowledgedPawn` (server-confirmed possession), `TObjectPtr<AHUD> MyHUD`, `TObjectPtr<APlayerCameraManager> PlayerCameraManager`, `TObjectPtr<UPlayerInput> PlayerInput` (local only), `TSubclassOf<UCheatManager> CheatClass`, `uint32 bShowMouseCursor:1`, `uint32 bEnableClickEvents:1`, `uint32 bEnableStreamingSource:1` (drives World Partition loading for this viewport), `uint16 SeamlessTravelCount`. Input modes `FInputModeGameOnly`, `FInputModeUIOnly` and `FInputModeGameAndUI` are applied with `virtual void SetInputMode(const FInputModeDataBase& InData)`.
+Members reached for most: `TObjectPtr<APawn> AcknowledgedPawn` (server-confirmed possession), `TObjectPtr<AHUD> MyHUD`, `uint32 bShowMouseCursor:1`. The rest are in the reference under "APlayerController notable members". Input modes `FInputModeGameOnly`, `FInputModeUIOnly` and `FInputModeGameAndUI` are applied with `virtual void SetInputMode(const FInputModeDataBase& InData)`.
 
 | Camera work | Owner |
 |---|---|
@@ -223,17 +244,7 @@ protected:
 
 // MyPlayerState.cpp - also include Net/UnrealNetwork.h
 
-void AMyPlayerState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{
-    Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(AMyPlayerState, Kills);
-    DOREPLIFETIME(AMyPlayerState, TeamIndex);
-}
-
-void AMyPlayerState::OnRep_TeamIndex()
-{
-    // Client-side reaction: recolour the team badge.
-}
+// GetLifetimeReplicatedProps and OnRep_TeamIndex follow the GameState pattern above.
 
 void AMyPlayerState::CopyProperties(APlayerState* PlayerState)
 {
@@ -247,9 +258,7 @@ void AMyPlayerState::CopyProperties(APlayerState* PlayerState)
 }
 ```
 
-Without both the `UFUNCTION()` OnRep declaration and the `DOREPLIFETIME` entries the properties compile, run, and silently never replicate. Replication conditions and push model: `ue-networking-replication`.
-
-Seamless-travel hooks: `virtual void CopyProperties(APlayerState* PlayerState)` (protected; called on the old PlayerState with the surviving one as the argument, and when an inactive PlayerState is saved on disconnect), `virtual void OverrideWith(APlayerState* PlayerState)`, `virtual void SeamlessTravelTo(class APlayerState* NewPlayerState)`. Built-ins: `FString GetPlayerName() const`, `float GetScore() const` / `void SetScore(const float NewScore)`, `int32 GetPlayerId() const`, `APawn* GetPawn() const`, `class APlayerController* GetPlayerController() const`, `virtual void ClientInitialize(class AController* C)`.
+Seamless-travel hooks: `virtual void CopyProperties(APlayerState* PlayerState)` (protected; called on the old PlayerState with the surviving one as the argument, and when an inactive PlayerState is saved on disconnect), `virtual void OverrideWith(APlayerState* PlayerState)`, `virtual void SeamlessTravelTo(class APlayerState* NewPlayerState)`. Built-in accessors (name, score, id, pawn, controller) are in the reference under "APlayerState members".
 
 Reach one with `MyPawn->GetPlayerState()` or `MyController->PlayerState`; reach all of them through `PlayerArray` on the GameState:
 
@@ -273,7 +282,7 @@ virtual void OnRep_Controller() override;
 virtual void NotifyControllerChanged() override;
 ```
 
-`PossessedBy` runs on the server only. `OnRep_Controller` is the client-side counterpart for the replicated `Controller` pointer; `NotifyControllerChanged` fires on the server and the owning client (not simulated proxies, `Pawn.h:396`), which makes it the right place for owner-side logic such as refreshing the input mapping context.
+`PossessedBy` runs on the server only. `OnRep_Controller` is the client-side counterpart for the replicated `Controller` pointer; `NotifyControllerChanged` fires on the server and the owning client (not simulated proxies), which makes it the right place for owner-side logic such as refreshing the input mapping context.
 
 In the Character constructor, size the capsule with `GetCapsuleComponent()->SetCapsuleSize(42.f, 96.f)` and place the mesh with `GetMesh()->SetRelativeLocation(...)` / `SetRelativeRotation(...)`; that needs `#include "Components/CapsuleComponent.h"` and `#include "Components/SkeletalMeshComponent.h"`.
 
@@ -281,7 +290,7 @@ In the Character constructor, size the capsule with `GetCapsuleComponent()->SetC
 |---|---|
 | `UCharacterMovementComponent` tuning, `EMovementMode`, `PhysCustom` (call `Super::PhysCustom(DeltaTime, Iterations)` **first**), root motion, prediction, `FMovementBaseInterfaceData`, Mover (Experimental in 5.8) | `ue-character-movement` |
 
-Character API you will reach for directly: `virtual void Jump()`, `virtual void StopJumping()`, `bool CanJump() const`, `virtual void LaunchCharacter(FVector LaunchVelocity, bool bXYOverride, bool bZOverride)`, `virtual void Crouch(bool bClientSimulation = false)`, `virtual void UnCrouch(bool bClientSimulation = false)`, `virtual void OnRep_IsCrouched()`. Replicated state: `float JumpMaxHoldTime`, `int32 JumpMaxCount`, `uint8 bIsCrouched:1`. Component getters: `GetCapsuleComponent()`, `GetMesh()`, `GetCharacterMovement()`, and `GetArrowComponent()` (declared only under `#if WITH_EDITORONLY_DATA`; guard any call).
+Character API you will reach for directly (`Jump`, `StopJumping`, `CanJump`, `LaunchCharacter`, `Crouch`, `UnCrouch`), replicated state and component getters: the reference under "ACharacter notable members".
 
 ## HUD
 
@@ -324,13 +333,13 @@ void AMyHUD::NotifyHitBoxClick(FName BoxName)
 }
 ```
 
-`TObjectPtr<UCanvas> Canvas` is only valid inside `DrawHUD` — never cache it. Drawing helpers: `DrawText`, `DrawLine`, `DrawRect`, `DrawTexture`, `DrawTextureSimple`. Hit boxes added with `void AddHitBox(FVector2D Position, FVector2D Size, FName InName, bool bConsumesInput, int32 Priority = 0)` raise the native `virtual void NotifyHitBoxClick(FName BoxName)`, `NotifyHitBoxRelease`, `NotifyHitBoxBeginCursorOver` and `NotifyHitBoxEndCursorOver`, plus the `ReceiveHitBoxClick` / `ReceiveHitBoxRelease` / `ReceiveHitBoxBeginCursorOver` Blueprint events. Owner access: `TObjectPtr<APlayerController> PlayerOwner`, `APlayerController* GetOwningPlayerController() const`, `APawn* GetOwningPawn() const`.
+`TObjectPtr<UCanvas> Canvas` is only valid inside `DrawHUD`: never cache it. Drawing helpers: `DrawText`, `DrawLine`, `DrawRect`, `DrawTexture`, `DrawTextureSimple`. Hit boxes added with `void AddHitBox(FVector2D Position, FVector2D Size, FName InName, bool bConsumesInput, int32 Priority = 0)` raise the native `virtual void NotifyHitBoxClick(FName BoxName)`, `NotifyHitBoxRelease`, `NotifyHitBoxBeginCursorOver` and `NotifyHitBoxEndCursorOver`, plus the `ReceiveHitBoxClick` / `ReceiveHitBoxRelease` / `ReceiveHitBoxBeginCursorOver` Blueprint events. Owner access (`PlayerOwner` and its getters): the reference under "AHUD notable members".
 
 Debug display: `uint8 bShowHUD:1` gates all drawing and is toggled by the `ShowHUD` exec; `virtual void ShowDebug(FName DebugType = NAME_None)` backs the `showdebug` console command (engine-supported values include `AI`, `physics`, `net`, `camera`, `collision`); override `virtual void ShowDebugInfo(float& YL, float& YPos)` to add your own lines.
 
 ## Damage without GAS
 
-Engine damage is one virtual plus four `UGameplayStatics` entry points. Use it when you do not have GAS; attributes, execution calculations and cues belong to `ue-gameplay-abilities`. Before you write damage code, check whether the project uses GAS: the `.uproject` enables the `GameplayAbilities` plugin, the code has a `UAbilitySystemComponent`, or `.agents/ue-project-context.md` says so. If it does, send damage through gameplay effects with `ue-gameplay-abilities` and do not add a second damage path here.
+Engine damage is one virtual plus four `UGameplayStatics` entry points. Use it when the project does not use GAS (the Gameplay Ability System plugin); attributes, execution calculations and cues belong to `ue-gameplay-abilities`. Before you write damage code, check whether the project uses GAS: the `.uproject` enables the `GameplayAbilities` plugin, the code has a `UAbilitySystemComponent`, or `.agents/ue-project-context.md` says so. If it does, send damage through gameplay effects with `ue-gameplay-abilities` and do not add a second damage path here.
 
 ```cpp
 // Dealing damage - server authority only. Needs Kismet/GameplayStatics.h.
@@ -398,7 +407,11 @@ One per process; survives every level load, including seamless travel. Override 
 
 ## Sessions
 
-Two stacks ship in 5.8. Legacy `OnlineSubsystem` (modules `"OnlineSubsystem"`, `"OnlineSubsystemUtils"`; backends Null, Steam, EOS) is what most existing projects use. Online Services v2 (`Plugins/Online/OnlineServices`, module `"OnlineServicesInterface"`) is the modern path for new code, with `OnlineServicesOSSAdapter` bridging the two. Session code belongs on `UGameInstance` or a game instance subsystem, because it must outlive the level.
+Two stacks ship in 5.8. Legacy `OnlineSubsystem` (modules `"OnlineSubsystem"`, `"OnlineSubsystemUtils"`; backends Null, Steam, EOS, which is Epic Online Services) is what most existing projects use. Online Services v2 (`Plugins/Online/OnlineServices`, module `"OnlineServicesInterface"`) is the modern path for new code, with `OnlineServicesOSSAdapter` bridging the two.
+
+Use the stack the project already depends on: check its Build.cs modules and enabled plugins. If it has neither, ask which one (see Context); do not write session code against both. Host, find and join are covered for the legacy stack only. For v2, read the create, find and join calls from the headers under `Plugins/Online/OnlineServices` of the project's engine.
+
+Session code belongs on `UGameInstance` or a game instance subsystem, because it must outlive the level.
 
 ```cpp
 // Legacy OnlineSubsystem - host. Needs OnlineSubsystem.h, OnlineSessionSettings.h and
@@ -419,7 +432,7 @@ if (Sessions.IsValid())
 }
 ```
 
-Search with `FOnlineSessionSearch` and `Sessions->FindSessions(0, SessionSearch.ToSharedRef())`; join with `Sessions->JoinSession(0, NAME_GameSession, SessionSearch->SearchResults[Index])`; then resolve the address with `Sessions->GetResolvedConnectString(NAME_GameSession, ConnectInfo)` and call `PlayerController->ClientTravel(ConnectInfo, TRAVEL_Absolute)`. Handlers are `void HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)`, `void HandleFindSessionsComplete(bool bWasSuccessful)` and `void HandleJoinSessionComplete(FName SessionName, EOnJoinSessionCompleteResult::Type Result)`. Release every stored `FDelegateHandle` with the matching `Clear...Delegate_Handle`. Full search/join code: [references/framework-class-map.md](references/framework-class-map.md).
+The create handler is `void HandleCreateSessionComplete(FName SessionName, bool bWasSuccessful)`. Find, join, resolving the address and the `ClientTravel` that follows, with their handlers: the reference under "Legacy Session Search and Join". Release every stored `FDelegateHandle` with the matching `Clear...Delegate_Handle`.
 
 ```cpp
 // Online Services (v2). Needs Online/OnlineServices.h and Online/Sessions.h.
@@ -445,33 +458,33 @@ Seamless travel runs in two legs (current map → transition map → destination
 
 ## Deprecated — do not use
 
-| Do not emit | Use in 5.8 | Source |
+| Do not emit | Use in 5.8 | Source (5.8 header) |
 |---|---|---|
-| `DispatchPostLogin(NewPlayer)` | override `OnPostLogin(AController* NewPlayer)`; it runs at the end of `PostLogin` | `UE_DEPRECATED(5.6)` in `GameFramework/GameModeBase.h:329` |
-| `virtual void Possess(APawn*) override` / `virtual void UnPossess() override` | `OnPossess(APawn* aPawn)` / `OnUnPossess()` | `virtual final` in `GameFramework/Controller.h:284,288` |
-| `Pawn->IsControlled()` | `IsPawnControlled()` or `IsPlayerControlled()` | `UE_DEPRECATED(4.24)` in `GameFramework/Pawn.h:254` |
-| `Pawn->GetMovementBase()` | `GetMovementBaseObject()` or `GetMovementBaseInterfaceData()` | `UE_DEPRECATED(5.8)` in `GameFramework/Pawn.h:59`, `GameFramework/Character.h:797` |
-| `Character->SetBase(UPrimitiveComponent*, BoneName, bNotifyActor)` | `SetBase(FMovementBaseInterfaceData*, const FName, bool)` | `UE_DEPRECATED(5.8)` in `GameFramework/Character.h:515` |
-| `Pawn->RemoteViewPitch` | `GetRemoteViewPitch()` / `RemoteViewPitch16` | `UE_DEPRECATED(5.6)` in `GameFramework/Pawn.h:134` |
-| `Actor->NetUpdateFrequency = 10.f` | `SetNetUpdateFrequency(10.f)` / `GetNetUpdateFrequency()` | `UE_DEPRECATED(5.5)` in `GameFramework/Actor.h:903` |
-| `Actor->MinNetUpdateFrequency` / `Actor->NetCullDistanceSquared` direct access | `Set/GetMinNetUpdateFrequency()`, `Set/GetNetCullDistanceSquared()` | `UE_DEPRECATED(5.5)` in `GameFramework/Actor.h:898,908` |
-| `PlayerController::InputKey(...)` old overload | overload taking `FInputKeyEventArgs` | `UE_DEPRECATED(5.6)` in `GameFramework/PlayerController.h:1785` |
-| `PlayerController::InputTouch(...)` old overload | overload taking `FTouchId` | `UE_DEPRECATED(5.8)` in `GameFramework/PlayerController.h:1794` |
-| `PlayerController::ProcessTouchHitResult(FInputDeviceId, uint32, ...)` | overload taking `FTouchId` | `UE_DEPRECATED(5.8)` in `GameFramework/PlayerController.h:2005` |
-| `SetDeprecatedInputYawScale()` and the Pitch/Roll pair | Enhanced Input `UInputModifierScalar` | `UE_DEPRECATED(5.0)` in `GameFramework/PlayerController.h:511` |
-| `UCheatManager::DebugCameraControllerRef` | `FDebugCameraManager` | `UE_DEPRECATED(5.8)` in `GameFramework/CheatManager.h:107` |
+| `DispatchPostLogin(NewPlayer)` | override `OnPostLogin(AController* NewPlayer)`; it runs at the end of `PostLogin` | `UE_DEPRECATED(5.6)` in `GameFramework/GameModeBase.h` |
+| `virtual void Possess(APawn*) override` / `virtual void UnPossess() override` | `OnPossess(APawn* aPawn)` / `OnUnPossess()` | `virtual final` in `GameFramework/Controller.h` |
+| `Pawn->IsControlled()` | `IsPawnControlled()` or `IsPlayerControlled()` | `UE_DEPRECATED(4.24)` in `GameFramework/Pawn.h` |
+| `Pawn->GetMovementBase()` | `GetMovementBaseObject()` or `GetMovementBaseInterfaceData()` | `UE_DEPRECATED(5.8)` in `GameFramework/Pawn.h`, `GameFramework/Character.h` |
+| `Character->SetBase(UPrimitiveComponent*, BoneName, bNotifyActor)` | `SetBase(FMovementBaseInterfaceData*, const FName, bool)` | `UE_DEPRECATED(5.8)` in `GameFramework/Character.h` |
+| `Pawn->RemoteViewPitch` | `GetRemoteViewPitch()` / `RemoteViewPitch16` | `UE_DEPRECATED(5.6)` in `GameFramework/Pawn.h` |
+| `Actor->NetUpdateFrequency = 10.f` | `SetNetUpdateFrequency(10.f)` / `GetNetUpdateFrequency()` | `UE_DEPRECATED(5.5)` in `GameFramework/Actor.h` |
+| `Actor->MinNetUpdateFrequency` / `Actor->NetCullDistanceSquared` direct access | `Set/GetMinNetUpdateFrequency()`, `Set/GetNetCullDistanceSquared()` | `UE_DEPRECATED(5.5)` in `GameFramework/Actor.h` |
+| `PlayerController::InputKey(...)` old overload | overload taking `FInputKeyEventArgs` | `UE_DEPRECATED(5.6)` in `GameFramework/PlayerController.h` |
+| `PlayerController::InputTouch(...)` old overload | overload taking `FTouchId` | `UE_DEPRECATED(5.8)` in `GameFramework/PlayerController.h` |
+| `PlayerController::ProcessTouchHitResult(FInputDeviceId, uint32, ...)` | overload taking `FTouchId` | `UE_DEPRECATED(5.8)` in `GameFramework/PlayerController.h` |
+| `SetDeprecatedInputYawScale()` and the Pitch/Roll pair | Enhanced Input `UInputModifierScalar` | `UE_DEPRECATED(5.0)` in `GameFramework/PlayerController.h` |
+| `UCheatManager::DebugCameraControllerRef` | `FDebugCameraManager` | `UE_DEPRECATED(5.8)` in `GameFramework/CheatManager.h` |
 
 ## Common Mistakes
 
 **GameMode dereferenced on a client:** `GetAuthGameMode()` returns `nullptr` everywhere except the server, so `GetWorld()->GetAuthGameMode<AMyGameMode>()->EndMatch()` crashes there. Write `if (AMyGameMode* GM = GetWorld()->GetAuthGameMode<AMyGameMode>()) { GM->EndMatch(); }` instead.
 
-**`ReplicatedUsing` with no OnRep declaration:** UHT fails the build. Every `ReplicatedUsing = OnRep_X` needs `UFUNCTION() void OnRep_X();` in the same class body.
+**`ReplicatedUsing` with no OnRep declaration:** UHT (Unreal Header Tool, the code generator that runs before the compiler) fails the build.
 
-**Replicated property with no `DOREPLIFETIME`:** it compiles, runs, and silently never replicates. Add `GetLifetimeReplicatedProps` with `Super::` first, then one `DOREPLIFETIME` per property.
+**Replicated property with no `DOREPLIFETIME`:** it compiles, runs, and silently never replicates.
 
-**Overriding `Possess` / `UnPossess`:** both are `virtual final` on `AController`. Override `OnPossess(APawn* aPawn)` and `OnUnPossess()`.
+**Overriding `Possess` / `UnPossess`:** both are `virtual final`. Override `OnPossess` and `OnUnPossess`.
 
-**Overriding a `BlueprintNativeEvent` by its bare name:** `ChoosePlayerStart`, `FindPlayerStart`, `SpawnDefaultPawnFor`, `HandleStartingNewPlayer`, `ReadyToStartMatch`, `ReadyToEndMatch`, `PlayerCanRestart` and `MustSpectate` all need the `_Implementation` suffix, and the matching `Super::` call carries that suffix too when you chain.
+**Overriding a `BlueprintNativeEvent` by its bare name:** the hooks listed under GameMode, and `HandleStartingNewPlayer`, need the `_Implementation` suffix, and the matching `Super::` call carries that suffix too when you chain.
 
 **HUD, camera or audio work on a dedicated server:** those objects do not exist there. Guard presentation code with `if (GetNetMode() != NM_DedicatedServer)`.
 
@@ -479,18 +492,18 @@ Seamless travel runs in two legs (current map → transition map → destination
 
 **`GetPawn()` before the server acknowledges possession:** use `AcknowledgedPawn` when you need the pawn the server has confirmed.
 
-**PIE with multiple players:** each player gets its own PlayerController but they share one GameMode instance. Set PIE "Number of Players" to 2 or more before trusting any multiplayer path.
+**PIE with multiple players:** each player gets its own PlayerController but they share one GameMode instance.
 
 ## Related Skills
 
-- `ue-gameplay-abilities` — GAS attributes, gameplay effects and ability-driven damage, the alternative to the engine damage path in "Damage without GAS" when the project uses GAS
+- `ue-gameplay-abilities` - GAS attributes, gameplay effects and ability-driven damage
 - `ue-networking-replication` — `DOREPLIFETIME` conditions, `COND_*`, RPC rules, push model, Iris (Beta in 5.8)
 - `ue-character-movement` — `UCharacterMovementComponent`, movement modes, `PhysCustom`, prediction, Mover
 - `ue-gameplay-cameras` — `APlayerCameraManager`, view targets and blends, camera modifiers, Gameplay Camera System (Experimental in 5.8)
 - `ue-input-system` — Enhanced Input mapping contexts, input actions, modifiers and triggers
 - `ue-actor-component-architecture` — actor lifecycle, components, attachment, tick groups
 - `ue-cpp-foundations` — `UCLASS`/`UPROPERTY`/`UFUNCTION` specifiers, `TObjectPtr`, the subsystem table
-- `ue-ui-umg-slate` — UMG widgets and retained UI, the usual alternative to canvas HUD drawing
+- `ue-ui-umg-slate` - UMG widgets and retained UI
 - `ue-serialization-savegames` — `USaveGame`, slots, what to persist off `UGameInstance`
 - `ue-world-level-streaming` — level streaming, World Partition, Data Layers, streaming sources
 - `ue-ai-navigation` — AI controllers, behavior trees, perception, EQS and navmesh queries

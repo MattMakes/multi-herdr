@@ -10,8 +10,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::codex::{codex_config_value, read_config, toml_string};
+use super::hooks::{codex_entries, HookCall};
 use super::{HarnessKind, PrepareRequest};
-use crate::hooks::adapter::native_commands;
+use crate::hooks::adapter::{native_commands, session_start_command};
 use crate::roster::hooks::HookEvent;
 use crate::runtime::process;
 use crate::telemetry::hook_runs::{self, HookOutcome, HookRun};
@@ -40,27 +41,65 @@ pub(super) struct HorchHooks {
     pub commands: Vec<String>,
 }
 
-pub(super) fn horch_hooks(horch: &Path, spec: Option<&Path>) -> HorchHooks {
-    let Some(spec) = spec.filter(|_| cfg!(unix)) else {
+pub(super) fn horch_hooks(
+    spec: Option<&Path>,
+    journal: &HookCall<'_>,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+) -> HorchHooks {
+    if !cfg!(unix) {
         return HorchHooks::default();
-    };
-    let native = native_commands(horch, spec).unwrap_or_else(|e| {
-        eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
-        Vec::new()
-    });
-    let mut hooks = HorchHooks::default();
-    for (event, command) in native {
-        let Some(name) = native_name(event) else {
-            continue;
-        };
-        let quoted = toml_string(&command);
-        hooks.args.extend([
-            "-c".into(),
-            format!("hooks.{name}=[{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}]"),
-        ]);
-        hooks.commands.push(command);
     }
-    hooks
+    let mut groups: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    let mut commands = Vec::new();
+    for (name, command) in policy_commands(journal.horch, spec)
+        .into_iter()
+        .chain(session_start(journal.horch, worker_id, record_id))
+    {
+        let quoted = toml_string(&command);
+        groups.entry(name).or_default().push(format!(
+            "{{hooks=[{{type=\"command\",command={quoted},timeout={HOOK_LIMIT_S}}}]}}"
+        ));
+        commands.push(command);
+    }
+    for entry in codex_entries(journal) {
+        groups.entry(entry.event).or_default().push(entry.to_toml());
+        commands.push(entry.command);
+    }
+    let args = groups
+        .into_iter()
+        .flat_map(|(name, groups)| ["-c".into(), format!("hooks.{name}=[{}]", groups.join(","))])
+        .collect();
+    HorchHooks { args, commands }
+}
+
+fn policy_commands(horch: &Path, spec: Option<&Path>) -> Vec<(&'static str, String)> {
+    let Some(spec) = spec else {
+        return Vec::new();
+    };
+    native_commands(horch, spec)
+        .unwrap_or_else(|e| {
+            eprintln!("codex: NOTE: the native hooks of horch are off in this pane: {e:#}");
+            Vec::new()
+        })
+        .into_iter()
+        .filter_map(|(event, command)| Some((native_name(event)?, command)))
+        .collect()
+}
+
+fn session_start(
+    horch: &Path,
+    worker_id: Option<&str>,
+    record_id: Option<&str>,
+) -> Option<(&'static str, String)> {
+    let worker_id = worker_id.filter(|id| !id.is_empty());
+    let record_id = record_id.filter(|id| !id.is_empty());
+    (worker_id.is_some() || record_id.is_some()).then(|| {
+        (
+            "SessionStart",
+            session_start_command(horch, worker_id, record_id),
+        )
+    })
 }
 
 fn native_name(event: HookEvent) -> Option<&'static str> {
@@ -697,6 +736,32 @@ mod tests {
     const PANE: &str = "/state/codex-home/sol-1";
     const OPERATOR: &str = "/home/me/.codex";
 
+    #[cfg(unix)]
+    #[test]
+    fn session_start_hook_added_to_args_and_trusted_commands() {
+        let journal = HookCall {
+            horch: Path::new("horch"),
+            extra: &[],
+        };
+        let hooks = horch_hooks(None, &journal, Some("w-2"), None);
+        let command = "'horch' hook session-start --worker-id 'w-2' 2>/dev/null || true";
+        let arg = format!(
+            "hooks.SessionStart=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}},",
+            toml_string(command)
+        );
+
+        assert_eq!(
+            hooks
+                .args
+                .iter()
+                .filter(|a| a.starts_with("hooks.SessionStart="))
+                .count(),
+            1
+        );
+        assert!(hooks.args.iter().any(|a| a.starts_with(&arg)));
+        assert!(hooks.commands.iter().any(|c| c == command));
+    }
+
     fn hook(source: &str, key: &str) -> Hook {
         Hook {
             key: key.into(),
@@ -989,11 +1054,16 @@ mod tests {
     #[test]
     fn a_launch_trusts_a_folder_with_a_config_and_rules_1_time() {
         let p = Project::new();
+        let workdir = p.at("repo");
+        let operator_home = p.at("home/.codex");
+        let before = trust_that_a_launch_gives(&workdir, &operator_home);
         std::fs::create_dir(p.at("repo/.codex/rules")).unwrap();
         std::fs::write(p.at("repo/.codex/config.toml"), "").unwrap();
-        let args = trust_that_a_launch_gives(&p.at("repo"), &p.at("home/.codex"));
-        let repo = toml_string(&p.at("repo").to_string_lossy());
-        let expected = format!("projects={{{repo}={{trust_level=\"trusted\"}}}}");
+        let args = trust_that_a_launch_gives(&workdir, &operator_home);
+        let repo = toml_string(&workdir.to_string_lossy());
+        let ambient = before[1].strip_suffix('}').unwrap();
+        let separator = if ambient.ends_with('{') { "" } else { "," };
+        let expected = format!("{ambient}{separator}{repo}={{trust_level=\"trusted\"}}}}");
         assert_eq!(args, ["-c".to_string(), expected]);
     }
 

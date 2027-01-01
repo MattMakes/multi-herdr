@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-pixel-art-pipeline
-source_digest: "sha256:590e1955dab5561c46ced30745ef5b56ee1691a68d5581441c9a525257bbc8ec"
+source_digest: "sha256:0784d5a229d925722edef1509d65461c951153c2a5c4c8fef341a53e255f2ca1"
 kind: procedure
 category: godot
 intent: >-
@@ -11,7 +11,7 @@ intent: >-
   branches: logo cutouts and 2-colour silhouettes, art drawn by script and
   pixel-font antialiasing, the WCAG contrast gate against every background,
   UI mockups by script, low-poly models from a parts table, hitboxes measured
-  from the art, a 38-row pitfalls table and 2 standard-library scripts
+  from the art, a pitfalls table grouped by step and 2 standard-library scripts
   (check_art.py, contrast_table.py).
 triggers:
   - phrase: "new sprites, strips, tiles, icons, glyphs or atlas cells in a fixed palette"
@@ -33,7 +33,7 @@ triggers:
   - phrase: "transparent logo or sprite cutout"
     when: "a logo or sprite needs a clean transparent background"
     depth: 1
-    source: {file: SKILL.md, section: Cutouts and silhouettes from existing art}
+    source: {file: SKILL.md, section: References}
   - phrase: "flat 2-colour teaser silhouette"
     when: "the task needs a silhouette that has exactly 2 colours"
     depth: 2
@@ -41,7 +41,7 @@ triggers:
   - phrase: "draw a tiny cell, glyph or logo concept with no image model"
     when: "no image model is in the loop and the asset is small and geometric"
     depth: 1
-    source: {file: SKILL.md, section: Art drawn by script and pixel fonts}
+    source: {file: SKILL.md, section: References}
   - phrase: "pixel font text is soft or lacks glyphs"
     when: "text shows off-palette pixels or a bitmap font build crashes on a missing letter"
     depth: 2
@@ -49,7 +49,7 @@ triggers:
   - phrase: "sprite must read at 1x over every ground colour and UI panel"
     when: "a sprite, bullet, icon or glyph shows over several backgrounds"
     depth: 1
-    source: {file: SKILL.md, section: Readability and contrast gate}
+    source: {file: SKILL.md, section: References}
   - phrase: "contrast ratio of fill and outline per background"
     when: "no palette colour passes and a rule decision is needed with numbers"
     depth: 2
@@ -57,7 +57,7 @@ triggers:
   - phrase: "UI mockups before any game code exists"
     when: "a feature design or UI spec needs mockup images"
     depth: 1
-    source: {file: SKILL.md, section: UI mockups by script}
+    source: {file: SKILL.md, section: References}
   - phrase: "dim or blend makes off-palette colours in a mockup"
     when: "a mockup uses a dim, a blend or a low-contrast focus ring"
     depth: 2
@@ -65,7 +65,7 @@ triggers:
   - phrase: "hand low-poly 3D vehicles or props from an art unit to a code unit"
     when: "models are delivered as atlas cells plus a parts table"
     depth: 1
-    source: {file: SKILL.md, section: Low-poly models from a parts table}
+    source: {file: SKILL.md, section: References}
   - phrase: "model face shows the wrong art"
     when: "a model face uses an empty atlas cell"
     depth: 2
@@ -73,8 +73,8 @@ triggers:
   - phrase: "hitboxes must match the drawn sprites or models"
     when: "collision sizes are set from the art"
     depth: 1
-    source: {file: SKILL.md, section: Hitboxes from the art}
-  - phrase: "a symptom is not in the short pitfalls table"
+    source: {file: SKILL.md, section: References}
+  - phrase: "a check fails or the art shows a known symptom"
     when: "an art symptom such as a seam, a stray .import file or a shader quad that ignores node scale appears"
     depth: 1
     source: {file: references/pitfalls.md}
@@ -164,7 +164,7 @@ scenes:
     steps:
       - id: look-at-result
         when: "a cell is pixelized"
-        do: "View it at native size and at 4x to 8x with nearest-neighbour scale next to existing art, then hand-simplify cells with many mid colours or a weak silhouette."
+        do: "View it at native size and at 4x to 8x with nearest-neighbour scale next to existing art, then do a hand pass (an edit of named pixels, the generated shape stays) on cells with many mid colours or a weak silhouette."
         check: "each icon reads at native size and 1-pixel details are added after the pixelize step"
         needs: [pixelize-sources]
         source: {file: SKILL.md, section: Method}
@@ -176,7 +176,7 @@ scenes:
     steps:
       - id: pixelize-sources
         when: "source images exist"
-        do: "Run the pixelize script: crop, resize to the exact cell size, key out the background, snap each pixel to the palette and add a 1-pixel outline. Compare 2 key thresholds on a hard source."
+        do: "Run the pixelize script: crop, resize to the exact cell size, key out the background, snap each pixel to the palette and add a 1-pixel outline inside the cell. Compare 2 key thresholds on a hard source."
         check: "the output has the cell size and hard alpha"
         needs: [map-and-copy-outputs]
         source: {file: SKILL.md, section: Method}
@@ -232,7 +232,7 @@ scenes:
     steps:
       - id: run-check-art
         when: "the strip or atlas is assembled"
-        do: "Copy check_art.py from references/script-check_art.md and run it with the palette, cell, frame, outline and --base options. Tile a ground texture 3x3 and look for seams."
+        do: "Copy check_art.py from references/script-check_art.md and run it with the palette, cell, frame and --base options, and --outline only when the outline rule covers the asset. Tile a ground texture 3x3 and look for seams."
         check: "0 failed checks and no seam in the 3x3 tile"
         needs: [assemble-strip-or-atlas]
         source: {file: references/script-check_art.md}
@@ -252,8 +252,8 @@ scenes:
         source: {file: SKILL.md, section: Method}
       - id: see-in-game
         when: "the import is clean"
-        do: "Hand the in-game capture to godot-visual-verification and add a test that each new kind draws its own cell and that 2 old kinds keep theirs."
-        check: "the capture at native size shows the new cells and the cell tests pass"
+        do: "Hand the in-game capture to godot-visual-verification and, if your brief gives you the test files, add a test that each new kind draws its own cell and that 2 old kinds keep theirs. Otherwise name that test in your report."
+        check: "the capture at native size shows the new cells, and the cell tests pass or are named in the report"
         needs: [import-twice]
         source: {file: SKILL.md, section: Method}
   - id: recover-from-pitfalls
@@ -264,7 +264,7 @@ scenes:
     steps:
       - id: match-pitfall
         when: "a check fails or the art shows a wrong pose, soft pixels, a stale texture or changed old cells"
-        do: "Find the symptom in the 8-row table of SKILL.md, then in references/pitfalls.md, and apply its fix."
+        do: "Find the symptom in references/pitfalls.md, in the group of the step where it shows, and apply its fix."
         check: "the failed check passes after the fix"
         source: {file: references/pitfalls.md}
   - id: finalize-art

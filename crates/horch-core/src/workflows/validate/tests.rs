@@ -1,11 +1,14 @@
 use super::{check, Problem, Surroundings};
 use crate::workflows::catalog::FINAL_FILE;
-use crate::workflows::testkit::{example_catalog, roster, skills, with_slug_in_each_path, EXAMPLE};
+use crate::workflows::testkit::{
+    computer, example_catalog, roster, skills, with_slug_in_each_path, EXAMPLE,
+};
 
 pub(super) fn problems_of(edit: impl Fn(&str, &str) -> String) -> Vec<Problem> {
     let around = Surroundings {
         roster: roster(),
         skills: skills(),
+        computer: computer(),
     };
     check(&example_catalog(edit), EXAMPLE, &around)
 }

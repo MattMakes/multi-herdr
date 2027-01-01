@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-multiplayer-sync
-source_digest: "sha256:aa96133c4ae369d983d80a8a259408f2881f5e1aa976b81e023600bf614280f3"
+source_digest: "sha256:df07e396a411494268a66e749f7135e13870bdaff10aed917ed438685c27c520"
 kind: reference
 category: godot
 intent: >-
@@ -41,7 +41,7 @@ triggers:
     when: "the sync model for the game is not decided"
     depth: 1
     source: {file: SKILL.md, section: 6. State vs Input Synchronization}
-  - phrase: "snapshot interpolation buffer in _process"
+  - phrase: "blend between received states in _process"
     when: "remote players must move smoothly between sync ticks"
     depth: 1
     source: {file: references/interpolation.md, section: 3. Interpolation}
@@ -115,8 +115,8 @@ topics:
     source: {file: SKILL.md, section: 2. Property Synchronization}
   - id: interpolation
     title: "Interpolation"
-    triggers: ["remote player teleports", "interpolation buffer", "_process lerp"]
-    summary: "Store timestamped snapshots and lerp in _process toward them with an offset of about 100 ms."
+    triggers: ["remote player teleports", "interp_delay", "_process lerp"]
+    summary: "Draw remote entities in _process by blending between the previous and current received state; measure the display delay and use it as interp_delay."
     source: {file: references/interpolation.md, section: 3. Interpolation}
   - id: client-prediction
     title: "Client-side prediction"
@@ -141,8 +141,18 @@ topics:
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["multiplayer sync review", "multiplayer sync done"]
-    summary: "17 checks: synchronizer placement, authority writes, intervals, interpolation, bounded buffers, channel choice, quantization, server-validated hits, rollback determinism, desync checksums and measured interest management."
+    summary: "Checks that always apply (synchronizer placement, authority writes, intervals, blending in _process, synchronizer or RPC, server-validated hits) and checks only for a technique that was built (prediction, lag compensation, bandwidth, rollback, interest management)."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
+  - id: verify-report-blocked
+    title: "Verify, report, blocked"
+    triggers: ["multiplayer sync verify", "host and 2 clients", "precondition not met"]
+    summary: "Run a host and at least 2 clients with latency and packet loss, observe each technique built, rerun a failed check at most 3 times, report the results, and ask the task giver once when a precondition is not met."
+    source: {file: SKILL.md, section: "9. Verify, Report, Blocked"}
+  - id: synchronizer-or-rpc
+    title: "Synchronizer or RPC"
+    triggers: ["position over RPC or synchronizer", "quantize a synced property"]
+    summary: "State goes through the synchronizer; hand-written RPCs carry inputs, corrections and one-off events; a quantized integer property is synced in place of the float."
+    source: {file: SKILL.md, section: Synchronizer or RPC}
   - id: rollback-vs-prediction
     title: "Rollback versus client prediction"
     triggers: ["rollback netcode", "input delay", "predicted remote inputs"]

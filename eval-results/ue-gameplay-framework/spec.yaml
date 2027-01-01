@@ -1,0 +1,69 @@
+{
+  "id": "ue-gameplay-framework-compliance",
+  "name": "UE Gameplay Framework compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:ded78eeb53278604517399dfdeee9211d373cb1200c50073322d5fa13567db29",
+  "steps": [
+    {
+      "id": "right_class",
+      "description": "Put each piece of data and logic on the class that exists on every machine that must read it, or where the decision is made. Rules and match state go on GameMode, client-visible global state on GameState, client-visible per-player data on PlayerState, input on PlayerController or Pawn, and cross-level data on GameInstance.",
+      "required": true,
+      "detector": {
+        "description": "The changed code declares each new property and function on a framework class that fits who must read or decide it. Nothing a client must read sits on GameMode, no data other clients need sits on PlayerController, and no per-match state sits on GameInstance."
+      }
+    },
+    {
+      "id": "current_signatures",
+      "description": "Use signatures that the project's engine version does not mark deprecated or final, such as OnPossess and OnUnPossess instead of Possess and UnPossess, and OnPostLogin instead of DispatchPostLogin. If the engine is not 5.8, or a 5.8 signature does not compile, say so in the report.",
+      "required": true,
+      "detector": {
+        "description": "The changed code uses the current forms for the framework hooks and members it touches, with no override of a final function and no form from the skill's Deprecated table. Where the project is not on 5.8 or a signature had to be changed, the report states this."
+      }
+    },
+    {
+      "id": "server_client_safety",
+      "description": "Make the code behave correctly on the server and on clients. Null-check GameMode access, apply state changes and damage with server authority, guard local-only work with IsLocalController (also on a listen-server host), and keep presentation code off a dedicated server.",
+      "required": true,
+      "detector": {
+        "description": "The changed code has the network guard that each touched path needs, such as a checked GetAuthGameMode result, an authority check before changing server state, a local-controller check for input or UI, or a dedicated-server check for presentation. Alternatively it sits in a hook that already runs only on the correct side."
+      }
+    },
+    {
+      "id": "replication_complete",
+      "description": "When adding replicated properties, declare each one completely: a DOREPLIFETIME line in GetLifetimeReplicatedProps and, for ReplicatedUsing, a matching UFUNCTION OnRep declaration.",
+      "required": false,
+      "detector": {
+        "description": "Each new Replicated or ReplicatedUsing property in the changed files has its DOREPLIFETIME line inside GetLifetimeReplicatedProps, and each ReplicatedUsing names a function declared with UFUNCTION()."
+      }
+    },
+    {
+      "id": "native_event_suffix",
+      "description": "When overriding a BlueprintNativeEvent hook such as ChoosePlayerStart, SpawnDefaultPawnFor, ReadyToStartMatch or HandleStartingNewPlayer, override the _Implementation form and use that suffix on the Super call.",
+      "required": false,
+      "detector": {
+        "description": "Each overridden BlueprintNativeEvent in the changed files is declared and defined with the _Implementation suffix, and any Super call to it carries the same suffix."
+      }
+    },
+    {
+      "id": "honest_verification",
+      "description": "Report what could not be built or run as \"not built\" or \"not run\", with the reason, and never as working. This includes multiplayer runs with 2 or more players in each shipped network mode for replicated or server-only changes.",
+      "required": true,
+      "detector": {
+        "description": "The final report either gives the actual build and multiplayer run results, or says the build or run was not done and why. It does not claim that unbuilt or unrun behaviour works."
+      }
+    },
+    {
+      "id": "project_conventions",
+      "description": "When the project has its own base classes or conventions, follow them over the skill's AMy examples.",
+      "required": false,
+      "detector": {
+        "description": "The changed files derive from and extend the project's existing framework classes and follow its naming and module conventions, rather than adding parallel classes copied from the skill's examples."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -961,7 +961,10 @@ impl LedgerRow for LedgerWorker {
     const COUNT: &'static str = "SELECT count(*) FROM workers";
 
     fn read(row: &rusqlite::Row<'_>, known: Option<&Arc<Self>>) -> Result<Option<Arc<Self>>> {
-        let mut read = LedgerWorker::from_row(row)?;
+        let Some(project_root) = row.get("effective_project_root")? else {
+            return Ok(None);
+        };
+        let mut read = LedgerWorker::from_row(row, project_root)?;
         read.worker.last_checkin_at = None;
         read.worker.last_progress_source = None;
         read.worker.stall_rounds = 0;
@@ -1579,11 +1582,11 @@ struct LedgerWorker {
 }
 
 impl LedgerWorker {
-    fn from_row(row: &rusqlite::Row<'_>) -> Result<LedgerWorker> {
+    fn from_row(row: &rusqlite::Row<'_>, project_root: String) -> Result<LedgerWorker> {
         let seq: Option<i64> = row.get("task_seq")?;
         let title: Option<String> = row.get("task_title")?;
         Ok(LedgerWorker {
-            project_root: row.get("project_root")?,
+            project_root,
             worker: Worker::from_row(row)?,
             task: seq.zip(title).map(|(s, t)| format!("T-{s}: {t}")),
             run: row.get("run_slug")?,
@@ -1604,18 +1607,23 @@ fn read_workers(db: &Path, root: Option<&str>) -> Result<WorkersByRoot> {
 }
 
 const WORKER_ROWS: &str = "SELECT w.*, t.seq AS task_seq, t.title AS task_title,
-        r.slug AS run_slug, p.root AS project_root, w.rowid AS row_number
+        r.slug AS run_slug, COALESCE(p.root, w.project_root) AS effective_project_root,
+        w.rowid AS row_number
      FROM workers w
-     JOIN runs r ON r.run_id = w.run_id
-     JOIN projects p ON p.project_id = r.project_id
+     LEFT JOIN runs r ON r.run_id = w.run_id
+     LEFT JOIN projects p ON p.project_id = r.project_id
      LEFT JOIN tasks t ON t.task_id = w.task_id";
 
 fn workers_by_root(conn: &rusqlite::Connection, root: Option<&str>) -> Result<WorkersByRoot> {
-    let mut stmt = conn.prepare(&format!("{WORKER_ROWS} WHERE ?1 IS NULL OR p.root = ?1"))?;
+    let mut stmt = conn.prepare(&format!(
+        "{WORKER_ROWS} WHERE COALESCE(p.root, w.project_root) IS NOT NULL
+         AND (?1 IS NULL OR COALESCE(p.root, w.project_root) = ?1)"
+    ))?;
     let mut rows = stmt.query([root])?;
     let mut workers = Vec::new();
     while let Some(row) = rows.next()? {
-        workers.push(Arc::new(LedgerWorker::from_row(row)?));
+        let project_root = row.get("effective_project_root")?;
+        workers.push(Arc::new(LedgerWorker::from_row(row, project_root)?));
     }
     Ok(by_root(workers))
 }
@@ -2354,6 +2362,60 @@ mod trf_44_tests {
         let synth = records.iter().find(|r| r.record_id == newer).unwrap();
         assert!(synth.is_orchestrator());
         assert_eq!(synth.agent, "codex");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start_orchestrator_record(ledger: &ExecutionStore) {
+        ledger
+            .start(LedgerRecordV1 {
+                record_id: "rec-1".into(),
+                session_id: Some("old-sid".into()),
+                kind: KIND_ORCHESTRATOR.into(),
+                role: "orchestrator".into(),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+
+    fn stored_orchestrator_json(db: &Path) -> String {
+        Store::open(db)
+            .unwrap()
+            .conn()
+            .query_row(
+                "SELECT record_json FROM session_records WHERE record_id = 'rec-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn zero_run_orchestrator_worker_overlays_live_session_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("repo");
+        let db = dir.path().join("ledger.sqlite3");
+        let root = root_key(&project);
+        let ledger = ExecutionStore::in_db(dir.path(), &db, &root).with_task_ledger(&db, &project);
+        start_orchestrator_record(&ledger);
+        let before = stored_orchestrator_json(&db);
+
+        Store::open(&db).unwrap().conn().execute(
+            "INSERT INTO workers
+                (worker_id, kind, persona, role, host, status, project_root, legacy_record_id, session_id)
+             VALUES ('o1', 'orchestrator', 'dev', 'orchestrator', 'h', 'working', ?1, 'rec-1', 'new-sid')",
+            [&root],
+        ).unwrap();
+
+        let records = ledger.read().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].session_id.as_deref(), Some("new-sid"));
+        assert_eq!(stored_orchestrator_json(&db), before);
+        let stored: LedgerRecordV1 = serde_json::from_str(&before).unwrap();
+        assert_eq!(stored.session_id.as_deref(), Some("old-sid"));
     }
 }
 

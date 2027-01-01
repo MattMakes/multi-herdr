@@ -23,7 +23,7 @@ survive the night or a threat → push into a harder area or tier.
 | Threats | spawners with safe zones, AI | `godot-ai-navigation` |
 | Saves | world changes, base, inventory | `godot-save-load` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 World (Node3D)

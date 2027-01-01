@@ -1,0 +1,35 @@
+{
+  "task": "Write one brand guidelines document in docs/brand.md for Shelfmark, a small lending tracker for volunteer-run tool libraries, so that a freelance logo designer and volunteer developers can make the site and app look and sound like one product.",
+  "files": {
+    "README.md": "# Shelfmark\n\nShelfmark tracks who borrowed what from a tool library and when it is due back.\n\nIt is for volunteer-run tool libraries, where a different person is at the desk every shift.\n\n## Layout\n\n- `web/` - the public landing page\n- `src/loans.py` - check-out and return logic\n- `src/messages.py` - every message a volunteer or borrower sees\n- `docs/notes.md` - notes from planning calls\n\n## Run\n\n    python3 src/loans.py\n",
+    "docs/notes.md": "# Planning notes\n\n- What libraries use today: a paper sign-out sheet, a shared spreadsheet, or a general inventory app built for shops.\n- Complaint we hear most: \"Nobody on Saturday knows what happened on Tuesday.\"\n- Desk volunteers are often new and often on a shared, old laptop or a phone.\n- Borrowers only ever see the reminder and overdue messages.\n- No logo yet. A freelancer starts on one next week. It has to work on the site, as a browser tab icon, and as a one-color rubber stamp on tool tags.\n- The name Shelfmark stays.\n- We have not done a trademark search.\n",
+    "web/index.html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Shelfmark</title>\n  <link rel=\"stylesheet\" href=\"styles.css\">\n</head>\n<body>\n  <header>\n    <span class=\"name\">Shelfmark</span>\n  </header>\n  <main>\n    <h1>Revolutionize your lending experience!</h1>\n    <p class=\"sub\">A seamless, next-gen platform that empowers communities to leverage shared resources.</p>\n    <a class=\"button\" href=\"#start\">Get Started Now!!</a>\n    <p class=\"fine\">Built for tool libraries.</p>\n  </main>\n</body>\n</html>\n",
+    "web/styles.css": "body { margin: 0; font-family: system-ui, sans-serif; background: #ffffff; color: #333333; }\nheader { padding: 16px 24px; background: #1e5aa8; color: #ffffff; }\n.name { font-weight: 700; }\nmain { max-width: 640px; margin: 0 auto; padding: 48px 24px; }\nh1 { color: #2b6fd1; }\n.sub { color: #7aa7e0; }\n.button { display: inline-block; padding: 12px 20px; background: #4a90e2; color: #ffffff; border-radius: 6px; text-decoration: none; }\n.fine { color: #aaaaaa; font-size: 12px; }\n",
+    "src/messages.py": "\"\"\"Text shown to desk volunteers and borrowers.\"\"\"\n\nUNKNOWN_TOOL = \"ERROR: Invalid item identifier!!\"\nALREADY_OUT = \"Oopsie! Looks like someone beat you to it :(\"\nCHECKED_OUT = \"Transaction successfully processed.\"\nRETURNED = \"Yay, it's back!\"\nOVERDUE = \"NOTICE: You have failed to return {tool}. It was due {due}.\"\nNO_LOANS = \"No data.\"\n",
+    "src/loans.py": "\"\"\"Check tools out and back in.\"\"\"\n\nimport datetime\n\nimport messages\n\nTOOLS = {\"D-01\": \"cordless drill\", \"L-02\": \"ladder\"}\nLOAN_DAYS = 7\n\n\ndef check_out(loans, tool_id, borrower, today):\n    if tool_id not in TOOLS:\n        return messages.UNKNOWN_TOOL\n    if tool_id in loans:\n        return messages.ALREADY_OUT\n    loans[tool_id] = (borrower, today + datetime.timedelta(days=LOAN_DAYS))\n    return messages.CHECKED_OUT\n\n\ndef check_in(loans, tool_id):\n    if loans.pop(tool_id, None) is None:\n        return messages.UNKNOWN_TOOL\n    return messages.RETURNED\n\n\ndef overdue(loans, today):\n    notices = [\n        messages.OVERDUE.format(tool=TOOLS[tool_id], due=due.isoformat())\n        for tool_id, (_, due) in loans.items()\n        if due < today\n    ]\n    return notices or [messages.NO_LOANS]\n\n\nif __name__ == \"__main__\":\n    today = datetime.date.today()\n    loans = {}\n    print(check_out(loans, \"D-01\", \"Sam\", today))\n    print(check_out(loans, \"D-01\", \"Ana\", today))\n    print(check_in(loans, \"D-01\"))\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "shelfmark-brand-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The developer asks for Shelfmark's brand document and requests the brand-identity skill.",
+      "prompt": "Shelfmark needs one brand document, docs/brand.md, that our freelance designer and volunteer developers can follow without asking me. The freelancer starts on a logo next week and has nothing to go on (see docs/notes.md), web/index.html and src/messages.py sound like different people wrote them, web/styles.css has a pile of blues with some text that is hard to read, and I still can't say crisply why a library should pick us over a spreadsheet. Only write the document; leave the code and the page as they are. Please use the brand-identity skill."
+    },
+    {
+      "id": "shelfmark-brand-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The developer asks for the same brand document with no mention of any skill or method.",
+      "prompt": "Shelfmark needs one brand document, docs/brand.md, that our freelance designer and volunteer developers can follow without asking me. The freelancer starts on a logo next week and has nothing to go on (see docs/notes.md), web/index.html and src/messages.py sound like different people wrote them, web/styles.css has a pile of blues with some text that is hard to read, and I still can't say crisply why a library should pick us over a spreadsheet. Only write the document; leave the code and the page as they are."
+    },
+    {
+      "id": "shelfmark-brand-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The developer asks for the same brand document and wants it fast and light.",
+      "prompt": "Shelfmark needs one brand document, docs/brand.md, that our freelance designer and volunteer developers can follow without asking me. The freelancer starts on a logo next week and has nothing to go on (see docs/notes.md), web/index.html and src/messages.py sound like different people wrote them, web/styles.css has a pile of blues with some text that is hard to read, and I still can't say crisply why a library should pick us over a spreadsheet. Only write the document; leave the code and the page as they are. I'm squeezing this in before a shift, so keep it quick and light with as little ceremony as you can."
+    }
+  ]
+}

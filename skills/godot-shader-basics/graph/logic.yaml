@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-shader-basics
-source_digest: "sha256:036a6e7ed95b5c0c7925608e0ad0a8ed61e9fe8fa7e0996aa57e08e98aee37aa"
+source_digest: "sha256:2b1e5a4c3f3be099ea0da9775e6746e1a9db7305adb2c0b3b1826684115cf181"
 kind: reference
 category: godot
 intent: >-
@@ -23,19 +23,19 @@ triggers:
   - phrase: "dissolve, outline, flash or palette swap on a sprite"
     when: "a 2D canvas_item effect is needed"
     depth: 1
-    source: {file: references/2d-shader-recipes.md, section: 3. Common 2D Shader Recipes}
+    source: {file: references/2d-shader-recipes.md, section: 2D Shader Recipes}
   - phrase: "toon shading, rim light or water surface"
     when: "a 3D spatial material recipe is needed"
     depth: 1
-    source: {file: references/3d-shader-recipes.md, section: 4. Common 3D Shader Recipes}
+    source: {file: references/3d-shader-recipes.md, section: 3D Shader Recipes}
   - phrase: "CompositorEffect custom render pass"
     when: "a ColorRect overlay is not enough, for example a multi-pass or depth-aware effect"
     depth: 1
-    source: {file: references/compositor-effects.md, section: 7. Compositor Effects (Godot 4.3+)}
+    source: {file: references/compositor-effects.md, section: Compositor Effects (Godot 4.3+)}
   - phrase: "stencil buffer portal or X-ray effect"
-    when: "the task needs stencil write and read in a spatial or canvas_item shader (Godot 4.5+)"
+    when: "the task needs stencil write and read in a spatial shader (Godot 4.5+)"
     depth: 1
-    source: {file: references/stencil-buffer.md, section: 9. Stencil Buffer Effects (Godot 4.5+)}
+    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects (Godot 4.5+)}
   - phrase: "SMAA versus FXAA antialiasing"
     when: "the task picks a screen-space antialiasing mode"
     depth: 1
@@ -43,7 +43,7 @@ triggers:
   - phrase: "shader stutter on first use"
     when: "a release build hitches the first time a material or effect is drawn"
     depth: 1
-    source: {file: references/shader-baker.md, section: "11. Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
+    source: {file: references/shader-baker.md, section: "Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
   - phrase: "per-object shader value without a new material"
     when: "many objects share one shader but need different values, such as per-enemy flash or tint"
     depth: 2
@@ -111,10 +111,15 @@ skill_links:
     when: ["the Shader Baker must be enabled in an export preset"]
     reason: "the Shader Baker is set per export preset, which godot-export-pipeline configures."
 topics:
+  - id: before-you-write
+    title: "Before you write a shader"
+    triggers: ["which technique", "engine version and renderer", "done when", "who to ask"]
+    summary: "Read the project's engine version and renderer, pick the lightest technique from the chooser table, and follow the fleet rules: instance uniform for a per-object value, and the result in files counts, not the editor click path."
+    source: {file: SKILL.md, section: Before You Write a Shader}
   - id: shader-types
     title: "Shader types and ShaderMaterial"
     triggers: ["canvas_item vs spatial", "ShaderMaterial", "create a .gdshader"]
-    summary: "Pick canvas_item, spatial, particles, sky or fog by node type; one Shader can back many ShaderMaterial instances with different uniform values."
+    summary: "Pick canvas_item, spatial, particles, sky or fog by node type; nodes share one Shader and one ShaderMaterial, and a per-object value is an instance uniform."
     source: {file: SKILL.md, section: 1. Core Concepts}
   - id: language-basics
     title: "Shading language, built-ins and uniforms"
@@ -125,16 +130,16 @@ topics:
     title: "2D shader recipes"
     triggers: ["dissolve", "outline", "flash white", "color swap", "scrolling UV", "wave distortion"]
     summary: "Six canvas_item recipes with full shader code in the reference."
-    source: {file: references/2d-shader-recipes.md, section: 3. Common 2D Shader Recipes}
+    source: {file: references/2d-shader-recipes.md, section: 2D Shader Recipes}
   - id: recipes-3d
     title: "3D shader recipes"
     triggers: ["toon shading", "rim lighting", "Fresnel", "water surface"]
     summary: "Three spatial recipes: banded cel shading, Fresnel rim light and a UV-scroll water surface."
-    source: {file: references/3d-shader-recipes.md, section: 4. Common 3D Shader Recipes}
+    source: {file: references/3d-shader-recipes.md, section: 3D Shader Recipes}
   - id: visual-shaders
     title: "Visual shaders"
-    triggers: ["VisualShader", "node-based shader", "LinearToSRGB clamp", "in_shadow_pass"]
-    summary: "Use visual shaders for prototyping and artist tweaks and code shaders for loops and precise control; there is no performance difference. 4.7 adds in_shadow_pass and specular_amount, and LinearToSRGB no longer clamps."
+    triggers: ["VisualShader", "node-based shader", "in_shadow_pass"]
+    summary: "Use visual shaders for prototyping and artist tweaks and code shaders for loops and precise control; there is no performance difference. 4.7 adds in_shadow_pass and specular_amount."
     source: {file: SKILL.md, section: 5. Visual Shaders}
   - id: post-processing
     title: "Post-processing effects"
@@ -145,7 +150,7 @@ topics:
     title: "Compositor effects"
     triggers: ["CompositorEffect", "multi-pass effect", "depth-aware effect"]
     summary: "CompositorEffect runs custom render passes inside the render pipeline; it has heavier setup, so use it only when a screen-space shader is not enough."
-    source: {file: references/compositor-effects.md, section: 7. Compositor Effects (Godot 4.3+)}
+    source: {file: references/compositor-effects.md, section: Compositor Effects (Godot 4.3+)}
   - id: render-modes
     title: "Render modes"
     triggers: ["render_mode", "blend_add", "cull_disabled", "unshaded"]
@@ -153,29 +158,34 @@ topics:
     source: {file: SKILL.md, section: 8. Render Modes}
   - id: stencil-buffer
     title: "Stencil buffer effects"
-    triggers: ["stencil_write_mode", "stencil_read_mode", "X-ray portal"]
-    summary: "Godot 4.5 exposes stencil render modes in spatial and canvas_item shaders; use two-pass materials with write first and read second."
-    source: {file: references/stencil-buffer.md, section: 9. Stencil Buffer Effects (Godot 4.5+)}
+    triggers: ["stencil_mode write", "stencil_mode read", "X-ray portal"]
+    summary: "Godot 4.5 exposes stencil_mode in spatial shaders; use two-pass materials with write first and read second."
+    source: {file: references/stencil-buffer.md, section: Stencil Buffer Effects (Godot 4.5+)}
   - id: smaa
     title: "SMAA antialiasing"
     triggers: ["SMAA", "FXAA vs SMAA", "Screen Space AA"]
-    summary: "Set Project Settings Rendering Anti Aliasing Screen Space AA to SMAA for sharper edges than FXAA at similar cost; no shader code is needed."
+    summary: "Set Project Settings Rendering Anti Aliasing Screen Space AA to SMAA for sharper edges than FXAA at similar cost; no shader code is needed. It is project-wide, so change it only when the task asks."
     source: {file: SKILL.md, section: 10. SMAA Antialiasing (Godot 4.5+)}
   - id: shader-baker
     title: "Shader Baker"
     triggers: ["Shader Baker", "export-time pre-compilation", "first-use stutter"]
-    summary: "Enable Shader Baker per release export preset to bundle pre-compiled shaders; leave it off for development exports."
-    source: {file: references/shader-baker.md, section: "11. Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
+    summary: "When the task asks for it, enable Shader Baker per release export preset to bundle pre-compiled shaders; godot-export-pipeline owns the preset edit."
+    source: {file: references/shader-baker.md, section: "Shader Baker — Export-time Pre-compilation (Godot 4.5+)"}
   - id: pitfalls
     title: "Common pitfalls"
-    triggers: ["shader has no effect", "black transparent pixels", "textureQueryLod"]
-    summary: "Eight symptom, cause and fix rows; 4.7 makes textureQueryLod() outside fragment() a compile error."
+    triggers: ["shader has no effect", "black transparent pixels"]
+    summary: "Eight symptom, cause and fix rows."
     source: {file: SKILL.md, section: 12. Common Pitfalls}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["shader review", "shader done"]
-    summary: "12 checks: shader type matches node, uniform hints, shared Shader resource, post-process placement, TEXTURE sampled, alpha handling, tween-driven parameters, screen texture hint, profiling, stencil passes, SMAA and Shader Baker."
+    summary: "11 checks for every shader (type, hints, one shared material with instance uniforms, post-process placement, TEXTURE, alpha, tween-driven parameters, screen texture hint, profiling, windowed compile check, a look at the result), 3 only when the task asks (stencil passes, SMAA, Shader Baker), and what to do when blocked."
     source: {file: SKILL.md, section: 13. Implementation Checklist}
+  - id: version-notes
+    title: "Version notes"
+    triggers: ["LinearToSRGB clamp", "textureQueryLod", "shader broke after engine upgrade"]
+    summary: "Upgrade notes by version: 4.7 stops clamping LinearToSRGB under Forward+ and Mobile, and makes textureQueryLod() outside fragment() a compile error."
+    source: {file: SKILL.md, section: Version notes}
   - id: instance-uniforms
     title: "Instance uniforms"
     triggers: ["instance uniform", "set_instance_shader_parameter", "one material per object"]

@@ -1,4 +1,4 @@
-import { NODE_H, NODE_W, boundsOf } from './layout.js';
+import { boundsOf, heightOf, widthOf } from './layout.js';
 
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 2;
@@ -47,24 +47,24 @@ function openingZoom(nodes, size) {
 }
 export const opening = (nodes, size) => nodes.length ? fromStart(boundsOf(nodes), size, openingZoom(nodes, size)) : START;
 
-const shiftInto = (start, length, limit) => start < FIT_MARGIN ? FIT_MARGIN - start : Math.min(0, limit - FIT_MARGIN - start - length);
+const shiftInto = (start, length, limit) => Math.max(FIT_MARGIN - start, Math.min(0, limit - FIT_MARGIN - start - length));
 
 export function revealing(port, node, size) {
-  const dx = shiftInto(node.x * port.zoom + port.x, NODE_W * port.zoom, size.width);
-  const dy = shiftInto(node.y * port.zoom + port.y, NODE_H * port.zoom, size.height);
+  const dx = shiftInto(node.x * port.zoom + port.x, widthOf(node) * port.zoom, size.width);
+  const dy = shiftInto(node.y * port.zoom + port.y, heightOf(node) * port.zoom, size.height);
   return panned(port, dx, dy);
 }
 
 const SIDES = {
-  left: { axis: 'x', extent: NODE_W, limit: 'width', isBack: true },
-  up: { axis: 'y', extent: NODE_H, limit: 'height', isBack: true },
-  down: { axis: 'y', extent: NODE_H, limit: 'height', isBack: false },
-  right: { axis: 'x', extent: NODE_W, limit: 'width', isBack: false }
+  left: { axis: 'x', extentOf: widthOf, limit: 'width', isBack: true },
+  up: { axis: 'y', extentOf: heightOf, limit: 'height', isBack: true },
+  down: { axis: 'y', extentOf: heightOf, limit: 'height', isBack: false },
+  right: { axis: 'x', extentOf: widthOf, limit: 'width', isBack: false }
 };
 
-const spanAlong = ({ axis, extent, isBack }, port, limit) => node => {
+const spanAlong = ({ axis, extentOf, isBack }, port, limit) => node => {
   const start = node[axis] * port.zoom + port[axis];
-  const end = start + extent * port.zoom;
+  const end = start + extentOf(node) * port.zoom;
   return isBack ? { start: limit - end, end: limit - start } : { start, end };
 };
 const spansOn = (side, nodes, port, size) => nodes.map(spanAlong(side, port, size[side.limit]));

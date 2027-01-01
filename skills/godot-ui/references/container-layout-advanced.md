@@ -4,7 +4,7 @@ Adds container layout beyond the basic boxes: weighted size flags, wrapping and 
 
 > ← Back to [SKILL.md](../SKILL.md). Container basics are in SKILL.md section 2. Screen-size breakpoints and stretch modes are in **godot-responsive-ui**.
 
-All code targets Godot 4.7.
+Code was written against Godot 4.7. On an older project, apply the version rule of SKILL.md: check each API in the class reference of the project's version.
 
 ---
 
@@ -39,8 +39,10 @@ func _ready() -> void:
 ```
 
 To animate a child "pushing" its siblings, tween its `custom_minimum_size`,
-not its `position`. To animate a child without moving its siblings, use the
-4.7 `offset_transform_*` properties (see [ui-patterns.md](ui-patterns.md#godot-47-additions)).
+not its `position`. To animate a child without moving its siblings, the effect
+must not change the layout rect: on 4.7+ use the `offset_transform_*`
+properties (see [ui-patterns.md](ui-patterns.md#godot-47-additions)); below
+4.7 see SKILL.md section 6.
 
 ## 2. Pick the Container for the Shape
 

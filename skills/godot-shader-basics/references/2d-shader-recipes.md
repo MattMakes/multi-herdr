@@ -5,7 +5,8 @@ Reference for `skills/godot-shader-basics/SKILL.md` — canvas_item shader recip
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
-## 3. Common 2D Shader Recipes
+
+The recipes are starting points: tune colors, widths and speeds to the game's art direction. The code below sets values on the material, which changes every node that shares it. For a value per object (flash, dissolve progress), declare an `instance uniform` (in 2D: Godot 4.4+; below that, give each node its own material copy) and set it per node: see [per-instance-and-global-uniforms.md](per-instance-and-global-uniforms.md).
 
 ### Dissolve Effect
 

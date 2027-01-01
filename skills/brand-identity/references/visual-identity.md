@@ -1,5 +1,7 @@
 # Visual identity
 
+The tables of categories, industries and modes in this file, and the sizes and counts, are starting points: they show what is common, so a choice taken from a row alone gives a brand that looks like its competitors. Choose from the brand idea, and break a row or a default on purpose when the idea asks for it; write the reason in the guidelines.
+
 ## Brand idea first
 
 Answer these before any visual choice:
@@ -58,13 +60,15 @@ The mark is simple, memorable, symbolic, scalable, balanced, and usable as icon,
 
 Avoid: generic lightning bolts or sparkles without a reason, random animals, fake crests, clip-art icons, gradients that carry the shape, more than 2 colors, details that vanish at 16 px, anything close to a famous mark.
 
-Checks:
+Checks, with no drawn mark (the default deliverable is a written logo direction): the concept is one sentence that traces to the brand idea, and every logo rule below has a value.
+
+Checks, when a mark exists or the brief asked for a drawn one:
 
 - Recognizable at 16 x 16 px (favicon) and at 32 px in UI.
 - Works in one color, in black on white, and in white on black.
 - Silhouette test: filled solid, the shape still reads.
 - Squint test: the main form survives blur.
-- Search test: a reverse image search or a trademark search finds no near match (flag for legal review; do not claim clearance).
+- Search test: a reverse image search or a trademark search finds no near match (flag for legal review; do not claim clearance). If you cannot search, record "similarity and trademark search not done" as open work.
 
 If the brief asks for a drawn mark, a simple SVG concept in code is in scope. Rendered logo images, mockups, and brand boards belong to the `design-imagery` skill if available.
 
@@ -112,7 +116,7 @@ Equal visual weight (match cap height or optical size), clear space applies to b
 | Favicon | SVG favicon plus 32 x 32 PNG; Apple touch icon 180 x 180 |
 | Social avatar | Symbol only, square, centered with padding (most platforms crop to a circle) |
 
-Name files `logo-<variant>-<color>.<ext>` (for example `logo-horizontal-reversed.svg`). Keep one source folder.
+Name logo files `logo-<variant>-<color>.<ext>` (for example `logo-horizontal-reversed.svg`), unless the project already has a pattern. Keep one source folder.
 
 ## Color roles
 
@@ -123,7 +127,9 @@ Name files `logo-<variant>-<color>.<ext>` (for example `logo-horizontal-reversed
 | Neutrals | 3 to 5 | Background, surface, text, muted text, border. One family. |
 | Status | 4 | Success, warning, error, info. Never brand decoration. |
 
-Document each color with name, role, hex, RGB (and CMYK or Pantone only when print needs it), and the contrast it achieves with its usual partners. Compute contrast with the WCAG formula (`(L1 + 0.05) / (L2 + 0.05)`); text needs 4.5:1, large text and UI 3:1.
+Document each color with name, role, hex, RGB (and CMYK or Pantone only when print needs it), and the contrast it achieves with its usual partners. Contrast is the WCAG ratio `(L1 + 0.05) / (L2 + 0.05)`, where L1 is the relative luminance of the lighter color and L2 of the darker: linearize each sRGB channel, then `0.2126 R + 0.7152 G + 0.0722 B`. Compute it with a script or a contrast tool, never by eye, for each text color on each background it is allowed on; text needs 4.5:1, large text and UI 3:1. If you cannot compute a ratio, write `TODO(owner): measure` and no number.
+
+Proportion, as a starting point: neutrals 60 to 70%, primary 20 to 30%, accent 5 to 10%.
 
 Accent discipline: an accent repeats across touchpoints; one accent can carry a whole system. No rainbow unless the brief asks for it. A purple-to-blue "AI" gradient is a cliché: use it only with a reason tied to the brand idea.
 
@@ -170,7 +176,18 @@ A starting point, not a rule. Break a cue on purpose when differentiation matter
 | UI labels | Body family at 500 | 14 px minimum |
 | Mono | Data, code, IDs | Tabular figures |
 
-At most 2 families plus a mono. Define a scale (sizes, weights, line heights for H1 to caption, desktop and mobile), tracking (display slightly tight, all caps +0.05em), and the license for each family. Use the `design-system` skill, if available, to turn the scale into tokens.
+At most 2 families plus a mono, by default. Define a scale (sizes, weights, line heights for H1 to caption, desktop and mobile), tracking (display slightly tight, all caps +0.05em), and the license for each family. Use the `design-system` skill, if available, to turn the scale into tokens.
+
+Example scale (a starting point that shows the shape of the table; choose the values from the brand idea and the surfaces the brand lives on):
+
+| Role | Weight | Size desktop / mobile | Line height | Tracking |
+|---|---|---|---|---|
+| H1 | 700 | 48 / 32 px | 1.2 | -0.02em |
+| H2 | 600 | 36 / 28 px | 1.25 | |
+| H3 | 600 | 28 / 24 px | 1.3 | |
+| Body | 400 | 16 / 16 px | 1.5-1.6 | 0 |
+| Small | 400 | 14 / 14 px | 1.5 | 0 |
+| Caption | 400-500 | 12 / 12 px | 1.4 | |
 
 ## Imagery
 

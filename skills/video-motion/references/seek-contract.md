@@ -4,7 +4,7 @@ This file holds the full frame-seeking contract for video scenes, a scene templa
 
 ## 1. The contract
 
-A renderer loads `scenes/<scene-id>/index.html` in headless Chrome at the target viewport. Then it does these steps:
+A renderer loads `scenes/<scene-id>/index.html` in headless Chrome at the target viewport. In this pipeline the renderer is `scripts/render_frames.mjs` of the `video-render` skill. Then it does these steps:
 
 1. It waits for `document.fonts.ready` and for every image to decode.
 2. It checks `typeof window.__seekToFrame === "function"`.
@@ -38,9 +38,7 @@ selection; output frame counts still use `Math.round(duration * fps)`.
 
 ## 2. Scene template
 
-Write the scene as 1 HTML file. Copy `<skill-dir>/scripts/seek-timeline.js` into the scene folder as `scenes/<scene-id>/seek-timeline.js`. `<skill-dir>` means the directory where the `video-motion` SKILL.md sits. The file has no dependencies and loads nothing from the network.
-
-GSAP is an option only when the user project already ships its own GSAP file. Then load that local file, build `gsap.timeline({ paused: true })`, and seek it with `tl.time(t)`.
+Write the scene as 1 HTML file. Copy `<skill-dir>/scripts/seek-timeline.js` into the scene folder as `scenes/<scene-id>/seek-timeline.js`. `<skill-dir>` means the directory where the `video-motion` SKILL.md sits. The file has no dependencies and loads nothing from the network. For GSAP in its place, see `SKILL.md`, "The seek contract", step 2.
 
 ```html
 <!doctype html>
@@ -64,8 +62,8 @@ GSAP is an option only when the user project already ships its own GSAP file. Th
   var META = { width: 1920, height: 1080, fps: 60, duration: 6.0 };
   window.__videoMeta = META;
 
-  // Tokens copied from MOTION.md. Names match the token names there.
-  var ENTER_S = 0.55, EXIT_S = 0.3, STAGGER_S = 0.06;
+  // Tokens copied from MOTION.md, in seconds: dur.enter_ms, dur.exit_ms, stagger.each_ms.
+  var ENTER_S = 0.55, EXIT_S = 0.28, STAGGER_S = 0.06;
 
   // Word timings copied from audio/sync-sheet.json for this scene, in scene time.
   var WORDS = [
@@ -142,7 +140,7 @@ GSAP is an option only when the user project already ships its own GSAP file. Th
 - The timeline has no clock and no play call. Only `master.seek(t)` moves it.
 - Name each beat with `master.addLabel("beat-2", 2.0)` and place its tweens relative to the label.
 - For Canvas, pass `SeekTimeline.timeline({ onSeek: function (t) { draw(t); } })`. The callback runs after each seek. Tween a plain object (`{ x: 0 }`) and read it in `draw`.
-- Stagger with `stagger: 0.06` (60 ms). Keep a group at `<= 5` items.
+- Stagger with `stagger: 0.06` (60 ms, the `stagger.each_ms` token).
 - Do not use ScrollTrigger in a video scene. There is no scroll.
 
 ## 4. Rules for computed motion
@@ -187,27 +185,19 @@ A QA scan searches `scenes/**/*.{html,js,mjs,ts}` for these patterns. Each hit f
 
 ## 7. Motion grammar values
 
-| Token | Default | Notes |
-| --- | --- | --- |
-| `ease.enter` | `cubic-bezier(0.22, 1, 0.36, 1)` | Fast start, soft landing. `expo.out` is close. |
-| `ease.exit` | `cubic-bezier(0.4, 0, 1, 1)` | Slow start, fast leave. `power2.in` is close. |
-| `duration.enter` | 400-700 ms | Larger elements take the longer end. |
-| `duration.exit` | 200-350 ms | Shorter than the enter. |
-| `duration.min` | 100 ms | 6 frames at 60 fps. |
-| `stagger.item` | 40-80 ms | Per item. |
-| `stagger.max_items` | 5 | Per group. |
-| `type.highlight_words` | 1-3 | Words highlighted at the active voice-over time. |
-| `focus.dim_opacity` | 0.30-0.40 | Context while a diagram node is active. |
-| `focus.max_jump` | 0.35 | Normalized focal distance between scenes without a bridge. |
+The values have 1 home each, so this section holds no table:
 
-A spring is allowed in place of the enter bezier. Use a critically damped or slightly under-damped spring (damping ratio 0.7-1.0) and sample it as a function of `t`. Do not let a spring overshoot more than 6% of its travel on text.
+- Token names and the default value of each token: `references/motion-md-template.md`, "Tokens".
+- The range around each default and the intent behind it: `SKILL.md`, "Motion grammar".
+
+A spring is allowed in place of the enter bezier. Sample it as a function of `t`. On text, use a critically damped or slightly under-damped spring (damping ratio 0.7-1.0) and do not let it overshoot more than 6% of its travel. `spring-playful` overshoots by about 23 %: it is for icons and mascots and never for text.
 
 ## 8. Kinetic typography steps
 
 1. Read the scene's words from `audio/sync-sheet.json` (`vo_segments[].words`). Convert each time to scene time: `word.start_sec - scene.start_sec`.
 2. Split the line into word spans once, at load.
-3. In `__seekToFrame`, mark the words whose window holds `t` as active. Keep at most 3 active.
-4. Animate the active state by opacity, weight or colour. Keep size changes `<= 8%` so the line does not reflow.
+3. In `__seekToFrame`, mark the words whose window holds `t` as active.
+4. Animate the active state by opacity, weight or colour. The word count and the size limit are in `SKILL.md`, "Motion grammar", item 3.
 5. Lead the highlight by 0-50 ms. A late highlight looks out of sync.
 
 ## 9. Self-check before hand-off
@@ -216,7 +206,21 @@ Run each step. Fix each failure before you hand the scene to the render step.
 
 1. Search the scene folder for the forbidden patterns in section 6. Expect 0 hits outside library files.
 2. Open the scene and run in the console: `typeof window.__seekToFrame` gives `"function"`, and `window.__videoMeta.fps` matches `timeline.json`.
-3. Render frames `0, N/2, N-1` forward, then `N-1, N/2, 0`. Compare the 2 sets. They must be byte-identical. A scene with a GPU-drawn layer (WebGL, or a canvas filter that the GPU rasterises) may pass at PSNR `>= 45 dB` instead; report the measured value.
+3. Render frames `0, N/2, N-1` forward, then the same frames in reverse order, and compare the 2 sets. `N` is the frame count of section 1. Run this from the project folder, with your 3 frame numbers in place of `0,180,359`:
+
+   ```sh
+   R="$(horch skills path video-render --script scripts/render_frames.mjs)"
+   node "$R" --scene scenes/<scene-id>/index.html --out qa/fwd --frames 0,180,359
+   node "$R" --scene scenes/<scene-id>/index.html --out qa/rev --frames 0,180,359 --reverse
+   for f in qa/fwd/*.png; do cmp "$f" "qa/rev/$(basename "$f")"; done
+   ```
+
+   - The script defaults to 60 fps and 1920x1080. For another scene, add `--fps`, `--width` and `--height` with the `__videoMeta` values to both commands.
+   - The script writes 1 PNG per frame, named by frame index, into each folder. The `SKILL.md` of `video-render`, "Step 1", lists its flags and the tools it needs (`horch skills read video-render SKILL.md`).
+   - Pass: `cmp` prints nothing, so the 2 sets are byte-identical.
+   - A scene with a GPU-drawn layer (WebGL, or a canvas filter that the GPU rasterises) may pass at PSNR `>= 45 dB` instead. Measure each pair with `ffmpeg -i qa/fwd/<file> -i qa/rev/<file> -lavfi psnr -f null -` and report the value.
+   - When the sets differ, the scene keeps state between seeks. Fix the scene, not the renderer.
+   - When the script is not there or does not start, see `SKILL.md`, "When blocked". Another headless browser tool gives the same proof only when it follows the 4 renderer steps of section 1 at the `__videoMeta` size. Name the tool in the report.
 4. Look at frame 0. It must show designed content, not an empty or half-loaded page.
-5. Check that each beat has 1 moving focal element and that stagger groups have `<= 5` items.
+5. Check that each beat has 1 moving focal element and that no stagger group has more items than `stagger.max_items`.
 6. Check every duration and ease against `MOTION.md` tokens.

@@ -2,13 +2,14 @@ use crate::clock::civil::{DateTime, TimeDelta, Utc};
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, Row};
 use serde::Serialize;
+use std::path::Path;
 
 use super::model::{
     Actor, EndReason, EventKind, Origin, ProgressSource, RunStatus, WorkerKind, WorkerStatus,
 };
 use super::runs;
 use super::sql_words::{self, word};
-use super::store::optional;
+use super::store::{begin_write, optional};
 use super::util::{self, About};
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -56,6 +57,7 @@ pub struct Worker {
     pub requested_persona: Option<String>,
     pub substituted_from: Option<String>,
     pub substitution_reason: Option<String>,
+    pub project_root: Option<String>,
 }
 
 impl Worker {
@@ -130,6 +132,7 @@ impl Worker {
             requested_persona: r.get("requested_persona")?,
             substituted_from: r.get("substituted_from")?,
             substitution_reason: r.get("substitution_reason")?,
+            project_root: r.get("project_root")?,
         })
     }
 }
@@ -142,6 +145,29 @@ pub fn find(conn: &Connection, worker_id: &str) -> Result<Option<Worker>> {
     optional(conn.query_row(
         "SELECT * FROM workers WHERE worker_id = ?1",
         [worker_id],
+        Worker::from_row,
+    ))
+}
+
+pub fn find_by_record(conn: &Connection, record_id: &str) -> Result<Option<Worker>> {
+    optional(conn.query_row(
+        "SELECT * FROM workers WHERE legacy_record_id = ?1 ORDER BY rowid DESC LIMIT 1",
+        [record_id],
+        Worker::from_row,
+    ))
+}
+
+pub fn find_live_orchestrator_in_workspace(
+    conn: &Connection,
+    workspace_id: &str,
+) -> Result<Option<Worker>> {
+    let live = sql_words::list(sql_words::WORKERS_LIVE);
+    optional(conn.query_row(
+        &format!(
+            "SELECT * FROM workers WHERE kind = ?2 AND workspace_id = ?1 AND status IN ({live})
+             ORDER BY rowid DESC LIMIT 1"
+        ),
+        params![workspace_id, WorkerKind::Orchestrator.as_str()],
         Worker::from_row,
     ))
 }
@@ -197,18 +223,27 @@ pub struct NewWorker {
     pub requested_persona: Option<String>,
     pub substituted_from: Option<String>,
     pub substitution_reason: Option<String>,
+    pub project_root: Option<String>,
+    pub session_id: Option<String>,
+    pub transcript_path: Option<String>,
 }
 
 pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
     refuse_links_to_other_runs(conn, new)?;
     let id = util::new_id();
+    let project_root = new
+        .project_root
+        .as_deref()
+        .map(Path::new)
+        .map(runs::root_key);
     conn.execute(
         "INSERT INTO workers (worker_id, run_id, kind, persona, role, harness, model, effort,
             host, workspace_id, pane_id, previous_worker_id, resumed_from_session,
             legacy_record_id, status, origin, spawned_at, target_task_id, backend,
-            controller_worker_id, requested_persona, substituted_from, substitution_reason)
+            controller_worker_id, requested_persona, substituted_from, substitution_reason,
+            project_root, session_id, transcript_path)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-            ?20, ?21, ?22, ?23)",
+            ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             id,
             new.run_id,
@@ -233,6 +268,9 @@ pub fn insert(conn: &Connection, new: &NewWorker) -> Result<String> {
             new.requested_persona,
             new.substituted_from,
             new.substitution_reason,
+            project_root,
+            new.session_id,
+            new.transcript_path,
         ],
     )?;
     Ok(id)
@@ -257,6 +295,68 @@ fn refuse_links_to_other_runs(conn: &Connection, new: &NewWorker) -> Result<()> 
             bail!("task {target} is not a task of this run");
         }
     }
+    Ok(())
+}
+
+pub struct NewOrchestrator {
+    pub project_root: String,
+    pub persona: String,
+    pub harness: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub workspace_id: Option<String>,
+    pub pane_id: Option<String>,
+    pub legacy_record_id: Option<String>,
+    pub session_id: Option<String>,
+    pub transcript_path: Option<String>,
+    pub resumed_from_session: Option<String>,
+    pub previous_worker_id: Option<String>,
+    pub backend: crate::runtime::Backend,
+}
+
+pub fn insert_orchestrator(conn: &Connection, new: &NewOrchestrator) -> Result<String> {
+    if new.project_root.is_empty() || new.persona.is_empty() {
+        bail!("an orchestrator needs a project root and a persona");
+    }
+    let id = util::new_id();
+    let root = runs::root_key(Path::new(&new.project_root));
+    conn.execute(
+        "INSERT INTO workers (worker_id, kind, persona, role, harness, model, effort, host,
+            workspace_id, pane_id, backend, legacy_record_id, session_id, transcript_path,
+            resumed_from_session, previous_worker_id, status, origin, spawned_at, started_at,
+            project_root)
+         VALUES (?1, ?2, ?3, ?2, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+            ?16, ?17, ?18, ?18, ?19)",
+        params![
+            id,
+            WorkerKind::Orchestrator.as_str(),
+            new.persona,
+            new.harness,
+            new.model,
+            new.effort,
+            util::host_name(),
+            new.workspace_id,
+            new.pane_id,
+            new.backend.as_str(),
+            new.legacy_record_id,
+            new.session_id,
+            new.transcript_path,
+            new.resumed_from_session,
+            new.previous_worker_id,
+            WorkerStatus::Working.as_str(),
+            Origin::Native.as_str(),
+            util::now(),
+            root,
+        ],
+    )?;
+    Ok(id)
+}
+
+pub fn bind_run(conn: &Connection, worker_id: &str, run_id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE workers SET run_id = ?2 WHERE worker_id = ?1 AND run_id IS NULL",
+        params![worker_id, run_id],
+    )?;
     Ok(())
 }
 
@@ -392,6 +492,48 @@ pub fn set_session(
             w.transcript_path.as_deref().unwrap_or("(unknown)")
         ),
     )?;
+    Ok(true)
+}
+
+pub fn update_session(
+    conn: &Connection,
+    worker_id: &str,
+    session_id: Option<&str>,
+    transcript_path: Option<&str>,
+) -> Result<bool> {
+    let session_id = session_id.filter(|id| !id.is_empty());
+    let transcript_path = transcript_path.filter(|path| !path.is_empty());
+    if session_id.is_none() && transcript_path.is_none() {
+        return Ok(false);
+    }
+    let tx = begin_write(conn)?;
+    let worker = get(&tx, worker_id)?;
+    let session = session_id.or(worker.session_id.as_deref());
+    let transcript = transcript_path.or(worker.transcript_path.as_deref());
+    if (session, transcript)
+        == (
+            worker.session_id.as_deref(),
+            worker.transcript_path.as_deref(),
+        )
+    {
+        return Ok(false);
+    }
+    tx.execute(
+        "UPDATE workers SET session_id = ?2, transcript_path = ?3 WHERE worker_id = ?1",
+        params![worker_id, session, transcript],
+    )?;
+    util::event(
+        &tx,
+        &worker.about(),
+        Actor::Horch,
+        EventKind::Session,
+        &format!(
+            "Session {} recorded. Transcript: {}.",
+            session.unwrap_or("(unknown)"),
+            transcript.unwrap_or("(unknown)")
+        ),
+    )?;
+    tx.commit()?;
     Ok(true)
 }
 
@@ -1074,6 +1216,19 @@ pub fn role_state(conn: &Connection, workspace: &str, role: &str) -> Result<Stri
     ))
 }
 
+pub(super) fn of_session(conn: &Connection, next: &Worker, key: &str) -> Result<Option<Worker>> {
+    let Some(run_id) = next.run_id.as_deref() else {
+        return Ok(None);
+    };
+    Ok(of_run(conn, run_id)?.into_iter().rfind(|w| {
+        w.worker_id != next.worker_id
+            && w.task_id.is_some()
+            && [&w.legacy_record_id, &w.session_id]
+                .into_iter()
+                .any(|id| id.as_deref() == Some(key))
+    }))
+}
+
 pub fn set_record(conn: &Connection, worker_id: &str, record_id: &str) -> Result<()> {
     let changed = conn.execute(
         "UPDATE workers SET legacy_record_id=?2 WHERE worker_id=?1",
@@ -1092,6 +1247,110 @@ mod tests {
     use super::*;
     use crate::taskledger::runs::NewRun;
     use crate::taskledger::store::Store;
+
+    fn session_database() -> Connection {
+        let mut conn = Connection::open_in_memory().unwrap();
+        super::super::schema::migrate(&mut conn).unwrap();
+        conn
+    }
+
+    fn new_orchestrator() -> NewOrchestrator {
+        NewOrchestrator {
+            project_root: "/repo".into(),
+            persona: "dev".into(),
+            harness: Some("codex".into()),
+            model: None,
+            effort: None,
+            workspace_id: Some("ws-1".into()),
+            pane_id: None,
+            legacy_record_id: Some("rec-1".into()),
+            session_id: Some("sid-1".into()),
+            transcript_path: Some("/t/1.jsonl".into()),
+            resumed_from_session: None,
+            previous_worker_id: None,
+            backend: crate::runtime::Backend::Hc,
+        }
+    }
+
+    #[test]
+    fn insert_orchestrator_records_zero_run_session() {
+        let conn = session_database();
+        let id = insert_orchestrator(&conn, &new_orchestrator()).unwrap();
+        let worker = find_by_record(&conn, "rec-1").unwrap().unwrap();
+
+        assert_eq!(worker.worker_id, id);
+        assert_eq!(worker.run_id, None);
+        assert_eq!(worker.kind, WorkerKind::Orchestrator.as_str());
+        assert_eq!(worker.status, WorkerStatus::Working.as_str());
+        assert_eq!(worker.session_id.as_deref(), Some("sid-1"));
+        assert_eq!(worker.transcript_path.as_deref(), Some("/t/1.jsonl"));
+        assert_eq!(worker.project_root.as_deref(), Some("/repo"));
+        assert_eq!(worker.started_at, worker.spawned_at);
+        assert_eq!(
+            find_live_orchestrator_in_workspace(&conn, "ws-1").unwrap(),
+            Some(worker)
+        );
+    }
+
+    fn session_event_actors(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare("SELECT actor FROM events WHERE worker_id = ?1 AND kind = ?2")
+            .unwrap()
+            .query_map(params![id, EventKind::Session.as_str()], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn update_session_overwrites_previous_id_and_emits_event() {
+        let conn = session_database();
+        let id = insert_orchestrator(&conn, &new_orchestrator()).unwrap();
+        assert!(update_session(&conn, &id, Some("sid-2"), Some("/t/2.jsonl")).unwrap());
+        let worker = get(&conn, &id).unwrap();
+        assert_eq!(worker.session_id.as_deref(), Some("sid-2"));
+        assert_eq!(worker.transcript_path.as_deref(), Some("/t/2.jsonl"));
+        assert!(!update_session(&conn, &id, Some("sid-2"), Some("/t/2.jsonl")).unwrap());
+        assert_eq!(session_event_actors(&conn, &id), [Actor::Horch.as_str()]);
+    }
+
+    #[test]
+    fn update_session_missing_worker_errors() {
+        let conn = session_database();
+        let error = update_session(&conn, "no-such-worker", Some("sid-2"), None).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "no worker no-such-worker in the task ledger"
+        );
+    }
+
+    fn session_run(conn: &Connection, slug: &str) -> String {
+        runs::create(
+            conn,
+            Path::new("/repo"),
+            &NewRun {
+                slug: slug.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .run_id
+    }
+
+    #[test]
+    fn bind_run_sets_first_run_without_overwriting_existing() {
+        let conn = session_database();
+        let id = insert_orchestrator(&conn, &new_orchestrator()).unwrap();
+        let first = session_run(&conn, "first");
+        let second = session_run(&conn, "second");
+
+        bind_run(&conn, &id, &first).unwrap();
+        assert_eq!(
+            get(&conn, &id).unwrap().run_id.as_deref(),
+            Some(first.as_str())
+        );
+        bind_run(&conn, &id, &second).unwrap();
+        assert_eq!(get(&conn, &id).unwrap().run_id, Some(first));
+    }
 
     fn author(store: &mut Store) -> String {
         store

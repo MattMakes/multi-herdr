@@ -8,15 +8,17 @@ metadata:
 
 # UE Gameplay Tags and Messaging
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: write Unreal Engine C++ that defines, matches, queries and replicates Gameplay Tags and wires decoupled messaging between systems, using only APIs that exist in the project's engine and the lightest mechanism that fits.
 
-Gameplay Tags are a built-in runtime module, not a plugin: add `"GameplayTags"` to `PublicDependencyModuleNames` in your `Build.cs` and include `GameplayTagContainer.h` / `NativeGameplayTags.h` / `GameplayTagsManager.h`. This skill owns tag definition (native and ini), `FGameplayTag`, `FGameplayTagContainer`, `FGameplayTagQuery`, `UGameplayTagsManager`, editor filtering, and decoupled gameplay messaging — including the `AsyncMessageSystem` plugin (Experimental in 5.8).
+**Engine version first.** Every signature here was checked against the UE 5.8 headers. Find the project's engine version (`EngineAssociation` in the `.uproject`). If it is not 5.8, treat each signature as a hint and confirm it in that engine's header before use. These principles hold in any version: every tag has a registered source; compare with native tag variables, not strings; choose parent-aware or exact matching on purpose; build a query once and reuse it; add a redirect with every rename; pick the lightest messaging mechanism.
+
+Gameplay Tags are a built-in runtime module, not a plugin: add `"GameplayTags"` to your `Build.cs` dependencies (public or private: see [Common Mistakes](#common-mistakes)) and include `GameplayTagContainer.h` / `NativeGameplayTags.h` / `GameplayTagsManager.h`.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists: the note that the `ue-project-context` skill writes (module names, conventions, enabled plugins, GAS/networking setup). Its names and conventions replace the `MyGame` / `MYGAME_API` placeholders in the samples. Do not stop if it is missing.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code. Whoever gave you the task is who you ask: ask once, with your recommendation. With nobody to ask, record the question in your result and continue with the most likely reading.
 
 | Request is about… | Go to |
 |---|---|
@@ -28,6 +30,23 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Sending tags over the network, tag cost, hot paths | [Replication and Performance](#replication-and-performance) |
 | Broadcasting events between systems without hard references | [Decoupled Messaging](#decoupled-messaging) |
 | Tag pickers, `Categories` filtering, per-team tag files | [Editor UX and Filtering](#editor-ux-and-filtering) |
+
+## Done When
+
+- The module builds with the project's own build command, or the result says `not built` and why.
+- Every tag the code names has a registered source (a native macro, or an ini or data table row), and each native tag variable is defined in exactly one `.cpp`.
+- No name from the [Do Not Emit](#do-not-emit) table is in the diff.
+- A renamed tag has a redirect in the same change.
+- Every listener the code binds has a matching unbind (`RemoveDynamic`, `UnbindListener`, `UnregisterNativeTagDelegate`).
+
+Report to whoever gave you the task: files changed, built or `not built`, each signature that differed from this skill, open questions.
+
+### When blocked
+
+- **A signature here does not compile, or the engine is not 5.8:** read that engine's header for the symbol, follow the header, and note the difference in the result. With no engine headers to read, write the 5.8 form and mark it unverified.
+- **`AsyncMessageSystem` is absent or disabled, or the project forbids experimental plugins:** use the subsystem delegate and say so.
+- **No way to build:** deliver the code and report `not built`.
+- **The same build error survives 2 fixes:** stop, and report the error text and both attempts.
 
 ## Tag Sources
 
@@ -68,10 +87,10 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(TAG_MyGame_Message_ScoreChanged, "MyGame.Message.
 
 | Macro | Parameters | Effect |
 |---|---|---|
-| `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `(TagName)` | `extern FNativeGameplayTag TagName;` — goes in the header, prefixed with your `_API` macro |
+| `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `(TagName)` | `extern FNativeGameplayTag TagName;` - goes in the header, prefixed with your `_API` macro |
 | `UE_DEFINE_GAMEPLAY_TAG` | `(TagName, Tag)` | Defines the variable with an empty dev comment |
 | `UE_DEFINE_GAMEPLAY_TAG_COMMENT` | `(TagName, Tag, Comment)` | Same plus a developer comment shown in the editor |
-| `UE_DEFINE_GAMEPLAY_TAG_STATIC` | `(TagName, Tag)` | `static` — visible only inside that one `.cpp`, with no matching declaration in a header |
+| `UE_DEFINE_GAMEPLAY_TAG_STATIC` | `(TagName, Tag)` | `static` - visible only inside that one `.cpp`, with no matching declaration in a header |
 
 `Tag` and `Comment` are bare string literals: the macro wraps `Comment` in `TEXT()` itself. Writing `TEXT("…")` there does not compile.
 
@@ -85,46 +104,47 @@ if (OwnedTags.HasTag(TAG_MyGame_State_Stunned))
 }
 ```
 
-**One definition rule:** exactly one `UE_DEFINE_GAMEPLAY_TAG` (or `_COMMENT` / `_STATIC`) per tag variable per binary. Two modules defining the same tag string is fine (the manager reference-counts registrations), but two definitions of the same *variable* is a link error, and a definition in a header breaks every translation unit that includes it.
+**One definition rule:** one definition per tag variable per binary. Two modules defining the same tag *string* is fine: the manager reference-counts registrations. The failure cases are under [Common Mistakes](#common-mistakes).
 
-To register a tag whose name is only known at runtime, call the manager directly:
-
-```cpp
-const FGameplayTag Runtime = UGameplayTagsManager::Get().AddNativeGameplayTag(
-    FName(TEXT("MyGame.Generated.Slot01")), TEXT("Generated at startup"));
-```
-
-`AddNativeGameplayTag` after startup invalidates fast replication (see [Replication and Performance](#replication-and-performance)). Register from `CallOrRegister_OnAddNativeTagsDelegate`, and run code that *consumes* tags from `CallOrRegister_OnDoneAddingNativeTagsDelegate`:
+To register a tag whose name is only known at runtime, call `UGameplayTagsManager::Get().AddNativeGameplayTag`. After startup that call invalidates fast replication (see [Replication and Performance](#replication-and-performance)), so register from `CallOrRegister_OnAddNativeTagsDelegate`, and run code that *consumes* tags from `CallOrRegister_OnDoneAddingNativeTagsDelegate`:
 
 ```cpp
-// MyGameModule.cpp — FDelegateHandle NativeTagsHandle; is a member of FMyGameModule.
-#include "MyGameModule.h"
-#include "GameplayTagsManager.h"
-
+// MyGameModule.cpp - members: FDelegateHandle AddTagsHandle, TagsReadyHandle; FGameplayTag SlotTag;
 void FMyGameModule::StartupModule()
 {
-    NativeTagsHandle = UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDelegate(
+    AddTagsHandle = UGameplayTagsManager::CallOrRegister_OnAddNativeTagsDelegate(
+        FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FMyGameModule::AddRuntimeTags));
+    TagsReadyHandle = UGameplayTagsManager::CallOrRegister_OnDoneAddingNativeTagsDelegate(
         FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FMyGameModule::OnTagsReady));
+}
+
+void FMyGameModule::AddRuntimeTags()  // register here
+{
+    UGameplayTagsManager::Get().AddNativeGameplayTag(
+        FName(TEXT("MyGame.Generated.Slot01")), TEXT("Generated at startup"));
+}
+
+void FMyGameModule::OnTagsReady()  // consume here: native registration is finished
+{
+    SlotTag = UGameplayTagsManager::Get().RequestGameplayTag(FName(TEXT("MyGame.Generated.Slot01")));
 }
 
 void FMyGameModule::ShutdownModule()
 {
-    UGameplayTagsManager::UnregisterNativeTagDelegate(NativeTagsHandle);
+    UGameplayTagsManager::UnregisterNativeTagDelegate(AddTagsHandle);
+    UGameplayTagsManager::UnregisterNativeTagDelegate(TagsReadyHandle);
 }
 ```
 
-If registration already finished, `CallOrRegister_OnDoneAddingNativeTagsDelegate` runs the delegate immediately and `CallOrRegister_OnAddNativeTagsDelegate` runs it at the end of the current module load (`GameplayTagsManager.h:419-427`), so there is no ordering hazard in calling them late.
+If registration already finished, `CallOrRegister_OnDoneAddingNativeTagsDelegate` runs the delegate immediately and `CallOrRegister_OnAddNativeTagsDelegate` runs it at the end of the current module load (`GameplayTagsManager.h`), so a late call is safe. But in a module that loads late, `OnTagsReady` then runs before `AddRuntimeTags`: keep the tag that `AddNativeGameplayTag` returns instead of requesting it there.
 
 ## Ini and Data Table Tag Sources
 
-`UGameplayTagsSettings` is `UCLASS(config=GameplayTags, defaultconfig)` deriving from `UGameplayTagsList`, so Project Settings → Gameplay Tags writes `Config/DefaultGameplayTags.ini`:
+Project Settings → Gameplay Tags writes `Config/DefaultGameplayTags.ini`:
 
 ```ini
 [/Script/GameplayTags.GameplayTagsSettings]
 ImportTagsFromConfig=True
-FastReplication=False
-NumBitsForContainerSize=6
-NetIndexFirstBitSegment=16
 +GameplayTagList=(Tag="MyGame.State.Stunned",DevComment="Character cannot act")
 +GameplayTagList=(Tag="MyGame.Damage.Fire",DevComment="Fire damage channel")
 +GameplayTagTableList=/Game/Data/DT_MyGameTags.DT_MyGameTags
@@ -141,11 +161,9 @@ NetIndexFirstBitSegment=16
 | `RestrictedConfigFiles` | `TArray<FRestrictedConfigInfo>` | Top-level tags only a named owner may edit |
 | `InvalidTagCharacters` | `FString` | Characters rejected in tag names, beyond newline and friends |
 
-Extra ini sources live in `Config/Tags/` (added automatically) and in any directory passed to `UGameplayTagsManager::Get().AddTagIniSearchPath(RootDir)`; `RemoveTagIniSearchPath` takes them away again. A Game Feature plugin's config directory is registered this way, which is why its tags appear only while the plugin is active.
+**Renaming a tag requires a redirect** in the same change (see [Common Mistakes](#common-mistakes)). `FGameplayTagRedirect` is `{ OldTagName, NewTagName }`. `FGameplayTagRedirectors` is engine-internal and not exported: do not call it from your module.
 
-**Renaming a tag requires a redirect.** `FGameplayTagRedirect` is `{ OldTagName, NewTagName }`; `FGameplayTagRedirectors::Get().RedirectTag(OldName, OutTag)` is what serialization uses (engine-internal: the class is not exported). Without a redirect, every asset that referenced the old name silently loads an invalid tag.
-
-Full ini and data-table details are in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
+Extra ini sources (`Config/Tags/`, `AddTagIniSearchPath`, a Game Feature plugin's config directory), restricted tags, redirect chains and the full ini are in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
 
 ## Matching Semantics
 
@@ -171,33 +189,21 @@ FGameplayTagContainer MakeStateTags(const FGameplayTagContainer& ExtraTags)
 {
     FGameplayTagContainer Owned;
     Owned.AddTag(TAG_MyGame_State_Stunned);    // checks uniqueness and refills parents
-    Owned.AddTagFast(TAG_MyGame_Damage_Fire);  // no uniqueness check — only when the tag is known to be new
+    Owned.AddTagFast(TAG_MyGame_Damage_Fire);  // no uniqueness check
     Owned.AppendTags(ExtraTags);
     Owned.RemoveTag(TAG_MyGame_State_Stunned);
-
-    if (!Owned.IsEmpty())
-    {
-        UE_LOG(LogMyGame, Log, TEXT("%d tags, first %s, last %s: %s"),
-            Owned.Num(), *Owned.First().ToString(), *Owned.Last().ToString(), *Owned.ToStringSimple());
-    }
 
     return Owned;
 }
 ```
 
-Parent navigation: `FGameplayTag::RequestDirectParent()` returns `x` for `x.y`, `FGameplayTag::GetGameplayTagParents()` returns a container holding the tag plus every parent, and `FGameplayTagContainer::GetGameplayTagParents()` does the same for a whole container. `ParseParentTags(TArray<FGameplayTag>&)` does it without touching the manager.
-
-`AddTagFast` skips the `Contains` check but still fills parents; use it when building a container from data you already know is unique, never in place of `AddTag` on user input.
+`Num`, `First`, `Last`, `ToStringSimple` (for log lines) and parent navigation (`RequestDirectParent`, `GetGameplayTagParents`, `ParseParentTags`) are under "FGameplayTag" and "FGameplayTagContainer" in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
 
 ## Tag Queries
 
-`FGameplayTagQuery` is a compiled token stream — cheap to evaluate, expensive to build. Build it once, store it, evaluate it many times.
+`FGameplayTagQuery` is a compiled token stream - cheap to evaluate, expensive to build. Build it once, store it, evaluate it many times.
 
 ```cpp
-// MyBurnRule.cpp
-#include "GameplayTagContainer.h"
-#include "MyGameplayTags.h"
-
 bool ShouldBurn(const FGameplayTagContainer& OwnedTags)
 {
     FGameplayTagContainer Elements;
@@ -222,9 +228,9 @@ Blocking.AddTag(TAG_MyGame_State_Stunned);
 const FGameplayTagQuery BlockedQuery = FGameplayTagQuery::MakeQuery_MatchAnyTags(Blocking);
 ```
 
-Shortcuts on `FGameplayTagQuery`: `MakeQuery_MatchAnyTags`, `MakeQuery_MatchAllTags`, `MakeQuery_MatchNoTags`, `MakeQuery_ExactMatchAnyTags`, `MakeQuery_ExactMatchAllTags`, `MakeQuery_MatchTag`. Expression verbs on `FGameplayTagQueryExpression`: `AnyTagsMatch`, `AllTagsMatch`, `NoTagsMatch`, `AnyTagsExactMatch`, `AllTagsExactMatch`, `AnyExprMatch`, `AllExprMatch`, `NoExprMatch`, fed by `AddTag`, `AddTags` and `AddExpr`.
+The other `MakeQuery_*` shortcuts and the expression verbs (`AnyTagsMatch`, `AllExprMatch`, `NoTagsMatch` and the rest) are under "FGameplayTagQuery" in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
 
-Evaluate from either side — `Query.Matches(Container)` or `Container.MatchesQuery(Query)`. Both call the same evaluator.
+Evaluate from either side - `Query.Matches(Container)` or `Container.MatchesQuery(Query)`. Both call the same evaluator.
 
 Expose a query as a `UPROPERTY` and designers get the query editor with no extra work:
 
@@ -262,19 +268,19 @@ protected:
 };
 ```
 
-```cpp
-// MyTaggedActor.cpp
-#include "MyTaggedActor.h"
+The override body is one line: `TagContainer.AppendTags(OwnedTags);`.
 
-void AMyTaggedActor::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const
-{
-    TagContainer.AppendTags(OwnedTags);
-}
-```
+`HasMatchingGameplayTag`, `HasAllMatchingGameplayTags` and `HasAnyMatchingGameplayTags` come from the interface for free - they call your `GetOwnedGameplayTags`. From Blueprint the equivalents are `UBlueprintGameplayTagLibrary::DoesTagAssetInterfaceHaveTag`, `HasAnyMatchingGameplayTags` and `GetOwnedGameplayTags`.
 
-`HasMatchingGameplayTag`, `HasAllMatchingGameplayTags` and `HasAnyMatchingGameplayTags` come from the interface for free — they call your `GetOwnedGameplayTags`. From Blueprint the equivalents are `UBlueprintGameplayTagLibrary::DoesTagAssetInterfaceHaveTag`, `HasAnyMatchingGameplayTags` and `GetOwnedGameplayTags`.
+**Counted tags:** an `FGameplayTagContainer` is a set, so two sources granting `Stunned` and one removing it leaves nothing. When several sources can grant the same tag, use `FGameplayTagCountContainer` (`GameplayEffectTypes.h`, in the `GameplayAbilities` plugin). It is what the Ability System Component (ASC) of the Gameplay Ability System (GAS) uses for owned tags. With GAS in the project, do not own a count container: use the ASC's loose tags (tags added to the ASC directly, not by a gameplay effect; see `ue-gameplay-abilities`).
 
-**Counted tags:** an `FGameplayTagContainer` is a set, so two sources granting `Stunned` and one removing it leaves nothing. When several sources can grant the same tag, use `FGameplayTagCountContainer` (`GameplayEffectTypes.h:1102`, in the `GameplayAbilities` plugin; it is what an ASC uses for owned tags). `UpdateTagCount(Tag, +1/-1, EGameplayTagReplicationState::None)` adjusts the count (the single-tag overload has no default for the third argument; `UpdateTagCount(Container, Delta)` takes two), `GetTagCount(Tag)` includes child tags (A.B and A.C added make `GetTagCount(A) == 2`), `GetExplicitTagCount` does not, `GetExplicitGameplayTags()` returns the current set for `GetOwnedGameplayTags`, and `RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved | AnyCountChange)` returns an `FOnGameplayEffectTagCountChanged` (`void(const FGameplayTag, int32 NewCount)`) to bind. With GAS in the project, use the ASC's loose tags instead of owning one.
+| Call | Does |
+|---|---|
+| `UpdateTagCount(Tag, +1/-1, EGameplayTagReplicationState::None)` | Adjusts one tag's count; the third argument has no default |
+| `UpdateTagCount(Container, Delta)` | Adjusts every tag of a container; two arguments |
+| `GetTagCount(Tag)` / `GetExplicitTagCount(Tag)` | Count including child tags (A.B and A.C added make `GetTagCount(A) == 2`) / this tag only |
+| `GetExplicitGameplayTags()` | The current set, for `GetOwnedGameplayTags` |
+| `RegisterGameplayTagEvent(Tag, EventType)` | `EventType` is `EGameplayTagEventType::NewOrRemoved` or `AnyCountChange`; returns an `FOnGameplayEffectTagCountChanged` (`void(const FGameplayTag, int32 NewCount)`) to bind |
 
 Design rules that hold up:
 
@@ -285,21 +291,19 @@ Design rules that hold up:
 
 ## Replication and Performance
 
-An `FGameplayTag` is a single `FName` — copy it freely, pass it by value. Cost lives in registration and in serialization.
+An `FGameplayTag` is a single `FName` - copy it freely, pass it by value. Cost lives in registration and in serialization.
 
 | Concern | Rule |
 |---|---|
 | Lookup | `RequestGameplayTag` walks a map every call. Resolve once into a native tag or a member, never per tick or per hit |
-| Container build-up | `AddTag` refills the parent array each call; `AddTagFast` skips the uniqueness check; `FGameplayTagContainer::CreateFromArray` builds parents once for a whole array |
-| Wire format | `FGameplayTag::NetSerialize` and `FGameplayTagContainer::NetSerialize` are registered via `TStructOpsTypeTraits` — a replicated tag property already uses them |
+| Container build-up | `AddTag` refills the parent array each call; `AddTagFast` skips the uniqueness check but still fills parents: use it for data you know is unique, never for user input; `FGameplayTagContainer::CreateFromArray` builds parents once for a whole array |
+| Wire format | `FGameplayTag::NetSerialize` and `FGameplayTagContainer::NetSerialize` are registered via `TStructOpsTypeTraits` - a replicated tag property already uses them |
 | `FastReplication=True` | Replicates tags by net index instead of name. Client and server dictionaries must be identical, so it breaks if a plugin adds tags on only one side |
 | `bDynamicReplication=True` | Per-connection index assignment; slightly more expensive than `FastReplication` but tolerates differing dictionaries. Ignored when `FastReplication` is on |
-| `NetIndexFirstBitSegment` | Bits in the first index segment; tags listed in `CommonlyReplicatedTags` get the low indices and fit in one segment |
-| `NumBitsForContainerSize` | Bits used for a replicated container's element count — size it to your real containers |
 
-`UGameplayTagsManager::Get().DoneAddingNativeTags()` flushes native registration; after it, adding more tags is unsafe with fast replication because the net index table has already been built and hashed (`GetNetworkGameplayTagNodeIndexHash`).
+To size `NetIndexFirstBitSegment`, `NumBitsForContainerSize` and `CommonlyReplicatedTags`, see "Replication settings reference" in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
 
-For the wire cost of the properties that carry these containers, and for push-model replication, see `ue-networking-replication`.
+`UGameplayTagsManager::Get().DoneAddingNativeTags()` ends native registration. Nothing in this skill needs you to call it: check in the engine's `GameplayTagsManager.cpp` whether the engine already does. After it, adding more tags is unsafe with fast replication because the net index table has already been built and hashed (`GetNetworkGameplayTagNodeIndexHash`).
 
 ## Decoupled Messaging
 
@@ -311,7 +315,7 @@ Pick the lightest mechanism that fits:
 | Tag-addressed, hierarchical, cross-thread, typed payloads | `AsyncMessageSystem` plugin (Experimental in 5.8) |
 | Ability activation and GAS-side events | `SendGameplayEventToActor` / `RegisterGameplayTagEvent`, owned by `ue-gameplay-abilities` |
 
-A dynamic multicast delegate on a subsystem is often enough, and it costs nothing extra:
+The delegate form:
 
 ```cpp
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMyScoreChanged, AActor*, Scorer, int32, NewScore);
@@ -320,54 +324,15 @@ UPROPERTY(BlueprintAssignable, Category = "Score")
 FMyScoreChanged OnScoreChanged;
 ```
 
-Reach for `AsyncMessageSystem` when listeners must be addressed by tag hierarchy or must run off the game thread. Enable the plugin in the `.uproject` and add `"AsyncMessageSystem"` to `PublicDependencyModuleNames`; it already depends on `GameplayTags`. The recipe, verbatim signatures, binding options and endpoints are in [gameplay-messaging.md](references/gameplay-messaging.md).
+The `AsyncMessageSystem` plugin is experimental and can change between engine versions: ask whoever gave you the task before adding it to a project that does not already enable it, and re-check each signature in the plugin's headers. Setup (enable the plugin in the `.uproject`, add the `"AsyncMessageSystem"` module), the recipe (payload, listener, sender), the 5.8 signatures, binding options and endpoints are in [gameplay-messaging.md](references/gameplay-messaging.md).
 
-```cpp
-// MyScorePayload.h
-#pragma once
+**Per-actor endpoint (true in 5.8, verify in `AsyncMessageBindingComponent.h` and its `.cpp` before applying):** the stock `UAsyncMessageBindingComponent` never sets `bWantsInitializeComponent`, so its endpoint stays null. Subclass it and set `bWantsInitializeComponent = true` in the constructor ([gameplay-messaging.md](references/gameplay-messaging.md)).
 
-#include "StructUtils/InstancedStruct.h"
-#include "MyScorePayload.generated.h"
-
-USTRUCT()
-struct FMyScorePayload
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    int32 NewScore = 0;
-};
-```
-
-```cpp
-// MyScoreComponent.cpp — queue side
-#include "AsyncMessageWorldSubsystem.h"
-#include "AsyncMessageSystemBase.h"
-#include "MyGameplayTags.h"
-#include "MyScorePayload.h"
-
-void UMyScoreComponent::BroadcastScore(int32 NewScore)
-{
-    TSharedPtr<FAsyncMessageSystemBase> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld());
-    if (!Sys.IsValid())
-    {
-        return;
-    }
-
-    FMyScorePayload Payload;
-    Payload.NewScore = NewScore;
-    Sys->QueueMessageForBroadcast(FAsyncMessageId(TAG_MyGame_Message_ScoreChanged.GetTag()),
-        FInstancedStruct::Make<FMyScorePayload>(Payload));
-}
-```
-
-**Per-actor endpoint:** the stock `UAsyncMessageBindingComponent` never sets `bWantsInitializeComponent`, so its endpoint stays null. Subclass it and set `bWantsInitializeComponent = true` in the constructor ([gameplay-messaging.md](references/gameplay-messaging.md)).
-
-**Not in the engine:** `UGameplayMessageSubsystem` and its `GameplayMessageRouter` are Lyra sample code, copied into the Lyra project, not shipped in `Engine/`. Do not `#include "GameFramework/GameplayMessageSubsystem.h"` — it does not resolve. Port the Lyra files into your own module, or use `AsyncMessageSystem`.
+**Not in the engine:** `UGameplayMessageSubsystem` and its `GameplayMessageRouter` are Lyra sample code, not shipped in `Engine/`, so `#include "GameFramework/GameplayMessageSubsystem.h"` does not resolve. Port the Lyra files into your own module, or use `AsyncMessageSystem`.
 
 ## Editor UX and Filtering
 
-`meta = (Categories = "…")` restricts a tag picker to one subtree. The metadata keys are `Categories` and `GameplayTagFilter`, declared in `namespace GameplayTagsManager` in `ObjectMacros.h`:
+`meta = (Categories = "…")` restricts a tag picker to one subtree. The metadata keys are `Categories` and `GameplayTagFilter`:
 
 ```cpp
 UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Damage", meta = (Categories = "MyGame.Damage"))
@@ -377,41 +342,41 @@ UFUNCTION(BlueprintCallable, Category = "Damage")
 void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplayTag Element);
 ```
 
-`UGameplayTagsManager::GetCategoriesMetaFromField` reads `Categories` first and falls back to `GameplayTagFilter`; `GetCategoriesMetaFromFunction(Func, ParamName)` is what resolves the filter for a Blueprint pin. Both accept a comma-separated list of roots.
+Both keys accept a comma-separated list of roots. `CategoryRemapping` in `UGameplayTagsSettings` redirects an engine-side `Categories` filter onto your own subtree. The lookup functions, per-user tag source settings and editor refresh delegates are under "Editor filtering metadata" in [gameplay-tag-reference.md](references/gameplay-tag-reference.md).
 
-`FGameplayTagCategoryRemap` (`BaseCategory` → `RemapCategories`) in `UGameplayTagsSettings` redirects an engine-side filter such as a Mover or GAS `Categories` value onto your own subtree, so engine properties show your tags. `UGameplayTagsDeveloperSettings` (`config=EditorPerProjectUserSettings`) holds the per-user `FavoriteTagSource` and `DeveloperConfigName` used when adding a new tag from the picker. `IGameplayTagsModule::OnGameplayTagTreeChanged` and `OnTagSettingsChanged` let editor tooling refresh when the dictionary changes.
+## Do Not Emit
 
-## Deprecated — do not use
+Each row is a name that is deprecated, was removed, or never existed. The Source column says which.
 
 | Do not emit | Use in 5.8 | Source |
 |---|---|---|
-| `UGameplayTagsManager::OnLastChanceToAddNativeTags()` | `CallOrRegister_OnAddNativeTagsDelegate`, or `AddNativeGameplayTag` directly | `UE_DEPRECATED(5.8)` in `GameplayTagsManager.h:415` |
-| `CallOrRegister_OnDoneAddingNativeTags` | `CallOrRegister_OnDoneAddingNativeTagsDelegate` | Name never existed; `GameplayTagsManager.h:429` |
-| `UGameplayTagsManager::GetSingleTagContainer(Tag)` | `FindTagNode(Tag)` or `FGameplayTag::GetSingleTagContainer()` | `UE_DEPRECATED(5.4)` in `GameplayTagsManager.h:472` |
-| `FGameplayTagContainer::AddParentsForTag` | `ParseParentTags` or `UGameplayTagsManager::ExtractParentTags` | `UE_DEPRECATED(5.4)` in `GameplayTagContainer.h:615` |
-| `UGameplayTagsManager::ShouldClearInvalidTags()` | Nothing — invalid tags are never cleared | `UE_DEPRECATED(5.5)` in `GameplayTagsManager.h:594` |
-| `ClearInvalidTags` ini key | Remove it | `UE_DEPRECATED(5.5)` in `GameplayTagsSettings.h:115` |
-| `+GameplayTagRedirects` under `[/Script/Engine.Engine]` | Same key under `[/Script/GameplayTags.GameplayTagsSettings]` | "deprecated location" error, `GameplayTagRedirectors.cpp:26-56` |
+| `UGameplayTagsManager::OnLastChanceToAddNativeTags()` | `CallOrRegister_OnAddNativeTagsDelegate`, or `AddNativeGameplayTag` directly | `UE_DEPRECATED(5.8)` in `GameplayTagsManager.h` |
+| `CallOrRegister_OnDoneAddingNativeTags` | `CallOrRegister_OnDoneAddingNativeTagsDelegate` | Name never existed; `GameplayTagsManager.h` |
+| `UGameplayTagsManager::GetSingleTagContainer(Tag)` | `FindTagNode(Tag)` or `FGameplayTag::GetSingleTagContainer()` | `UE_DEPRECATED(5.4)` in `GameplayTagsManager.h` |
+| `FGameplayTagContainer::AddParentsForTag` | `ParseParentTags` or `UGameplayTagsManager::ExtractParentTags` | `UE_DEPRECATED(5.4)` in `GameplayTagContainer.h` |
+| `UGameplayTagsManager::ShouldClearInvalidTags()` | Nothing - invalid tags are never cleared | `UE_DEPRECATED(5.5)` in `GameplayTagsManager.h` |
+| `ClearInvalidTags` ini key | Remove it | `UE_DEPRECATED(5.5)` in `GameplayTagsSettings.h` |
+| `+GameplayTagRedirects` under `[/Script/Engine.Engine]` | Same key under `[/Script/GameplayTags.GameplayTagsSettings]` | "deprecated location" error, `GameplayTagRedirectors.cpp` |
 | `EGameplayTagMatchType::Explicit` / `IncludeParentTags` | The `Exact` suffix on each call (`HasTagExact`, `MatchesTagExact`) | Enum does not exist in 5.8 |
-| `Container.HasTag(Tag, MatchTypeA, MatchTypeB)` | `HasTag(Tag)` or `HasTagExact(Tag)` | One-argument forms only, `GameplayTagContainer.h:299,316` |
-| `Container.MatchesAll(Other)` | `HasAll(Other)` / `HasAllExact(Other)` | No such member; `GameplayTagContainer.h:379,402` |
-| `Container.Matches(Query)` | `Container.MatchesQuery(Query)` or `Query.Matches(Container)` | `GameplayTagContainer.h:464,803` |
-| `MakeQuery_MatchAnyTagsExact` | `MakeQuery_ExactMatchAnyTags` | `GameplayTagContainer.h:857` |
-| `DEFINE_GAMEPLAY_TAG` / `DECLARE_GAMEPLAY_TAG_EXTERN` (no `UE_`) | `UE_DEFINE_GAMEPLAY_TAG` / `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `NativeGameplayTags.h:31,41` |
-| `IGameplayTagsModule::Get().GetGameplayTagsManager()` | `UGameplayTagsManager::Get()` | Module exposes only the two change delegates, `GameplayTagsModule.h:47-50` |
+| `Container.HasTag(Tag, MatchTypeA, MatchTypeB)` | `HasTag(Tag)` or `HasTagExact(Tag)` | One-argument forms only, `GameplayTagContainer.h` |
+| `Container.MatchesAll(Other)` | `HasAll(Other)` / `HasAllExact(Other)` | No such member; `GameplayTagContainer.h` |
+| `Container.Matches(Query)` | `Container.MatchesQuery(Query)` or `Query.Matches(Container)` | `GameplayTagContainer.h` |
+| `MakeQuery_MatchAnyTagsExact` | `MakeQuery_ExactMatchAnyTags` | `GameplayTagContainer.h` |
+| `DEFINE_GAMEPLAY_TAG` / `DECLARE_GAMEPLAY_TAG_EXTERN` (no `UE_`) | `UE_DEFINE_GAMEPLAY_TAG` / `UE_DECLARE_GAMEPLAY_TAG_EXTERN` | `NativeGameplayTags.h` |
+| `IGameplayTagsModule::Get().GetGameplayTagsManager()` | `UGameplayTagsManager::Get()` | Module exposes only the two change delegates, `GameplayTagsModule.h` |
 | `UGameplayMessageSubsystem` (Lyra sample, not engine) | A subsystem delegate, or `AsyncMessageSystem` | See **Not in the engine** under Decoupled Messaging |
 
 ## Common Mistakes
 
 **Requesting a tag before the manager has it:** `RequestGameplayTag(FName("MyGame.X"))` during static init or early module startup ensures and returns an empty tag. Use a native tag variable, or defer the lookup into `CallOrRegister_OnDoneAddingNativeTagsDelegate`.
 
-**Two definitions of the same native tag:** `UE_DEFINE_GAMEPLAY_TAG` in a header, or the same variable defined in two `.cpp` files, is a duplicate-symbol link error. Declare once with `UE_DECLARE_GAMEPLAY_TAG_EXTERN` in the header, define once in a `.cpp`. Use `UE_DEFINE_GAMEPLAY_TAG_STATIC` when the tag is file-local.
+**Two definitions of the same native tag:** `UE_DEFINE_GAMEPLAY_TAG` in a header, or the same variable defined in two `.cpp` files, is a duplicate-symbol link error. Declare once in the header, define once in a `.cpp`; use `UE_DEFINE_GAMEPLAY_TAG_STATIC` for a file-local tag.
 
 **`MatchesTag` where exactness was meant:** `Owned.HasTag(TAG_MyGame_Damage_Fire)` is true for a container holding `MyGame.Damage.Fire.Napalm`, and `DamageType.MatchesTag(FireTag)` is true for any fire subtype. When you need the leaf and only the leaf, use `HasTagExact` / `MatchesTagExact`.
 
 **Hard-coded tag strings in gameplay code:** `RequestGameplayTag(FName("MyGame.State.Stunned"))` sprinkled through a class survives a rename with no compile error and no redirect. One native tag, referenced everywhere.
 
-**Module dependency:** `Engine.Build.cs` lists `"GameplayTags"` as a *public* dependency, so any module that depends on `Engine` already compiles and links tag code without it. Add `"GameplayTags"` explicitly anyway (public if tag types appear in your public headers, private otherwise) so the dependency survives if `Engine` is ever dropped and IWYU tools see it. Modules that do not depend on `Engine` (rare) do need it.
+**Module dependency:** `Engine.Build.cs` lists `"GameplayTags"` as a *public* dependency, so a module that depends on `Engine` already compiles and links tag code. Add `"GameplayTags"` explicitly anyway: public if tag types appear in your public headers, private otherwise. Then the dependency survives if `Engine` is dropped, and include-what-you-use (IWYU) tools see it. A module that does not depend on `Engine` (rare) needs it.
 
 **Renaming an ini tag without a redirect:** every asset referencing the old name loads an invalid tag and `WarnOnInvalidTags` at most logs it. Add `+GameplayTagRedirects=(OldTagName="Old",NewTagName="New")` in the same commit as the rename.
 
@@ -421,10 +386,10 @@ void ApplyElement(UPARAM(meta = (GameplayTagFilter = "MyGame.Damage")) FGameplay
 
 ## Related Skills
 
-- `ue-gameplay-abilities` — GAS-side tag usage: ability activation gates, granted tags, `RegisterGameplayTagEvent` and gameplay events
-- `ue-state-trees` — State Tree conditions and tasks that evaluate tag containers and queries
-- `ue-game-features` — plugin-scoped tag ini sources and the activation lifecycle that registers them
-- `ue-ai-navigation` — Smart Object and behaviour tag filtering
-- `ue-cpp-foundations` — `UPROPERTY`/`UFUNCTION` specifiers, delegates, subsystems that host messaging
-- `ue-networking-replication` — replicating tag properties, push model, RPC cost
-- `ue-data-assets-tables` — `UDataTable` assets used as a tag source and for tag-keyed data
+- `ue-gameplay-abilities` - GAS-side tag usage: ability activation gates, granted tags, `RegisterGameplayTagEvent` and gameplay events
+- `ue-state-trees` - State Tree conditions and tasks that evaluate tag containers and queries
+- `ue-game-features` - plugin-scoped tag ini sources and the activation lifecycle that registers them
+- `ue-ai-navigation` - Smart Object and behaviour tag filtering
+- `ue-cpp-foundations` - `UPROPERTY`/`UFUNCTION` specifiers, delegates, subsystems that host messaging
+- `ue-networking-replication` - replicating tag properties, push model, RPC cost
+- `ue-data-assets-tables` - `UDataTable` assets used as a tag source and for tag-keyed data

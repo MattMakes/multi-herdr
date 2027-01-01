@@ -11,12 +11,22 @@ Adds local multi-instance testing, a latency and loss proxy for ENet, LAN server
 - From the shell, pass role arguments after `--`; the game reads them with
   `OS.get_cmdline_user_args()`:
 
-This command opens game windows for a person at the screen; a fleet worker does not run it.
+With a screen (this opens game windows):
 
 ```bash
 godot --path . -- --host --port=7000 &
 godot --path . -- --join=127.0.0.1 --port=7000 &
 godot --path . -- --join=127.0.0.1 --port=7000 &
+```
+
+Without a screen (an automated agent, CI): add `--headless` and keep a log
+of each instance. Stop each instance you started by its process id when the
+check is done.
+
+```bash
+godot --headless --path . -- --host --port=7000 > host.log 2>&1 &
+godot --headless --path . -- --join=127.0.0.1 --port=7000 > join1.log 2>&1 &
+godot --headless --path . -- --join=127.0.0.1 --port=7000 > join2.log 2>&1 &
 ```
 
 ```gdscript
@@ -39,8 +49,8 @@ func _ready() -> void:
 			port = arg.get_slice("=", 1).to_int()
 ```
 
-A fleet worker runs the instances `--headless` and checks the logs; it
-cannot judge how the game feels. Say so in `DONE:`.
+A headless run proves what the logs show. It cannot judge how the game
+feels: list that as "not judged" in your final report.
 
 ## Never trust 0 ms
 
@@ -51,7 +61,10 @@ ENet runs over UDP, so a small UDP relay between client and server adds
 delay, jitter and loss without changing the game and without root rights.
 Clients connect to the relay's port instead of the server's.
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is the wrapper function of **godot-build-verify** (its
+`references/commands.md`, Common setup): it starts the project's Godot
+binary with `--path` set and adds `--headless`. Without that skill,
+`godot --headless --path .` does the same job here.
 
 ```gdscript
 # tools/lag_proxy.gd - a UDP relay that adds delay, jitter and loss.
@@ -116,14 +129,15 @@ func _pump(from: PacketPeerUDP, to: PacketPeerUDP) -> void:
 	_queue.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.due < b.due)
 ```
 
-This command opens game windows for a person at the screen; a fleet worker does not run it.
-
 ```bash
 # Server on 7000, relay on 7001 with 75 ms one way (about 150 ms round trip), 20 ms jitter, 2 % loss.
-gd -- --host --port=7000 &
-gd -s res://tools/lag_proxy.gd -- 7001 127.0.0.1 7000 75 20 0.02 &
-godot --path . -- --join=127.0.0.1 --port=7001
+gd -- --host --port=7000 > host.log 2>&1 &
+gd -s res://tools/lag_proxy.gd -- 7001 127.0.0.1 7000 75 20 0.02 > relay.log 2>&1 &
+gd -- --join=127.0.0.1 --port=7001 > join.log 2>&1 &
 ```
+
+All 3 run headless. A person who judges feel starts the client with a
+window instead: `godot --path . -- --join=127.0.0.1 --port=7001`.
 
 Measured on Godot 4.7.2: an ENet client through the relay at 75 ms one
 way and 10 ms jitter reported a round trip time of 172 ms
@@ -131,13 +145,29 @@ way and 10 ms jitter reported a round trip time of 172 ms
 
 Pass and fail gates at 150 ms and 2 % loss:
 
-| Gate | Pass |
-|---|---|
-| Local feel | Own movement responds at once (prediction) |
-| Remote players | Move smoothly; no visible snapping (interpolation) |
-| Authority | A forged RPC (wrong range, wrong owner) is rejected on the server |
-| Late join | A client joining mid-match sees the current world |
-| Disconnect | Killing a client frees its player on the server and other clients |
+| Gate | Pass | Proof in a headless run |
+|---|---|---|
+| Local feel | Own movement responds at once (prediction) | None: not judged, needs a person |
+| Remote players | Move smoothly; no visible snapping (interpolation) | None: not judged, needs a person |
+| Authority | A forged RPC (wrong range, wrong owner) is rejected on the server | The server log shows the refused request, and the state did not change |
+| Late join | A client joining mid-match sees the current world | The log of a client started later shows the state it received |
+| Disconnect | Killing a client frees its player on the server and other clients | After you kill a client process, the server log shows its player freed |
+
+- The game must print these lines. Add a log line where the server refuses
+  a request, where a client receives its initial state and where a player
+  is freed, if the project has none.
+- Send the forged RPC from a test client, for example one started with an
+  extra launch argument.
+- A killed client is noticed only after the ENet timeout
+  ([disconnect-handling.md](disconnect-handling.md)). Wait for it before
+  you read the log.
+- Report every gate as passed, failed or not judged, with the log line that
+  proves it.
+- Blocked: if Godot does not start, or a port does not bind
+  (`create_server` does not return `OK`, or `lag_proxy: cannot listen`),
+  try once on another port. If it still fails, report the command and its
+  error line, and write "latency test not run". Report to whoever gave you
+  the task. Never report the netcode as tested.
 
 The relay is a test tool. Keep it under `tools/` and out of the export
 with the preset's exclude filter.
@@ -249,4 +279,4 @@ func _exit_tree() -> void:
 UPnP is often disabled, and it does nothing behind carrier-grade NAT.
 Always show the host a manual fallback (forward port N), or use a relay
 or a platform networking layer (Steam, Epic) that handles NAT for you.
-A fleet worker cannot test UPnP: it needs a real router. Mark it untested.
+UPnP cannot be tested without a real router: mark it untested in your report.

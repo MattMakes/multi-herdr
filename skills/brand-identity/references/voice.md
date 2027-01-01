@@ -84,7 +84,7 @@ Choose 3 to 5 traits. Write each as "X, not Y" so that the boundary is clear.
 | delete | nuke, trash (in UI) | Clarity |
 | <brand term> | <competitor's term> | Ownable language |
 
-Banned by default (remove a line only with a reason): revolutionary, game-changing, best-in-class, world-class, seamless, next-gen, cutting-edge, unleash, elevate, empower, supercharge, synergy, robust, frictionless, "we're excited to announce".
+Banned by default (allow one only when the brief demands it, and write the reason in the table above): revolutionary, game-changing, best-in-class, world-class, seamless, next-gen, cutting-edge, unleash, elevate, empower, supercharge, synergy, robust, frictionless, "we're excited to announce".
 
 ### Mechanics
 

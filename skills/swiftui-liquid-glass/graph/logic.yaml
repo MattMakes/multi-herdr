@@ -1,12 +1,13 @@
 schema_version: 1
 skill: swiftui-liquid-glass
-source_digest: "sha256:b885727efd742c6af83153b03bea809bf88e696131f48a4edb570ff4b0f41d0b"
+source_digest: "sha256:972238e377537cbe0920b3cb0f3e4ffde397278ded3e3f11a2c4b0812e983caa"
 kind: workflow
 category: apple
 intent: >-
   Review, improve or newly build SwiftUI features with the iOS 26+ Liquid
-  Glass API. SKILL.md holds 3 paths (review, improve, implement), a review
-  checklist, an implementation checklist and 3 snippets. The reference file
+  Glass API. SKILL.md holds 3 paths (review, improve, implement), a placement
+  section, 9 named rules, a review checklist, an implementation checklist, a
+  verify section and 3 snippets. The reference file
   holds the deep branches: glassEffectUnion for dynamic groups, glassEffectID
   morphing with a namespace, the background extension effect, horizontal
   scrolling under a sidebar and the custom badge example.
@@ -24,7 +25,7 @@ triggers:
     depth: 1
     source: {file: SKILL.md, section: "2) Improve a feature using Liquid Glass"}
   - phrase: "glass fallback for earlier iOS versions"
-    when: "the code must run below iOS 26"
+    when: "the deployment target is below iOS 26"
     depth: 1
     source: {file: SKILL.md, section: Core Guidelines}
   - phrase: "merge several glass views into one shape"
@@ -83,7 +84,7 @@ scenes:
     steps:
       - id: inspect-existing
         when: "the path is review or improve"
-        do: "Inspect where glass is used and where it should not be; list target surfaces, chips, buttons and cards."
+        do: "Inspect where glass is used and where it should not be; list target surfaces, chips, buttons and cards. On the improve path, take only the components that the request names or that break a Core Guideline, and list the other candidates in the result."
         check: "each target view is listed with glass or no glass"
         needs: [choose-path]
         optional: true
@@ -118,8 +119,8 @@ scenes:
         needs: [inspect-existing, design-surfaces]
         source: {file: SKILL.md, section: Core Guidelines}
       - id: add-fallback
-        when: "the code runs below iOS 26"
-        do: "Gate glass with #available(iOS 26, *) and give a non-glass fallback such as .ultraThinMaterial."
+        when: "the deployment target is below iOS 26"
+        do: "Gate glass with #available(iOS 26, *) and give a non-glass fallback such as .ultraThinMaterial that keeps the shape, the layout and the legibility."
         check: "each glass use sits in an availability check with an else branch"
         needs: [apply-glass]
         source: {file: SKILL.md, section: Quick Snippets}
@@ -139,15 +140,15 @@ scenes:
     steps:
       - id: run-review-checklist
         when: "glass code is written or reviewed"
-        do: "Check availability, composition, modifier order, interactivity, transitions and consistency."
-        check: "each of the 6 checklist items is marked pass or fail"
+        do: "Mark each glass view against the 9 Core Guidelines: native, placement, composition, modifier order, interactivity, prominence, transitions, consistency and availability."
+        check: "each of the 9 rules is marked pass, fail or not applicable"
         needs: [apply-glass]
         report_skip_reason: true
         source: {file: SKILL.md, section: Review Checklist}
       - id: build-and-render
         when: "the path is implement or improve and the glass changes are made"
-        do: "Build with Xcode 26 or later, then render a preview or run the simulator for each changed view on iOS 26 and on an earlier runtime for the fallback when one is installed."
-        check: "the build passes, each changed view rendered, and any view not rendered is named in the reply"
+        do: "Build with Xcode 26 or later, then render a preview or run the simulator for each changed view on iOS 26 and on an earlier runtime for the fallback when one is installed. In each render check merging, text legibility, the response of interactive glass and the layout of the fallback. After 3 failed fixes of the same build error, or with no way to build or render, stop and report what failed and what is unverified."
+        check: "the build passes, each changed view rendered and passed the render checks, and any view not rendered is named in the reply"
         needs: [run-review-checklist]
         report_skip_reason: true
         source: {file: SKILL.md, section: Verify}

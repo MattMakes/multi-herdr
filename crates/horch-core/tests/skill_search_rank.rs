@@ -3,6 +3,7 @@ use std::path::Path;
 
 use crate::skill_graph::bundled_searcher;
 use horch_core::roster::{ProjectFacts, Roster};
+use horch_core::routing::runs_on::Computer;
 use horch_core::skill_graph::search::load_first::resolve_load_first_skills;
 use horch_core::skill_graph::search::{rank_workflows, SearchRequest, SearchedWorkflow, Searcher};
 use horch_core::skill_graph::Category;
@@ -242,14 +243,16 @@ fn bundled_workflows() -> Vec<Workflow> {
         .collect()
 }
 
+fn without_skills(workflows: &[Workflow]) -> Vec<SearchedWorkflow<'_>> {
+    let searched = |workflow| SearchedWorkflow {
+        workflow,
+        skills: Vec::new(),
+    };
+    workflows.iter().map(searched).collect()
+}
+
 fn workflows_not_first(workflows: &[Workflow], query_of: impl Fn(&str) -> String) -> Vec<&str> {
-    let searched: Vec<SearchedWorkflow> = workflows
-        .iter()
-        .map(|workflow| SearchedWorkflow {
-            workflow,
-            skills: Vec::new(),
-        })
-        .collect();
+    let searched = without_skills(workflows);
     let is_first = |id: &str| {
         let found = rank_workflows(&searched, &query_of(id));
         found.first().is_some_and(|hit| hit.id == id)
@@ -280,6 +283,96 @@ fn a_workflow_id_of_common_words_finds_it_before_a_workflow_with_a_higher_score(
     workflows[1].id = "video".into();
     assert_eq!(workflows_not_first(&workflows, spaced_upper_case), [""; 0]);
     assert_eq!(workflows_not_first(&workflows, str::to_owned), [""; 0]);
+}
+
+struct WorkflowRequest {
+    text: String,
+    workflow: String,
+    holdout: bool,
+}
+
+fn workflow_requests() -> Vec<WorkflowRequest> {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/workflow_search/requests.tsv");
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines().map(parse_workflow_request).collect()
+}
+
+fn parse_workflow_request(line: &str) -> WorkflowRequest {
+    let cols: Vec<&str> = line.split('\t').collect();
+    assert_eq!(cols.len(), 3, "{line}");
+    assert!(cols[2] == "tune" || cols[2] == "holdout", "{line}");
+    WorkflowRequest {
+        text: cols[0].to_owned(),
+        workflow: cols[1].to_owned(),
+        holdout: cols[2] == "holdout",
+    }
+}
+
+fn workflow_requests_not_in_the_first_3(requests: &[&WorkflowRequest]) -> Vec<String> {
+    let workflows = bundled_workflows();
+    let searched = without_skills(&workflows);
+    let place_of = |request: &WorkflowRequest| {
+        let hits = rank_workflows(&searched, &request.text);
+        hits.iter().position(|hit| hit.id == request.workflow)
+    };
+    requests
+        .iter()
+        .map(|request| (request, place_of(request)))
+        .filter(|(_, place)| place.is_none_or(|at| at >= 3))
+        .map(|(request, place)| format!("{} {place:?}: {}", request.workflow, request.text))
+        .collect()
+}
+
+fn assert_most_are_in_the_first_3(requests: &[&WorkflowRequest], floor: usize) {
+    let missed = workflow_requests_not_in_the_first_3(requests);
+    let found = requests.len() - missed.len();
+    assert!(
+        found >= floor,
+        "{found} of {} requests find their workflow in the first 3, below {floor}:\n{}",
+        requests.len(),
+        missed.join("\n")
+    );
+}
+
+#[test]
+fn each_bundled_workflow_has_a_plain_request_in_both_sets() {
+    let requests = workflow_requests();
+    for workflow in bundled_workflows() {
+        for holdout in [false, true] {
+            let is_asked = |r: &WorkflowRequest| r.workflow == workflow.id && r.holdout == holdout;
+            assert!(
+                requests.iter().any(is_asked),
+                "{} holdout {holdout}",
+                workflow.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_service_that_takes_payments_finds_the_backend_workflow_in_the_first_3() {
+    let requests = workflow_requests();
+    let payments: Vec<&WorkflowRequest> = requests
+        .iter()
+        .filter(|r| r.text.contains("payments over HTTP"))
+        .collect();
+    assert_eq!(payments.len(), 2);
+    assert_most_are_in_the_first_3(&payments, 2);
+}
+
+#[test]
+fn the_tuning_requests_find_their_workflow_in_the_first_3() {
+    let requests = workflow_requests();
+    let tuning: Vec<&WorkflowRequest> = requests.iter().filter(|r| !r.holdout).collect();
+    assert_most_are_in_the_first_3(&tuning, 62);
+}
+
+#[test]
+fn the_holdout_requests_find_their_workflow_in_the_first_3() {
+    let requests = workflow_requests();
+    let holdout: Vec<&WorkflowRequest> = requests.iter().filter(|r| r.holdout).collect();
+    assert_most_are_in_the_first_3(&holdout, 26);
 }
 
 const GENERIC_POOL: [&str; 15] = [
@@ -372,6 +465,7 @@ fn selector_for(project: &str) -> Selector {
         SkillCatalog::bundled().unwrap(),
         Roster::builtin().unwrap(),
         Some(project_facts(project)),
+        Computer::with_every_harness(),
     )
     .unwrap()
 }

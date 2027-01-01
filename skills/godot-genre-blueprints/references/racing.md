@@ -23,7 +23,7 @@ tune the car → learn the track's best line → race again.
 | Garage | parts and stats as Resources | `godot-resource-pattern`, `godot-economy-system` |
 | HUD | speedometer, lap timer, position, minimap | `godot-hud-system` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Race (Node3D)

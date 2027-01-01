@@ -239,11 +239,13 @@ fn doctor_and_fleet_warn_while_herdr_resumes_agents_on_restore() {
     std::fs::write(&config, "[session]\nresume_agents_on_restore = true\n").unwrap();
     assert!(doctor_text(&h).contains(&pinned));
     let fleet = h.run(&["fleet", "--no-update"]);
-    assert!(
-        String::from_utf8_lossy(&fleet.stderr).contains(&pinned),
-        "{}",
-        text(&fleet)
-    );
+    let warning =
+        pinned
+            .replacen("warning: ", "! ", 1)
+            .replacen("Update herdr", "Fix: Update herdr", 1);
+    let stdout = String::from_utf8_lossy(&fleet.stdout);
+    let unwrapped = stdout.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(unwrapped.contains(&warning), "{}", text(&fleet));
     std::fs::write(&config, "[session]\nresume_agents_on_restore = false\n").unwrap();
     assert!(
         !doctor_text(&h).contains("resume_agents_on_restore"),

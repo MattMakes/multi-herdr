@@ -1,4 +1,4 @@
-# Niagara Data Interfaces — Built-In Reference
+# Niagara Data Interfaces - Built-In Reference
 
 Data interfaces (DIs) extend Niagara scripts with external data sources that cannot be expressed as
 scalar or vector parameters. They derive from `UNiagaraDataInterface`
@@ -10,7 +10,7 @@ DIs surface in the Niagara editor as `User.*` parameters of DI type and are boun
 `Engine/Plugins/FX/Niagara/Source/Niagara/`.
 
 **Include reachability**: `Public/` and `Classes/` headers are includable from game modules.
-`Internal/` and `Private/` headers are not — you can still bind those DIs through
+`Internal/` and `Private/` headers are not - you can still bind those DIs through
 `UNiagaraFunctionLibrary` and `SetVariableObject`, but you cannot include the class or cast to it
 from a game module.
 
@@ -32,7 +32,7 @@ the moment of sampling.
 UNiagaraFunctionLibrary::OverrideSystemUserVariableSkeletalMeshComponent(
     NiagaraComp, TEXT("User.SourceMesh"), SkeletalMeshComp);
 
-// Destructive filters — they modify the DI instance data.
+// Destructive filters - they modify the DI instance data.
 UNiagaraFunctionLibrary::SetSkeletalMeshDataInterfaceFilteredBones(
     NiagaraComp, TEXT("User.SourceMesh"), { FName("spine_01"), FName("head") });
 
@@ -49,9 +49,9 @@ UNiagaraDataInterfaceSkeletalMesh* SkelDI =
 
 **Key properties**:
 - `SourceMode` (`ENDISkeletalMesh_SourceMode`): `Default`, `Source`, `AttachParent`, `DefaultMeshOnly`, `ChildrenOnly`
-- `SoftSourceActor` — `TSoftObjectPtr<AActor>`; the DI resolves its skeletal mesh component
-- `FilteredBones`, `FilteredSockets`, `SamplingRegions` — `TArray<FName>` sampling restrictions
-- `bRequireCurrentFrameData` — wait for this frame's skinning before sampling (default true)
+- `SoftSourceActor` - `TSoftObjectPtr<AActor>`; the DI resolves its skeletal mesh component
+- `FilteredBones`, `FilteredSockets`, `SamplingRegions` - `TArray<FName>` sampling restrictions
+- `bRequireCurrentFrameData` - wait for this frame's skinning before sampling (default true)
 
 **Notes**:
 - CPU sampling needs `bAllowCPUAccess` on the skeletal mesh asset.
@@ -82,8 +82,8 @@ so from a game module it is only reachable through Blueprint.
 
 **Key properties**:
 - `SourceMode` (`ENDIStaticMesh_SourceMode`): `Default`, `Source`, `AttachParent`, `DefaultMeshOnly`, `MeshParameterBinding`
-- `DefaultMesh` — fallback `UStaticMesh*`
-- `SectionFilter.AllowedMaterialSlots` — `TArray<int32>` restricting triangle sampling
+- `DefaultMesh` - fallback `UStaticMesh*`
+- `SectionFilter.AllowedMaterialSlots` - `TArray<int32>` restricting triangle sampling
 - `LODIndex` (default 0) and `LODIndexUserParameter`
 - `bCaptureTransformsPerFrame` (default true), `bAllowSamplingFromStreamingLODs` (default false)
 
@@ -94,11 +94,11 @@ CPU sampling needs `bAllowCPUAccess` on the static mesh asset.
 ## Curve DIs
 
 All curve DIs derive from `UNiagaraDataInterfaceCurveBase` and bake a LUT; with `bUseLUT` (default
-true, `Private/NiagaraDataInterfaceCurveBase.cpp:154`) both CPU and GPU sample the LUT, so runtime key
+true, `Private/NiagaraDataInterfaceCurveBase.cpp`) both CPU and GPU sample the LUT, so runtime key
 edits have no effect in cooked builds unless `bUseLUT` is off.
 
 ### UNiagaraDataInterfaceCurve
-**Header**: `Classes/NiagaraDataInterfaceCurve.h` — output `float`
+**Header**: `Classes/NiagaraDataInterfaceCurve.h` - output `float`
 
 ```cpp
 UNiagaraDataInterfaceCurve* CurveDI =
@@ -119,16 +119,16 @@ if (CurveDI)
 }
 ```
 
-- `UNiagaraDataInterfaceVectorCurve` — `Classes/NiagaraDataInterfaceVectorCurve.h`, `XCurve`/`YCurve`/`ZCurve`
-- `UNiagaraDataInterfaceColorCurve` — `Classes/NiagaraDataInterfaceColorCurve.h`, RGBA rich curves
-- `UNiagaraDataInterfaceVector2DCurve` — `Classes/NiagaraDataInterfaceVector2DCurve.h`
-- `UNiagaraDataInterfaceVector4Curve` — `Classes/NiagaraDataInterfaceVector4Curve.h`
+- `UNiagaraDataInterfaceVectorCurve` - `Classes/NiagaraDataInterfaceVectorCurve.h`, `XCurve`/`YCurve`/`ZCurve`
+- `UNiagaraDataInterfaceColorCurve` - `Classes/NiagaraDataInterfaceColorCurve.h`, RGBA rich curves
+- `UNiagaraDataInterfaceVector2DCurve` - `Classes/NiagaraDataInterfaceVector2DCurve.h`
+- `UNiagaraDataInterfaceVector4Curve` - `Classes/NiagaraDataInterfaceVector4Curve.h`
 
 ---
 
 ## Array DIs
 
-Array DIs hold a typed `TArray` that scripts index into — the primary channel for per-frame C++ data.
+Array DIs hold a typed `TArray` that scripts index into - the primary channel for per-frame C++ data.
 Base class `UNiagaraDataInterfaceArray` (`Classes/NiagaraDataInterfaceArray.h`).
 
 | DI Class | Element Type | Header |
@@ -152,8 +152,8 @@ UNiagaraDataInterfaceArrayFunctionLibrary::SetNiagaraArrayVector(
 ```
 
 Do not write the DI's `UPROPERTY` array (`FloatData` etc.) directly at runtime: scripts read the
-DI proxy, which only `SetArrayData` updates — that is what the library does
-(`Private/NiagaraDataInterfaceArrayFunctionLibrary.cpp:38`). For large arrays use the
+DI proxy, which only `SetArrayData` updates - that is what the library does
+(`Private/NiagaraDataInterfaceArrayFunctionLibrary.cpp`). For large arrays use the
 non-UFUNCTION `TConstArrayView` overloads, which skip the `TArray` copy and LWC conversion:
 
 ```cpp
@@ -271,7 +271,7 @@ There is no abstract audio DI base class in 5.8. The three concrete classes are:
 These are the Niagara-script side of Niagara Data Channels: an emitter reads elements published to a
 `UNiagaraDataChannelAsset`, or writes elements other systems and game code consume. The C++/Blueprint
 side is `UNiagaraDataChannelLibrary` (`Public/NiagaraDataChannelFunctionLibrary.h`) plus
-`UNiagaraDataChannelWriter` / `UNiagaraDataChannelReader` (`Public/NiagaraDataChannelAccessor.h`) —
+`UNiagaraDataChannelWriter` / `UNiagaraDataChannelReader` (`Public/NiagaraDataChannelAccessor.h`) -
 see the Niagara Data Channels section of the main skill.
 
 ---
@@ -337,7 +337,7 @@ Bind the receiver at runtime with `NiagaraComp->SetVariableObject(FName("User.Ex
 using whatever `User.` parameter the DI's `CallbackHandlerParameter` points at.
 
 `FBasicParticleData` carries `Position`, `Size` and `Velocity`. For GPU simulations the DI reserves a
-buffer sized by `ENDIExport_GPUAllocationMode` — `FixedSize` uses `GPUAllocationFixedSize`,
+buffer sized by `ENDIExport_GPUAllocationMode` - `FixedSize` uses `GPUAllocationFixedSize`,
 `PerParticle` multiplies the emitter particle count by `GPUAllocationPerParticleSize`.
 
 ---
@@ -345,7 +345,7 @@ buffer sized by `ENDIExport_GPUAllocationMode` — `FixedSize` uses `GPUAllocati
 ## Writing a Custom Data Interface
 
 Subclass `UNiagaraDataInterface`. The function list is editor-only data, so the override is
-`GetFunctionsInternal(TArray<FNiagaraFunctionSignature>&) const` guarded by `WITH_EDITORONLY_DATA` —
+`GetFunctionsInternal(TArray<FNiagaraFunctionSignature>&) const` guarded by `WITH_EDITORONLY_DATA` -
 matching the base declaration exactly.
 
 ```cpp

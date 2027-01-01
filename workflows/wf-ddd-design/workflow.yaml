@@ -9,6 +9,9 @@ triggers:
   - find the bounded contexts of this domain
   - split this domain into contexts with contracts between them
   - give me a context map and a core domain chart
+  - divide a business into subdomains and aggregates
+  - run event storming
+  - agree on a ubiquitous language for the business
 not_for:
   - { case: the architecture is open and nobody asked for DDD, use: wf-design-code-architecture }
   - { case: the domain is clear and you want a running service, use: wf-backend-service }
@@ -208,7 +211,7 @@ phases:
     edits: artifact
     checks: [artifacts, verdict, final-pass]
     goal: Do run 2 of the balance step. Rate each integration again on the finished design, look for a domain type of another context in each contract, and add the boundary tests to Slice 0 of ddd/09-code/implementation-plan.md. Then rebuild the review page.
-    rule: "Change only the 2 outputs, Slice 0 and the files that the command review of the ddd CLI writes. Never change balance.json or a contract. Write each fault that you cannot close as a line that starts with `- [ ]`, with the integration or the contract and the step that owns it. A step that is not done, or that has a blocking question, is such a fault. With an open fault, send the findings to the orchestrator, which asks the operator before the run gate and the run pull request."
+    rule: "Change only the 2 outputs, Slice 0 and the files that the command review of the ddd CLI writes. Never change balance.json or a contract. Write each fault that you cannot close as a line that starts with `- [ ]`, with the integration or the contract and the step that owns it. A step that is not done, or that has a blocking question, is such a fault. With an open fault, write `Verdict: changes`. The orchestrator names each fault as a fact in the message of the run pull request and in its final report."
     done_when: "Each integration has its change from run 1 to run 2, and each contract has a scan result. The last line of balance-final.md is `Verdict: accept` when the final pass of the ddd CLI exits 0 and no fault is open, or `Verdict: changes` with 1 or more open faults."
 
 final_review: "11"

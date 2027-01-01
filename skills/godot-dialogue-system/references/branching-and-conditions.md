@@ -1,6 +1,6 @@
 # Branching and Conditions
 
-Reference for `skills/godot-dialogue-system/SKILL.md` — choice-driven branching, condition expressions on lines, condition evaluator using `Expression`. GDScript + C#.
+Reference for `skills/godot-dialogue-system/SKILL.md`: choice-driven branching, the one condition format, the condition evaluators and the rules for condition input. GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -45,7 +45,7 @@ The third choice only appears when `GameState.has_item('royal_letter')` is true.
 
 ### Condition Evaluator
 
-`DialogueManager._evaluate_condition()` uses Godot's built-in `Expression` class, which can call methods on any object passed as the base instance. Wire it to a `GameState` autoload for clean condition strings:
+SKILL.md section 5 holds the rule: a condition is an `Expression` string in which exactly one name, `GameState`, is bound. `DialogueManager._evaluate_condition()` binds it to the `GameState` autoload:
 
 ```gdscript
 # game_state.gd — autoload named GameState
@@ -110,19 +110,34 @@ public partial class GameState : Node
 }
 ```
 
-Pass `GameState` as the expression base to resolve method calls:
+Bind `GameState` as the only input name, and pass no base instance, so that a condition can reach nothing else:
 
 ```gdscript
 # In DialogueManager._evaluate_condition():
-var result = expr.execute([], GameState)   # ← pass autoload as base instance
+var err    := expr.parse(expression, ["GameState"])  # the one bound name
+var result  = expr.execute([GameState])              # its value: the autoload
 ```
 
+Condition strings in dialogue data then read:
+
+```
+"GameState.has_flag('met_queen')"
+"GameState.quest_stage('main') >= 2"
+"GameState.has_item('potion', 3)"
+```
+
+Rules for condition input:
+
+- Conditions come only from dialogue data that ships with the game. Never evaluate a string that a player typed or that came over the network.
+- A condition calls only query methods (`has_flag`, `has_item`, `quest_stage`). A change of state (`set_flag`) belongs to a line event, not to a condition.
+- The graph validator (events-validation-state.md) parses every condition with the same input name, so a typo fails a test and not a play session.
+
+### C# fallback: prefix conditions
+
+The C# manager in dialogue-manager.md uses the same `Expression` form with the C# method names (`GameState.HasItem("royal_letter")`). Check with one condition in a test that this works in the project's engine version. If `Expression` cannot call your C# `GameState`, replace `EvaluateCondition` with the evaluator below and write every condition of the project in its prefix form (`has_flag:met_queen`, `has_item:potion:3`). A project uses one of the 2 forms, never both.
+
 ```csharp
-// In DialogueManager.EvaluateCondition():
-// Godot's Expression class is GDScript-native; in C# call the autoload directly.
-// Map condition strings to typed method calls on the GameState singleton instead
-// of using Expression.Execute(), which does not support C# objects as base instances.
-// Example mapping:
+// In DialogueManager, in place of the Expression-based EvaluateCondition():
 private bool EvaluateCondition(string condition)
 {
     var gs = GetNode<GameState>("/root/GameState");
@@ -139,14 +154,6 @@ private bool EvaluateCondition(string condition)
     GD.PushError($"DialogueManager: unknown condition format '{condition}'");
     return false;
 }
-```
-
-Condition strings in dialogue data then read naturally:
-
-```
-"GameState.has_flag('met_queen')"
-"GameState.quest_stage('main') >= 2"
-"GameState.has_item('potion', 3)"
 ```
 
 ---

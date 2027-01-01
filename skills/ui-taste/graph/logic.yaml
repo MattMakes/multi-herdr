@@ -1,13 +1,13 @@
 schema_version: 1
 skill: ui-taste
-source_digest: "sha256:6279ac9f0953e67a65e621a6d5da9d1ea0cbe200d8f7798b5a33d15da021a6bd"
+source_digest: "sha256:61a49a25f4e6dec758b8d41bf8156fb373d575ddac7b2a420e068db6519f03c9"
 kind: workflow
 category: design
 intent: >-
   Build or review a web interface so it does not look generic or AI-generated.
   Build mode scans the project, writes a design read, locks tokens, builds
-  structure then surface then states, and self-critiques against the hard
-  gates and the six-axis score. Review mode edits nothing and outputs a scored
+  structure then surface then states, renders six widths, and self-critiques
+  against the hard gates and the six-axis score. Review mode edits nothing and outputs a scored
   report. The reference files hold the deep branches: 36 hard gates with
   measurement procedures, searchable anti-pattern tells, palette and contrast
   rules, type scale and hero headline sizing, spacing and responsive floor,
@@ -102,7 +102,7 @@ skill_links:
   - type: composes_with
     target: design-system
     when: ["the project needs a full design system or token file"]
-    reason: "ui-taste excludes a full design system; design-system owns it, and an existing token file is the authority for ui-taste."
+    reason: "ui-taste excludes a full design system; design-system owns it, and an existing token file comes before the defaults of ui-taste."
   - type: composes_with
     target: art-direction
     when: ["the brief needs a direction contract"]
@@ -132,12 +132,12 @@ scenes:
     steps:
       - id: scan-project
         when: "build or review mode starts"
-        do: "Record the font stack, palette tokens, spacing scale, icon set, motion library and framework, each with a file:line, and the direction contract that art-direction wrote, if the project has one. For a review of screenshots only, record what the screenshots show, marked from screenshot."
+        do: "Record the font stack, palette tokens, spacing scale, icon set, motion library and framework, each with a file:line, and the direction contract (DESIGN-DIRECTION.md, written by art-direction), if the project has one. For a review of screenshots only, record what the screenshots show, marked from screenshot."
         check: "the notes list what to preserve and what to introduce"
         source: {file: SKILL.md, section: Workflow}
       - id: write-design-read
-        when: "the project scan is done in build mode"
-        do: "Write 'Reading this as: <page kind> for <audience>, tone <one extreme word>, structure <named layout>, density <airy|medium|dense>.' If 2 readings fit and the choice changes the build, send QUESTION: with horch tell orchestrator."
+        when: "the project scan is done; in review mode the read is inferred from the interface and marked inferred"
+        do: "Write 'Reading this as: <page kind> for <audience>, tone <one precise word>, structure <named layout>, density <airy|medium|dense>, because <fact from the brief>.' If 2 readings fit and the choice changes the build, ask once whoever gave the task, with both readings and a recommendation (in a horch fleet: QUESTION: with horch tell orchestrator), and continue on the recommendation when no answer comes."
         check: "the design read line is in the output or report"
         needs: [scan-project]
         source: {file: SKILL.md, section: Workflow}
@@ -166,55 +166,55 @@ scenes:
         needs: [lock-tokens]
         optional: true
         source: {file: SKILL.md, section: References}
+  - id: verify
+    type: VERIFY
+    goal: "Get renders to judge before the critique."
+    entry_conditions: ["the build is done, or a review starts"]
+    exit_conditions: ["a screenshot exists for each width, or the reason why not is recorded"]
+    steps:
+      - id: render-widths
+        when: "the build is done, or a review starts"
+        do: "Render at 320, 375, 414, 768, 1280 x 800 and 1440 px wide with a browser tool; fix a width that shows a fault and render it again. If no browser tool is available or it fails twice, continue and mark each gate that needs a render not checked. For a review of screenshots only, use only the widths the screenshots show and list each other width and each gate that needs code or a render as not checked."
+        check: "a screenshot exists for each width, or the reason why not"
+        needs: [build-structure-surface-states]
+        report_skip_reason: true
+        source: {file: SKILL.md, section: Workflow}
   - id: critique
     type: REASON
     goal: "Score the interface against the hard gates and six axes."
     entry_conditions: ["the interface exists as code, screenshots or a URL"]
-    exit_conditions: ["all hard gates pass and no axis is below 3, or the findings are listed"]
+    exit_conditions: ["every gate that could be checked passes and no axis is below 3, or the findings are listed"]
     steps:
       - id: run-gates-and-score
-        when: "the build is done, or a review starts"
+        when: "the renders exist, or the reason why not is recorded"
         do: "Run the hard gates and the six-axis score in references/rubric.md and the anti-pattern searches in references/anti-patterns.md."
-        check: "every gate has pass, fail or not checked with evidence, and every axis has a score"
-        needs: [build-structure-surface-states]
+        check: "every gate has pass, pass with reason, fail, not checked or n/a with evidence, and every axis has a score"
+        needs: [render-widths]
         source: {file: references/rubric.md, section: 1. Hard gates}
       - id: fix-and-repeat
         when: "a gate fails or an axis is below 3 in build mode"
-        do: "Fix every failed gate and every axis below 3, then repeat the critique once; if it still fails, change the structure."
-        check: "all hard gates pass and no axis is below 3"
+        do: "Fix every failed gate and every axis below 3, render the changed parts again, then repeat the critique once; if it still fails, change the structure and run the critique a third time; if a gate or an axis still fails, stop and report the failures and what was tried to whoever gave the task."
+        check: "every gate that could be checked is pass, pass with reason or n/a and no axis is below 3, or the work stopped after the third round and was reported"
         needs: [run-gates-and-score]
         optional: true
-        source: {file: SKILL.md, section: Workflow}
-  - id: verify
-    type: VERIFY
-    goal: "Check the rendered result in a browser."
-    entry_conditions: ["the critique is done"]
-    exit_conditions: ["the render checks pass or the unchecked ones are named"]
-    steps:
-      - id: render-widths
-        when: "the critique is done"
-        do: "Render at 320, 375, 414, 768, 1280 x 800 and 1440 px wide with a browser tool; if none exists, say which checks did not run. For a review of screenshots only, judge only the widths the screenshots show and list each other width and each gate that needs code or a render as not checked."
-        check: "no horizontal scroll, no wrapped button or nav label, and the hero headline and primary action are visible at 1280 x 800"
-        needs: [run-gates-and-score]
-        report_skip_reason: true
         source: {file: SKILL.md, section: Workflow}
   - id: review-report
     type: FINALIZE
     goal: "Report the verdict and the ranked fixes."
-    entry_conditions: ["review mode finished steps 1, 5 and 6"]
+    entry_conditions: ["review mode finished steps 1, 2, 5 and 6"]
     exit_conditions: ["the report in the rubric format is output and no file was edited"]
     steps:
       - id: output-review-report
         when: "the mode is review"
         do: "Output the report format of references/rubric.md with verdict, score, ranked findings with a fix each, and the gates not checked; edit no file."
         check: "the report lists verdict, score out of 30, findings by severity and the top 3 fixes"
-        needs: [run-gates-and-score, render-widths]
+        needs: [run-gates-and-score]
         source: {file: references/rubric.md, section: 4. Report format}
       - id: build-report
         when: "only if the mode is build"
-        do: "Report the design read, each hard gate with pass or fail and its evidence, the six-axis score, the widths rendered, the anti-pattern hits fixed or justified, and each check not run."
+        do: "Report the verdict (Needs work (unverified) when a gate that needs a render was not checked), the design read, each hard gate with its result and evidence, the six-axis score, the widths rendered, the anti-pattern hits fixed or justified, the reason for each default broken, and each check not run."
         check: "the report covers every item of the Review checklist"
-        needs: [render-widths]
+        needs: [run-gates-and-score]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: [Workflow, Review checklist]}

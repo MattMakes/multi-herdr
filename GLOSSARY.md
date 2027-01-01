@@ -16,6 +16,21 @@ The 1 agent session per run that turns vetted ideas into queued tasks and
 spawns workers; it does not do the work itself.
 _Avoid_: lead, manager
 
+**Orchestrator session**:
+1 conversation of an orchestrator, with 0 or more runs.
+
+**Interrupted**:
+An orchestrator session for which horch found no live process, or whose pane
+holds another session.
+
+**Unknown**:
+An orchestrator session whose liveness horch cannot tell; horch asks before
+it resumes.
+
+**Takeover**:
+A fresh orchestrator that continues the runs, open tasks, and last handoff of
+an interrupted orchestrator session.
+
 **Worker**:
 1 agent process life in 1 pane, with 1 supervisor PID, 1 agent PID and 1
 session, that claims at most 1 task and exits when it is finished.
@@ -301,6 +316,31 @@ has no session record, so only the invocation log counts it. Code:
 `horch_core::telemetry::invocations`. Kept 400 days.
 _Avoid_: spawn (for a refused attempt), launch
 
+**Hook event**:
+1 allowlisted lifecycle record that a harness hook or extension appends
+through `horch hook record` into `<state root>/telemetry/hooks-YYYY-MM.jsonl`.
+Code: `horch_core::telemetry::hooks`. Kept 400 days.
+_Avoid_: OTel event, trace
+
+**Journal**:
+The per-day list of finished and in-flight work across every project on the
+machine, built from the task ledger, session records, and hook events. 1 day
+runs from local midnight to the next local midnight. Code:
+`horch_core::telemetry::journal`.
+_Avoid_: daily log, report
+
+**Journal entry**:
+1 fleet task (grouped under its run) or 1 operator session on 1 local
+calendar day. Every attempt of 1 task is 1 entry. An entry that spans
+midnight is on each local day where it was active.
+_Avoid_: row, item
+
+**Operator session**:
+A harness session that horch did not spawn. The journal records it only
+after the operator opts in with `horch hooks install`. Code:
+`horch_core::harness::hooks` and `crates/horch/src/cmd/hooks.rs`.
+_Avoid_: manual session, user session
+
 **Manual override**:
 A use value that the operator sets for 1 pool window with
 `horch quota set <pool> --window <w> --used <v>` or the Set usage dialog of
@@ -571,6 +611,13 @@ teammate, and a link makes the next node wait for the report. It is 1 file in
 `<data root>/workflows/`, and horch compiles it to a workflow in memory. Its id
 never starts with `wf-`.
 _Avoid_: custom workflow, user workflow
+
+**Copy of a workflow**:
+A named workflow that names a built-in workflow as its original (`fork_of`). A
+node with a `phase` is that phase of the original: horch adds the rule, the
+checks, the gate, the review, the loop and the hooks from its own files. The
+command is `horch workflow fork`.
+_Avoid_: fork (as a noun), template, clone
 
 **Phase**:
 1 step of a workflow with an id of 2 digits, a teammate, its inputs, its

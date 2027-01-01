@@ -121,12 +121,11 @@ fn grs_14_run_gate_without_a_check_names_the_stack_check() {
 #[cfg(unix)]
 #[test]
 fn grs_14_the_printed_godot_check_runs_in_a_game_project() {
-    use std::os::unix::fs::PermissionsExt;
     for file in ["project.godot", "godot/project.godot"] {
         let w = World::new(&[file]);
         let engine = w.tmp.path().join("fake-godot");
-        std::fs::write(&engine, FAKE_GODOT).unwrap();
-        std::fs::set_permissions(&engine, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let warmed = crate::warm::write_warmed(&engine, FAKE_GODOT, &["warm"]);
+        assert!(warmed.status.success());
         let out = w.new_run(&[]);
         let o = w.output(Command::new("sh").arg("-c").arg(suggestion(&out)));
         let ran = text(&o);

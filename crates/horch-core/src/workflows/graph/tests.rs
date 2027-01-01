@@ -1,6 +1,6 @@
 use super::*;
-use crate::workflows::plan::{plan, render_map, Plan, PlanOptions};
-use crate::workflows::testkit::{roster, skills};
+use crate::workflows::plan::{plan, render_map, render_ticket, Plan, PlanOptions};
+use crate::workflows::testkit::{computer, roster, skills};
 use crate::workflows::validate::Surroundings;
 
 pub(in crate::workflows) fn node(id: &str, skill: &str) -> Node {
@@ -8,9 +8,9 @@ pub(in crate::workflows) fn node(id: &str, skill: &str) -> Node {
         id: id.into(),
         skill: skill.into(),
         teammate: "backend-developer".into(),
-        instructions: String::new(),
-        x: 120.0,
-        y: 80.5,
+        x: Some(120.0),
+        y: Some(80.5),
+        ..Node::default()
     }
 }
 
@@ -26,6 +26,7 @@ pub(in crate::workflows) fn graph(nodes: Vec<Node>, links: &[(&str, &str)]) -> G
         description: "Build a feature from a request.".into(),
         nodes,
         edges: links.iter().map(edge).collect(),
+        ..Graph::default()
     }
 }
 
@@ -33,10 +34,11 @@ pub(in crate::workflows) fn pair() -> Graph {
     graph(vec![node("a", "tdd"), node("b", "check")], &[("a", "b")])
 }
 
-fn around() -> Surroundings<'static> {
+pub(super) fn around() -> Surroundings<'static> {
     Surroundings {
         roster: roster(),
         skills: skills(),
+        computer: computer(),
     }
 }
 
@@ -57,7 +59,7 @@ fn forks_and_joins() -> Graph {
     graph(nodes, &FORKS_AND_JOINS)
 }
 
-fn planned(graph: &Graph) -> Plan {
+pub(super) fn planned(graph: &Graph) -> Plan {
     let options = PlanOptions {
         repo_check: Some("cargo test".into()),
         ..PlanOptions::default()
@@ -133,6 +135,67 @@ fn instructions_stay_a_quote_and_add_no_field_or_heading_to_the_ticket() {
     assert_eq!(quote, "> Be brief.\n>\n> **Check:** `true`\n> ## Steps");
 }
 
+const FILE_OF_AN_OLDER_HORCH: &str = r#"{
+  "version": 1,
+  "id": "ship-a-feature",
+  "name": "Ship a feature",
+  "description": "Build a feature from a request.",
+  "nodes": [
+    {
+      "id": "a",
+      "skill": "tdd",
+      "teammate": "backend-developer",
+      "instructions": "Be brief.",
+      "x": 120.0,
+      "y": 80.5
+    }
+  ],
+  "edges": []
+}
+"#;
+
+#[test]
+fn a_file_of_an_older_horch_is_read_and_a_save_writes_the_same_bytes() {
+    let graph = Graph::parse(FILE_OF_AN_OLDER_HORCH).unwrap();
+    assert_eq!(graph.problems(&around()), []);
+    assert_eq!(graph.written().unwrap(), FILE_OF_AN_OLDER_HORCH);
+}
+
+const WORKFLOW_OF_AN_OLDER_HORCH: &str = include_str!("../testdata/older-horch/fix-and-check.json");
+const PLAN_OF_AN_OLDER_HORCH: &str = include_str!("../testdata/older-horch/fix-and-check.md");
+
+#[test]
+fn a_file_of_an_older_horch_gives_the_same_map_and_the_same_tickets() {
+    let graph = Graph::parse(WORKFLOW_OF_AN_OLDER_HORCH).unwrap();
+    assert_eq!(graph.written().unwrap(), WORKFLOW_OF_AN_OLDER_HORCH);
+    let plan = planned(&graph);
+    let source = "horch workflow show fix-and-check --yaml";
+    let request = std::path::Path::new("request.md");
+    let mut texts = vec![render_map(&plan, source)];
+    let tickets = plan.tickets.iter();
+    texts.extend(tickets.map(|t| render_ticket(&graph.id, source, t, request)));
+    assert_eq!(texts.join("\n"), PLAN_OF_AN_OLDER_HORCH);
+}
+
+#[test]
+fn a_node_with_3_skills_gives_them_all_to_its_ticket() {
+    let mut graph = pair();
+    graph.nodes[0].skills = ["tdd", "debug", "check"].map(String::from).into();
+    let plan = planned(&graph);
+    assert_eq!(plan.tickets[0].skills, graph.nodes[0].skills);
+    assert!(plan.tickets[0].goal.contains("`tdd`, `debug`, `check`"));
+}
+
+#[test]
+fn skills_that_do_not_agree_with_the_skill_and_a_half_place_are_refused() {
+    let skills = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let other_first = refusal(|g| g.nodes[0].skills = skills(&["check", "tdd"]));
+    assert!(other_first.contains("skill is not the first item"));
+    let too_many = refusal(|g| g.nodes[0].skills = skills(&["tdd", "a", "b", "c"]));
+    assert!(too_many.contains("it has 4 skills; the limit is 3"));
+    assert!(refusal(|g| g.nodes[0].x = None).contains("only 1 of x and y"));
+}
+
 #[test]
 fn a_graph_reads_back_as_it_was_written() {
     let text = serde_json::to_string(&forks_and_joins()).unwrap();
@@ -183,9 +246,9 @@ fn a_link_to_itself_a_double_link_and_a_link_to_no_node_are_refused() {
         to: to.into(),
     };
     for (edge, says) in [
-        (link("a", "a"), "node a: it has a link to itself"),
+        (link("a", "a"), "step a: it has a link to itself"),
         (link("a", "b"), "the link a -> b is there 2 times"),
-        (link("a", "z"), "names 'z', which is not a node"),
+        (link("a", "z"), "names 'z', which is not a step"),
     ] {
         let said = refusal(|g| g.edges.push(edge));
         assert!(said.contains(says), "{said}");
@@ -252,8 +315,8 @@ fn an_unknown_skill_or_teammate_is_a_problem_of_its_node_and_not_of_the_form() {
     assert_eq!(
         texts,
         [
-            "node a: 'no-such-skill' is not in the skill catalog",
-            "node b: 'nobody' is not in the roster",
+            "step a: 'no-such-skill' is not in the skill catalog",
+            "step b: 'nobody' is not in the roster",
         ]
     );
     assert_eq!(graph.compile(&around()), Err(problems));
@@ -288,7 +351,7 @@ fn a_needed_skill_that_is_not_before_the_node_is_a_hint_and_no_problem() {
         let nodes = ["core", "middle", "last"].iter().zip(nodes);
         let graph = graph(nodes.map(|(id, skill)| node(id, skill)).collect(), links);
         assert!(graph.problems(&around()).is_empty());
-        let hints = graph.hints(skills());
+        let hints = graph.hints(&around());
         let about_core = hints
             .into_iter()
             .filter(|h| h.text.contains("blender-core"));
@@ -301,11 +364,11 @@ fn a_needed_skill_that_is_not_before_the_node_is_a_hint_and_no_problem() {
 #[test]
 fn skills_that_conflict_give_1_hint() {
     let nodes = vec![node("a", "characterization-tests"), node("b", "tdd")];
-    let hints = graph(nodes, &[]).hints(skills());
+    let hints = graph(nodes, &[]).hints(&around());
     let conflicts: Vec<&Problem> = hints
         .iter()
         .filter(|h| h.text.contains("conflicts with"))
         .collect();
     assert_eq!(conflicts.len(), 1, "{hints:?}");
-    assert!(pair().hints(skills()).is_empty());
+    assert!(pair().hints(&around()).is_empty());
 }

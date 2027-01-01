@@ -1,7 +1,7 @@
 use std::fmt;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
 use crate::execution::store::{workspace_backend, ExecutionStore};
 use crate::runtime::{Backend, RuntimeContext};
@@ -321,6 +321,16 @@ impl PaneHost {
         }
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            bail!("pane id must not be empty");
+        }
+        match &self.inner {
+            Inner::Herdr(h) => h.focus_pane(workspace_id, pane_id),
+            Inner::Hc(h) => h.focus_pane(workspace_id, pane_id),
+        }
+    }
+
     pub(crate) fn pane_move(
         &self,
         pane: &str,
@@ -552,6 +562,81 @@ mod tests {
         assert_eq!(
             PaneHost::for_workspace(&herdr_ctx, "unrecorded").backend(),
             Backend::Herdr
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_rejects_empty_pane_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let script = tmp.path().join("herdr");
+        let marker = tmp.path().join("called");
+        let body = format!(
+            "#!/bin/sh\nif [ \"$1\" = warm ]; then\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> \"{}\"\nexit 0\n",
+            marker.display()
+        );
+        let warm = crate::test_support::write_warmed(&script, &body, &["warm"]);
+        assert!(warm.status.success());
+        let env = MapEnv::new(tmp.path())
+            .with("HOME", &tmp.path().to_string_lossy())
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_HERDR_BIN", &script.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let host = PaneHost::for_backend(&ctx, Backend::Herdr);
+        let err = host.focus_pane("ws-1", "   ").unwrap_err();
+        assert!(
+            err.to_string().contains("pane id must not be empty"),
+            "{err}"
+        );
+        assert!(!marker.exists(), "the fake binary must not be invoked");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_dispatches_hc_to_tab_and_pane_focus() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hc_script = tmp.path().join("hc");
+        let app_script = tmp.path().join("herdr-app");
+        let sock = tmp.path().join("default.sock");
+        std::fs::write(&sock, b"").unwrap();
+        let hc_body = r#"#!/bin/sh
+if [ "$1" = warm ]; then
+  exit 0
+fi
+printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'
+"#;
+        let app_body = r#"#!/bin/sh
+if [ "$1" = warm ]; then
+  exit 0
+fi
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/app_calls"
+printf '{"ok":true}\n'
+"#;
+        let warm_hc = crate::test_support::write_warmed(&hc_script, hc_body, &["warm"]);
+        assert!(warm_hc.status.success());
+        let warm_app = crate::test_support::write_warmed(&app_script, app_body, &["warm"]);
+        assert!(warm_app.status.success());
+        let env = MapEnv::new(tmp.path())
+            .with("HOME", &tmp.path().to_string_lossy())
+            .with(
+                "HORCH_STATE_DIR",
+                &tmp.path().join("state").to_string_lossy(),
+            )
+            .with("HORCH_HC_BIN", &hc_script.to_string_lossy())
+            .with("HORCH_HERDR_APP_BIN", &app_script.to_string_lossy())
+            .with("HC_TERMINAL_SOCKET", &sock.to_string_lossy());
+        let ctx = RuntimeContext::from_env(&env).unwrap();
+        let host = PaneHost::for_backend(&ctx, Backend::Hc);
+        host.focus_pane("ws-1", "term-7").unwrap();
+        let calls = std::fs::read_to_string(tmp.path().join("app_calls")).unwrap();
+        assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
+        assert!(
+            calls.contains(r#"do pane.focus {"terminal":"term-7"}"#),
+            "{calls}"
         );
     }
 }

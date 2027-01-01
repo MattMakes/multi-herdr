@@ -14,7 +14,7 @@ use horch_core::taskledger::{schema, step_back, Store};
 use rusqlite::{params, Connection};
 
 const TO_A_REAL_VERSION_15: &str = "DROP TABLE task_loops; DROP TABLE task_gates;
-    DROP TABLE schema_moves; PRAGMA user_version = 15;";
+    DROP TABLE schema_moves; PRAGMA user_version = 15; PRAGMA application_id = 0;";
 
 struct World {
     _tmp: tempfile::TempDir,
@@ -200,10 +200,18 @@ fn names_in(dir: &Path) -> Vec<String> {
 fn a_ledger_goes_back_and_the_next_horch_upgrades_it_with_every_row() {
     let w = World::with_an_old_horch_installed();
     let titles = w.task_titles();
+    w.conn()
+        .execute(
+            "INSERT INTO workers (worker_id, kind, persona, host, legacy_record_id, status)
+         VALUES ('orch', 'orchestrator', 'orchestrator', 'host', 'orch-record', 'done')",
+            [],
+        )
+        .unwrap();
 
     let out = w.run(&["ledger", "step-back"]);
 
     assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Worktree record links saved for the next upgrade (1)."));
     assert_eq!(w.version(), step_back::TO_VERSION);
     assert_eq!(w.task_titles(), titles);
 

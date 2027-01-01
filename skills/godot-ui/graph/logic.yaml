@@ -1,12 +1,13 @@
 schema_version: 1
 skill: godot-ui
-source_digest: "sha256:79b1e76e80619c14d03ae87502d185bafecfd5efb1ed4be25c01151b9d00697b"
+source_digest: "sha256:b78a06467f987d20bbb0142bfc979ab5fc38da26a169ad8afca9b4423121b013"
 kind: reference
 category: godot
 intent: >-
   Reference for Godot 4.3+ user interfaces built from Control nodes: anchors,
   containers, themes, focus, signals, menu patterns, FoldableContainer and
-  stacked label effects, with Godot 4.7 notes. Deep branches in references
+  label outline and shadow, with a goal, an order of work, a version rule and
+  Godot 4.7 notes. Deep branches in references
   cover theme type variations, duplicate-before-change StyleBoxes, runtime
   theme swaps, RichTextLabel with escaped player text, link routing, custom
   RichTextEffect tags, reveal timing, capped logs, weighted size flags, flow
@@ -22,7 +23,7 @@ triggers:
     depth: 1
     source: {file: references/anchors-in-code.md, section: Setting Anchors in Code}
   - phrase: "main menu, settings tabs or pause menu"
-    when: "the task builds one of the three canonical screens"
+    when: "the task builds a screen like one of the three example scenes"
     depth: 1
     source: {file: references/ui-patterns.md, section: 6. Common UI Patterns}
   - phrase: "gamepad focus neighbors and grab_focus"
@@ -108,15 +109,20 @@ skill_links:
     target: ue-ui-umg-slate
     reason: "ue-ui-umg-slate is the Unreal UI counterpart; use only one for a given engine."
 topics:
+  - id: goal-order-proof
+    title: "Goal, order of work and proof"
+    triggers: ["UI done when", "order of work", "version rule", "blocked"]
+    summary: "Goal, done-when facts seen in the running scene, 5 ordered steps with checks, the version rule, what to do when blocked and what the worker decides."
+    source: {file: SKILL.md, section: "Godot UI: Control Nodes, Themes & Layout"}
   - id: control-hierarchy
     title: "Control node basics"
     triggers: ["Control vs Node2D", "CanvasLayer UI", "focus_mode"]
-    summary: "Control uses anchors, offsets, size and theme; place UI in a CanvasLayer; Godot 4.7 changes accessibility_live and adds custom_maximum_size."
+    summary: "Control uses anchors, offsets, size and theme; place UI in a CanvasLayer."
     source: {file: SKILL.md, section: 1. Control Node Hierarchy}
   - id: common-containers
     title: "Common container nodes"
     triggers: ["VBoxContainer", "GridContainer", "MarginContainer", "TabContainer"]
-    summary: "Seven containers arrange children; use SIZE_EXPAND_FILL and custom_minimum_size; TabContainer.all_tabs_in_front is deprecated in 4.7."
+    summary: "Seven containers arrange children; use SIZE_EXPAND_FILL and custom_minimum_size; custom_maximum_size caps a size on 4.7+."
     source: {file: SKILL.md, section: 2. Common Container Nodes}
   - id: anchors
     title: "Anchors and offsets"
@@ -126,7 +132,7 @@ topics:
   - id: theme-basics
     title: "Theme resource and StyleBox"
     triggers: ["Theme resource", "StyleBoxFlat", "theme_override", "font override"]
-    summary: "One Theme at the screen root; StyleBoxFlat for flat panels; add_theme_*_override only for one-off changes; 4.7 adds FILL_CONIC."
+    summary: "One Theme at the screen root; StyleBoxFlat for flat panels; add_theme_*_override only for one-off changes."
     source: {file: references/theme-system.md, section: 4. Theme System}
   - id: theme-variations
     title: "Theme variations and runtime styling"
@@ -141,7 +147,7 @@ topics:
   - id: ui-patterns
     title: "Menu, settings and pause patterns"
     triggers: ["main menu scene", "settings tabs", "pause menu", "process_mode always"]
-    summary: "Main menu is a centered VBoxContainer; settings use TabContainer; pause overlay uses a full-rect ColorRect and get_tree().paused with PROCESS_MODE_ALWAYS."
+    summary: "Wiring examples, not a required look: main menu is a centered VBoxContainer; settings use TabContainer; pause overlay uses a full-rect ColorRect and get_tree().paused with PROCESS_MODE_ALWAYS; handlers are connected in _ready."
     source: {file: references/ui-patterns.md, section: 6. Common UI Patterns}
   - id: ui-signals
     title: "UI signals"
@@ -151,13 +157,13 @@ topics:
   - id: foldable-container
     title: "FoldableContainer"
     triggers: ["FoldableContainer", "folding_changed", "accordion"]
-    summary: "Godot 4.5+ built-in accordion: set title and folded, add children, listen to folding_changed(is_folded)."
+    summary: "Godot 4.5+ built-in accordion: set title and folded, add children, listen to folding_changed(is_folded); below 4.5 wire a Button to show and hide a VBoxContainer."
     source: {file: references/foldable-container.md, section: Basic Usage}
   - id: stacked-label-effects
-    title: "Stacked label effects"
+    title: "Label outline and shadow"
     triggers: ["outline_size", "font_shadow_color", "stacked outlines"]
-    summary: "Godot 4.5+ layers outline and shadow on one Label through theme overrides instead of duplicated nodes."
-    source: {file: SKILL.md, section: 9. Stacked Label Effects (Godot 4.5+)}
+    summary: "One Label carries 1 outline and 1 shadow through theme overrides instead of a duplicated node; more layers on 4.5+ come from the stacked outlines of LabelSettings."
+    source: {file: references/theme-system.md, section: Label Outline and Shadow}
   - id: rich-text-safety
     title: "Player text and BBCode"
     triggers: ["escape BBCode", "append_text", "chat line"]
@@ -191,11 +197,11 @@ topics:
   - id: godot-47-additions
     title: "Godot 4.7 UI additions"
     triggers: ["offset_transform", "_get_cursor_shape", "search_bar_enabled", "STRETCH_TILE"]
-    summary: "4.7 adds visual-only offset transforms, per-position cursors, a PopupMenu search bar and AtlasTexture tiling."
+    summary: "4.7 adds visual-only offset transforms, per-position cursors, a PopupMenu search bar, AtlasTexture tiling, custom_maximum_size and FILL_CONIC, and changes accessibility_live, TabContainer.all_tabs_in_front and RichTextLabel image sizing; applies only on 4.7 or later."
     source: {file: references/ui-patterns.md, section: Godot 4.7 Additions}
   - id: checklist
     title: "UI checklist"
     triggers: ["UI review", "UI done"]
-    summary: "19 checks: Full Rect root, focus modes, grab_focus, pause process_mode, one Theme, containers, signals, FoldableContainer, stacked effects, duplicate a StyleBox before a runtime change, escaped player text and recycled rows for long lists."
+    summary: "19 checks, 6 marked hard with their reason: focus mode, grab_focus, containers, duplicate a StyleBox before a runtime change, escaped player text and recycled rows; the others are defaults: Full Rect root, pause process_mode, one Theme, signals, FoldableContainer on 4.5+, label outline and shadow."
     source: {file: SKILL.md, section: 10. Checklist}
 findings: []

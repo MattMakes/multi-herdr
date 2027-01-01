@@ -1,6 +1,6 @@
 # PCG Node Reference
 
-Target engine: **UE 5.8**. Plugin `PCG` at `Engine/Plugins/PCG`, module `PCG`, headers under `Source/PCG/Public`.
+Written against **UE 5.8**; where the project's engine differs, the installed header named beside each symbol is the authority. Plugin `PCG` at `Engine/Plugins/PCG`, module `PCG`, headers under `Source/PCG/Public`.
 
 A node is a `UPCGSettings` subclass (data, pins, editor identity) paired with an `IPCGElement` (the const, thread-safe execution body). Data travels between nodes as `UPCGData` subclasses wrapped in `FPCGTaggedData`.
 
@@ -9,7 +9,7 @@ A node is a `UPCGSettings` subclass (data, pins, editor identity) paired with an
 ## Data flow model
 
 ```cpp
-// PCGData.h:195
+// PCGData.h
 struct FPCGTaggedData
 {
     FPCGDataPtrWrapper Data;       // wraps TObjectPtr<const UPCGData>
@@ -21,12 +21,12 @@ struct FPCGTaggedData
 };
 ```
 
-`FPCGDataCollection` (`PCGData.h:236`) holds `TArray<FPCGTaggedData> TaggedData` and the lookup helpers:
+`FPCGDataCollection` (`PCGData.h`) holds `TArray<FPCGTaggedData> TaggedData` and the lookup helpers:
 
 | Call | Returns |
 |---|---|
 | `GetAllInputs()` | `const TArray<FPCGTaggedData>&`, everything |
-| `GetInputs()` | `UE_DEPRECATED(5.6)` (`PCGData.h:241`) — use `GetAllSpatialInputs()` or `GetAllInputs()` |
+| `GetInputs()` | `UE_DEPRECATED(5.6)` (`PCGData.h`) - use `GetAllSpatialInputs()` or `GetAllInputs()` |
 | `GetInputsByPin(const FName&)` | entries whose `Pin` matches |
 | `GetSpatialInputsByPin(const FName&)` | same, filtered to `UPCGSpatialData` |
 | `GetAllSpatialInputs()` | every spatial entry |
@@ -40,7 +40,7 @@ Add data with `AddData(const FPCGTaggedData&, const FPCGCrc&)` or by appending t
 
 ## Pin labels
 
-`PCGPinConstants` (`PCGCommon.h:350`, values in `Private/PCGCommon.cpp:513`):
+This section is the one home of the pin label values. `PCGPinConstants` (`PCGCommon.h`, values in `Private/PCGCommon.cpp`):
 
 | Constant | Value |
 |---|---|
@@ -50,7 +50,7 @@ Add data with `AddData(const FPCGTaggedData&, const FPCGCrc&)` or by appending t
 | `PCGPinConstants::DefaultExecutionDependencyLabel` | execution-order-only pin |
 | `PCGPinConstants::DefaultInFilterLabel` / `DefaultOutFilterLabel` | filter node in/out |
 
-`FPCGPinProperties` (`PCGPin.h:52`):
+`FPCGPinProperties` (`PCGPin.h`):
 
 ```cpp
 explicit FPCGPinProperties(
@@ -69,7 +69,7 @@ Fields: `Label`, `Usage` (`EPCGPinUsage`), `AllowedTypes` (`FPCGDataTypeIdentifi
 
 ## Settings categories
 
-`EPCGSettingsType` (`PCGSettings.h:58`) — returned from `GetType()` and used to colour and group nodes:
+`EPCGSettingsType` (`PCGSettings.h`) - returned from `GetType()` and used to colour and group nodes:
 
 `InputOutput`, `Spatial`, `Density`, `Blueprint`, `Metadata`, `Filter`, `Sampler`, `Spawner`, `Subgraph`, `Debug`, `Generic`, `Param`, `HierarchicalGeneration`, `ControlFlow`, `PointOps`, `GraphParameters`, `Reroute`, `GPU`, `DynamicMesh`, `DataLayers`, `Resource`.
 
@@ -122,14 +122,14 @@ Also available: `UPCGTextureSamplerSettings`, `UPCGSampleTextureSettings`, `UPCG
 | Filter By Index | `UPCGFilterByIndexSettings` / `UPCGFilterElementsByIndexSettings` | index expressions |
 | Cull Points Outside Actor Bounds | `UPCGCullPointsOutsideActorBoundsSettings` | no required configuration |
 
-Attribute filters and the Filter By Attribute/Tag/Type/Index nodes emit on `PCGPinConstants::DefaultInFilterLabel` and `DefaultOutFilterLabel` (Density Filter has a single `Out` pin, `Elements/PCGDensityFilter.h:25`); the data-filter base is `UPCGFilterDataBaseSettings` (`Elements/PCGFilterDataBase.h`).
+Attribute filters and the Filter By Attribute/Tag/Type/Index nodes emit on `PCGPinConstants::DefaultInFilterLabel` and `DefaultOutFilterLabel` (Density Filter has a single `Out` pin, `Elements/PCGDensityFilter.h`); the data-filter base is `UPCGFilterDataBaseSettings` (`Elements/PCGFilterDataBase.h`).
 
 ### Density and attribute math
 
 | Node | Settings class | Key fields |
 |---|---|---|
 | Attribute Noise | `UPCGAttributeNoiseSettings` | `InputSource`, `OutputTarget`, `Mode` (`EPCGAttributeNoiseMode`), `NoiseMin`, `NoiseMax`, `bInvertSource`, `bClampResult`, `bHasCustomSeedSource`, `CustomSeedSource` |
-| Density Remap | `UPCGDensityRemapSettings` — `UE_DEPRECATED(5.5)` (`Elements/PCGDensityRemapElement.h:11`), use Attribute Remap | `InRangeMin`, `InRangeMax`, `OutRangeMin`, `OutRangeMax`, `bExcludeValuesOutsideInputRange` |
+| Density Remap | `UPCGDensityRemapSettings` - `UE_DEPRECATED(5.5)` (`Elements/PCGDensityRemapElement.h`), use Attribute Remap | `InRangeMin`, `InRangeMax`, `OutRangeMin`, `OutRangeMax`, `bExcludeValuesOutsideInputRange` |
 | Attribute Remap | `UPCGAttributeRemapSettings` | `Elements/Metadata/PCGAttributeRemap.h`; same `InRangeMin`…`OutRangeMax` fields on any attribute |
 | Blur | `UPCGBlurSettings` | `InputSource`, `OutputTarget`, `NumIterations`, `SearchDistance`, `BlurMode` (`EPCGBlurElementMode`), `bUseCustomStandardDeviation`, `CustomStandardDeviation` |
 | Spatial Noise | `UPCGSpatialNoiseSettings` | `Elements/PCGSpatialNoise.h`, type `EPCGSettingsType::Spatial` |
@@ -182,7 +182,7 @@ Related: `UPCGSpawnSplineSettings`, `UPCGSpawnSplineMeshSettings` (`Elements/PCG
 | Rename / Delete / Hash attribute | `UPCGMetadataRenameSettings`, `UPCGDeleteAttributesSettings`, `UPCGHashAttributeSettings` | attribute housekeeping |
 | Partition | `UPCGMetadataPartitionSettings` | split data by attribute value |
 
-`EPCGMetadataMathsOperation` (`Elements/Metadata/PCGMetadataMathsOpElement.h:10`) — unary: `Sign`, `Frac`, `Truncate`, `Round`, `Sqrt`, `Abs`, `Floor`, `Ceil`, `OneMinus`, `Inc`, `Dec`, `Negate`; binary: `Add`, `Subtract`, `Multiply`, `Divide`, `Max`, `Min`, `Pow`, `ClampMin`, `ClampMax`, `Modulo`, `Set`; ternary: `Clamp`, `Lerp`, `MulAdd`, `AddModulo`.
+`EPCGMetadataMathsOperation` (`Elements/Metadata/PCGMetadataMathsOpElement.h`) - unary: `Sign`, `Frac`, `Truncate`, `Round`, `Sqrt`, `Abs`, `Floor`, `Ceil`, `OneMinus`, `Inc`, `Dec`, `Negate`; binary: `Add`, `Subtract`, `Multiply`, `Divide`, `Max`, `Min`, `Pow`, `ClampMin`, `ClampMax`, `Modulo`, `Set`; ternary: `Clamp`, `Lerp`, `MulAdd`, `AddModulo`.
 
 Attribute selection uses `FPCGAttributePropertyInputSelector` / `FPCGAttributePropertyOutputSelector` (`Metadata/PCGAttributePropertySelector.h`), which address either a native point property or a named metadata attribute.
 
@@ -221,7 +221,7 @@ Attribute selection uses `FPCGAttributePropertyInputSelector` / `FPCGAttributePr
 Derive from `UPCGBlueprintBaseElement` (`Elements/Blueprint/PCGBlueprintBaseElement.h`); the point-processing conveniences are `UPCGBlueprintPointProcessorElement` and `UPCGBlueprintPointProcessorSimpleElement`.
 
 ```cpp
-// PCGBlueprintBaseElement.h:47
+// PCGBlueprintBaseElement.h
 UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "PCG|Execution")
 void Execute(const FPCGDataCollection& Input, FPCGDataCollection& Output);
 ```
@@ -257,19 +257,21 @@ virtual bool SupportsGPUResidentData(FPCGContext* InContext) const;             
 virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const;         // :248
 ```
 
-`FPCGInitializeElementParams` (`PCGElement.h:106`) carries `const FPCGDataCollection* InputData`, `TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource`, `const UPCGNode* Node`.
+`FPCGInitializeElementParams` (`PCGElement.h`) carries `const FPCGDataCollection* InputData`, `TWeakInterfacePtr<IPCGGraphExecutionSource> ExecutionSource`, `const UPCGNode* Node`.
 
-`EPCGElementExecutionLoopMode` (`PCGElement.h:73`): `NotALoop`, `SinglePrimaryPin`, `MatchingPrimaryPins`, `PrimaryPinAndBroadcastablePins`.
+`EPCGElementExecutionLoopMode` (`PCGElement.h`): `NotALoop`, `SinglePrimaryPin`, `MatchingPrimaryPins`, `PrimaryPinAndBroadcastablePins`.
 
 `ExecuteInternal` returning `false` means "not finished" — PCG will call it again next frame. Use that with `FPCGContext::ShouldStop()` for time-sliced work, or use `FPCGAsync::AsyncProcessingRangeEx` / `AsyncProcessingOneToOneRangeEx` (`Helpers/PCGAsync.h`).
 
-For an element that needs extra per-execution state, derive a struct from `FPCGContext` and inherit from `IPCGElementWithCustomContext<FMyContext>` (`PCGElement.h:265`).
+For an element that needs extra per-execution state, derive a struct from `FPCGContext` and inherit from `IPCGElementWithCustomContext<FMyContext>` (`PCGElement.h`).
 
 ---
 
 ## Point data API
 
-`UPCGBasePointData` (`Data/PCGBasePointData.h:62`) is abstract. `UPCGPointArrayData` stores properties as parallel arrays; `UPCGPointData` stores `TArray<FPCGPoint>`.
+Extends the SKILL.md section "Point data", which holds the rules; this section adds the signatures.
+
+Per-point native properties (`EPCGPointNativeProperties` in `PCGPointPropertiesTraits.h`): `Transform`, `Density`, `BoundsMin`, `BoundsMax`, `Color`, `Steepness`, `Seed`, `MetadataEntry`, plus `All` and `AllProperties`.
 
 ```cpp
 int32 GetNumPoints() const;
@@ -285,7 +287,7 @@ void  SetExtents(const FVector& InExtents);
 const PCGPointOctree::FPointOctree& GetPointOctree() const;
 ```
 
-Value ranges (`Utils/PCGValueRange.h`, wrappers at `Data/PCGBasePointData.h:658,696`):
+Value ranges (`Utils/PCGValueRange.h`, wrappers in `Data/PCGBasePointData.h`):
 
 ```cpp
 FConstPCGPointValueRanges Read(InputPoints);
@@ -299,14 +301,7 @@ FPCGPoint Point = Read.GetPoint(ReadIndex);  // interop the other way
 
 `FPCGPoint` (`PCGPoint.h`) remains the per-point value type: `Transform`, `Density`, `BoundsMin`, `BoundsMax`, `Color`, `Steepness`, `Seed`, `MetadataEntry`.
 
-Creating output data inside an element:
-
-```cpp
-UPCGBasePointData* Out = FPCGContext::NewPointData_AnyThread(Context);
-Out->InitializeFromDataWithParams(FPCGInitializeFromDataParams(In));
-```
-
-`FPCGInitializeFromDataParams` (`Data/PCGSpatialData.h:34`) exposes `bInheritSpatialData`, metadata inheritance and attribute-filtering switches — set `bInheritSpatialData = false` when the output point count differs from the input.
+`FPCGInitializeFromDataParams` (`Data/PCGSpatialData.h`) exposes `bInheritSpatialData`, metadata inheritance and attribute-filtering switches - set `bInheritSpatialData = false` when the output point count differs from the input.
 
 ---
 
@@ -349,7 +344,7 @@ TUniquePtr<const IPCGAttributeAccessorKeys> Keys =
 
 ## Graph parameters
 
-`UPCGGraph::UserParameters` is an `FInstancedPropertyBag`. Read and write through `UPCGGraphInterface`:
+Extends the SKILL.md section "PCG component and runtime generation". Signatures on `UPCGGraphInterface`, then a use:
 
 ```cpp
 template<typename T> TValueOrError<T, EPropertyBagResult> GetGraphParameter(const FName PropertyName) const;
@@ -358,7 +353,16 @@ EPropertyBagResult SetGraphParameter(const FName PropertyName, const uint64 Valu
 bool UpdateSetGraphParameter(const FName PropertyName, TFunctionRef<bool(FPropertyBagSetRef&)> Callback);
 ```
 
-Per-instance overrides on `UPCGGraphInstance` use `FPCGOverrideInstancedPropertyBag` (`PCGGraph.h:82`):
+```cpp
+TValueOrError<double, EPropertyBagResult> Result = Graph->GetGraphParameter<double>(TEXT("SpawnRadius"));
+if (Result.HasValue())
+{
+    const double Radius = Result.GetValue();
+    Graph->SetGraphParameter<double>(TEXT("SpawnRadius"), Radius * 2.0);
+}
+```
+
+Per-instance overrides on `UPCGGraphInstance` use `FPCGOverrideInstancedPropertyBag` (`PCGGraph.h`):
 
 ```cpp
 bool UpdatePropertyOverride(const FProperty* InProperty, bool bMarkAsOverridden, const FInstancedPropertyBag* ParentUserParameters);
@@ -366,7 +370,7 @@ bool ResetPropertyToDefault(const FProperty* InProperty, const FInstancedPropert
 bool IsPropertyOverridden(const FProperty* InProperty) const;
 ```
 
-`EPCGGraphParameterEvent` (`PCGGraph.h:39`): `GraphChanged`, `GraphPostLoad`, `Added`, `RemovedUnused`, `RemovedUsed`, `PropertyMoved`, `PropertyRenamed`, `PropertyTypeModified`, `ValueModifiedLocally`, `ValueModifiedByParent`, `MultiplePropertiesAdded`, `UndoRedo`, `CategoryChanged`, `MetadataModified`, `None`.
+`EPCGGraphParameterEvent` (`PCGGraph.h`): `GraphChanged`, `GraphPostLoad`, `Added`, `RemovedUnused`, `RemovedUsed`, `PropertyMoved`, `PropertyRenamed`, `PropertyTypeModified`, `ValueModifiedLocally`, `ValueModifiedByParent`, `MultiplePropertiesAdded`, `UndoRedo`, `CategoryChanged`, `MetadataModified`, `None`.
 
 Node-level overrides come in on the `Overrides` pin: mark a `UPROPERTY` with `meta = (PCG_Overridable)` and PCG wires it automatically.
 
@@ -374,7 +378,9 @@ Node-level overrides come in on the `Overrides` pin: mark a `UPROPERTY` with `me
 
 ## Component generation
 
-`EPCGComponentGenerationTrigger` (`PCGComponent.h:77`):
+Extends the SKILL.md section "PCG component and runtime generation", which holds the calls and their replication.
+
+`EPCGComponentGenerationTrigger` (`PCGComponent.h`):
 
 | Value | Behaviour |
 |---|---|
@@ -382,8 +388,8 @@ Node-level overrides come in on the `Overrides` pin: mark a `UPROPERTY` with `me
 | `GenerateOnDemand` | generates only when requested (`Generate` / `GenerateLocal`) |
 | `GenerateAtRuntime` | generates when the Runtime Generation Scheduler says so |
 
-`EPCGComponentInput` (`PCGComponent.h:67`): `Actor`, `Landscape`, `Other`.
-`EPCGComponentDirtyFlag` (`PCGComponent.h:85`, bitflags): `None`, `Actor`, `Landscape`, `Input`, `Data`, `All`.
+`EPCGComponentInput` (`PCGComponent.h`): `Actor`, `Landscape`, `Other`.
+`EPCGComponentDirtyFlag` (`PCGComponent.h`, bitflags): `None`, `Actor`, `Landscape`, `Input`, `Data`, `All`.
 
 Runtime generation extras on `UPCGComponent`: `SetSchedulingPolicyClass(TSubclassOf<UPCGSchedulingPolicyBase>)`, `GetGenerationRadii()`, `GetGenerationRadiusFromGrid(uint32)`, `GetCleanupRadiusFromGrid(uint32)`, `UseActorComponentlessGeneration()`, `AreProceduralInstancesInUse()`.
 
@@ -393,7 +399,7 @@ Managed output: `AddToManagedResources(UPCGManagedResource*)`, `AddComponentsToM
 
 ## Hierarchical generation
 
-On `UPCGGraph`:
+This section is the one home of the hierarchical generation fields. On `UPCGGraph`:
 
 ```cpp
 bool           bUseHierarchicalGeneration = false;
@@ -402,7 +408,7 @@ double         HiGenGridSizeMultiplier = 1.0;
 bool           bUse2DGrid = true;
 ```
 
-`EPCGHiGenGrid` (`PCGCommon.h:520`) values: `Grid4`, `Grid8`, `Grid16`, `Grid32`, `Grid64`, `Grid128`, `Grid256`, `Grid512`, `Grid1024`, `Grid2048` (the editor display name is the grid size in centimetres, i.e. the enum value × 100), plus `Uninitialized`, `Unbounded` and larger hidden grids. `UPCGHiGenGridSizeSettings` (`Elements/PCGHiGenGridSize.h`) forces a subtree to execute at a chosen resolution; a node runs at the smallest grid among its inputs.
+`EPCGHiGenGrid` (`PCGCommon.h`) values: `Grid4`, `Grid8`, `Grid16`, `Grid32`, `Grid64`, `Grid128`, `Grid256`, `Grid512`, `Grid1024`, `Grid2048` (the editor display name is the grid size in centimetres, i.e. the enum value × 100), plus `Uninitialized`, `Unbounded` and larger hidden grids. `UPCGHiGenGridSizeSettings` (`Elements/PCGHiGenGridSize.h`) forces a subtree to execute at a chosen resolution; a node runs at the smallest grid among its inputs.
 
 Grid descriptors are `FPCGGridDescriptor` (`Grid/PCGGridDescriptor.h`); partition actors live in `Grid/PCGPartitionActor.h`.
 
@@ -413,15 +419,15 @@ Grid descriptors are `FPCGGridDescriptor` (`Grid/PCGGridDescriptor.h`); partitio
 `UPCGSettings` exposes `bExecuteOnGPU` with `ShouldExecuteOnGPU()` and `SetExecuteOnGPU(bool)`; a settings class opts into the checkbox by overriding `DisplayExecuteOnGPUSetting()`.
 
 ```cpp
-// PCGSettings.h:656 (the overload without InNode at :653 is UE_DEPRECATED(5.8))
+// PCGSettings.h (the overload without InNode is UE_DEPRECATED(5.8))
 virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter,
                            const UPCGNode* InNode, TArray<UPCGComputeKernel*>& OutKernels,
                            TArray<FPCGKernelEdge>& OutEdges) const;
 ```
 
-Kernel classes derive from `UPCGComputeKernel` (`Compute/PCGComputeKernel.h:101`) and implement `ComputeThreadCount(const UPCGDataBinding*)`, `ComputeOutputBindingDataDesc(...)`, `IsKernelDataValid(const UPCGDataBinding*, FPCGContext*)` and `GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>&)`. Shader text is supplied by `UPCGComputeSource` (`Compute/PCGComputeSource.h`).
+Kernel classes derive from `UPCGComputeKernel` (`Compute/PCGComputeKernel.h`) and implement `ComputeThreadCount(const UPCGDataBinding*)`, `ComputeOutputBindingDataDesc(...)`, `IsKernelDataValid(const UPCGDataBinding*, FPCGContext*)` and `GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>&)`. Shader text is supplied by `UPCGComputeSource` (`Compute/PCGComputeSource.h`).
 
-The runtime data plumbing is `UPCGDataBinding` (`Compute/PCGDataBinding.h:78`) and `FPCGDataCollectionDesc` (`Compute/PCGDataDescription.h:249`), with GPU pin descriptions in `Compute/PCGPinPropertiesGPU.h`. Shipped GPU kernels include `UPCGStaticMeshSpawnerKernel`, `UPCGCopyPointsKernel` and `UPCGMetadataPartitionKernel`.
+The runtime data plumbing is `UPCGDataBinding` (`Compute/PCGDataBinding.h`) and `FPCGDataCollectionDesc` (`Compute/PCGDataDescription.h`), with GPU pin descriptions in `Compute/PCGPinPropertiesGPU.h`. Shipped GPU kernels include `UPCGStaticMeshSpawnerKernel`, `UPCGCopyPointsKernel` and `UPCGMetadataPartitionKernel`.
 
 `UPCGDownloadFromGPUSettings` (`Elements/PCGDownloadFromGPU.h`) reads GPU-resident data back to the CPU; an element that can consume GPU-resident data directly overrides `IPCGElement::SupportsGPUResidentData`.
 
@@ -429,9 +435,11 @@ The runtime data plumbing is `UPCGDataBinding` (`Compute/PCGDataBinding.h:78`) a
 
 ## Determinism checklist
 
+The one home of the PCG determinism rules; SKILL.md "Noise and deterministic random" points here.
+
 1. Set `UPCGComponent::Seed` explicitly; the default is `42` and every node derives from it plus its own settings seed.
 2. Inside an element, take randomness from `FPCGContext::GetSeed()` or from the per-point seed (`ReadRanges.SeedRange[Index]`), never from `FMath::Rand`.
 3. In Blueprint nodes use `GetRandomStreamWithContext(GetContextHandle())`.
-4. `IsCacheable` may only return `true` when output depends solely on inputs plus seed — otherwise the cache will serve stale artifacts.
-5. Sort gathered inputs before consuming them; actor-gathering order is not guaranteed stable across runs or platforms.
-6. Replicate the seed and use `Generate(bool bForce)` for multiplayer; `GenerateLocal` is not a network function.
+4. `IsCacheable` may only return `true` when output depends solely on inputs plus seed; otherwise the cache will serve stale artifacts.
+5. Sort gathered inputs before consuming them when order affects the result; actor-gathering order is not guaranteed stable across runs or platforms.
+6. Replicate the seed (GameState or spawn parameter) and use `Generate(bool bForce)` for multiplayer; `GenerateLocal` is not a network function.

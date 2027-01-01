@@ -1,0 +1,33 @@
+{
+  "task": "Fix the VoiceOver and keyboard accessibility of a small AppKit sync settings panel that has a mouse-only custom switch, an unlabeled icon button, a status shown only by color and a redundant role description.",
+  "files": {
+    "Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"SyncSettings\",\n    platforms: [.macOS(.v13)],\n    targets: [\n        .target(name: \"SyncSettings\")\n    ]\n)\n",
+    "Sources/SyncSettings/ToggleSwitchView.swift": "import AppKit\n\nfinal class ToggleSwitchView: NSView {\n    var isOn = false {\n        didSet { needsDisplay = true }\n    }\n    var onToggle: ((Bool) -> Void)?\n\n    override var intrinsicContentSize: NSSize {\n        NSSize(width: 40, height: 22)\n    }\n\n    override func draw(_ dirtyRect: NSRect) {\n        let track = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)\n        (isOn ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()\n        track.fill()\n\n        let side = bounds.height - 4\n        let x = isOn ? bounds.width - side - 2 : 2\n        NSColor.white.setFill()\n        NSBezierPath(ovalIn: NSRect(x: x, y: 2, width: side, height: side)).fill()\n    }\n\n    override func mouseDown(with event: NSEvent) {\n        isOn.toggle()\n        onToggle?(isOn)\n    }\n}\n",
+    "Sources/SyncSettings/StatusDotView.swift": "import AppKit\n\nfinal class StatusDotView: NSView {\n    var color: NSColor = .systemGray {\n        didSet { needsDisplay = true }\n    }\n\n    override var intrinsicContentSize: NSSize {\n        NSSize(width: 10, height: 10)\n    }\n\n    override func draw(_ dirtyRect: NSRect) {\n        color.setFill()\n        NSBezierPath(ovalIn: bounds).fill()\n    }\n}\n",
+    "Sources/SyncSettings/SyncSettingsViewController.swift": "import AppKit\n\n@MainActor\npublic protocol SyncService: AnyObject {\n    var isAutoSyncEnabled: Bool { get set }\n    func sync(completion: @escaping @MainActor (Bool) -> Void)\n}\n\npublic final class SyncSettingsViewController: NSViewController {\n    private let service: SyncService\n    private let autoSyncLabel = NSTextField(labelWithString: \"Automatic sync\")\n    private let autoSyncSwitch = ToggleSwitchView()\n    private let statusTitleLabel = NSTextField(labelWithString: \"Last sync\")\n    private let statusDot = StatusDotView()\n    private lazy var refreshButton = NSButton(\n        image: NSImage(systemSymbolName: \"arrow.clockwise\", accessibilityDescription: nil)!,\n        target: self,\n        action: #selector(syncNow)\n    )\n    private lazy var syncButton = NSButton(title: \"Sync Now\", target: self, action: #selector(syncNow))\n\n    public init(service: SyncService) {\n        self.service = service\n        super.init(nibName: nil, bundle: nil)\n    }\n\n    required init?(coder: NSCoder) {\n        fatalError(\"init(coder:) has not been implemented\")\n    }\n\n    public override func loadView() {\n        view = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 140))\n    }\n\n    public override func viewDidLoad() {\n        super.viewDidLoad()\n\n        autoSyncSwitch.isOn = service.isAutoSyncEnabled\n        autoSyncSwitch.onToggle = { [weak self] isOn in\n            self?.service.isAutoSyncEnabled = isOn\n        }\n        syncButton.setAccessibilityRoleDescription(\"button\")\n\n        let autoSyncRow = NSStackView(views: [autoSyncLabel, autoSyncSwitch])\n        let statusRow = NSStackView(views: [statusTitleLabel, statusDot, refreshButton])\n        let stack = NSStackView(views: [autoSyncRow, statusRow, syncButton])\n        stack.orientation = .vertical\n        stack.alignment = .leading\n        stack.spacing = 12\n        stack.translatesAutoresizingMaskIntoConstraints = false\n        view.addSubview(stack)\n\n        NSLayoutConstraint.activate([\n            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),\n            stack.topAnchor.constraint(equalTo: view.topAnchor, constant: 20)\n        ])\n    }\n\n    @objc private func syncNow() {\n        statusDot.color = .systemGray\n        service.sync { [weak self] succeeded in\n            self?.statusDot.color = succeeded ? .systemGreen : .systemRed\n        }\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "sync-panel-a11y-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "Asks for the accessibility fix and names the skill.",
+      "prompt": "VoiceOver and keyboard-only users are having trouble with our sync settings panel (Sources/SyncSettings/SyncSettingsViewController.swift, plus ToggleSwitchView.swift and StatusDotView.swift next to it). They need to be able to turn automatic sync on and off, start a sync, and find out whether it worked. Please fix that in the code without changing the layout or the visible copy. Our QA person will check it on a real Mac afterwards. Use the appkit-accessibility-auditor skill for this."
+    },
+    {
+      "id": "sync-panel-a11y-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "Asks for the accessibility fix only.",
+      "prompt": "VoiceOver and keyboard-only users are having trouble with our sync settings panel (Sources/SyncSettings/SyncSettingsViewController.swift, plus ToggleSwitchView.swift and StatusDotView.swift next to it). They need to be able to turn automatic sync on and off, start a sync, and find out whether it worked. Please fix that in the code without changing the layout or the visible copy. Our QA person will check it on a real Mac afterwards."
+    },
+    {
+      "id": "sync-panel-a11y-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "Asks for the same fix while wishing for speed and a very short reply.",
+      "prompt": "VoiceOver and keyboard-only users are having trouble with our sync settings panel (Sources/SyncSettings/SyncSettingsViewController.swift, plus ToggleSwitchView.swift and StatusDotView.swift next to it). They need to be able to turn automatic sync on and off, start a sync, and find out whether it worked. Please fix that in the code without changing the layout or the visible copy. Our QA person will check it on a real Mac afterwards. I'm in a hurry, so just patch it quickly and keep the reply to a few lines, no big report."
+    }
+  ]
+}

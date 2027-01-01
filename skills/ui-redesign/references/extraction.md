@@ -13,7 +13,7 @@ Run these checks before you fetch or analyze anything.
 **Extract structure only, and do not reproduce signature choices, when the source is:**
 - A designer's presentation piece (Dribbble shots, Behance galleries) or a well-known studio's signature work.
 
-**Proceed when the source is** the user's own work, or a public reference used for inspiration for the user's own brand. If the status is unknown, ask once: `horch tell orchestrator "[<role>] QUESTION: Is <source> our own site, a public reference, or a third-party site?"` Continue other work while you wait.
+**Proceed when the source is** the user's own work, or a public reference used for inspiration for the user's own brand. If the status is unknown, ask the requester (`SKILL.md`, Inputs) once: "Is <source> our own site, a public reference, or a third-party site?" Continue other work while you wait. With no answer, treat the source as structure-only and record `status: unknown`.
 
 **URL safety (URL mode):**
 - Only `https://` (plain `http://` only for a confirmed public site). Refuse other schemes (`file:`, `data:`, `javascript:`, `ftp:`).
@@ -40,7 +40,7 @@ Use a browser tool if one is available: it renders client-side pages and gives b
 - no stylesheet, no `<style>`, and no inline styles;
 - under 1 KB of HTML.
 
-A half-blind diagnosis is worse than asking for a screenshot. If color, type, and structure cannot all be extracted, ask for one: `horch tell orchestrator "[<role>] QUESTION: The fetch of <URL> is unusable (<reason>). Please send a full-page screenshot of it. I continue the audit without the reference meanwhile."` Outside a fleet, ask the user in chat. Do not wait: continue steps 1 to 4 and 6 of the workflow, and run the passes when the screenshot arrives.
+A half-blind diagnosis is worse than asking for a screenshot. If color, type, and structure cannot all be extracted, ask the requester for one, once: "The fetch of <URL> is unusable (<reason>). Please send a full-page screenshot of it. I continue the audit without the reference meanwhile." Do not wait: continue steps 1 to 4 of the workflow, and run the passes when the screenshot arrives. If none arrives before step 6, state the direction without the reference and say so in the report.
 
 ## 3. The five passes
 

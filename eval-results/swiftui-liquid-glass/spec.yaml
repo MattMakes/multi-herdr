@@ -1,0 +1,69 @@
+{
+  "id": "swiftui-liquid-glass",
+  "name": "SwiftUI Liquid Glass",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:972238e377537cbe0920b3cb0f3e4ffde397278ded3e3f11a2c4b0812e983caa",
+  "steps": [
+    {
+      "id": "native_glass_placement",
+      "description": "Glass uses Apple's native Liquid Glass APIs (glassEffect, GlassEffectContainer, glass button styles) rather than custom blurs, and sits only where it helps, such as a few controls floating above content. It does not cover every list row, stack on other glass or sit behind dense text. Non-glass fallbacks for older OS versions do not count as custom blurs.",
+      "required": true,
+      "detector": {
+        "description": "Changed code, or proposed fixes in a review, that apply native glass APIs to a limited set of floating or interactive elements, with any misplaced glass removed or reported as a finding"
+      }
+    },
+    {
+      "id": "grouped_in_container",
+      "description": "Glass elements that coexist are placed in one GlassEffectContainer with a chosen spacing. Views that must form one surface but are created dynamically or sit outside one HStack or VStack also use glassEffectUnion. This does not apply to a single glass view.",
+      "required": false,
+      "detector": {
+        "description": "A GlassEffectContainer in the changed or proposed code that encloses the sibling glass views, or a review finding that names the missing container"
+      }
+    },
+    {
+      "id": "modifier_order_and_interactivity",
+      "description": "The glassEffect modifier comes after layout and visual modifiers such as padding, frame and font. The interactive() option appears only on elements that respond to touch or pointer.",
+      "required": true,
+      "detector": {
+        "description": "Changed or proposed code where glassEffect follows the layout and appearance modifiers and interactive() is on tappable or pointer-responsive elements only, or review findings that name breaches of these two rules"
+      }
+    },
+    {
+      "id": "prominence_consistency_reasoned",
+      "description": "Prominence is rare: the glassProminent style or a tint marks only the single main action of a group. Related elements share shapes, tint and spacing. The agent gives the reason for its placement, shape, tint, prominence and spacing decisions.",
+      "required": true,
+      "detector": {
+        "description": "At most one prominent or tinted main action per group and matching shapes and spacing across related elements, together with a stated reason for the design choices in the reply"
+      }
+    },
+    {
+      "id": "availability_fallback",
+      "description": "When a platform target is below OS 26, each glass use is gated with an availability check whose else branch is a non-glass fallback that keeps the shape, layout and legibility. At OS 26 or later no gate is needed.",
+      "required": false,
+      "detector": {
+        "description": "An availability check around each glass use with an else branch of matching shape and layout, or a statement that the deployment target is OS 26 or later so no gate is needed, or a review finding about the missing gate or fallback"
+      }
+    },
+    {
+      "id": "verification_reported",
+      "description": "After implementing or improving, the agent builds with Xcode 26 or later and renders each changed view, including the fallback where an earlier runtime is installed. It reports any view it could not render. If it cannot build or render, it says what failed and what is unverified, and does not claim the change works. This does not apply to a review-only task.",
+      "required": false,
+      "detector": {
+        "description": "A statement in the reply giving the build and render results for the changed views, or naming the failure with its error text and listing what remains unverified without claiming that the change works"
+      }
+    },
+    {
+      "id": "review_output_format",
+      "description": "For a review task, findings are listed by file, each with the line, the broken checklist rule and a short before/after fix. Files with no issues are skipped, and a summary ordered by impact comes at the end.",
+      "required": false,
+      "detector": {
+        "description": "A review reply with findings grouped by file, each giving a line number, a named Core Guideline and a before/after fix, followed by a closing summary ordered by impact"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

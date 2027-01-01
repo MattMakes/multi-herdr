@@ -712,6 +712,24 @@ impl HcApp {
         Ok(())
     }
 
+    pub fn focus_pane(&self, workspace_id: &str, pane_id: &str) -> Result<()> {
+        if pane_id.trim().is_empty() {
+            bail!("pane id must not be empty");
+        }
+        if let Ok(pane) = self.pane_get(pane_id) {
+            if let Some(tab_id) = pane.tab_id.as_deref().filter(|t| !t.trim().is_empty()) {
+                let _ = self.tab_focus(tab_id);
+            }
+        }
+        match self.agent_focus(pane_id) {
+            Ok(()) => Ok(()),
+            Err(e) if !workspace_id.is_empty() => Err(e.context(format!(
+                "could not focus pane {pane_id} in workspace {workspace_id}"
+            ))),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn pane_layout(&self, _pane: Option<&str>) -> Result<Layout> {
         unsupported("pane_layout")
     }
@@ -1279,6 +1297,83 @@ esac"#,
         );
         assert!(warm_app.status.success());
         (dir, hc_app(&hc, &app, &sock))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_calls_app_pane_focus() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/hc_calls"
+printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/app_calls"
+printf '{"ok":true}\n'"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("app_calls")).unwrap();
+        assert!(calls.contains("pane.focus"), "{calls}");
+        assert!(calls.contains("term-7"), "{calls}");
+        assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_orders_get_tab_then_pane() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"d=$(dirname "$0")
+printf 'hc %s\n' "$*" >> "$d/order"
+printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf 'app %s\n' "$*" >> "$d/order"
+printf '{"ok":true}\n'"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let order = std::fs::read_to_string(dir.path().join("order")).unwrap();
+        let lines: Vec<&str> = order.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "hc get --json term-7",
+                r#"app do tab.select {"id":"tb-7"}"#,
+                r#"app do pane.focus {"terminal":"term-7"}"#,
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_ignores_tab_focus_failure() {
+        let (dir, hc) = hc_and_app_scripts(
+            r#"printf '{"address":"term-7","state":"live","labels":{"herdr.space":"ws-1","herdr.tab":"tb-7"},"status":null,"status_ms":null}\n'"#,
+            r#"d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/app_calls"
+case "$1 $2" in
+"do tab.select")
+  printf 'tab not found\n' >&2
+  exit 1;;
+"do pane.focus")
+  printf '{"ok":true}\n';;
+esac"#,
+        );
+        hc.focus_pane("ws-1", "term-7").unwrap();
+        let calls = std::fs::read_to_string(dir.path().join("app_calls")).unwrap();
+        assert!(calls.contains(r#"do tab.select {"id":"tb-7"}"#), "{calls}");
+        assert!(calls.contains("pane.focus"), "{calls}");
+        assert!(calls.contains("term-7"), "{calls}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn focus_pane_error_names_workspace_and_pane() {
+        let (_dir, hc) = hc_and_app_scripts(
+            "exit 1",
+            r#"printf 'not found\n' >&2
+exit 1"#,
+        );
+        let err = hc.focus_pane("ws-9", "pane-99").unwrap_err().to_string();
+        assert!(err.contains("ws-9"), "{err}");
+        assert!(err.contains("pane-99"), "{err}");
     }
 
     #[cfg(unix)]

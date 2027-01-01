@@ -8,6 +8,8 @@ triggers:
   - build this in our Cargo workspace
   - extend the Rust library
   - change how the Rust parser works
+  - add an option to our Rust command line tool
+  - support a new format in this crate
 not_for:
   - { case: the present behaviour is wrong, use: wf-bug-fix }
   - { case: the behaviour stays the same, use: wf-refactor }

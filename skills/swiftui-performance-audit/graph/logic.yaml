@@ -1,6 +1,6 @@
 schema_version: 1
 skill: swiftui-performance-audit
-source_digest: "sha256:32bb88dd220bb4e544eb5bd0a251644ee9a1414ec69a23ffe953861d526adf9a"
+source_digest: "sha256:22b3c6d36ef41e85a8ea0d6888c735074b3b3553715baf1bd0e38383c25f7322"
 kind: workflow
 category: apple
 intent: >-
@@ -103,11 +103,11 @@ scenes:
         do: "Collect the target view or feature code, exact reproduction steps, data flow (@State, @Binding, environment, observable models), device or simulator, and Debug or Release."
         check: "the notes name the target view, the interaction, the device, the OS and the build configuration, or list what is missing"
         needs: [classify-symptom]
-        source: {file: references/profiling-intake.md, section: Establish first}
+        source: {file: SKILL.md, section: "1. Intake"}
       - id: request-missing-slice
         when: "the code is not available"
-        do: "Message the orchestrator for the smallest useful slice: target view, data flow, reproduction steps and deployment target."
-        check: "the horch tell orchestrator message names the 4 items"
+        do: "Ask whoever gave the task (in a horch fleet: horch tell orchestrator) for the smallest useful slice: target view, data flow, reproduction steps and deployment target; with no answer, return the question as the result and stop."
+        check: "the message names the 4 items"
         needs: [classify-symptom]
         optional: true
         report_skip_reason: true
@@ -134,29 +134,29 @@ scenes:
         source: {file: references/code-smells.md, section: Observation fan-out}
   - id: record-trace
     type: ACQUIRE
-    goal: "Record runtime evidence when code review does not explain the symptom."
-    entry_conditions: ["the code review is inconclusive or runtime evidence is required"]
-    exit_conditions: ["a before.trace exists with device, OS and build configuration noted, or the missing capture is requested"]
+    goal: "Record runtime evidence when code review does not explain the symptom, and the baseline before any code changes."
+    entry_conditions: ["the code review is inconclusive, runtime evidence is required, or a fix will be applied"]
+    exit_conditions: ["before-1.trace and before-2.trace exist with device, OS and build configuration noted, or the missing capture is requested"]
     steps:
       - id: record-baseline
-        when: "the code review is inconclusive or runtime evidence is required"
-        do: "Build in Release, run xcrun xctrace record --template SwiftUI --device <name|UDID> --time-limit 15s --output <dir>/before.trace --launch -- <app> (or --attach <pid|name>), and drive only the problem interaction."
-        check: "the before.trace file exists and the notes name the device, the OS and the build configuration"
+        when: "the code review is inconclusive, runtime evidence is required, or a fix will be applied and no code has changed yet"
+        do: "Build in Release, run xcrun xctrace record --template SwiftUI --device <name|UDID> --time-limit 15s --output <dir>/before-1.trace --launch -- <app> (or --attach <pid|name>) twice, to before-1.trace and before-2.trace, and drive only the problem interaction; if the template or a flag is missing, use the nearest template with a time profile and name the substitution."
+        check: "both baseline trace files exist and the notes name the device, the OS and the build configuration"
         needs: [review-code-smells]
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "3. Record Runtime Evidence"}
       - id: read-trace
         when: "a trace exists"
-        do: "Run xcrun xctrace export --input <trace> --toc, then export the SwiftUI and Time Profiler tables with --xpath."
-        check: "the notes hold the long view body updates, the update counts and the hot frames from the exports"
+        do: "Run xcrun xctrace export --input <trace> --toc, take the table schema names from its output, then export the time profile, hitches, memory and SwiftUI update tables with --xpath."
+        check: "the notes hold main-thread CPU time, hitch count or time, memory peak or not captured, and the longest view body updates for both baseline traces, with the spread between the 2 runs"
         needs: [record-baseline]
         optional: true
-        source: {file: references/profiling-intake.md, section: Default capture}
+        source: {file: SKILL.md, section: "3. Record Runtime Evidence"}
       - id: request-capture
-        when: "no Xcode, simulator or device is available, or the interaction needs a person"
-        do: "Message the orchestrator with the exact capture needed and do not guess at runtime causes."
-        check: "the horch tell orchestrator message names the device, the interaction and the template"
+        when: "no Xcode, simulator or device is available, the interaction needs a person, or the numbers cannot be read from the export"
+        do: "Ask whoever gave the task (in a horch fleet: horch tell orchestrator) for the exact capture or number needed, do not guess at runtime causes, and continue with the code-level findings."
+        check: "the message names the device, the interaction and the template, and each fix is marked not verified at runtime"
         optional: true
         report_skip_reason: true
         source: {file: SKILL.md, section: "3. Record Runtime Evidence"}
@@ -193,7 +193,7 @@ scenes:
     exit_conditions: ["each fix maps to 1 ranked problem"]
     steps:
       - id: apply-fixes
-        when: "the problems are ranked and the task allows edits"
+        when: "the problems are ranked, the task is not audit only, and the baseline traces exist or the report says why not"
         do: "Narrow state scope, stabilize ForEach identity, move heavy work out of body, downsample images and reduce layout complexity; use equatable() only when equality is cheaper than recomputation."
         check: "each changed view maps to 1 ranked problem and no @State holds an arbitrary computation cache"
         needs: [rank-by-impact]
@@ -206,7 +206,7 @@ scenes:
     steps:
       - id: re-record-and-compare
         when: "a fix is applied and a baseline trace exists"
-        do: "Re-record the same capture and compare it with 2 baseline traces for CPU, frame drops and memory peak; if no re-record is possible, mark each fix not verified at runtime and message the orchestrator with the capture needed."
+        do: "Re-record the same capture to after.trace and compare it with the 2 baseline traces for CPU, frame drops and memory peak; if the fix does not pass, return to the diagnosis, and stop after 2 failed fixes for the same problem; if no re-record is possible, mark each fix not verified at runtime and ask whoever gave the task for the capture needed."
         check: "the symptom metric improves by more than the baseline spread and no other metric gets worse by more than it, or each fix is marked not verified at runtime"
         needs: [apply-fixes, record-baseline]
         optional: true
@@ -220,7 +220,7 @@ scenes:
     steps:
       - id: write-report
         when: "the diagnosis is complete"
-        do: "Write the summary, the findings in impact order with symptom, likely cause, evidence, fix and validation, the metrics table when data exists, and 1 next step."
+        do: "Write the summary, the findings in impact order with symptom, likely cause, evidence, fix, status, effort and validation, the metrics table with device, OS, build configuration and baseline spread when data exists, and 1 next step."
         check: "the report follows references/report-template.md and marks each hypothesis"
         needs: [rank-by-impact]
         report_skip_reason: true

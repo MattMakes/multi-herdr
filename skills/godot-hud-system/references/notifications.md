@@ -1,18 +1,18 @@
 # Notification Stack
 
-Reference for `skills/godot-hud-system/SKILL.md` — VBoxContainer-based notification stack with auto-dismiss, GDScript + C#.
+Reference for `skills/godot-hud-system/SKILL.md` - VBoxContainer-based notification stack with auto-dismiss, GDScript + C#.
 
-> ← Back to [SKILL.md](../SKILL.md)
+> Back to [SKILL.md](../SKILL.md)
 
 ---
-## 5. Notification System
+## Notification System
 
-Toast-style notifications appear for a short time then auto-dismiss. A `VBoxContainer` holds all visible toasts; a max-visible cap drops the oldest when the queue overflows.
+Toast-style notifications appear for a short time then auto-dismiss. A `VBoxContainer` holds all visible toasts; when `max_visible` toasts show, new messages wait in the queue and show as old ones expire. `max_visible`, the dismiss time and the fade times are starting values.
 
 ### GDScript
 
 ```gdscript
-## notification_stack.gd — attach to a VBoxContainer anchored to top-right corner
+## notification_stack.gd - attach to a VBoxContainer anchored to top-right corner
 class_name NotificationStack
 extends VBoxContainer
 
@@ -77,7 +77,7 @@ func _dismiss(toast: Control) -> void:
 ### C#
 
 ```csharp
-// NotificationStack.cs — attach to a VBoxContainer
+// NotificationStack.cs - attach to a VBoxContainer
 using Godot;
 using System.Collections.Generic;
 
@@ -156,7 +156,7 @@ signal notification_requested(message: String)
 ```
 
 ```csharp
-// EventBus.cs (partial — notification signal)
+// EventBus.cs (partial - notification signal)
 [Signal] public delegate void NotificationRequestedEventHandler(string message);
 ```
 

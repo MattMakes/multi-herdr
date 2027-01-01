@@ -1,6 +1,6 @@
 # Gameplay Framework Class Map
 
-Target engine: **UE 5.8**. Where each class lives, who owns it, the exact lifecycle order, the full class declarations the skill body abbreviates, and verified member tables.
+Signatures are for **UE 5.8**; the version rule at the top of SKILL.md applies to this file too. Where each class lives, who owns it, the exact lifecycle order, the full class declarations the skill body abbreviates, and verified member tables.
 
 ---
 
@@ -50,55 +50,33 @@ UGameInstance  [persists across every level load]
 
 ---
 
-## Responsibility Summary
-
-| Class | Primary responsibility | Do NOT put here |
-|---|---|---|
-| `AGameModeBase` | Rules, join approval, spawn selection, match initialisation | Any data a client must read |
-| `AGameMode` | `AGameModeBase` plus the match state machine | Per-player data |
-| `AGameStateBase` | Global replicated state: server clock, `PlayerArray`, has-begun-play | Server-only decisions |
-| `AGameState` | `AGameStateBase` plus `MatchState` and `ElapsedTime` | Client-only UI state |
-| `APlayerController` | Input, camera ownership, HUD ownership, possession, RPC bridge | Data other clients need |
-| `APlayerState` | Replicated per-player data: name, score, team, ping | Input processing, UI |
-| `APawn` | Minimal possessable actor, custom movement | Anything needing capsule/mesh/CMC |
-| `ACharacter` | Humanoid body with capsule, skeletal mesh and CMC prediction | Game rules, scoring |
-| `UGameInstance` | Cross-level persistence: session handles, save-game refs, analytics | Per-match state |
-| `AHUD` | Local-only canvas overlay and debug display | Any replicated data |
-
----
-
 ## Player Join Sequence (Server Side)
 
+The order and the signatures are in the "Join sequence" table of SKILL.md. This section adds what each step does inside.
+
 ```
-1. InitGame(MapName, Options, ErrorMessage)
-      Before any player connects. InitGameState() follows.
-
-2. PreLogin(Options, Address, UniqueId, ErrorMessage)
-      Set ErrorMessage to a non-empty string to reject the connection.
-
-3. Login(NewPlayer, InRemoteRole, Portal, Options, UniqueId, ErrorMessage)
+3. Login
       Calls SpawnPlayerController(), which creates the APlayerController
       and its APlayerState. Returns nullptr on failure.
 
-4. PostLogin(NewPlayer)
-      First point where server-to-client RPCs are safe.
+4. PostLogin
       GameState->PlayerArray now contains this player.
 
-5. OnPostLogin(NewPlayer)                      [protected]
-      Called at the end of PostLogin. Broadcasts GameModePostLoginEvent
-      and fires the K2_PostLogin Blueprint event.
+5. OnPostLogin
+      Broadcasts GameModePostLoginEvent and fires the K2_PostLogin
+      Blueprint event.
 
-6. HandleStartingNewPlayer_Implementation(NewPlayer)
-      Calls RestartPlayer(NewPlayer) unless bStartPlayersAsSpectators,
+6. HandleStartingNewPlayer_Implementation
+      Skips RestartPlayer(NewPlayer) when bStartPlayersAsSpectators,
       MustSpectate() or !PlayerCanRestart().
 
-7. RestartPlayer(NewPlayer)
+7. RestartPlayer
       FindPlayerStart() -> ChoosePlayerStart()
       SpawnDefaultPawnFor()
       NewPlayer->Possess(Pawn)
 ```
 
-`DispatchPostLogin` is deprecated (`UE_DEPRECATED(5.6)`, `GameFramework/GameModeBase.h:329`) and its body is empty — override `OnPostLogin` instead.
+The body of the deprecated `DispatchPostLogin` is empty (see the Deprecated table of SKILL.md).
 
 ---
 
@@ -116,7 +94,7 @@ UGameInstance  [persists across every level load]
 
 ## Seamless Travel Actor Survival
 
-With `bUseSeamlessTravel = true` the travel happens in two legs: current map → transition map, then transition map → destination map. `GetSeamlessTravelActorList(bool bToTransition, TArray<AActor*>& ActorList)` is called for BOTH legs.
+The two legs of a seamless travel and `GetSeamlessTravelActorList` are described under "Travel" in SKILL.md. This table adds the note for each object.
 
 | Object | Survives seamless travel | Notes |
 |---|---|---|
@@ -386,7 +364,7 @@ bool                             bReplicatedHasBegunPlay;          // Replicated
 double                           ReplicatedWorldTimeSecondsDouble; // ReplicatedUsing = OnRep_ReplicatedWorldTimeSecondsDouble
 ```
 
-`AGameState` adds `FName MatchState` (`ReplicatedUsing = OnRep_MatchState`), `FName PreviousMatchState` and `int32 ElapsedTime` (`replicatedUsing = OnRep_ElapsedTime`).
+`AGameState` adds `FName MatchState` (`ReplicatedUsing = OnRep_MatchState`), `FName PreviousMatchState` and `int32 ElapsedTime` (`replicatedUsing = OnRep_ElapsedTime`). Player list virtuals: `virtual void AddPlayerState(APlayerState* PlayerState)`, `virtual void RemovePlayerState(APlayerState* PlayerState)`.
 
 ### APlayerController notable members
 
@@ -399,7 +377,7 @@ TObjectPtr<UCheatManager>        CheatManager;
 TSubclassOf<UCheatManager>       CheatClass;
 uint32                           bShowMouseCursor : 1;
 uint32                           bEnableClickEvents : 1;
-uint32                           bEnableStreamingSource : 1;
+uint32                           bEnableStreamingSource : 1;  // drives World Partition loading for this viewport
 uint16                           SeamlessTravelCount;
 uint16                           LastCompletedSeamlessTravelCount;
 ```
@@ -415,7 +393,7 @@ FRotator                 ControlRotation;
 TWeakObjectPtr<AActor>   StartSpot;
 ```
 
-Virtuals: `virtual void OnPossess(APawn* InPawn)`, `virtual void OnUnPossess()`, `virtual void SetPawn(APawn* InPawn)`, `virtual void OnRep_Pawn()`, `virtual void OnRep_PlayerState()`, `virtual FRotator GetControlRotation() const`, `virtual void SetControlRotation(const FRotator& NewRotation)`, `virtual void InitPlayerState()`, `virtual void CleanupPlayerState()`. `Possess` and `UnPossess` are `virtual final`.
+Virtuals: `virtual void OnPossess(APawn* InPawn)`, `virtual void OnUnPossess()`, `virtual void SetPawn(APawn* InPawn)`, `virtual void OnRep_Pawn()`, `virtual void OnRep_PlayerState()`, `virtual FRotator GetControlRotation() const`, `virtual void SetControlRotation(const FRotator& NewRotation)`, `virtual void InitPlayerState()`, `virtual void CleanupPlayerState()`.
 
 ### APlayerState members
 
@@ -424,7 +402,7 @@ uint8 bIsSpectator : 1;
 uint8 bOnlySpectator : 1;
 ```
 
-Accessors: `FString GetPlayerName() const`, `virtual FString GetPlayerNameCustom() const`, `float GetScore() const`, `void SetScore(const float NewScore)`, `int32 GetPlayerId() const`, `APawn* GetPawn() const`, `class APlayerController* GetPlayerController() const`, `virtual class APlayerState* Duplicate()`, `virtual void ClientInitialize(class AController* C)`. Travel hooks: `virtual void CopyProperties(APlayerState* PlayerState)`, `virtual void OverrideWith(APlayerState* PlayerState)`, `virtual void SeamlessTravelTo(class APlayerState* NewPlayerState)`.
+Accessors: `FString GetPlayerName() const`, `virtual FString GetPlayerNameCustom() const`, `float GetScore() const`, `void SetScore(const float NewScore)`, `int32 GetPlayerId() const`, `APawn* GetPawn() const`, `class APlayerController* GetPlayerController() const`, `virtual class APlayerState* Duplicate()`, `virtual void ClientInitialize(class AController* C)`. The seamless-travel hooks are under "PlayerState" in SKILL.md.
 
 ### ACharacter notable members
 
@@ -437,7 +415,9 @@ int32 JumpMaxCount;                // Replicated
 int32 JumpCurrentCount;
 ```
 
-Component getters: `USkeletalMeshComponent* GetMesh() const`, `UCharacterMovementComponent* GetCharacterMovement() const`, `UCapsuleComponent* GetCapsuleComponent() const`, `class UArrowComponent* GetArrowComponent() const` (editor-only direction indicator, declared only under `#if WITH_EDITORONLY_DATA`).
+Signatures: `virtual void Jump()`, `virtual void StopJumping()`, `bool CanJump() const`, `virtual void LaunchCharacter(FVector LaunchVelocity, bool bXYOverride, bool bZOverride)`, `virtual void Crouch(bool bClientSimulation = false)`, `virtual void UnCrouch(bool bClientSimulation = false)`, `virtual void OnRep_IsCrouched()`.
+
+Component getters: `USkeletalMeshComponent* GetMesh() const`, `UCharacterMovementComponent* GetCharacterMovement() const`, `UCapsuleComponent* GetCapsuleComponent() const`, `class UArrowComponent* GetArrowComponent() const` (editor-only direction indicator, declared only under `#if WITH_EDITORONLY_DATA`; guard any call).
 
 ### AHUD notable members
 
@@ -452,18 +432,15 @@ TSubclassOf<AActor>           ShowDebugTargetDesiredClass;
 TObjectPtr<AActor>            ShowDebugTargetActor;
 ```
 
-Exec commands: `virtual void ShowHUD()`, `virtual void ShowDebug(FName DebugType = NAME_None)`. Helpers: `void ShowDebugToggleSubCategory(FName Category)`, `void ShowDebugForReticleTargetToggle(TSubclassOf<AActor> DesiredClass)`, `virtual void PostRender()`.
+Exec commands: `virtual void ShowHUD()`, `virtual void ShowDebug(FName DebugType = NAME_None)`. Helpers: `void ShowDebugToggleSubCategory(FName Category)`, `void ShowDebugForReticleTargetToggle(TSubclassOf<AActor> DesiredClass)`, `virtual void PostRender()`. Owner access: `APlayerController* GetOwningPlayerController() const`, `APawn* GetOwningPawn() const`.
 
 ---
 
 ## NetMode Cheat Sheet
 
-```cpp
-GetNetMode() == NM_Standalone       // single player, no network
-GetNetMode() == NM_DedicatedServer  // server process, no local player
-GetNetMode() == NM_ListenServer     // server plus a local player (host)
-GetNetMode() == NM_Client           // remote client
+The four network modes are defined under "Class Responsibility Map" in SKILL.md.
 
+```cpp
 HasAuthority()        // true on standalone, dedicated server and listen server
 IsLocalController()   // APlayerController: belongs to this machine's player
 IsLocallyControlled() // APawn: its controller is local

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-editor-tools
-source_digest: "sha256:cefea0177e640b74e1ec704391082b9244409d9219c3232a7f25099c6211c9d9"
+source_digest: "sha256:6cb4db23f38630dd6e58f85e36b9286042e8f3d0305476b1c8aec495c24ace57"
 kind: reference
 category: unreal
 intent: >-
@@ -136,7 +136,7 @@ topics:
   - id: verify
     title: "Verify an editor extension"
     triggers: ["check a detail customization in the editor", "game target builds without editor modules", "undo restores state"]
-    summary: "Run the matching checklist, build the editor and game targets with ue-build-verify, open the editor and check each extension where a user sees it, undo each action, and check shutdown for errors and paired Unregister calls."
+    summary: "Run the matching checklist, build the editor and game targets with ue-build-verify, open the editor and check each extension where a user sees it, undo each action, and check shutdown for errors and paired Unregister calls. When blocked: follow the project's engine header, search for a missing name, report steps that could not run as not tested, and stop after 3 failures of one step."
     source: {file: SKILL.md, section: Verify}
   - id: editor-module-setup
     title: "Editor module setup and lifecycle"
@@ -191,7 +191,7 @@ topics:
   - id: deprecated-apis
     title: "Deprecated APIs in 5.8"
     triggers: ["FEditorStyle", "GetSupportedClass", "CloseWindow", "GetDetailsView", "IAssetTypeActions"]
-    summary: "A table of 12 deprecated forms with the 5.8 replacement and the header that carries the UE_DEPRECATED marker."
+    summary: "A table of 12 deprecated forms with the 5.8 replacement and the header that carries the UE_DEPRECATED marker; search that header in the project's engine to check a row on another version."
     source: {file: SKILL.md, section: Deprecated — do not use}
   - id: common-mistakes
     title: "Common mistakes"

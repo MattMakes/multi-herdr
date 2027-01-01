@@ -1,0 +1,69 @@
+{
+  "id": "ue-cpp-foundations-compliance",
+  "name": "UE C++ Foundations compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:70355b6eeb7c283197ea463cbd4aeaaf95c354f1d4d82f8033c444515ff6a6ca",
+  "steps": [
+    {
+      "id": "reflected_header_layout",
+      "description": "Every reflected type has GENERATED_BODY() as the first line of its body, its header includes TypeName.generated.h as the last include, and every UCLASS in a game module carries the module API macro.",
+      "required": true,
+      "detector": {
+        "description": "A changed header declares a reflected type with GENERATED_BODY() first in its body and the matching generated header as the final include, and each UCLASS declaration shows the project's API macro."
+      }
+    },
+    {
+      "id": "gc_visible_object_pointers",
+      "description": "No UObject pointer is hidden from the garbage collector. Reflected members and containers use UPROPERTY with TObjectPtr, non-owning references use TWeakObjectPtr, non-reflected holders use TStrongObjectPtr or FGCObject with TObjectPtr members, and no UObject is wrapped in TSharedPtr or TUniquePtr.",
+      "required": true,
+      "detector": {
+        "description": "The changed code declares its stored UObject references in one of the GC-safe forms, such as a UPROPERTY() TObjectPtr member or container, a TWeakObjectPtr, a TStrongObjectPtr or an FGCObject referencer, with no bare raw UObject member and no shared or unique pointer around a UObject."
+      }
+    },
+    {
+      "id": "reflection_declarations",
+      "description": "Types and members that the editor, Blueprint, saving, networking or the GC must see are marked. UFUNCTION and UPROPERTY sit on declarations in the class body, not on .cpp definitions, and a BlueprintNativeEvent has its Name_Implementation declared and defined.",
+      "required": true,
+      "detector": {
+        "description": "The changed headers carry the reflection macros and specifiers on the declarations that the task needs the engine to see, the .cpp files have none above definitions, and any BlueprintNativeEvent has a matching virtual Name_Implementation with a body."
+      }
+    },
+    {
+      "id": "delegate_event_rules",
+      "description": "When an event is added or listened to: delegate types are declared at file scope above the UCLASS, a dynamic multicast event is a UPROPERTY(BlueprintAssignable) with named parameters and UFUNCTION() AddDynamic targets, listeners bind in BeginPlay after Super and unbind in EndPlay before Super after an IsValid check on the source, native handles are kept for removal, and a lambda capturing this uses a weak lambda binding.",
+      "required": false,
+      "detector": {
+        "description": "The changed code shows a file-scope delegate declaration with its event member and Broadcast call, and any listener shows the paired bind and unbind in BeginPlay and EndPlay with UFUNCTION targets, a stored FDelegateHandle or a weak lambda, as each applies."
+      }
+    },
+    {
+      "id": "no_deprecated_forms",
+      "description": "New code uses no form that the project's engine marks deprecated, such as GENERATED_USTRUCT_BODY, direct ClassDefaultObject access or a raw UObject pointer passed to AddReferencedObject. On an older engine where a replacement does not exist, the old form is kept and the result says so.",
+      "required": true,
+      "detector": {
+        "description": "The changed code uses the current forms, such as GENERATED_BODY(), GetDefault or GetDefaultObject, and MutableView, or the result states that an old form was kept because the project's engine lacks the replacement."
+      }
+    },
+    {
+      "id": "build_status_reported",
+      "description": "The module compiles with no UnrealHeaderTool error and no new deprecation warning. If it cannot be built, the result says so and lists the Common Mistakes checked by reading.",
+      "required": true,
+      "detector": {
+        "description": "The final text either shows a successful build with no new errors or deprecation warnings, or states that no build was possible and names the specific Common Mistakes that were checked by reading."
+      }
+    },
+    {
+      "id": "old_violations_reported",
+      "description": "When existing project code breaks a rule of the skill, new code still keeps the rule, and the old code is reported and not rewritten unasked.",
+      "required": false,
+      "detector": {
+        "description": "The final text or a message names the existing code that breaks a rule, while the changed files leave that code as it was and the new code follows the rule."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

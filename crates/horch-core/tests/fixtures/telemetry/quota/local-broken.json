@@ -61,5 +61,8 @@
       "observed_at": "2026-09-28T17:55:00Z",
       "error": "pi --version exited 1"
     }
+  },
+  "pi_models": {
+    "": "local"
   }
 }

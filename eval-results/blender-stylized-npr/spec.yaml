@@ -1,0 +1,74 @@
+{
+  "id": "blender-stylized-npr",
+  "name": "Blender stylized NPR toon workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:d454021f7e062ab12ee1f2a5b49ac4413ef4bf7465ff0c20a60c7d4f6dcbfb44",
+  "steps": [
+    {
+      "id": "prepare_targets",
+      "description": "Prepare the target meshes before the toon setup: make sure object scale is applied (1, 1, 1) and every target has a material with a Principled BSDF.",
+      "required": true,
+      "detector": {
+        "description": "A Blender run that checks or fixes the scale and materials of the target meshes, with output or script content showing scale at (1, 1, 1) and a Principled BSDF material on each target"
+      }
+    },
+    {
+      "id": "render_before",
+      "description": "When a restore may be asked for, render a 'before' still of the untouched scene.",
+      "required": false,
+      "detector": {
+        "description": "A render of the original scene that writes a 'before' PNG, done while the toon look has not yet been applied",
+        "before_step": "run_toon_setup"
+      }
+    },
+    {
+      "id": "run_toon_setup",
+      "description": "Run the skill's toon_setup.py on the target meshes with flags that fit the request and target (lighting mode, bands, outline and so on), saving the .blend.",
+      "required": true,
+      "detector": {
+        "description": "A run of toon_setup.py that applies the toon look to the target meshes, saves the file, and returns a JSON result line reporting success",
+        "after_step": "prepare_targets"
+      }
+    },
+    {
+      "id": "render_still",
+      "description": "Render a test still of the toon result, using EEVEE when scene lighting was chosen.",
+      "required": true,
+      "detector": {
+        "description": "A render run after the toon setup that writes a still PNG of the stylized scene",
+        "after_step": "run_toon_setup"
+      }
+    },
+    {
+      "id": "inspect_still",
+      "description": "Open the rendered PNG and check it against the Verify list: 2 or 3 flat bands with clean edges, tinted shadows and a continuous outline.",
+      "required": true,
+      "detector": {
+        "description": "The agent opens or views the rendered still image (or analyses its pixels) to judge the bands, shadow tint and outline",
+        "after_step": "render_still"
+      }
+    },
+    {
+      "id": "restore_and_compare",
+      "description": "Only when a restore is asked for: run toon_setup.py with the remove option, delete a sun NPR_Key that the setup created, render again and compare with the 'before' still.",
+      "required": false,
+      "detector": {
+        "description": "A toon_setup.py run with the remove option, followed by a render that is compared with the earlier 'before' still",
+        "after_step": "run_toon_setup"
+      }
+    },
+    {
+      "id": "record_open_question",
+      "description": "When the reference style or the target is missing and nobody can answer, record the question in the result and continue with key lighting and a hull outline.",
+      "required": false,
+      "detector": {
+        "description": "A message or result text from the agent that states the open question about the reference style or target and the assumption it went on with"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

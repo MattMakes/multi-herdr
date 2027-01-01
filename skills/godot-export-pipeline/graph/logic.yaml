@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-export-pipeline
-source_digest: "sha256:822d24f904d00e016b01ea92563dcda9d4d5f1aee200222b1b5c8f034bb11096"
+source_digest: "sha256:789633468fa860edf7f00a5133a30b497e80044334936bda7c44bbbdd8d99f4d"
 kind: reference
 category: godot
 intent: >-
@@ -27,7 +27,7 @@ triggers:
   - phrase: "Shader Baker or rcedit replacement"
     when: "shader hitches on first render or Windows exe metadata needs setting"
     depth: 1
-    source: {file: SKILL.md, section: 7. Shader Baker (Godot 4.5+)}
+    source: {file: SKILL.md, section: 2. Platform-Specific Settings}
   - phrase: "feature tags, build variants or debug stripping"
     when: "one codebase ships several build variants"
     depth: 2
@@ -47,7 +47,7 @@ triggers:
   - phrase: "macOS notarization or signing and upload"
     when: "a release needs signing, notarization or upload by the operator"
     depth: 3
-    source: {file: references/patch-packs-and-export-plugins.md, section: "Signing, notarization and upload are the orchestrator's call"}
+    source: {file: references/patch-packs-and-export-plugins.md, section: "Signing, notarization and upload are the operator's call"}
   - phrase: "window modes, settings file, safe quit or focus loss on PC"
     when: "the desktop build needs runtime behaviour players expect"
     depth: 2
@@ -98,10 +98,15 @@ skill_links:
     target: godot-mobile-development
     reason: "Android and iOS export specifics live in godot-mobile-development; the port reference covers the reverse direction."
 topics:
+  - id: work-order
+    title: "Work order, done when and when blocked"
+    triggers: ["export a build", "templates missing", "preset missing"]
+    summary: "Find the preset, export through gd, check the artifact, report each platform as built and checked, built and not run, or blocked; do not install system software, and stop on a platform when the same failure returns after 1 fix."
+    source: {file: SKILL.md, section: Work order}
   - id: export-presets
     title: "Export presets"
     triggers: ["export_presets.cfg", "Add export preset", "runnable flag"]
-    summary: "Create presets in Project > Export, commit export_presets.cfg, keep secrets in env vars, and expect runnable to leave the file in Godot 4.7."
+    summary: "Godot owns export_presets.cfg and its option keys change between versions: let the editor write it, commit it, keep secrets in env vars, and expect runnable to leave the file in Godot 4.7."
     source: {file: SKILL.md, section: 1. Export Presets}
   - id: platform-settings
     title: "Platform-specific settings"
@@ -126,7 +131,7 @@ topics:
   - id: versioning
     title: "Versioning"
     triggers: ["application/config/version", "git describe", "inject_version"]
-    summary: "Read the version from project settings at runtime and inject it from git tags before export with sed or an EditorScript."
+    summary: "Read the version from project settings at runtime and inject it from git tags before export with sed or a headless SceneTree script."
     source: {file: SKILL.md, section: 5. Versioning}
   - id: itch-steam
     title: "itch.io and Steam distribution"
@@ -137,17 +142,17 @@ topics:
     title: "Shader Baker"
     triggers: ["Shader Baker", "first-use shader stutter"]
     summary: "Godot 4.5+ pre-compiles shaders at export from a preset option; no extra CLI flag is needed in CI."
-    source: {file: SKILL.md, section: 7. Shader Baker (Godot 4.5+)}
+    source: {file: SKILL.md, section: 2. Platform-Specific Settings}
   - id: windows-native-resources
     title: "Windows native resource editing"
     triggers: ["rcedit", "application/file_version", "company_name"]
     summary: "Godot 4.5+ writes exe version, icon and company metadata from the preset, so rcedit steps can be removed."
-    source: {file: SKILL.md, section: 8. Windows Export — Native Resource Editing (Godot 4.5+)}
+    source: {file: SKILL.md, section: 2. Platform-Specific Settings}
   - id: export-checklist
     title: "Export checklist"
     triggers: ["export review", "release readiness"]
-    summary: "18 checks: templates, committed presets, secrets, preset names, output dirs, chmod, artifact and smoke run, operator plan for signing and upload, version, COOP and COEP, signing, artifacts, Butler key, Steam configs, Shader Baker, Windows metadata."
-    source: {file: SKILL.md, section: 9. Checklist}
+    summary: "The checks that apply only when the task includes them: committed presets, chmod, version from a git tag, COOP and COEP, Android keystore, macOS signing in the operator plan, CI artifacts, CI version and preset names, itch.io and Steam, Shader Baker, Windows metadata. The checks of every task are in Done when, under Work order."
+    source: {file: SKILL.md, section: 7. Checklist}
   - id: feature-tags
     title: "Feature tags and build variants"
     triggers: ["OS.has_feature", "custom_features", "BuildFlags autoload"]
@@ -167,7 +172,7 @@ topics:
     title: "Patch and DLC packs"
     triggers: ["load_resource_pack", "--export-patch", "--patches"]
     summary: "Mount packs with replace_files at runtime; build a patch against base.pck, and list every earlier pack for a second patch."
-    source: {file: references/patch-packs-and-export-plugins.md, section: Build a patch from the command line}
+    source: {file: SKILL.md, section: Export a Patch Pack (Godot 4.4+)}
   - id: export-plugin
     title: "EditorExportPlugin hooks"
     triggers: ["EditorExportPlugin", "build_info plugin"]
@@ -181,7 +186,7 @@ topics:
   - id: signing-upload-plan
     title: "Signing, notarization and upload plan"
     triggers: ["notarytool", "operator runs these"]
-    summary: "Signing, notarization and upload are operator steps; SKILL.md section 6 names the operator as owner, and the worker writes the commands in its DONE report as a plan."
+    summary: "Signing, notarization and upload are operator steps; SKILL.md section 6 names the operator as owner, and the worker writes the commands in its final report as a plan."
     source: {file: SKILL.md, section: "6. Distribution: itch.io and Steam"}
   - id: desktop-window-settings
     title: "Window modes and settings file"

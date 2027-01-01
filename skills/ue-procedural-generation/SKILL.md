@@ -8,15 +8,35 @@ metadata:
 
 # UE Procedural Generation
 
-Target engine: **UE 5.8**. APIs below are verified against the 5.8 headers; older forms are listed under "Deprecated — do not use".
+Goal: C++ that generates the same content from the same seed, within the frame budget, with the project's own engine APIs.
 
-Covers the PCG framework (plugin `PCG` at `Engine/Plugins/PCG`, enabled by default, Build.cs module `PCG`), runtime mesh building with `UProceduralMeshComponent` (plugin `ProceduralMeshComponent`, module `ProceduralMeshComponent`) and `UDynamicMeshComponent` + Geometry Script (modules `GeometryFramework` and `GeometryScriptingCore`), instancing with `UInstancedStaticMeshComponent`/`UHierarchicalInstancedStaticMeshComponent`, spline-driven placement, and deterministic noise/random from `Core`.
+Written against **UE 5.8**; the installed headers are the authority. Principles that hold across versions (the APIs below are their 5.8 form):
+
+- Reach points through the abstract point data and value ranges, not a concrete array.
+- Derive all randomness from one seed.
+- Batch mutations, refresh once.
+- Compute off the game thread, apply on it.
+- A node with side effects is not cacheable.
+
+If the project's engine version (see the `.uproject`) is not 5.8, or a symbol here is missing or does not compile, open the installed header named here, search it for the symbol and for `UE_DEPRECATED`, and follow the principle, not the signature.
+
+## Done when
+
+- The module builds with the dependencies added here (build with the `ue-build-verify` skill, if available).
+- Generation runs and produces output.
+- The same seed gives the same result on two runs.
+- Networked work: a client shows the same result as the server.
+- The diff holds nothing from the "Deprecated" table or "Common Mistakes".
+
+Name each check you could not run, and why; never report it as passed.
 
 ## Context
 
-Read `.agents/ue-project-context.md` if it exists (module names, conventions, enabled plugins, GAS/networking setup). Do not stop if it is missing.
+Read `.agents/ue-project-context.md` if it exists (the `ue-project-context` skill writes it: engine version, module names, conventions, enabled plugins, networking setup). Do not stop if it is missing.
 
-Identify the area from the request and the codebase. Ask only when two plausible readings would produce different code.
+Pick the approach first. A request names an outcome ("a forest", "caves"), not a technique: the [performance reference](references/procedural-mesh-patterns.md#performance-reference) maps scenarios to techniques. Its rows are starting points: you decide the technique and the look within the request, and say why when you depart from the table.
+
+Then identify the area from the request and the codebase. Ask only when two plausible readings would produce different code: ask whoever gave you the task, once, with your recommendation; with nobody to ask, record the question in your result and continue.
 
 | Request is about… | Go to |
 |---|---|
@@ -24,13 +44,19 @@ Identify the area from the request and the codebase. Ask only when two plausible
 | Driving generation from an actor, runtime generation, partitioning | [PCG component and runtime generation](#pcg-component-and-runtime-generation) |
 | Reading/writing points inside a graph | [Point data](#point-data) |
 | Writing a new PCG node in C++ | [Custom PCG node in C++](#custom-pcg-node-in-c) |
-| Which node does X, pin labels, node settings fields | [PCG node reference](references/pcg-node-reference.md) |
+| Which node does X, pin labels, node settings fields, metadata attributes, GPU nodes | [PCG node reference](references/pcg-node-reference.md) |
 | Building triangles at runtime | [ProceduralMeshComponent](#proceduralmeshcomponent) |
 | Boolean ops, primitives, baking to a static mesh | [Dynamic Mesh and Geometry Script](#dynamic-mesh-and-geometry-script) |
 | Thousands of repeated meshes | [Instanced static meshes](#instanced-static-meshes) |
 | Roads, rivers, fences, cables | [Splines](#splines) |
 | Heightfields, scatter, reproducible results | [Noise and deterministic random](#noise-and-deterministic-random) |
-| Marching cubes, BSP dungeons, L-systems, WFC, Poisson disc | [Procedural mesh patterns](references/procedural-mesh-patterns.md) |
+| Fractal noise, marching cubes, BSP dungeons, L-systems, WFC, Poisson disc | [Procedural mesh patterns](references/procedural-mesh-patterns.md) |
+
+When blocked:
+
+- A required plugin or module is not enabled: add it (each section shows its Build.cs line) and say so in your result.
+- The task needs at runtime something marked editor-only here: stop and report the limit to whoever gave you the task; name a runtime option only if this skill or the installed header shows one.
+- The same build or generation error survives 2 fix attempts: stop and report the error text, what you tried and the engine version.
 
 ## PCG setup
 
@@ -38,6 +64,8 @@ Identify the area from the request and the codebase. Ask only when two plausible
 // MyGame.Build.cs
 PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "PCG" });
 ```
+
+Plugin `PCG` (`Engine/Plugins/PCG`) is enabled by default. In `MyGame.uproject` under `"Plugins"`, only needed if the project disabled it:
 
 ```json
 { "Name": "PCG", "Enabled": true }
@@ -86,55 +114,24 @@ void AMyGenerator::StartGeneration(UPCGGraphInterface* Graph, int32 InSeed)
 | `CancelGeneration()` | none | Abort an in-flight generation |
 | `GetGeneratedGraphOutput()` | none | Read back the `FPCGDataCollection` the graph produced |
 
-`EPCGComponentGenerationTrigger` (`PCGComponent.h:77`): `GenerateOnLoad`, `GenerateOnDemand`, `GenerateAtRuntime`.
+`EPCGComponentGenerationTrigger` (`PCGComponent.h`): `GenerateOnLoad`, `GenerateOnDemand`, `GenerateAtRuntime`.
 
 Partitioning and runtime generation:
 
 - `SetIsPartitioned(bool)` / `IsPartitioned()` back the `bIsComponentPartitioned` property; partitioned components dispatch work to local components on a grid.
 - `GenerateAtRuntime` hands the component to the runtime-gen scheduler. Tune it with `SchedulingPolicyClass` / `SchedulingPolicy` (`UPCGSchedulingPolicyBase`) and `bOverrideGenerationRadii` + `GenerationRadii` (`FPCGRuntimeGenerationRadii`).
-- Scheduler CVars: `pcg.RuntimeGeneration.Enable`, `pcg.RuntimeGeneration.NumGeneratingComponents`, `pcg.RuntimeGeneration.GlobalRadiusMultiplier`, `pcg.RuntimeGeneration.EnablePooling`, `pcg.RuntimeGeneration.BasePoolSize`, `pcg.RuntimeGeneration.FramesBeforeFirstGenerate`, `pcg.RuntimeGeneration.EnableChangeDetection`, `pcg.RuntimeGeneration.EnableDebugging`.
-- `UPCGSubsystem::GetSubsystemForCurrentWorld()` returns the subsystem; `RefreshAllComponentsFiltered(Filter, ChangeType)` forces a refresh of a subset (`WITH_EDITOR` only, `Subsystems/PCGSubsystem.h:227-230`).
+- Scheduler CVars, each prefixed `pcg.RuntimeGeneration.`: `Enable`, `NumGeneratingComponents`, `GlobalRadiusMultiplier`, `EnablePooling`, `BasePoolSize`, `FramesBeforeFirstGenerate`, `EnableChangeDetection`, `EnableDebugging`.
+- `UPCGSubsystem::GetSubsystemForCurrentWorld()` returns the subsystem; `RefreshAllComponentsFiltered(Filter, ChangeType)` forces a refresh of a subset (`WITH_EDITOR` only, `Subsystems/PCGSubsystem.h`).
 
-Hierarchical generation lives on `UPCGGraph`: `bUseHierarchicalGeneration`, `HiGenGridSize` (`EPCGHiGenGrid::Grid4` … `Grid2048`, plus `Unbounded`), `HiGenGridSizeMultiplier`, `bUse2DGrid`.
+Hierarchical generation lives on `UPCGGraph` (`bUseHierarchicalGeneration`): see [hierarchical generation](references/pcg-node-reference.md#hierarchical-generation).
 
-Graph parameters are an `FInstancedPropertyBag UserParameters` on `UPCGGraph`, read and written through `UPCGGraphInterface`:
-
-```cpp
-TValueOrError<double, EPropertyBagResult> Result = Graph->GetGraphParameter<double>(TEXT("SpawnRadius"));
-if (Result.HasValue())
-{
-    const double Radius = Result.GetValue();
-    Graph->SetGraphParameter<double>(TEXT("SpawnRadius"), Radius * 2.0);
-}
-```
+Graph parameters are an `FInstancedPropertyBag UserParameters` on `UPCGGraph`, read and written through `UPCGGraphInterface` with `GetGraphParameter<T>` and `SetGraphParameter<T>`: see [graph parameters](references/pcg-node-reference.md#graph-parameters).
 
 ## Point data
 
-Point collections are `UPCGBasePointData`. `UPCGPointArrayData` is the structure-of-arrays implementation; `UPCGPointData` is the array-of-`FPCGPoint` implementation kept for compatibility. Allocate through the context so the project-configured class is used:
+Point collections are `UPCGBasePointData`. `UPCGPointArrayData` is the structure-of-arrays implementation; `UPCGPointData` is the array-of-`FPCGPoint` implementation kept for compatibility. Allocate through the context, `FPCGContext::NewPointData_AnyThread(Context)`, so the project-configured class is used.
 
-```cpp
-UPCGBasePointData* Points = FPCGContext::NewPointData_AnyThread(Context);
-```
-
-Never iterate `GetPoints()`/`GetMutablePoints()` in new code — that only exists on `UPCGPointData` and forces a conversion. Read and write through value ranges instead:
-
-```cpp
-#include "Data/PCGBasePointData.h"
-
-const FConstPCGPointValueRanges ReadRanges(InputPoints);
-FPCGPointValueRanges WriteRanges(OutputPoints, /*bAllocate=*/false);
-
-WriteRanges.TransformRange[Index] = ReadRanges.TransformRange[Index];
-WriteRanges.DensityRange[Index]   = ReadRanges.DensityRange[Index];
-```
-
-Per-point native properties (`EPCGPointNativeProperties` in `PCGPointPropertiesTraits.h`): `Transform`, `Density`, `BoundsMin`, `BoundsMax`, `Color`, `Steepness`, `Seed`, `MetadataEntry`, plus `All` and `AllProperties`. Sizing and allocation:
-
-```cpp
-Output->SetNumPoints(Input->GetNumPoints(), /*bInitializeValues=*/false);
-Output->AllocateProperties(Input->GetAllocatedProperties() | EPCGPointNativeProperties::Density);
-Output->CopyUnallocatedPropertiesFrom(Input);
-```
+Read and write through value ranges (`FConstPCGPointValueRanges` and `FPCGPointValueRanges`, `Data/PCGBasePointData.h`), never `GetPoints()`/`GetMutablePoints()`. Size the output with `SetNumPoints`, then `AllocateProperties` for every property you write, then `CopyUnallocatedPropertiesFrom` the input. The [jitter node](#custom-pcg-node-in-c) below shows each call.
 
 Other data types: `UPCGSpatialData` (base), `UPCGSplineData`, `UPCGLandscapeData`, `UPCGVolumeData`, `UPCGTextureData`, `UPCGPrimitiveData`, `UPCGDynamicMeshData`, and `UPCGParamData` for attribute sets. `UPCGSpatialData::ToBasePointData(FPCGContext*, const FBox&)` discretizes any spatial data into points.
 
@@ -252,29 +249,25 @@ Rules that fall out of the headers:
 - `IsCacheable` must return `false` if the node spawns actors or components, or reads untracked data.
 - `CanExecuteOnlyOnMainThread` returning `true` serializes the node onto the game thread; keep it `false` unless you touch `UWorld` or components.
 - Long loops belong in `FPCGAsync::AsyncProcessingRangeEx(&Context->AsyncState, NumIterations, Initialize, ProcessRange, MoveDataRange, Finished, bEnableTimeSlicing)` (`Helpers/PCGAsync.h`), which time-slices and multithreads.
-- Pin labels come from `PCGPinConstants::DefaultInputLabel` (`"In"`), `DefaultOutputLabel` (`"Out"`), `DefaultParamsLabel` (`"Overrides"`), `DefaultExecutionDependencyLabel`.
 - Blueprint nodes derive from `UPCGBlueprintBaseElement` and override the `Execute(const FPCGDataCollection&, FPCGDataCollection&)` BlueprintNativeEvent; seed helpers are `GetSeedWithContext(GetContextHandle())` and `GetRandomStreamWithContext(GetContextHandle())`.
-
-See [PCG node reference](references/pcg-node-reference.md) for node settings classes, pin behaviour, metadata attributes and GPU nodes.
 
 ## ProceduralMeshComponent
 
-Triangle-level control at runtime. No Nanite support, no automatic LODs.
+Triangle-level control at runtime (plugin and module `ProceduralMeshComponent`). No Nanite support, no automatic LODs.
 
 ```csharp
 PublicDependencyModuleNames.Add("ProceduralMeshComponent");
 ```
 
 ```cpp
-// Full form (ProceduralMeshComponent.h:190) also takes UV1, UV2 and UV3 between UV0 and VertexColors
-// UV0-only convenience overload (ProceduralMeshComponent.h:193)
+// UV0-only overload; a second overload adds UV1, UV2 and UV3 between UV0 and VertexColors
 void CreateMeshSection_LinearColor(int32 SectionIndex, const TArray<FVector>& Vertices, const TArray<int32>& Triangles,
     const TArray<FVector>& Normals, const TArray<FVector2D>& UV0, const TArray<FLinearColor>& VertexColors,
     const TArray<FProcMeshTangent>& Tangents, bool bCreateCollision, bool bSRGBConversion = false);
 
 void UpdateMeshSection_LinearColor(int32 SectionIndex, const TArray<FVector>& Vertices, const TArray<FVector>& Normals,
     const TArray<FVector2D>& UV0, const TArray<FLinearColor>& VertexColors,
-    const TArray<FProcMeshTangent>& Tangents, bool bSRGBConversion = true);   // true here, false on Create (ProceduralMeshComponent.h:230)
+    const TArray<FProcMeshTangent>& Tangents, bool bSRGBConversion = true);   // true here, false on Create (ProceduralMeshComponent.h)
 
 void ClearMeshSection(int32 SectionIndex);
 void ClearAllMeshSections();
@@ -284,18 +277,20 @@ void AddCollisionConvexMesh(TArray<FVector> ConvexVerts);
 void ClearCollisionConvexMeshes();
 ```
 
-Materials come from `UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Material)` — one material slot per section index.
+Both the `FColor` `CreateMeshSection` and the `_LinearColor` form are valid in C++; the patterns file uses the `FColor` form. Use whichever matches the colour data you have.
+
+Materials come from `UMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* Material)` - one material slot per section index.
 
 Collision:
 
-- `bUseComplexAsSimpleCollision` (default true) uses the rendered triangles for collision. Accurate, expensive, and cannot be simulated — set it to `false` and feed `AddCollisionConvexMesh` when the mesh must be dynamic.
+- `bUseComplexAsSimpleCollision` (default true) uses the rendered triangles for collision. Accurate, expensive, and cannot be simulated - set it to `false` and feed `AddCollisionConvexMesh` when the mesh must be dynamic.
 - `bUseAsyncCooking` moves physics cooking off the game thread. Collision lags a frame or more behind the visual mesh; use it for far-away streamed geometry.
 
-`UpdateMeshSection_LinearColor` moves existing vertices and refreshes collision, but cannot change vertex or triangle count — call `CreateMeshSection_LinearColor` when topology changes. Build the arrays on a worker thread, then call the component on the game thread; see [async mesh generation](references/procedural-mesh-patterns.md#async-mesh-generation-pattern).
+`UpdateMeshSection_LinearColor` moves existing vertices and refreshes collision; a topology change needs `CreateMeshSection_LinearColor`. Build the arrays on a worker thread, then call the component on the game thread; see [async mesh generation](references/procedural-mesh-patterns.md#async-mesh-generation-pattern).
 
 ## Dynamic Mesh and Geometry Script
 
-`UDynamicMeshComponent` (`GeometryFramework`, header `Components/DynamicMeshComponent.h`) plus the Geometry Script libraries (`GeometryScriptingCore`) are the modern path: boolean operations, remeshing, normals recomputation, and baking to a `UStaticMesh` asset (editor only — `CopyMeshToStaticMesh` errors "Not currently supported at Runtime" outside `WITH_EDITOR`, `MeshAssetFunctions.cpp:471`).
+`UDynamicMeshComponent` (`GeometryFramework`, header `Components/DynamicMeshComponent.h`) plus the Geometry Script libraries (`GeometryScriptingCore`) are the modern path: boolean operations, remeshing, normals recomputation, and baking to a `UStaticMesh` asset (editor only - `CopyMeshToStaticMesh` errors "Not currently supported at Runtime" outside `WITH_EDITOR`, `MeshAssetFunctions.cpp`).
 
 ```csharp
 PublicDependencyModuleNames.AddRange(new string[] { "GeometryFramework", "GeometryScriptingCore" });
@@ -351,7 +346,7 @@ Foliage (module `Foliage`): painted foliage lives on `AInstancedFoliageActor` ba
 ## Splines
 
 ```cpp
-// USplineComponent — Components/SplineComponent.h
+// USplineComponent - Components/SplineComponent.h
 void AddSplinePoint(const FVector& Position, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline = true);
 void SetSplinePoints(const TArray<FVector>& Points, ESplineCoordinateSpace::Type CoordinateSpace, bool bUpdateSpline = true);
 void SetSplinePointType(int32 PointIndex, ESplinePointType::Type Type, bool bUpdateSpline = true);
@@ -370,10 +365,10 @@ float FindInputKeyClosestToWorldLocation(const FVector& WorldLocation) const;
 
 `ESplinePointType::Type`: `Linear`, `Curve`, `Constant`, `CurveClamped`, `CurveCustomTangent`. `ESplineCoordinateSpace::Type`: `Local`, `World`.
 
-Pass `bUpdateSpline = false` while batching edits and call `UpdateSpline()` once — each update rebuilds the reparameterization table. Distance along the spline is arc length; the input key is not, so always space instances by distance.
+Pass `bUpdateSpline = false` while batching edits and call `UpdateSpline()` once; space instances by distance, not input key. Reasons: [Common Mistakes](#common-mistakes).
 
 ```cpp
-// USplineMeshComponent — one deformed mesh per spline segment
+// USplineMeshComponent - one deformed mesh per spline segment
 void AMyRoadActor::BuildSegment(USplineComponent* Spline, UStaticMesh* RoadMesh, int32 SegmentIndex)
 {
     USplineMeshComponent* SegmentMesh = NewObject<USplineMeshComponent>(this);
@@ -422,39 +417,35 @@ FTransform MakeSeededTransform(int32 Seed, const FVector& Origin)
 Determinism rules:
 
 - Derive every stream from one project seed. `FRandomStream::Initialize(int32)` resets a stream; `GetCurrentSeed()` / `GetInitialSeed()` let you checkpoint one.
-- Inside PCG, seed per point from `ReadRanges.SeedRange[Index]`, or take the node seed from `FPCGContext::GetSeed()`. Do not call `FMath::Rand`.
-- For networked generation, replicate the seed (GameState or spawn parameter) and use `Generate(bForce)`; `GenerateLocal` never replicates.
-- Sort inputs before consuming them when order affects the result — iteration order of gathered actor data is not guaranteed stable.
-
-Octave/fractal noise, Poisson disc sampling, marching cubes, BSP dungeons and wave function collapse are implemented in [procedural mesh patterns](references/procedural-mesh-patterns.md).
+- Inside PCG and for networked generation, follow the [determinism checklist](references/pcg-node-reference.md#determinism-checklist).
 
 ## Deprecated — do not use
 
-| Do not emit | Use in 5.8 | Source |
+| Do not emit | Use in 5.8 | Marked by |
 |---|---|---|
-| `FSimplePCGElement` | `IPCGElement` | `UE_DEPRECATED(5.4)` in `PCGElement.h:271` |
-| `IPCGElement::Initialize(const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)` | `Initialize(const FPCGInitializeElementParams&)` | `UE_DEPRECATED(5.6)` in `PCGElement.h:147` |
-| `FPCGContext::SourceComponent` | `FPCGContext::ExecutionSource` | `UE_DEPRECATED(5.6)` in `PCGContext.h:122` |
-| `FPCGContext::GetComponentName()` | `GetExecutionSourceName()` | `UE_DEPRECATED(5.6)` in `PCGContext.h:207` |
-| `FPCGContext::Stack` | `GetStack()` | `UE_DEPRECATED(5.6)` in `PCGContext.h:147` |
-| `UPCGSpatialData::IntersectWith/ProjectOn/UnionWith/Subtract/CopyInternal` without a context | overloads taking `FPCGContext*` | `UE_DEPRECATED(5.5)` in `Data/PCGSpatialData.h:208-280` |
-| `ToPointData()` (no context) | `ToBasePointData(FPCGContext*)` / `ToBasePointDataWithContext` | `DeprecatedFunction` in `Data/PCGSpatialData.h:159` |
-| `UPCGPointData::GetOctree()` / `IsOctreeDirty()` | `GetPointOctree()` / `IsPointOctreeDirty()` | `UE_DEPRECATED(5.6)` in `Data/PCGPointData.h:145,147` |
-| `UPCGComponent::CleanupLocal(bRemoveComponents, bSave)` | `CleanupLocal(bRemoveComponents)` | `UE_DEPRECATED(5.6)` in `PCGComponent.h:236` |
-| `UPCGComponent::GenerateLocal(..., EPCGHiGenGrid Grid, ...)` | overload taking a `uint32` grid size | `UE_DEPRECATED(5.8)` in `PCGComponent.h:872` |
-| `UPCGGraph::HiGenExponential` / `GetGridExponential()` | `HiGenGridSizeMultiplier` / `GetGridSizeMultiplier()` | `UE_DEPRECATED(5.8)` in `PCGGraph.h:866,872` |
-| `UPCGGraph::bIsEditorOnly` | `ShouldCook` (`FPerPlatformBool`) | `UE_DEPRECATED(5.8)` in `PCGGraph.h:868` |
-| `UPCGSettings::BP_GetTypeUnionOfIncidentEdges` | `GetTypeUnionIDOfIncidentEdges` | `UE_DEPRECATED(5.7)` in `PCGSettings.h:520` |
-| `UInstancedStaticMeshComponent::InstanceBodies` | `GetInstanceBodies()` | `UE_DEPRECATED(5.8)` in `Components/InstancedStaticMeshComponent.h:524` |
-| `UInstancedStaticMeshComponent::InitInstanceBody` | `InstancePhysicsBodies` | `UE_DEPRECATED(5.8)` in `Components/InstancedStaticMeshComponent.h:771` |
-| `ApplyPerlinNoiseToMesh` | `ApplyPerlinNoiseToMesh2` | `UE_DEPRECATED(5.7)` in `GeometryScript/MeshDeformFunctions.h:401` |
-| `CopyMeshToStaticMesh` without `bUseSectionMaterials` | overload taking `bUseSectionMaterials` | `UE_DEPRECATED(5.5)` in `GeometryScript/MeshAssetFunctions.h:311` |
+| `FSimplePCGElement` | `IPCGElement` | `UE_DEPRECATED(5.4)` in `PCGElement.h` |
+| `IPCGElement::Initialize(const FPCGDataCollection&, TWeakObjectPtr<UPCGComponent>, const UPCGNode*)` | `Initialize(const FPCGInitializeElementParams&)` | `UE_DEPRECATED(5.6)` in `PCGElement.h` |
+| `FPCGContext::SourceComponent` | `FPCGContext::ExecutionSource` | `UE_DEPRECATED(5.6)` in `PCGContext.h` |
+| `FPCGContext::GetComponentName()` | `GetExecutionSourceName()` | `UE_DEPRECATED(5.6)` in `PCGContext.h` |
+| `FPCGContext::Stack` | `GetStack()` | `UE_DEPRECATED(5.6)` in `PCGContext.h` |
+| `UPCGSpatialData::IntersectWith/ProjectOn/UnionWith/Subtract/CopyInternal` without a context | overloads taking `FPCGContext*` | `UE_DEPRECATED(5.5)` in `Data/PCGSpatialData.h` |
+| `ToPointData()` (no context) | `ToBasePointData(FPCGContext*)` / `ToBasePointDataWithContext` | `DeprecatedFunction` in `Data/PCGSpatialData.h` |
+| `UPCGPointData::GetOctree()` / `IsOctreeDirty()` | `GetPointOctree()` / `IsPointOctreeDirty()` | `UE_DEPRECATED(5.6)` in `Data/PCGPointData.h` |
+| `UPCGComponent::CleanupLocal(bRemoveComponents, bSave)` | `CleanupLocal(bRemoveComponents)` | `UE_DEPRECATED(5.6)` in `PCGComponent.h` |
+| `UPCGComponent::GenerateLocal(..., EPCGHiGenGrid Grid, ...)` | overload taking a `uint32` grid size | `UE_DEPRECATED(5.8)` in `PCGComponent.h` |
+| `UPCGGraph::HiGenExponential` / `GetGridExponential()` | `HiGenGridSizeMultiplier` / `GetGridSizeMultiplier()` | `UE_DEPRECATED(5.8)` in `PCGGraph.h` |
+| `UPCGGraph::bIsEditorOnly` | `ShouldCook` (`FPerPlatformBool`) | `UE_DEPRECATED(5.8)` in `PCGGraph.h` |
+| `UPCGSettings::BP_GetTypeUnionOfIncidentEdges` | `GetTypeUnionIDOfIncidentEdges` | `UE_DEPRECATED(5.7)` in `PCGSettings.h` |
+| `UInstancedStaticMeshComponent::InstanceBodies` | `GetInstanceBodies()` | `UE_DEPRECATED(5.8)` in `Components/InstancedStaticMeshComponent.h` |
+| `UInstancedStaticMeshComponent::InitInstanceBody` | `InstancePhysicsBodies` | `UE_DEPRECATED(5.8)` in `Components/InstancedStaticMeshComponent.h` |
+| `ApplyPerlinNoiseToMesh` | `ApplyPerlinNoiseToMesh2` | `UE_DEPRECATED(5.7)` in `GeometryScript/MeshDeformFunctions.h` |
+| `CopyMeshToStaticMesh` without `bUseSectionMaterials` | overload taking `bUseSectionMaterials` | `UE_DEPRECATED(5.5)` in `GeometryScript/MeshAssetFunctions.h` |
 
 ## Common Mistakes
 
 **Iterating `FPCGPoint` arrays in a custom element:** `GetPoints()` only exists on `UPCGPointData`, so PCG silently converts every input and you pay a full copy. Override `SupportsBasePointDataInputs` to return `true` and read `FConstPCGPointValueRanges`.
 
-**Forgetting `AllocateProperties` before writing:** `FPCGPointValueRanges` built with `bAllocate = false` leaves unallocated ranges empty, so indexing them fails the `checkf` range check (`Utils/PCGValueRange.h:139`). Call `SetNumPoints` then `AllocateProperties` for every property you intend to write.
+**Forgetting `AllocateProperties` before writing:** `FPCGPointValueRanges` built with `bAllocate = false` leaves unallocated ranges empty, so indexing them fails the `checkf` range check (`Utils/PCGValueRange.h`). Call `SetNumPoints` then `AllocateProperties` for every property you intend to write.
 
 **`GenerateLocal` in multiplayer:** it is not a network function, so clients never generate. Use `Generate(bool bForce)` (`NetMulticast, Reliable`) and replicate the seed.
 
@@ -476,11 +467,11 @@ Octave/fractal noise, Poisson disc sampling, marching cubes, BSP dungeons and wa
 
 ## Related Skills
 
-- `ue-actor-component-architecture` — component construction, registration, attachment and lifecycle for the components created here
-- `ue-physics-collision` — collision profiles, body setup, complex vs simple collision, traces used to project scatter onto terrain
-- `ue-materials-rendering` — material instances, PerInstanceCustomData, Nanite and virtual texturing for generated geometry
-- `ue-world-level-streaming` — World Partition, data layers and HLODs that PCG partitioning and runtime generation build on
-- `ue-async-threading` — `ParallelFor`, `Async`, task graph and thread-safety rules for background mesh and point computation
-- `ue-mass-entity` — large agent populations, an alternative to instanced components for crowds
-- `ue-data-assets-tables` — data assets and data tables that drive generation parameters and mesh/prop tables
-- `ue-niagara-effects` — use it instead of this skill when the generated elements are short-lived particles with no collision and no saved placement, such as sparks or falling leaves
+- `ue-actor-component-architecture` - component construction, registration, attachment and lifecycle for the components created here
+- `ue-physics-collision` - collision profiles, body setup, complex vs simple collision, traces used to project scatter onto terrain
+- `ue-materials-rendering` - material instances, PerInstanceCustomData, Nanite and virtual texturing for generated geometry
+- `ue-world-level-streaming` - World Partition, data layers and HLODs that PCG partitioning and runtime generation build on
+- `ue-async-threading` - `ParallelFor`, `Async`, task graph and thread-safety rules for background mesh and point computation
+- `ue-mass-entity` - large agent populations, an alternative to instanced components for crowds
+- `ue-data-assets-tables` - data assets and data tables that drive generation parameters and mesh/prop tables
+- `ue-niagara-effects` - use it instead of this skill when the generated elements are short-lived particles with no collision and no saved placement, such as sparks or falling leaves

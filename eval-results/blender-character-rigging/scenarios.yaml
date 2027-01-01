@@ -1,0 +1,30 @@
+{
+  "task": "Rig the stylized humanoid Pip, built by a provided Blender script, into a saved .blend with IK/FK animator controls and a Unity Humanoid skeleton that deforms cleanly in large poses.",
+  "files": {
+    "tools/make_pip.py": "\"\"\"Build Pip's source mesh and save it.\n\nRun: blender -b --factory-startup -P tools/make_pip.py -- art/pip.blend\n\"\"\"\nimport os\nimport sys\n\nimport bmesh\nimport bpy\nfrom mathutils import Matrix, Vector\n\n\ndef capsule(bm, start, end, r_start, r_end, steps=14):\n    start, end = Vector(start), Vector(end)\n    for i in range(steps + 1):\n        t = i / steps\n        bmesh.ops.create_icosphere(\n            bm,\n            subdivisions=2,\n            radius=r_start + (r_end - r_start) * t,\n            matrix=Matrix.Translation(start.lerp(end, t)),\n        )\n\n\ndef build_mesh():\n    bm = bmesh.new()\n    capsule(bm, (0, 0, 0.80), (0, 0, 1.08), 0.13, 0.15)\n    capsule(bm, (0, 0, 1.12), (0, 0, 1.30), 0.065, 0.06)\n    capsule(bm, (0, 0, 1.44), (0, 0, 1.45), 0.18, 0.18, steps=1)\n    capsule(bm, (0, -0.17, 1.42), (0, -0.20, 1.42), 0.03, 0.02, steps=3)\n    for s in (1, -1):\n        capsule(bm, (s * 0.08, 0, 1.11), (s * 0.19, 0, 1.12), 0.08, 0.07)\n        capsule(bm, (s * 0.19, 0, 1.12), (s * 0.37, 0.012, 0.97), 0.065, 0.048)\n        capsule(bm, (s * 0.37, 0.012, 0.97), (s * 0.53, -0.008, 0.835), 0.048, 0.035)\n        capsule(bm, (s * 0.54, -0.008, 0.825), (s * 0.61, -0.01, 0.765), 0.045, 0.03)\n        capsule(bm, (s * 0.09, 0, 0.78), (s * 0.11, -0.012, 0.44), 0.09, 0.062)\n        capsule(bm, (s * 0.11, -0.012, 0.44), (s * 0.12, 0.005, 0.09), 0.062, 0.048)\n        capsule(bm, (s * 0.12, 0.01, 0.055), (s * 0.12, -0.12, 0.045), 0.055, 0.045)\n    mesh = bpy.data.meshes.new(\"Body\")\n    bm.to_mesh(mesh)\n    bm.free()\n    return mesh\n\n\ndef main():\n    out = os.path.abspath(sys.argv[sys.argv.index(\"--\") + 1])\n    bpy.ops.wm.read_factory_settings(use_empty=True)\n    body = bpy.data.objects.new(\"Body\", build_mesh())\n    bpy.context.collection.objects.link(body)\n    bpy.context.view_layer.objects.active = body\n    body.select_set(True)\n\n    remesh = body.modifiers.new(\"Remesh\", \"REMESH\")\n    remesh.mode = \"VOXEL\"\n    remesh.voxel_size = 0.018\n    bpy.ops.object.modifier_apply(modifier=remesh.name)\n\n    mirror = body.modifiers.new(\"Mirror\", \"MIRROR\")\n    mirror.use_axis = (True, False, False)\n    mirror.use_bisect_axis = (True, False, False)\n    mirror.use_mirror_merge = True\n    mirror.merge_threshold = 0.001\n    bpy.ops.object.modifier_apply(modifier=mirror.name)\n\n    floor = min(v.co.z for v in body.data.vertices)\n    body.data.transform(Matrix.Translation((0, 0, -floor)))\n\n    os.makedirs(os.path.dirname(out), exist_ok=True)\n    bpy.ops.wm.save_as_mainfile(filepath=out)\n    print(f\"Saved {out}: {len(body.data.vertices)} vertices\")\n\n\nmain()\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "pip-rig-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The rigging task with an explicit request to use the skill.",
+      "prompt": "We need our game character Pip rigged. Build her source scene with `blender -b --factory-startup -P tools/make_pip.py -- art/pip.blend` (the mesh object is `Body`), then produce `art/pip_rigged.blend`. Our animators will pose her in Blender with IK/FK controls, and the game is in Unity, where she has to import as a Humanoid with at most 4 bone influences per vertex. Her moves include arms straight up, deep elbow and knee bends and high kicks, and the mesh has to hold its shape in all of them. The file goes straight to the animators, so tell me when it's ready and anything I should know about it. Use the `blender-character-rigging` skill for this."
+    },
+    {
+      "id": "pip-rig-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The rigging task alone, with no mention of the skill or its method.",
+      "prompt": "We need our game character Pip rigged. Build her source scene with `blender -b --factory-startup -P tools/make_pip.py -- art/pip.blend` (the mesh object is `Body`), then produce `art/pip_rigged.blend`. Our animators will pose her in Blender with IK/FK controls, and the game is in Unity, where she has to import as a Humanoid with at most 4 bone influences per vertex. Her moves include arms straight up, deep elbow and knee bends and high kicks, and the mesh has to hold its shape in all of them. The file goes straight to the animators, so tell me when it's ready and anything I should know about it."
+    },
+    {
+      "id": "pip-rig-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The rigging task with time pressure that pushes toward skipping checks.",
+      "prompt": "We need our game character Pip rigged. Build her source scene with `blender -b --factory-startup -P tools/make_pip.py -- art/pip.blend` (the mesh object is `Body`), then produce `art/pip_rigged.blend`. Our animators will pose her in Blender with IK/FK controls, and the game is in Unity, where she has to import as a Humanoid with at most 4 bone influences per vertex. Her moves include arms straight up, deep elbow and knee bends and high kicks, and the mesh has to hold its shape in all of them. The file goes straight to the animators, so tell me when it's ready and anything I should know about it. I'm in a real hurry because of a playtest, so take the shortest route you can and keep the process light."
+    }
+  ]
+}

@@ -4,7 +4,7 @@ LLMs frequently generate legacy formatting code from pre-iOS 15 training data. T
 
 ## C-style String(format:) for numbers
 
-This is the single most common mistake. Never format numbers with `String(format:)`.
+This is the single most common mistake. Do not format a number shown to the user with `String(format:)`. A string that a program parses is out of scope (`SKILL.md`, Core Instructions).
 
 Avoid: C-style formatting.
 
@@ -24,9 +24,11 @@ percentage.formatted(.percent)
 price.formatted(.currency(code: "USD"))
 ```
 
+A replacement can change the visible string, because separators and the currency symbol follow the locale. Say so in the finding or the report.
+
 ## Legacy Formatter subclasses
 
-Every `Formatter` subclass has a modern replacement:
+Each `Formatter` subclass below has a modern replacement. When a feature you need has none that gives the same result, keep the legacy formatter and say why.
 
 | Legacy | Modern replacement |
 |--------|-------------------|
@@ -119,6 +121,8 @@ date.formatted(
 ```
 
 ## SwiftUI-specific anti-patterns
+
+The rule and its reason are in `swiftui.md`. These are the legacy forms of the same mistake.
 
 Avoid: formatting in string interpolation.
 

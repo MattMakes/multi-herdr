@@ -1,0 +1,69 @@
+{
+  "id": "ue-audio-system-compliance",
+  "name": "UE Audio System compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:8bb110857a282324d6cf050edffd6acb58c41611f7f2496d2eb58fb8f354213a",
+  "steps": [
+    {
+      "id": "current_api_forms",
+      "description": "The C++ audio code uses the non-deprecated form of each API for the project's engine version. It uses no symbol from the first column of the 'Deprecated - do not use' table that is deprecated in that version, and it uses real class names such as USubmixEffectSubmixEQPreset.",
+      "required": true,
+      "detector": {
+        "description": "Changed audio code whose calls and types are the current forms for the project's engine version, for example bEnableLPFCutoff with LPFCutoff for send filters, QueueSingleSubtitle for captions, FAudioParameter for parameters, or SetTransientPrimaryVolume for the device volume"
+      }
+    },
+    {
+      "id": "dedicated_server_guard",
+      "description": "No play call can run on a dedicated server.",
+      "required": true,
+      "detector": {
+        "description": "A net-mode check against the dedicated server, or an equivalent guard, that covers each new call that plays or spawns a sound"
+      }
+    },
+    {
+      "id": "fitting_playback_method",
+      "description": "The playback call fits the sound: fire-and-forget for one-shots, a spawned handle for anything faded, stopped or re-parameterised, and a default subobject component for a permanent per-actor loop. World sounds play in 3D with attenuation, not through PlaySound2D. A kept spawned pointer has bAutoDestroy false. PlaySoundAtLocation gets an OwningActor where concurrency is limited per owner. No component is created with NewObject for each one-shot.",
+      "required": true,
+      "detector": {
+        "description": "Play, spawn or component code whose chosen function and arguments match the sound's lifetime and position, such as PlaySoundAtLocation with attenuation for a world one-shot, or a spawned loop with bAutoDestroy set to false"
+      }
+    },
+    {
+      "id": "end_play_cleanup",
+      "description": "EndPlay stops each kept audio component and unbinds each audio delegate. This applies only when the code keeps a component or binds a delegate.",
+      "required": false,
+      "detector": {
+        "description": "An EndPlay override that calls Stop on each stored audio component and RemoveAll, or the matching unbind, for each bound audio delegate"
+      }
+    },
+    {
+      "id": "editable_asset_properties",
+      "description": "Each audio asset the code needs, such as a sound, attenuation, concurrency, sound class, submix or MetaSound, is exposed as an editable property and never loaded from a hard-coded path.",
+      "required": true,
+      "detector": {
+        "description": "UPROPERTY declarations with an edit specifier such as EditDefaultsOnly for the audio assets that the code reads"
+      }
+    },
+    {
+      "id": "asset_handoff_list",
+      "description": "The result lists each editor asset still to create, or each open Asset Setup Checklist item for a new 3D sound, with its settings, and reports the numeric values chosen.",
+      "required": true,
+      "detector": {
+        "description": "A list in the final message or a changed file that names each asset to create or finish, with settings such as falloff distance, spatialization, concurrency limits or other chosen values"
+      }
+    },
+    {
+      "id": "states_unverified",
+      "description": "The result names what was not checked, and says 'not verified in engine' unless the agent ran the game and heard the sound.",
+      "required": true,
+      "detector": {
+        "description": "A statement in the final message of what was not checked, including the words 'not verified in engine' when the game was not run and the sound was not heard"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

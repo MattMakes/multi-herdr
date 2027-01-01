@@ -56,10 +56,11 @@ impl World {
 
     fn of_a_newer_schema() -> World {
         let world = World::seeded();
-        Connection::open(world.db())
-            .unwrap()
-            .pragma_update(None, "user_version", schema::VERSION + 1)
-            .unwrap();
+        let conn = Connection::open(world.db()).unwrap();
+        for header in ["user_version", "application_id"] {
+            conn.pragma_update(None, header, schema::VERSION + 1)
+                .unwrap();
+        }
         world
     }
 

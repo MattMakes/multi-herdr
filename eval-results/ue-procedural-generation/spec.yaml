@@ -1,0 +1,69 @@
+{
+  "id": "ue-procedural-generation-compliance",
+  "name": "UE procedural generation compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:c822a80f182468156c7462edc493deebd34e868fe39dcc59dde041c40ff74123",
+  "steps": [
+    {
+      "id": "single_seed_determinism",
+      "description": "All randomness in the generation code derives from one seed, so the same seed gives the same content.",
+      "required": true,
+      "detector": {
+        "description": "The changed code takes a seed (a parameter, property, PCG component seed, context seed or point seed) and draws every random value from a stream or noise offset derived from it. Where gathered inputs affect the result by their order, the code sorts them before use."
+      }
+    },
+    {
+      "id": "pcg_node_contract",
+      "description": "A custom PCG node reads and writes points through the abstract point data and value ranges, and declares its execution behaviour correctly.",
+      "required": false,
+      "detector": {
+        "description": "Applies when the task writes or changes a custom PCG node. The node is a settings class plus an IPCGElement that keeps no execution state. It returns true from SupportsBasePointDataInputs, allocates the output through the context, sets the point count, allocates every property it writes, copies the unallocated ones from the input and uses value ranges. It is declared non-cacheable if it spawns actors or components or reads untracked data."
+      }
+    },
+    {
+      "id": "batched_mutations",
+      "description": "Mutations of instances, splines or meshes are batched and refreshed once.",
+      "required": false,
+      "detector": {
+        "description": "Applies when the code adds or updates many instances or spline points. Instances are collected in an array and added with one AddInstances call, with memory preallocated for large sets. Per-instance updates in a loop leave the render state clean and mark it dirty once. Spline edits in a loop pass no-update and call UpdateSpline once. Instances along a spline are spaced by distance, not input key."
+      }
+    },
+    {
+      "id": "networked_generation",
+      "description": "Networked generation gives clients the same result as the server.",
+      "required": false,
+      "detector": {
+        "description": "Applies when the task is multiplayer. The seed is replicated or passed at spawn, and PCG generation that must appear on clients uses the network function Generate, not GenerateLocal."
+      }
+    },
+    {
+      "id": "current_apis_no_known_mistakes",
+      "description": "The code uses the UE 5.8 APIs, or those of the project's installed headers, and avoids the listed common mistakes.",
+      "required": true,
+      "detector": {
+        "description": "The changed code uses current forms where relevant, such as IPCGElement, ExecutionSource, ToBasePointData with a context and ApplyPerlinNoiseToMesh2, with no entry from the Deprecated table. Its mesh and generation calls show the correct handling: counter-clockwise front-face winding, CreateMeshSection for topology changes, no PCG generation from Tick, and component calls made on the game thread."
+      }
+    },
+    {
+      "id": "module_dependencies",
+      "description": "The modules and plugins the new code needs are declared, and an added one is reported.",
+      "required": false,
+      "detector": {
+        "description": "Applies when the code uses a module or plugin not already enabled, such as PCG, ProceduralMeshComponent, GeometryFramework or GeometryScriptingCore. The Build.cs (and the .uproject if the plugin was disabled or missing) lists it, and the final message says it was added."
+      }
+    },
+    {
+      "id": "unrun_checks_reported",
+      "description": "Every check that could not be run is named with the reason and is not reported as passed.",
+      "required": true,
+      "detector": {
+        "description": "The final message states the status of the module build, the generation run, the same-seed comparison and, for networked work, the client-server comparison. Each one that was not run is named as not run, with why."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

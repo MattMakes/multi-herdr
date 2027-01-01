@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
-use super::endpoint::{self, EndpointOptions};
-use super::{npx_command, OsRuntime};
+use super::endpoint::{self, Endpoint, EndpointOptions};
+use super::{npx_command, tether, OsRuntime};
 use crate::runtime::{process, RuntimeContext};
 
 const EXIT_GRACE: Duration = Duration::from_secs(5);
@@ -43,13 +43,21 @@ impl Server {
         }
     }
 
-    fn command(self, ctx: &RuntimeContext, ws_url: &str) -> Result<Command> {
+    fn url_for(self, chrome: &Endpoint) -> Result<String> {
+        match self {
+            Server::Playwright => Ok(chrome.ws_url.clone()),
+            Server::ChromeDevtools => tether::open(&chrome.ws_url, chrome.port)
+                .context("opening the connection of the MCP server to the shared Chrome"),
+        }
+    }
+
+    fn command(self, ctx: &RuntimeContext, chrome: &Endpoint) -> Result<Command> {
         let folder = ctx.paths.cwd.as_deref();
         let folder = folder.context("the current folder has no path")?;
         let mut command = npx_command(ctx)?;
         command
             .arg(format!("--package={}", self.package()))
-            .args(["-c", &self.script(ws_url)])
+            .args(["-c", &self.script(&self.url_for(chrome)?)])
             .env(WORK_FOLDER_ENV, folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -61,7 +69,7 @@ impl Server {
 pub fn run(ctx: &RuntimeContext, server: Server) -> Result<ExitStatus> {
     let found = endpoint::ensure(ctx, &OsRuntime, &EndpointOptions::default())?;
     let output: Output = Arc::new(Mutex::new(Box::new(std::io::stdout())));
-    let link = Link::open(server.command(ctx, &found.ws_url)?, &output, None)?;
+    let link = Link::open(server.command(ctx, &found)?, &output, None)?;
     let relay = Relay {
         ctx,
         server,
@@ -219,7 +227,7 @@ impl Relay<'_> {
             link.close()?;
         }
         self.stale = true;
-        self.restart(found.ws_url)?;
+        self.restart(found)?;
         self.stale = false;
         Ok(())
     }
@@ -231,8 +239,8 @@ impl Relay<'_> {
         }
     }
 
-    fn restart(&mut self, ws_url: String) -> Result<()> {
-        let command = self.server.command(self.ctx, &ws_url)?;
+    fn restart(&mut self, chrome: Endpoint) -> Result<()> {
+        let command = self.server.command(self.ctx, &chrome)?;
         let (answered, answer) = mpsc::channel();
         let awaited = self
             .handshake
@@ -240,7 +248,7 @@ impl Relay<'_> {
             .as_ref()
             .map(|(_, id)| (id.clone(), answered));
         let link = Link::open(command, &self.output, awaited)?;
-        let (link, _) = self.link.insert((link, ws_url));
+        let (link, _) = self.link.insert((link, chrome.ws_url));
         let Some((initialize, _)) = &self.handshake.initialize else {
             return Ok(());
         };

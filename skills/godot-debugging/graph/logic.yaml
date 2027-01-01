@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-debugging
-source_digest: "sha256:d7c5ff5c43ca0d7aaf7a9e609e6185787bf1fff2a31ae21186bc36f5cefeeebd"
+source_digest: "sha256:fa81707175502dff257a0d02665629f2e5e74ffa1552c6e5aa703620b8c815f8"
 kind: reference
 category: godot
 intent: >-
@@ -38,7 +38,7 @@ triggers:
     depth: 1
     source: {file: references/scene-tree-debugging.md, section: print_tree_pretty()}
   - phrase: "bug without an obvious cause after prints and breakpoints"
-    when: "the cause is still unknown and a deliberate reproduce, isolate and trace process is needed"
+    when: "the cause of a bug is unknown and the reproduce, isolate and trace steps must be followed in order"
     depth: 1
     source: {file: references/systematic-method.md, section: Step 1 — Reproduce}
   - phrase: "orphan nodes or growing object count"
@@ -105,17 +105,17 @@ topics:
   - id: print-debugging
     title: "Print and error output"
     triggers: ["print_rich", "push_error", "print_debug", "GD.Print"]
-    summary: "Pick print, print_rich, push_error, push_warning, print_debug or printerr by severity, release visibility and stack trace; C# uses GD.Print and GD.PushError."
+    summary: "Pick print, print_rich, push_error, push_warning, print_debug or printerr by severity, release visibility and stack trace; print_debug adds the call site and is gated with OS.is_debug_build; C# uses GD.Print and GD.PushError."
     source: {file: SKILL.md, section: 1. Print Debugging}
   - id: breakpoints-remote
     title: "Breakpoints and the remote debugger"
     triggers: ["breakpoint statement", "F9", "Remote scene tree", "Monitors tab"]
-    summary: "Toggle breakpoints with F9 or the breakpoint statement, step with F10 and F11, inspect live nodes in the Remote tab, and watch metrics in Monitors; C# uses Debugger.Break."
+    summary: "Needs the editor open: toggle breakpoints with F9 or the breakpoint statement, step with F10 and F11, inspect live nodes in the Remote tab, and watch metrics in Monitors; C# uses Debugger.Break. From a terminal use prints, print_tree_pretty and Performance.get_monitor."
     source: {file: SKILL.md, section: 2. Breakpoints and the Remote Debugger}
   - id: signal-debugging
     title: "Signal debugging"
     triggers: ["get_signal_connection_list", "Already connected", "Lambda capture freed"]
-    summary: "List connections with get_signal_connection_list, then check for double connect, wrong handler signature, deferred-free races and lambda captures."
+    summary: "List connections with get_signal_connection_list, then check for double connect, a handler signature that logs an argument-count error at emit, and a lambda that captured a freed node."
     source: {file: SKILL.md, section: 3. Signal Debugging}
   - id: signal-issues-catalog
     title: "Common signal issues"
@@ -140,12 +140,12 @@ topics:
   - id: systematic-method
     title: "7-step systematic method"
     triggers: ["reproduce isolate hypothesis", "binary search the bug", "minimal repro"]
-    summary: "Reproduce, isolate, hypothesize, trace, fix, verify, then add a named test; each step gates the next and verification can run GUT or gdUnit4 headless."
+    summary: "The default order for every bug: reproduce, isolate, hypothesize, trace, fix, verify, then add a named test; each step gates the next, a refuted hypothesis returns to step 3, and verification runs GUT or gdUnit4 headless."
     source: {file: references/systematic-method.md, section: The 7 Steps}
   - id: implementation-checklist
     title: "Implementation checklist"
     triggers: ["debugging review", "debug done"]
-    summary: "14 checks: print_debug for verbose output, push_error for invalid state, breakpoints over prints, signal connection checks, Remote tree, Profiler first, Monitors for leaks, is_instance_valid after await, the 7-step order, a regression test, its headless GUT or gdUnit4 run, a repeat-and-compare leak check, a custom Logger for captured errors and a headless check that fails on error lines."
+    summary: "Done when: reproduction steps written down, root cause in one sentence, the smallest fix, a named regression test seen failing before and passing after in a headless GUT or gdUnit4 run (a smoke script when the project has neither), and headless output with no error line. Report the cause, the fix and each command with its result. Techniques when they apply: push_error for invalid state, is_instance_valid after await, a repeat-and-compare leak check, a custom Logger for captured errors, and breakpoints, the Remote tree and the Profiler with the editor open."
     source: {file: SKILL.md, section: 8. Implementation Checklist}
   - id: leak-measure
     title: "Measure leaks and orphans"

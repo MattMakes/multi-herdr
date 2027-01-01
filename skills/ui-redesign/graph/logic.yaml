@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ui-redesign
-source_digest: "sha256:a0fce962ee674f0005e49f467792c95e0a54fd0713def061b66e615b267cfc4d"
+source_digest: "sha256:2e1000bdf2962e2799f04b6fe5f57d54cccfa457b4d87b79837affeb4c0248a2"
 kind: workflow
 category: design
 intent: >-
@@ -87,13 +87,13 @@ scenes:
     steps:
       - id: classify-job
         when: "the task starts"
-        do: "Decide preserve or overhaul and the scope; if the answer changes the work, ask once with horch tell orchestrator QUESTION and continue read-only steps."
+        do: "Decide preserve or overhaul and the scope; if the answer changes the work, ask the requester once and continue the read-only steps; with no answer, proceed in preserve mode and record the assumption."
         check: "mode and scope are written in the notes"
         source: {file: SKILL.md, section: Workflow}
       - id: capture-baseline
         when: "mode and scope are set"
-        do: "Run the project and take screenshots of every target page at the fixed widths, light and dark if both exist, and record commit, commands and console errors."
-        check: "a before/ set exists and one command reproduces it"
+        do: "Run the project and take screenshots of every target page at the fixed widths, light and dark if both exist, and record commit, commands, console errors and the build, test and lint results."
+        check: "a before/ set exists, one command reproduces it, and the build, test and lint status is recorded"
         needs: [classify-job]
         report_skip_reason: true
         source: {file: references/evidence.md, section: "Capture setup"}
@@ -119,9 +119,9 @@ scenes:
         source: {file: references/extraction.md, section: "1. Safety and refusal (before any fetch)"}
   - id: reason
     type: REASON
-    goal: "Score the UI, extract a direction and plan increments."
+    goal: "Score the UI, state the direction and plan increments."
     entry_conditions: ["the do-not-change list exists"]
-    exit_conditions: ["findings, optional diagnosis and an increment plan exist"]
+    exit_conditions: ["findings, the direction, an optional diagnosis and an increment plan exist"]
     steps:
       - id: audit
         when: "the code scan is done"
@@ -132,16 +132,22 @@ scenes:
       - id: extract-direction
         when: "a reference URL or screenshot passed the safety checks"
         do: "Pick the mode, run the five passes, fill the fields and write the diagnosis; never copy pixels, copy or images."
-        check: "the diagnosis is written, the adopted parts are named, and the diff holds no source image and 0 matches for 3 distinctive phrases of the source text"
+        check: "the diagnosis is written and the adopted parts are named"
         needs: [check-reference-safety, audit]
         optional: true
         report_skip_reason: true
         source: {file: references/extraction.md, section: "3. The five passes"}
+      - id: state-direction
+        when: "the audit is done"
+        do: "A read-only audit stops before this step. Write 3 to 5 sentences: what the product is for, the character to aim at, the stance on type, color and layout, and what stays; in preserve mode the current brand, sharpened; with a reference, source it from the diagnosis."
+        check: "the direction is written"
+        needs: [audit]
+        source: {file: SKILL.md, section: Workflow}
       - id: plan-increments
         when: "the audit is done"
-        do: "Order fixes by impact and risk, group them into one-concern increments, list files to modify or create, and get approval for any deletion."
-        check: "the plan lists increments, files and the check for each"
-        needs: [audit]
+        do: "Order fixes by impact and risk, group them into one-concern increments, list files to modify, create or delete, and get approval for any deletion."
+        check: "the plan lists increments, files and the check for each, and each increment traces to the direction or to an audit finding"
+        needs: [audit, state-direction]
         source: {file: references/audit-checklist.md, section: "Fix priority"}
   - id: act
     type: ACT
@@ -151,7 +157,7 @@ scenes:
     steps:
       - id: apply-increment
         when: "the plan exists and the task is not a read-only audit"
-        do: "Make one increment with the existing stack, then build, run tests, re-render the affected pages and compare with the baseline."
+        do: "Make one increment with the existing stack, then build, run tests and linters, re-render the affected pages, compare with the baseline and search for the do-not-change items."
         check: "the increment check passes and nothing on the do-not-change list moved"
         needs: [plan-increments]
         source: {file: references/preservation.md, section: "Increment discipline"}
@@ -163,7 +169,7 @@ scenes:
     steps:
       - id: revert-and-replan
         when: "an increment failed its check or regressed"
-        do: "Revert the increment and re-plan; do not stack fixes on a broken step."
+        do: "Revert the increment and re-plan it once; if the second attempt also fails, leave it reverted and list it as deferred; do not stack fixes on a broken step."
         check: "the tree matches the last passing increment"
         needs: [apply-increment]
         optional: true
@@ -178,7 +184,7 @@ scenes:
         when: "all increments passed, unless the task is a read-only audit"
         optional: true
         do: "Take the after/ set at the same widths and states, re-run the audit, record the new score, and compare each width with the do-not-change list."
-        check: "every claimed improvement has a pair or measurement and the score did not drop on any axis"
+        check: "every claimed improvement has a pair or measurement, no score axis or checklist section got worse, and with a reference the diff holds no source image and 0 matches for 3 distinctive phrases of the source text"
         needs: [apply-increment]
         report_skip_reason: true
         source: {file: references/evidence.md, section: Comparing}

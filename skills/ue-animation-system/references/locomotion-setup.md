@@ -2,6 +2,20 @@
 
 End-to-end character locomotion: the AnimInstance that feeds the AnimGraph, blend
 spaces, the anim state machine, layered blending, linked layers and root motion.
+Checked on UE 5.8; the project's own headers win (SKILL.md, "Version rule").
+
+You write the C++. Each section starts with its kind. Editor asset work (blend spaces,
+the state machine, AnimGraph nodes, the layer interface) is a checklist for a person to
+do in the editor: hand it over, and never report it as done. Asset, state and slot names
+here (`LocomotionSM`, `Idle`, `UpperBody`) are examples: the C++ must use the names of
+the project's own assets (SKILL.md, "Context").
+
+Every tuning number in this file (axis ranges, sample speeds, smoothing times,
+thresholds, lean constants, cross-fade times) is a starting point. Take axis ranges from
+the project's movement speeds (for example `MaxWalkSpeed`), and tune smoothing and
+cross-fade times by feel: shorter is more responsive, longer is smoother. You choose the
+values and name them in your report; whoever gave you the task decides how the motion
+should feel.
 
 Source headers:
 - `Engine/Source/Runtime/Engine/Classes/Animation/AnimInstance.h`
@@ -16,6 +30,8 @@ Build.cs: `Engine` plus `AnimGraphRuntime` when you reference anim node structs 
 ---
 
 ## 1. The locomotion AnimInstance
+
+Kind: C++.
 
 Everything the AnimGraph samples is a `UPROPERTY` written on the game thread in
 `NativeUpdateAnimation`.
@@ -170,7 +186,7 @@ void UMyLocomotionAnimInstance::OnLandStateEntered(const FAnimNode_StateMachine&
 }
 ```
 
-Delegate types used above (`AnimInstance.h:118,121`):
+Delegate types used above (`AnimInstance.h`):
 
 ```cpp
 DECLARE_DELEGATE_RetVal(bool, FCanTakeTransition);
@@ -178,22 +194,24 @@ DECLARE_DELEGATE_ThreeParams(FOnGraphStateChanged,
     const struct FAnimNode_StateMachine& /*Machine*/, int32 /*PrevStateIndex*/, int32 /*NextStateIndex*/);
 ```
 
-Registration functions (`AnimInstance.h:1461-1473`): `AddNativeTransitionBinding`,
+Registration functions (`AnimInstance.h`): `AddNativeTransitionBinding`,
 `AddNativeStateEntryBinding`, `AddNativeStateExitBinding`. Call them from
-`NativeInitializeAnimation`, not `BeginPlay` — the bindings are matched against the
+`NativeInitializeAnimation`, not `BeginPlay` - the bindings are matched against the
 compiled state machine before the AnimGraph runs.
 
 ---
 
 ## 2. Blend spaces
 
+Kind: editor asset work. The numbers are starting points.
+
 | Asset class | Header | Shape |
 |---|---|---|
-| `UBlendSpace1D` | `Animation/BlendSpace1D.h:19` | one axis |
-| `UBlendSpace` | `Animation/BlendSpace.h:470` | two axes |
-| `UAimOffsetBlendSpace` | `Animation/AimOffsetBlendSpace.h:20` | two axes, additive |
+| `UBlendSpace1D` | `Animation/BlendSpace1D.h` | one axis |
+| `UBlendSpace` | `Animation/BlendSpace.h` | two axes |
+| `UAimOffsetBlendSpace` | `Animation/AimOffsetBlendSpace.h` | two axes, additive |
 
-Axis smoothing is `FInterpolationParameter` (`BlendSpace.h:80-110`):
+Axis smoothing is `FInterpolationParameter` (`BlendSpace.h`):
 
 | Field | Type | Note |
 |---|---|---|
@@ -202,7 +220,7 @@ Axis smoothing is `FInterpolationParameter` (`BlendSpace.h:80-110`):
 | `MaxSpeed` | `float` | units per second; only used when > 0 |
 | `InterpolationType` | `TEnumAsByte<EFilterInterpolationType>` | editor label "Smoothing Type" |
 
-`EFilterInterpolationType` (`Engine/EngineTypes.h:1356`): `BSIT_Average`, `BSIT_Linear`,
+`EFilterInterpolationType` (`Engine/EngineTypes.h`): `BSIT_Average`, `BSIT_Linear`,
 `BSIT_Cubic`, `BSIT_EaseInOut`, `BSIT_ExponentialDecay`, `BSIT_SpringDamper`.
 
 ### 1D ground locomotion
@@ -242,13 +260,16 @@ on X, `0.15` on Y, both `BSIT_SpringDamper`. Pins: X to `Direction`, Y to `Groun
 | X | Yaw | -90 | 90 |
 | Y | Pitch | -90 | 90 |
 
-Five additive poses — centre, left, right, up, down — authored relative to the reference
+Five additive poses - centre, left, right, up, down - authored relative to the reference
 pose. The Aim Offset node goes after the base locomotion pose; X pin `AimYaw`, Y pin
 `AimPitch`.
 
 ---
 
 ## 3. State machine
+
+Kind: editor asset work, except the runtime queries at the end (C++). The thresholds and
+cross-fade times are starting points.
 
 State machine name `LocomotionSM` (the `FName` passed to `AddNativeTransitionBinding`
 must match the graph exactly).
@@ -287,7 +308,7 @@ Suggested cross-fades:
 Use "Automatic Rule Based on Sequence Player" for the play-once states (Jump Start, Land)
 so they hand over as the animation finishes.
 
-Runtime queries (`AnimInstance.h:1116,1191,1202`):
+Runtime queries (`AnimInstance.h`):
 
 ```cpp
 const int32 MachineIndex = GetStateMachineIndex(FName("LocomotionSM"));
@@ -301,6 +322,8 @@ if (const FAnimNode_StateMachine* Machine = GetStateMachineInstanceFromName(FNam
 
 ## 4. AnimGraph layout and upper/lower body split
 
+Kind: editor asset work.
+
 ```
 [Blend Space Player]  ->  [Aim Offset]  ->  inside states of  [LocomotionSM]
                                                                     |
@@ -309,23 +332,23 @@ if (const FAnimNode_StateMachine* Machine = GetStateMachineInstanceFromName(FNam
                                         slot 'UpperBody'  ---------/
 ```
 
-`FAnimNode_LayeredBoneBlend` (`AnimGraphRuntime/Public/AnimNodes/AnimNode_LayeredBoneBlend.h:21`)
-takes a base pose plus `TArray<FPoseLink> BlendPoses` (`:32`) with matching
-`TArray<float> BlendWeights` (`:55`). Which bones each blend pose owns depends on
-`ELayeredBoneBlendMode BlendMode` (`:13-17,36`):
+`FAnimNode_LayeredBoneBlend` (`AnimGraphRuntime/Public/AnimNodes/AnimNode_LayeredBoneBlend.h`)
+takes a base pose plus `TArray<FPoseLink> BlendPoses` with matching
+`TArray<float> BlendWeights`. Which bones each blend pose owns depends on
+`ELayeredBoneBlendMode BlendMode`:
 
 | `BlendMode` | Configured by |
 |---|---|
-| `BranchFilter` | `TArray<FInputBlendPose> LayerSetup` (`:51`) — each entry holds `TArray<FBranchFilter> BranchFilters` of `{ FName BoneName; int32 BlendDepth; }` (`AnimData/BoneMaskFilter.h:16-33`) |
+| `BranchFilter` | `TArray<FInputBlendPose> LayerSetup` - each entry holds `TArray<FBranchFilter> BranchFilters` of `{ FName BoneName; int32 BlendDepth; }` (`AnimData/BoneMaskFilter.h`) |
 | `BlendMask` | a `UBlendProfile` blend mask asset on the node |
 
 For an upper-body montage layer with `BranchFilter`: one blend pose fed by the
 `UpperBody` slot, one branch filter with `BoneName = spine_01`. Use
-`bMeshSpaceRotationBlend` (`:94`) when the layered pose must keep its world-space
+`bMeshSpaceRotationBlend` when the layered pose must keep its world-space
 orientation rather than blending in local space.
 
 The montage must target the same slot: its `SlotAnimTracks[0].SlotName`
-(`Animation/AnimMontage.h:701`) has to equal the Slot node's name, and the slot must exist
+(`Animation/AnimMontage.h`) has to equal the Slot node's name, and the slot must exist
 in the skeleton's slot group settings. On a mismatch the `UpperBody` Slot node never picks
 the montage up (`UAnimMontage::IsValidSlot`); it plays only on a Slot node matching its track,
 such as `DefaultSlot` when the track was left at its default.
@@ -338,12 +361,14 @@ For several locomotion modes (ground, swim, climb), give each mode its own AnimI
 implementing an anim layer interface, and swap the implementation instead of growing one
 state machine.
 
-This section owns the setup steps. The full linked-layer API (by-tag graphs, notify flow between instances) is owned by SKILL.md, section "Linked Anim Graphs and Layers"; change an API fact there first.
+Kind: steps 1 and 2 and the Inertialization node are editor asset work; the layer classes
+and the swap are C++. The linked-layer API (signatures, reset to the default layers,
+lookup by class, by-tag graphs) is in SKILL.md, section "Linked Anim Graphs and Layers".
 
-1. Create an Anim Layer Interface asset — the engine interface behind it is
-   `UAnimLayerInterface` (`Animation/AnimLayerInterface.h:12`) — with one layer function.
+1. Create an Anim Layer Interface asset - the engine interface behind it is
+   `UAnimLayerInterface` (`Animation/AnimLayerInterface.h`) - with one layer function.
 2. The main Animation Blueprint places a **Linked Anim Layer** node
-   (`FAnimNode_LinkedAnimLayer`, `Animation/AnimNode_LinkedAnimLayer.h:21`) for it.
+   (`FAnimNode_LinkedAnimLayer`, `Animation/AnimNode_LinkedAnimLayer.h`) for it.
 3. Each mode is an AnimInstance subclass implementing the interface.
 
 ```cpp
@@ -369,7 +394,7 @@ protected:
 ```
 
 ```cpp
-// MyCharacter.cpp — swapping the implementation
+// MyCharacter.cpp - swapping the implementation
 void AMyCharacter::EnterClimbing()
 {
     if (UAnimInstance* AnimInst = GetMesh()->GetAnimInstance())
@@ -387,20 +412,15 @@ void AMyCharacter::ExitClimbing()
 }
 ```
 
-`LinkAnimClassLayers(nullptr)` resets every layer to its default implementation
-(`AnimInstance.h:877`). `UnlinkAnimClassLayers(TSubclassOf<UAnimInstance>)` (`:888`) unlinks
-only the layers that class provides. Retrieve a live layer with
-`GetLinkedAnimLayerInstanceByClass(InClass, bCheckForChildClass)` (`:910`).
-
 ### Blending the swap
 
 Place an Inertialization node above the linked layer output. The node's
 `PendingBlendInDuration` and `PendingBlendOutDuration`
-(`Animation/AnimNode_LinkedAnimGraph.h:67,60`), with optional `PendingBlendInProfile` /
-`PendingBlendOutProfile` (`:71,64`), control the blend. From code:
+(`Animation/AnimNode_LinkedAnimGraph.h`), with optional `PendingBlendInProfile` /
+`PendingBlendOutProfile`, control the blend. From code:
 
 ```cpp
-// AnimInstance.h:1006
+// AnimInstance.h
 // void RequestSlotGroupInertialization(FName InSlotGroupName, float Duration,
 //                                      const UBlendProfile* BlendProfile = nullptr);
 AnimInst->RequestSlotGroupInertialization(FName("DefaultGroup"), 0.2f);
@@ -410,9 +430,10 @@ AnimInst->RequestSlotGroupInertialization(FName("DefaultGroup"), 0.2f);
 
 ## 6. Root motion
 
-This section owns the setup for a locomotion AnimInstance. The root motion API (root motion suppression inside a montage, `RootMotionSource`) is owned by SKILL.md, section "Root Motion"; change an API fact there first.
+Kind: C++, plus settings on the Animation Blueprint and the montage asset (editor). The
+root motion API is in SKILL.md, section "Root Motion".
 
-`ERootMotionMode::Type` (`Animation/AnimEnums.h:27-42`), with the header's own descriptions:
+`ERootMotionMode::Type` (`Animation/AnimEnums.h`), with the header's own descriptions:
 
 | Mode | Behaviour |
 |---|---|
@@ -422,7 +443,7 @@ This section owns the setup for a locomotion AnimInstance. The root motion API (
 | `RootMotionFromMontagesOnly` | take root motion only from montages; suitable for network multiplayer |
 
 ```cpp
-// Set the mode from code (AnimInstance.h:1066)
+// Set the mode from code (AnimInstance.h)
 if (UAnimInstance* AnimInst = GetMesh()->GetAnimInstance())
 {
     AnimInst->SetRootMotionMode(ERootMotionMode::RootMotionFromMontagesOnly);
@@ -430,18 +451,18 @@ if (UAnimInstance* AnimInst = GetMesh()->GetAnimInstance())
 ```
 
 `RootMotionMode` is also a `UPROPERTY(Category = RootMotion, EditDefaultsOnly)`
-(`AnimInstance.h:372`), so it can be set on the Animation Blueprint's class defaults.
+(`AnimInstance.h`), so it can be set on the Animation Blueprint's class defaults.
 
-Per-montage suppression uses the counters on `FAnimMontageInstance`
-(`Animation/AnimMontage.h:562-564`): `PushDisableRootMotion()`, `PopDisableRootMotion()`,
-`IsRootMotionDisabled()`. The built-in `UAnimNotifyState_DisableRootMotion`
-(`AnimNotifies/AnimNotifyState_DisableRootMotion.h:8`) wraps that pair for a timed window.
+Per-montage suppression uses the `FAnimMontageInstance` counters shown in SKILL.md
+(`PushDisableRootMotion()`, `PopDisableRootMotion()`), plus `IsRootMotionDisabled()`. The
+built-in `UAnimNotifyState_DisableRootMotion`
+(`AnimNotifies/AnimNotifyState_DisableRootMotion.h`) wraps that pair for a timed window.
 
 Whether a montage contributes translation and rotation at all is set on the asset:
-`bEnableRootMotionTranslation` and `bEnableRootMotionRotation` (`AnimMontage.h:711,715`).
+`bEnableRootMotionTranslation` and `bEnableRootMotionRotation` (`AnimMontage.h`).
 
-Everything downstream — how the movement component consumes the delta, prediction,
-correction and `RootMotionSource` — belongs to `ue-character-movement`.
+Everything downstream - how the movement component consumes the delta, prediction,
+correction and `RootMotionSource` - belongs to `ue-character-movement`.
 
 ---
 
@@ -454,7 +475,7 @@ the example; otherwise the orientation rotator of a near-zero velocity vector is
 `InterpolationTime` between 0.08 and 0.12. Lower reads as snappy, higher as sluggish.
 
 **Aim offset fighting the state machine.** Apply the aim offset inside the locomotion
-states, or as an additive layer on the state machine output — not both.
+states, or as an additive layer on the state machine output - not both.
 
 **Crouch/stand pops.** Crouch and stand blend spaces need matching samples at speed 0, or
 the transition has to be long enough (0.15s and up) to hide the difference.

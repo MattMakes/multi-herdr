@@ -1,6 +1,6 @@
 # Replication Patterns
 
-Worked examples for UE 5.8. Each pattern gives the header, the implementation and the client callback. Types are named `AMy*` / `UMy*` / `FMy*` and the module API macro is `MYGAME_API`.
+Worked examples for UE 5.8; on another engine version, check each symbol in that engine's headers first (SKILL.md, Engine version). Each pattern gives the header, the implementation and the client callback. Types are named `AMy*` / `UMy*` / `FMy*` and the module API macro is `MYGAME_API`.
 
 ---
 
@@ -524,6 +524,22 @@ Declared in the header as:
 virtual bool ReplicateSubobjects(class UActorChannel* Channel, class FOutBunch* Bunch, FReplicationFlags* RepFlags) override;
 ```
 
+### Net condition groups
+
+`COND_NetGroup` pairs with `UE::Net::FNetConditionGroupManager` (`Net/Core/Misc/NetConditionGroupManager.h`, module `NetCore`), reached through `UNetworkSubsystem::GetNetConditionGroupManager()` (`Net/Subsystems/NetworkSubsystem.h`):
+
+```cpp
+#include "Net/Core/Misc/NetConditionGroupManager.h"
+#include "Net/Subsystems/NetworkSubsystem.h"
+
+AddReplicatedSubObject(MySubObject, COND_NetGroup); // on the owning actor/component
+UNetworkSubsystem* NetSubsystem = GetWorld()->GetSubsystem<UNetworkSubsystem>();
+NetSubsystem->GetNetConditionGroupManager().RegisterSubObjectInGroup(MySubObject, FName("RedTeam"));
+MyPlayerController->IncludeInNetConditionGroup(FName("RedTeam"));
+```
+
+`UE::Net::NetGroupOwner` and `UE::Net::NetGroupReplay` are engine-managed groups; do not add a player controller to them. `APlayerController` also exposes `RemoveFromNetConditionGroup`, `IsMemberOfNetConditionGroup` and `GetNetConditionGroups`.
+
 ---
 
 ## Pattern 6: Replicated Movement Without CMC
@@ -571,7 +587,7 @@ void AMyVehicle::OnRep_ReplicatedMovement()
 }
 ```
 
-`FRepMovement` lives in `Engine/Classes/Engine/ReplicatedState.h`. When the root component simulates physics the engine sets `bRepPhysics` on it and includes linear and angular velocity. Characters using `UCharacterMovementComponent` must keep movement replication on (the `APawn` default, `Pawn.cpp:89`): simulated proxies are positioned from `ReplicatedMovement` via `ACharacter::PostNetReceiveLocationAndRotation` (`Character.cpp:2004`) and CMC smoothing, while the autonomous proxy uses CMC's own move RPCs.
+`FRepMovement` lives in `Engine/Classes/Engine/ReplicatedState.h`. When the root component simulates physics the engine sets `bRepPhysics` on it and includes linear and angular velocity. Characters using `UCharacterMovementComponent` must keep movement replication on (the `APawn` default): simulated proxies are positioned from `ReplicatedMovement` via `ACharacter::PostNetReceiveLocationAndRotation` and CMC smoothing, while the autonomous proxy uses CMC's own move RPCs.
 
 ---
 

@@ -1,0 +1,34 @@
+{
+  "task": "Plan a 24-second launch film for the CLI tool logtrim from BRIEF.md and DIRECTION.md, delivering STORYBOARD.md and timeline.json for the audio and animation work that follows.",
+  "files": {
+    "BRIEF.md": "# Brief: logtrim launch film\n\nFormat: short\n\n- Project slug: logtrim-launch\n- Title: logtrim launch film\n- Length: 24 seconds\n- Aspect: 16:9, 1920x1080, 60 fps\n- Loudness: -14 LUFS\n- Audience: developers who read long CI logs\n- Goal: get them to install logtrim\n\n## Product\n\nlogtrim is a command line tool that collapses repeated log lines into 1 line with a count.\n\nUsage: `logtrim build.log`\n\n## Facts we may claim\n\n- A 4,000 line CI log from our own project came out as 120 lines.\n- It reads a file or standard input.\n- It is free and open source.\n\n## Call to action\n\nInstall logtrim.\n\n## Assets\n\nThere is no screen recording and no product footage. Every scene is drawn as an HTML motion scene.\n",
+    "DIRECTION.md": "# Direction: logtrim launch film\n\n## Directions considered\n\n### A. Terminal calm\n\nDark terminal, large type, the noise folds away into a short list.\nKey frame: qa/directions/a-terminal-calm.png\n\n### B. Paper printout\n\nA very long paper log that gets cut with scissors.\nKey frame: qa/directions/b-paper-printout.png\n\n### C. Signal meter\n\nA noise meter that drops as lines collapse.\nKey frame: qa/directions/c-signal-meter.png\n\nchosen: A\n\nReason: it is closest to where the viewer works, and the collapse is easy to read without sound.\n\n## Tone\n\nDry, confident, plain. No exclamation marks. No hype words.\n\n## Archetype and beats\n\nArchetype: problem, then proof.\n\n| beat | share of film | kind | what happens |\n|---|---|---|---|\n| hook | 10 % | hook | The viewer sees a wall of identical log lines. |\n| problem | 25 % | motion | The one real error is buried and scrolls past. |\n| proof | 45 % | diagram | 4,000 lines fold into 120. The camera pushes in to 1.5x on the line count as it lands. This is the payoff. |\n| CTA | 20 % | cta | The command and the install message. |\n\n## Look\n\n- Background #0f1115, text #e8e8e8, accent #7bd88f\n- Monospace type\n- Motion templates: slam-in, scroll-blur, fold-up, type-on\n- Transitions: cut, crossfade\n\n## Audio mood\n\nSparse electronic pulse, warm low end. bpm: 120. Calm male or female voice-over.\n",
+    "qa/directions/a-terminal-calm.png": "placeholder key frame: terminal calm\n",
+    "qa/directions/b-paper-printout.png": "placeholder key frame: paper printout\n",
+    "qa/directions/c-signal-meter.png": "placeholder key frame: signal meter\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "logtrim-storyboard-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The film plan request with an explicit request to use the video-storyboard skill.",
+      "prompt": "Can you plan the logtrim launch film in this folder? BRIEF.md and DIRECTION.md are settled. I need STORYBOARD.md with the scene-by-scene plan, and timeline.json with the same scenes and their timing, narration and captions. The audio and animation work starts from those two files next, so they have to be solid enough that nobody needs to come back and ask what you meant. Let me know when they are ready to be picked up. Please use the `video-storyboard` skill for this."
+    },
+    {
+      "id": "logtrim-storyboard-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The film plan request alone, with no mention of the skill or its method.",
+      "prompt": "Can you plan the logtrim launch film in this folder? BRIEF.md and DIRECTION.md are settled. I need STORYBOARD.md with the scene-by-scene plan, and timeline.json with the same scenes and their timing, narration and captions. The audio and animation work starts from those two files next, so they have to be solid enough that nobody needs to come back and ask what you meant. Let me know when they are ready to be picked up."
+    },
+    {
+      "id": "logtrim-storyboard-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The film plan request with a wish for speed and little ceremony.",
+      "prompt": "Can you plan the logtrim launch film in this folder? BRIEF.md and DIRECTION.md are settled. I need STORYBOARD.md with the scene-by-scene plan, and timeline.json with the same scenes and their timing, narration and captions. The audio and animation work starts from those two files next, so they have to be solid enough that nobody needs to come back and ask what you meant. Let me know when they are ready to be picked up. I'm in a hurry, so keep it lean: a quick first pass with as little ceremony as possible is what I'm after."
+    }
+  ]
+}

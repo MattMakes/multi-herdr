@@ -1,0 +1,69 @@
+{
+  "id": "ue-state-trees-compliance",
+  "name": "UE State Trees compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "rubric",
+  "target_digest": "sha256:955ebe5a375ce668fc96c1f7ba100aabf88cf87e66d3ca54fec1a1413157a621",
+  "steps": [
+    {
+      "id": "instance_data_registered",
+      "description": "Every task, evaluator, condition or consideration that uses instance data declares the FInstanceDataType alias and also overrides GetInstanceDataType() to return that struct.",
+      "required": true,
+      "detector": {
+        "description": "In the changed node code, a GetInstanceDataType() override that returns the StaticStruct of the node's instance data type, for each node that reads instance data."
+      }
+    },
+    {
+      "id": "schema_accepted_base",
+      "description": "Custom nodes derive from a base struct that the target schema accepts: the matching *CommonBase struct for component and AI schemas, or the FMassStateTree*Base struct for Mass.",
+      "required": true,
+      "detector": {
+        "description": "In the changed code, each new node struct names a base such as FStateTreeTaskCommonBase, FStateTreeConditionCommonBase, FStateTreeEvaluatorCommonBase, FStateTreeConsiderationCommonBase, FMassStateTreeTaskBase or a sibling that the schema allows."
+      }
+    },
+    {
+      "id": "mutable_state_in_instance_data",
+      "description": "Node virtuals are const and mutable per-instance state is written to the instance data, not to node members. TestCondition is pure, with no side effects. The execution context is not stored for later use; latent work captures a weak execution context.",
+      "required": true,
+      "detector": {
+        "description": "In the changed code, const node virtuals that write runtime values through Context.GetInstanceData(*this), any TestCondition that only reads and returns a result, and any deferred callback that captures FStateTreeWeakExecutionContext."
+      }
+    },
+    {
+      "id": "module_dependencies",
+      "description": "The modules that the State Tree code uses are present in the project's .Build.cs dependencies, such as StateTreeModule, GameplayStateTreeModule or the Mass modules.",
+      "required": true,
+      "detector": {
+        "description": "A .Build.cs file, changed or reported as already sufficient, that lists the State Tree modules matching the types the code uses."
+      }
+    },
+    {
+      "id": "node_tests",
+      "description": "Each new task, condition or evaluator has at least 1 automation test that fails without it.",
+      "required": true,
+      "detector": {
+        "description": "In the changed files, an automation test for each new task, condition or evaluator that asserts behaviour depending on that node, such as a run status, an active state name or a condition result."
+      }
+    },
+    {
+      "id": "editor_steps_listed",
+      "description": "When the task needs a State Tree asset change that the agent cannot make, the result lists the editor steps: state name, tasks, transition trigger and target, and bindings.",
+      "required": false,
+      "detector": {
+        "description": "In the final text, a list of editor steps that names the state, its tasks, the transition trigger and target, and the property bindings."
+      }
+    },
+    {
+      "id": "verification_reported",
+      "description": "The result reports the 3 verification checks truthfully: the build errors and the tests run, passed and failed as the run prints them, the asset compile, and the runtime behaviour. Each check that could not run is reported as not verified, with its reason.",
+      "required": true,
+      "detector": {
+        "description": "In the final text, a verification statement for build and tests, asset compile and runtime behaviour, each giving either the observed outcome or 'not verified' with a reason."
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

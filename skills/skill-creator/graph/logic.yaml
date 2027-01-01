@@ -1,6 +1,6 @@
 schema_version: 1
 skill: skill-creator
-source_digest: "sha256:d2de37689c737029cff8ac8dc083144b339163e21e327c37b6742bd3a0f2bebb"
+source_digest: "sha256:7359ad98b6e1a884beadef043423c4c79fe47b2cab364a4c476ef4fd8f7c529c"
 kind: workflow
 category: fleet
 intent: >-
@@ -9,8 +9,9 @@ intent: >-
   aggregate the results, show them in the eval viewer, read the user feedback
   and rewrite. It also covers a blind A/B comparison of 2 skill versions with
   the comparator and analyzer agents, optimization of the description with the
-  run_loop script, packaging a .skill file, and the changes for Claude.ai
-  (no subagents) and Cowork (no browser).
+  run_loop script, packaging a .skill file, and what to do when subagents, a
+  browser or the claude CLI are missing (for example Claude.ai, Cowork) or a
+  run fails.
 triggers:
   - phrase: "create a skill from scratch, or edit or optimize an existing skill"
     when: "the user wants a new skill or a better version of an existing skill"
@@ -53,13 +54,13 @@ triggers:
     depth: 3
     source: {file: scripts/run_loop.py}
   - phrase: "package a skill as a .skill file"
-    when: "the skill is done and the present_files tool exists"
+    when: "the skill is done and a tool that hands a file to the user exists (for example present_files), or the user asks for a .skill file"
     depth: 1
     source: {file: SKILL.md, section: Package and Present}
   - phrase: "skill creator in Claude.ai or Cowork"
     when: "the environment has no subagents or no browser"
     depth: 1
-    source: {file: SKILL.md, section: Claude.ai-specific instructions}
+    source: {file: SKILL.md, section: When something is missing}
   - phrase: "write the text of a skill or correct a defect in it"
     when: "the task authors or repairs SKILL.md or a reference file"
     depth: 1
@@ -112,8 +113,8 @@ scenes:
     steps:
       - id: spawn-runs
         when: "test prompts exist"
-        do: "Spawn the with-skill run and the baseline run for every test case in the same turn, and write eval_metadata.json for each."
-        check: "each eval directory under <skill-name>-workspace/iteration-N has with_skill and baseline outputs"
+        do: "Spawn the with-skill run and the baseline run for every test case in the same turn, have each write its outputs and transcript.md into its run-1 directory, and write eval_metadata.json for each."
+        check: "each eval-<name> directory under <skill-name>-workspace/iteration-N has with_skill/run-1 and baseline run-1 folders with outputs and transcript.md"
         needs: [write-test-prompts]
         source: {file: SKILL.md, section: "Step 1: Spawn all runs (with-skill AND baseline) in the same turn"}
       - id: draft-assertions
@@ -125,7 +126,7 @@ scenes:
         source: {file: SKILL.md, section: "Step 2: While runs are in progress, draft assertions"}
       - id: capture-timing
         when: "a run completes"
-        do: "Save total_tokens and duration_ms from the task notification to timing.json at once."
+        do: "Save the tokens and wall time that the run reports (in Claude Code: total_tokens and duration_ms of the task notification) to timing.json at once; when the harness reports neither, time the run yourself."
         check: "timing.json exists in the run directory"
         needs: [spawn-runs]
         source: {file: SKILL.md, section: "Step 3: As runs complete, capture timing data"}
@@ -150,7 +151,7 @@ scenes:
       - id: analyst-pass
         when: "benchmark.json exists"
         do: "Read the benchmark with agents/analyzer.md for non-discriminating assertions, high variance and time or token tradeoffs."
-        check: "the analyst notes name the patterns or state that none exist"
+        check: "the notes array of benchmark.json names the patterns or states that none exist"
         needs: [aggregate-benchmark]
         source: {file: agents/analyzer.md, section: Analyzing Benchmark Results}
   - id: review
@@ -245,7 +246,7 @@ scenes:
     exit_conditions: ["the user has the skill path or the .skill file path"]
     steps:
       - id: package-skill
-        when: "the present_files tool exists, or the user asks for a .skill file"
+        when: "a tool that hands a file to the user exists (for example present_files), or the user asks for a .skill file"
         do: "Run python -m scripts.package_skill <path/to/skill-folder>, confirm it exits 0 and the .skill file exists, then point the user to the .skill file."
         check: "package_skill exits 0, the .skill file exists and the user got its path"
         needs: [revise-skill]
@@ -254,8 +255,8 @@ scenes:
         source: {file: SKILL.md, section: Package and Present}
   - id: environment-fallbacks
     type: RECOVER
-    goal: "Adapt the loop when subagents or a browser are missing."
-    entry_conditions: ["the environment is Claude.ai or Cowork"]
+    goal: "Adapt the loop when subagents or a browser are missing, or a run fails."
+    entry_conditions: ["subagents or a browser are missing (for example Claude.ai, Cowork), or a run fails"]
     exit_conditions: ["the loop runs with the changes of that environment"]
     steps:
       - id: adapt-claude-ai
@@ -264,11 +265,17 @@ scenes:
         check: "the report lists each skipped stage"
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Claude.ai-specific instructions}
+        source: {file: SKILL.md, section: When something is missing}
       - id: adapt-cowork
         when: "the environment has subagents but no browser"
         do: "Generate the viewer with --static, give the user the HTML link and tell them that Submit All Reviews downloads feedback.json."
-        check: "the static HTML file exists before you evaluate outputs yourself"
+        check: "the static HTML file exists before you revise the skill yourself"
         optional: true
         report_skip_reason: true
-        source: {file: SKILL.md, section: Cowork-Specific Instructions}
+        source: {file: SKILL.md, section: When something is missing}
+      - id: retry-failed-run
+        when: "a run fails, times out or returns nothing"
+        do: "Retry the run once, in series when parallel runs time out; when it fails again, leave it ungraded, go on with the other runs and tell the user which run failed and how."
+        check: "the run has a result, or the user was told which run failed"
+        optional: true
+        source: {file: SKILL.md, section: When something is missing}

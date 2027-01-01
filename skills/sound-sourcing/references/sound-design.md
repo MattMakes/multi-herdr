@@ -1,7 +1,8 @@
 # Sound design craft rules
 
 Values marked (norm) are measured norms of top-tier launch films. The other rules held on shipped films. The
-launch-film reference profile itself belongs to hark's `timeline` unit (`hark critique`).
+launch-film reference profile itself belongs to hark's `timeline` unit (`hark critique`). These are starting points
+for a launch film: the brief may depart, with a written reason, from any value that `SKILL.md` does not list as hard.
 
 ## The bar
 

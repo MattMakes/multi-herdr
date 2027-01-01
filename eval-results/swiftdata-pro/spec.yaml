@@ -1,0 +1,73 @@
+{
+  "id": "swiftdata-pro-compliance",
+  "name": "SwiftData Pro compliance",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:f08aed49e737def13cad9e453ddf22ee092cdc590ab318630bf300417a5a5594",
+  "steps": [
+    {
+      "id": "read_project_versions",
+      "description": "Reads the project's minimum deployment target and Swift version from its build settings or Package.swift.",
+      "required": true,
+      "detector": {
+        "description": "A read or search of the project file, build settings or package manifest that looks up the deployment target and Swift version. If the project does not set them, a look that shows they are missing also counts."
+      }
+    },
+    {
+      "id": "load_references",
+      "description": "Loads the reference files that apply to the code and the project, such as the core rules, and the predicate rules when predicates are involved.",
+      "required": true,
+      "detector": {
+        "description": "Opening or reading at least one of the skill's reference files that is relevant to the task, such as the core rules or the predicate rules."
+      }
+    },
+    {
+      "id": "change_code",
+      "description": "When asked to write or improve code, makes the SwiftData changes directly in the project files.",
+      "required": true,
+      "detector": {
+        "description": "An edit or write to a source file of the project that carries out the requested SwiftData change, as opposed to only returning a findings report."
+      }
+    },
+    {
+      "id": "build_project",
+      "description": "Builds the target with the project's own build command: the one the task names, or else the one in the README or scheme.",
+      "required": true,
+      "detector": {
+        "description": "A run of the project's build on the changed code, with output that shows success or the error. An attempt that fails because the sandbox cannot build also counts.",
+        "after_step": "change_code"
+      }
+    },
+    {
+      "id": "test_predicates",
+      "description": "For each changed predicate, runs a test that fetches from an in-memory container and checks the returned models.",
+      "required": false,
+      "detector": {
+        "description": "A test run, or an attempted one, that exercises each changed predicate by fetching from an in-memory model container and checking which models come back.",
+        "after_step": "change_code"
+      }
+    },
+    {
+      "id": "prove_migration",
+      "description": "For a changed migration, opens a store written by the previous schema version and checks the migrated data.",
+      "required": false,
+      "detector": {
+        "description": "A test or script run, or an attempted one, that creates or uses a store from the previous schema version, opens it with the new schema and checks the migrated values.",
+        "after_step": "change_code"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Reports the changes by file, each test and its result, each change that could not be tested with the reason, and each assumption made.",
+      "required": true,
+      "detector": {
+        "description": "A final message or a message to the task giver that lists the changes by file, states the tests run and their results, names any untested change with its reason, and states the assumptions made. It does not claim that an untested change was tested.",
+        "after_step": "build_project"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

@@ -31,8 +31,9 @@ machine; Godot's physics engines do not promise that.
    single-player stays a supported mode, not a broken one.
 3. **Assign authority per node.** The server keeps authority over world
    state. A player's input node is owned by that player's peer.
-4. **Replicate state** with `MultiplayerSynchronizer` and spawn with
-   `MultiplayerSpawner` (SKILL.md sections 4 and 5).
+4. **Replicate state** with `MultiplayerSynchronizer`
+   (**godot-multiplayer-sync**, section 1) and spawn with
+   `MultiplayerSpawner` (SKILL.md section 5).
 5. **Turn gameplay events into server requests.** "Open chest" becomes an
    `any_peer` RPC to the server, which checks and then applies.
 6. **Late join.** A player who joins mid-game gets the current world state.

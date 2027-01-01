@@ -2,11 +2,12 @@ Adds the runtime side of particle effects: the one-shot lifecycle with `restart(
 
 # Particle Lifecycle, Pooling and Culling
 
-> proof: not run (needs a GPU renderer) for what the particles draw, collide with and cost. Headless Godot simulates no GPU particle.
+> proof: not run (needs a GPU renderer) for what the particles draw, collide with and cost. Headless Godot simulates no GPU particle. Treat this code as a starting point and prove it with section 12 of SKILL.md.
 
 > ← Back to [SKILL.md](../SKILL.md). Property recipes are in [process-material-basics.md](process-material-basics.md); general pitfalls are in [performance-and-pitfalls.md](performance-and-pitfalls.md).
 
-All code targets Godot 4.7. The examples use `GPUParticles3D`; the 2D nodes
+The code was written for Godot 4.7. On an older project, check each
+property in the class reference of the project's editor. The examples use `GPUParticles3D`; the 2D nodes
 have the same lifecycle API.
 
 ---
@@ -20,15 +21,16 @@ have the same lifecycle API.
 4. With `one_shot = true`, the node emits `finished` when the last particle
    dies, and `emitting` is `false` again.
 
-Do not set `emitting = true` from a `finished` handler to replay. Call
-`restart()`. Do not free a one-shot from a `Timer` that guesses its length;
+Fire with `restart()` on the first play and on every replay. Do not set
+`emitting = true`, least of all from a `finished` handler. Do not free a one-shot from a `Timer` that guesses its length;
 listen to `finished`.
 
 ## 2. Pool Bursts Instead of Instancing Them
 
 Instancing and freeing an effect scene for each hit costs allocation and
-shader setup on the main thread. Keep a small pool of idle emitters and
-reuse them.
+shader setup on the main thread. That is fine for a rare effect. For one
+fired many times per second, keep a small pool of idle emitters and reuse
+them.
 
 ```gdscript
 extends Node3D

@@ -283,7 +283,11 @@ impl Roster {
     fn model_effort_rules(&self, t: &Teammate) -> Vec<String> {
         let mut problems = Vec::new();
         let who = &t.name;
-        if t.agent != HarnessKind::None && t.model.is_none() && t.name != "orchestration-worker" {
+        if t.agent != HarnessKind::None
+            && t.agent != HarnessKind::Pi
+            && t.model.is_none()
+            && t.name != "orchestration-worker"
+        {
             problems.push(format!("{who}: agent is {} but no model is set", t.agent));
         }
         if let Some(effort) = &t.effort {

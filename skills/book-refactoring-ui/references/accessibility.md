@@ -1,9 +1,12 @@
 # Accessibility
 
+Use this sheet when you build or advise on a dialog, menu, tab row or form
+and need the markup, keyboard and focus behavior. For a review or fix of
+existing code against WCAG 2.2, stop and use `web-accessibility-audit`.
+
 Target: WCAG 2.2 levels A and AA. Contrast, visible focus, touch targets,
 errors that do not rely on color, and reduced motion are gates in the
-`ui-taste` rubric. This sheet adds the rest. To review or fix code against
-WCAG 2.2, use `web-accessibility-audit`.
+`ui-taste` rubric. This sheet adds the rest.
 
 ## Added in WCAG 2.2
 
@@ -82,7 +85,9 @@ work with the keyboard alone.
 
 ## Testing
 
-Automated checkers miss many problems. Always add manual passes:
+Automated checkers miss many problems. Always add manual passes. When you
+can run the page, run them. When you cannot, list them in your result for the
+person who can, and report them as `not checked`:
 
 1. The whole flow with the keyboard only.
 2. A screen reader.

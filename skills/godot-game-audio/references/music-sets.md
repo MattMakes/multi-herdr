@@ -13,8 +13,11 @@ generator, from edited album tracks, or from an AI music web service.
    each area a shared tempo and key family, so cues inside an area can switch cleanly. For a
    generation service, add shared style text and an exclusion list.
 5. **Pilot first.** Render or generate a small set at both ends of the energy range (the
-   calmest and the most intense). Measure it against the targets and get approval.
-6. **Tune in small steps.** Change one level or pattern at a time. Measure each stem alone
+   calmest and the most intense). Measure it against the targets and get approval from who
+   gave you the task: send the measured table and your recommendation once. With nobody to
+   ask, record the open approval in your result and continue with the measured pilot.
+6. **Tune in small steps.** Change one level or pattern at a time. A stem is one instrument
+   layer of a track. Measure each stem alone
    before a mix change; a stem can be far too quiet inside the mix. An onset detector reacts
    strongly near its threshold, so add or remove single hits. Check: each tuned stem meets its
    row in the targets table of step 3 (tempo, spectral centroid, band energy shares, onset
@@ -38,7 +41,8 @@ generator, from edited album tracks, or from an AI music web service.
 
 - Check the account and credits with a read-only call first.
 - Submit 1 cue at a time. Record each take link in an index file as you go.
-- Stop at each CAPTCHA and ask the user.
+- Stop at each CAPTCHA and ask the user, through whoever gave you the task. These 2 stops have no
+  "continue with nobody to ask": wait.
 - Stop at any paid step (for example a paid WAV unlock) and ask the user. Use a format the
   plan allows, such as MP3, if the user agrees.
 - Close any login window before an automation tool opens the browser profile.

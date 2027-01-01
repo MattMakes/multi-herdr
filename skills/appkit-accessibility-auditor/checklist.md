@@ -4,7 +4,7 @@ This checklist is derived from Apple's official accessibility guidance and is in
 
 Use VoiceOver and keyboard navigation as primary validation tools.
 
-SKILL.md holds the audit rules and the APIs; this file holds only the pass/fail checks that a tester runs after the fix. Each group checks 1 audit area of SKILL.md: VoiceOver Roles & Labels (A), Keyboard Navigation & Focus (B), Grouping & Reading Order (C), Tables & Outline Views (D), Custom Controls (E), Reading & Text Experiences (F), Text & Scaling (G), Announcements & Updates (H), Voice Control & Switch Control (I), Color & Contrast (J), WWDC26 / SDK 2027 Readiness (K). Copy the groups for the areas that the findings touch, plus Final validation.
+SKILL.md holds the audit rules and the APIs; this file holds only the pass/fail checks that a tester runs after the fix. Each group checks 1 audit area of SKILL.md: VoiceOver Roles & Labels (A), Keyboard Navigation & Focus (B), Grouping & Reading Order (C), Tables & Outline Views (D), Custom Controls (E), Reading & Text Experiences (F), Text & Scaling (G), Announcements & Updates (H), Voice Control & Switch Control (I), Color & Contrast (J), New System Appearance & Adaptive Layout (K). Copy the groups for the areas that the findings touch, plus Final validation.
 
 ---
 
@@ -65,12 +65,12 @@ SKILL.md holds the audit rules and the APIs; this file holds only the pass/fail 
 - [ ] States are not conveyed by color alone
 - [ ] Icons, text, or VoiceOver cues reinforce state
 
-## WWDC26 / SDK 2027 Readiness
+## New System Appearance & Adaptive Layout
 - [ ] Resizable windows, sidebars, toolbars, and changing content areas preserve keyboard and VoiceOver order
-- [ ] Liquid Glass, updated window chrome, and translucent materials remain legible with Reduce Transparency and Increase Contrast
-- [ ] Menu items remain understandable if images are hidden in menu bar contexts
+- [ ] Translucent materials and updated window chrome (Liquid Glass, as of WWDC26) remain legible with Reduce Transparency and Increase Contrast
+- [ ] Menu items remain understandable if images are hidden in menu bar contexts (as of WWDC26)
 - [ ] Media screens expose subtitle selection and respect system subtitle styles
-- [ ] Drag/drop, context menus, Siri/App Intents entry points, and generated actions expose purpose, value, actions, and feedback without pointer-only interaction
+- [ ] Drag/drop, context menus, Siri/App Intents entry points, and system-generated actions expose purpose, value, actions, and feedback without pointer-only interaction
 - [ ] Feature, toolbar, menu, and action names are clear, localizable, and usable with Voice Control
 
 ---

@@ -1,6 +1,6 @@
-# TDD Workflow — RED / GREEN / REFACTOR
+# TDD Workflow: RED / GREEN / REFACTOR
 
-Reference for `skills/godot-testing/SKILL.md` — full RED/GREEN/REFACTOR walkthrough with worked example. GDScript + C#.
+Reference for `skills/godot-testing/SKILL.md`: full RED/GREEN/REFACTOR walkthrough with worked example. GDScript + C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
@@ -9,7 +9,9 @@ Reference for `skills/godot-testing/SKILL.md` — full RED/GREEN/REFACTOR walkth
 
 ### Step 1 — RED: Write a failing test
 
-Write the test before the implementation exists. The test must fail for the right reason (missing class or wrong behavior — not a syntax error).
+Write the test before the implementation exists. The test must fail for the right reason (missing class or wrong behavior, not a syntax error).
+
+In practice write one failing test, make it pass, and repeat. The 6 tests below are shown together to save space.
 
 #### GDScript — GUT
 
@@ -194,45 +196,36 @@ public partial class HealthComponent : Node
 
 ### Step 3 — REFACTOR: Improve without changing behavior
 
-All tests must still pass after refactoring. Common refactors:
+All tests must still pass after refactoring, unchanged. Here the refactor is one step: extract a `_set_health()` helper to remove the duplication between `take_damage` and `heal`.
 
-- Extract a `_set_health()` helper to remove duplication between `take_damage` and `heal`
-- Add `@export_range(0, 9999)` to `max_health` for editor clamping
-- Add `is_dead` computed property
-- Validate negative inputs with `assert(amount >= 0)`
+A new property (such as `is_dead`), input validation, or a change in when a signal fires is new behavior, not a refactor: write its failing test first (back to RED).
 
 ```gdscript
-# Refactored GDScript — tests still pass unchanged
+# Refactored GDScript: same behavior, tests still pass unchanged
 class_name HealthComponent
 extends Node
 
 signal died
 signal health_changed(old_value: int, new_value: int)
 
-@export_range(0, 9999) var max_health: int = 100
+@export var max_health: int = 100
 var current_health: int
-
-var is_dead: bool:
-    get: return current_health == 0
 
 func _ready() -> void:
     current_health = max_health
 
 func take_damage(amount: int) -> void:
-    assert(amount >= 0, "Damage amount must be non-negative")
-    _set_health(current_health - amount)
+    _set_health(maxi(0, current_health - amount))
+    if current_health == 0:
+        died.emit()
 
 func heal(amount: int) -> void:
-    assert(amount >= 0, "Heal amount must be non-negative")
-    _set_health(current_health + amount)
+    _set_health(mini(max_health, current_health + amount))
 
 func _set_health(new_value: int) -> void:
     var old := current_health
-    current_health = clamp(new_value, 0, max_health)
-    if current_health != old:
-        health_changed.emit(old, current_health)
-    if current_health == 0:
-        died.emit()
+    current_health = new_value
+    health_changed.emit(old, current_health)
 ```
 
 ---

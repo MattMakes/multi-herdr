@@ -1,0 +1,1 @@
+- `wf-import-skill` gives its phases a shorter check: the tests that an imported skill can break. The check of the whole workspace could pass the 20-minute limit. The check of the run stays the complete gate.

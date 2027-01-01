@@ -65,10 +65,11 @@
 * { box-sizing: border-box }
 body { margin: 0; background: var(--bg); color: var(--ink); font: var(--base)/1.5 var(--body); font-variant-numeric: tabular-nums }
 button, input, select, textarea { min-height: var(--target); color: var(--ink); background: var(--control); border: 1px solid var(--input); border-radius: var(--radius); font: inherit; padding: 0 var(--s3); max-width: 100% }
+select { appearance: none; padding-inline-end: var(--s6); background-image: linear-gradient(45deg, var(--clear) 50%, currentColor 50%), linear-gradient(-45deg, var(--clear) 50%, currentColor 50%); background-size: 5px 5px; background-position: right 13px top 50%, right 8px top 50%; background-repeat: no-repeat }
 textarea { padding-block: var(--s2); min-height: calc(var(--target) * 2); resize: vertical }
 input[type=range] { accent-color: var(--accent); padding: 0; width: 100% }
 button, select, [data-tip], [data-filter] { cursor: pointer }
-button:hover:not(:disabled), select:hover { background: var(--raised); color: var(--accent) }
+button:hover:not(:disabled), select:hover { background-color: var(--raised); color: var(--accent) }
 button:active:not(:disabled) { transform: translateY(1px) }
 button:disabled { opacity: .5; cursor: default }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
@@ -335,6 +336,34 @@ dialog::backdrop { background: var(--overlay) }
 .step-table td:nth-child(n+3):nth-child(-n+5) { white-space: normal; min-width: 24ch }
 tr[id^=skill-graph-step-]:focus { outline: none }
 tr[id^=skill-graph-step-]:focus td { background: var(--control); box-shadow: inset 0 2px var(--accent), inset 0 -2px var(--accent) }
+
+.day-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) }
+.day-bar button[data-step] { min-width: var(--target); padding: 0; font-family: var(--mono) }
+.day-bar input[type=date] { width: 11rem; font-family: var(--mono); color-scheme: inherit }
+.day-bar .meta { margin-inline-start: var(--s2) }
+.journal-stats { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+.flight-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s4) }
+.flight-card { display: grid; gap: var(--s2); align-content: start; min-width: 0; padding: var(--s4); border: 1px solid var(--rule); border-inline-start: 3px solid var(--ok); border-radius: var(--radius); background: var(--raised) }
+.flight-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s2) }
+.flight-card h3 { display: flex; align-items: center; min-width: 0; min-height: 32px; overflow: hidden; white-space: nowrap }
+.flight-card h3 > span { overflow: hidden; text-overflow: ellipsis }
+.flight-card h3 .text-button { max-width: 100%; padding-inline: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit }
+.flight-card > .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.flight-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s2); margin: 0 }
+.flight-facts dt { color: var(--muted); font-size: var(--xs) }
+.flight-facts dd { margin: 0; font: var(--sm) var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.flight-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--sm) }
+.tool-badge { max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom }
+.run-card summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); min-height: var(--target); cursor: pointer; list-style: none }
+.run-card summary::-webkit-details-marker { display: none }
+.run-card summary::before { content: "▸"; color: var(--muted); transition: transform var(--duration) var(--ease) }
+.run-card[open] summary::before { transform: rotate(90deg) }
+.journal-table .clip-wide { max-width: 44ch }
+.run-card summary h3 { font-size: var(--lg); letter-spacing: -.02em; overflow-wrap: anywhere }
+.run-card[open] summary { margin-bottom: var(--s2) }
+.run-meta { margin-bottom: var(--s3); overflow-wrap: anywhere }
+.run-meta a { color: var(--accent) }
+.summary-mark { margin-inline-start: var(--s1); color: var(--muted); font: italic var(--xs) var(--mono) }
 
 #tip, #toast { position: fixed; z-index: var(--floating); max-width: min(340px, calc(100% - 24px)); border: 1px solid var(--input); border-radius: var(--radius); background: var(--raised); color: var(--ink); padding: var(--s2) var(--s3); font-size: var(--sm) }
 #tip { pointer-events: none }

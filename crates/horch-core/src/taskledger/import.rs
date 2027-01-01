@@ -446,7 +446,8 @@ type MappedRecord = (String, String, String, Option<String>);
 
 fn mapped_record(conn: &Connection, record_id: &str) -> Result<Option<MappedRecord>> {
     optional(conn.query_row(
-        "SELECT w.worker_id, w.task_id, w.run_id, w.status FROM workers w WHERE w.legacy_record_id = ?1",
+        "SELECT w.worker_id, w.task_id, w.run_id, w.status FROM workers w
+         WHERE w.legacy_record_id = ?1 AND w.task_id IS NOT NULL AND w.run_id IS NOT NULL",
         [record_id],
         |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?, r.get(3)?)),
     ))
@@ -1085,6 +1086,32 @@ pub fn reopened_from(conn: &Connection, task_id: &str) -> Result<Option<String>>
 mod trf_45_tests {
     use super::*;
     use crate::execution::store::ExecutionStore;
+
+    #[test]
+    fn a_claim_from_an_orchestrator_without_a_run_maps_as_a_standalone_worktree() {
+        let dir = tempfile::tempdir().unwrap();
+        let claims = dir.path().join("worktrees");
+        std::fs::create_dir_all(&claims).unwrap();
+        let claim = serde_json::json!({
+            "id": "standalone-claim",
+            "record_id": "orch-record",
+            "path": dir.path().join("repo/.worktrees/standalone"),
+        });
+        std::fs::write(claims.join("claim.json"), claim.to_string()).unwrap();
+        let mut store = Store::open(&dir.path().join("ledger.sqlite3")).unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO workers (worker_id, kind, persona, host, legacy_record_id, status)
+             VALUES ('orch', 'orchestrator', 'orchestrator', 'host', 'orch-record', 'done')",
+                [],
+            )
+            .unwrap();
+
+        let report = import(&mut store, &Git::new("git"), dir.path(), false).unwrap();
+
+        assert_eq!((report.worktrees, report.map_errors), (1, 0), "{report:?}");
+    }
 
     #[test]
     fn trf_45_ledger_import_copies_old_json_once() {

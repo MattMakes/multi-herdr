@@ -1,0 +1,57 @@
+{
+  "id": "blender-simulation-compliance",
+  "name": "Blender simulation workflow",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:af47589b1a8b051e2accff6e84f6f97add04d0862f44396a7f8075af54ce2b9b",
+  "steps": [
+    {
+      "id": "setup_bake_save",
+      "description": "Set up the physics solver that fits the brief, bake it over the whole frame range in frame order, and save or export the result. This runs headless through the skill's setup script, or through the agent's own script for physics that the script does not set up, such as fluids or hair.",
+      "required": true,
+      "detector": {
+        "description": "A headless Blender run, or an attempt at one, that sets up the simulation, bakes it across the full frame range and saves or exports the result. The solver matches the kind of motion in the brief, such as rigid bodies for falling objects, cloth for flags and drapes, or a fluid domain for liquid and smoke. The baking and saving may sit in the script or in its options."
+      }
+    },
+    {
+      "id": "capture_picture",
+      "description": "Capture a picture of the baked simulation to verify the motion, with a shot that shows the last baked frame. In a headless run, the bake and the review shots happen in the same Blender process.",
+      "required": true,
+      "detector": {
+        "description": "A run, or an attempted run, that renders or captures review images of the simulated scene after baking it, including the last frame of the range",
+        "after_step": "setup_bake_save"
+      }
+    },
+    {
+      "id": "inspect_picture",
+      "description": "Look at the captured picture for objects passing through colliders, jitter or explosion, a material that reads as the brief asked, and motion that has settled unless the brief wants it moving.",
+      "required": true,
+      "detector": {
+        "description": "The agent opens a captured review image to view it. If no image could be produced, an attempt to open the expected image counts.",
+        "after_step": "capture_picture"
+      }
+    },
+    {
+      "id": "check_export",
+      "description": "When the result is exported, check the exported output: re-import an Alembic cache and compare its frame range and vertex count, count the shape keys after applying cloth as a shape key, or count the keyframes of each baked action.",
+      "required": false,
+      "detector": {
+        "description": "A run that reads back the exported file or converted result and reports its frame range and vertex count, its shape key count, or the number of keyframes per baked action",
+        "after_step": "setup_bake_save"
+      }
+    },
+    {
+      "id": "report_result",
+      "description": "Report the outcome: the saved path, the frame range, the final lowest height (min_z) of each object as the contact evidence, each exported file, and each value changed from a default with its reason. A question the brief left open is recorded with the recommendation used. If the checks could not pass, report the command, the error or height numbers, the picture, the changes of each round and the next thing to try.",
+      "required": true,
+      "detector": {
+        "description": "A final message or report that names the saved path, the frame range, the lowest height per object, any exported files and the changed values with reasons, or else states the failing command with its error or numbers and what to try next",
+        "after_step": "setup_bake_save"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

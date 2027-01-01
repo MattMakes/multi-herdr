@@ -1,6 +1,6 @@
 schema_version: 1
 skill: landing-page
-source_digest: "sha256:f47b6ede72f93dc9d098d463d4e4df7e262939e8a6456ce066028cda0a42e1ca"
+source_digest: "sha256:bcaf34de9bfae31a335257a6bb990e1b2acc53e2ea5d112d01bfa48d1430f7f5"
 kind: workflow
 category: web
 intent: >-
@@ -10,7 +10,7 @@ intent: >-
   rounds, and a report. It also covers social and ad banners of the same
   campaign, review-only runs (steps 1, 8 and 9), self-contained index.html
   output when no project exists, performance budgets, WCAG 2.2 AA checks, and
-  a request to the orchestrator for a separate critic worker.
+  a request for a separate critic to whoever gave the task.
 triggers:
   - phrase: "build or rebuild a landing, marketing, product, launch, waitlist or event page"
     when: "the task builds or rebuilds a page with 1 primary action"
@@ -106,24 +106,24 @@ scenes:
         do: "Write the 1-line brief read (page kind, audience, primary action, vibe, aesthetic family) and list the visitor problem, the differentiator, the top 3 objections and the proof you have."
         check: "every later decision traces to this read"
         source: {file: SKILL.md, section: Workflow}
+      - id: direction-note
+        when: "the brief read exists"
+        do: "Write the 3-paragraph direction note: vision and atmosphere, type motion and narrative arc, reference qualities."
+        check: "the direction note exists in the notes"
+        needs: [brief-read]
+        source: {file: references/review-loop.md, section: "1. Before the first draft: the direction note"}
       - id: message-hierarchy
         when: "the brief read exists"
-        do: "Write the value proposition (at most 12 words), 3 supporting benefits, 1 proof point per objection and the primary CTA label (2 to 3 words, verb first)."
+        do: "Fill the block in references/copy.md section 1: the value proposition (at most 12 words), 3 supporting benefits, the proof for each objection and the primary CTA label (2 to 3 words, verb first)."
         check: "a stranger who reads only the hero headline and CTA can say what the product does and what clicking does"
         needs: [brief-read]
         source: {file: SKILL.md, section: Workflow}
       - id: page-pattern
         when: "the message hierarchy exists"
         do: "Load references/sections.md, pick 1 page pattern and map each section to 1 job."
-        check: "every section has a job, no 2 sections share a job, and the page has at least 4 layout families"
+        check: "every section has exactly 1 job, and the Layout variety rule in sections.md section 4 holds for the planned order"
         needs: [message-hierarchy]
         source: {file: references/sections.md, section: 2. Page patterns}
-      - id: direction-note
-        when: "the first draft is about to start"
-        do: "Write the 3-paragraph direction note: vision and atmosphere, type motion and narrative arc, reference qualities."
-        check: "the direction note exists in the notes"
-        needs: [brief-read]
-        source: {file: references/review-loop.md, section: "1. Before the first draft: the direction note"}
   - id: acquire
     type: ACQUIRE
     goal: "Collect the facts the page may use."
@@ -132,8 +132,8 @@ scenes:
     steps:
       - id: collect-facts
         when: "price, customer names, numbers or logos are missing from the brief"
-        do: "Use marked placeholders and list them; send horch tell orchestrator QUESTION only when a missing fact changes the page structure, and continue meanwhile."
-        check: "each missing fact has a TODO marker or a sent question"
+        do: "Use marked placeholders and list them; ask whoever gave the task (in a horch fleet: horch tell orchestrator QUESTION) only when a missing fact changes the page structure, once, and continue meanwhile; with nobody to ask, record the question in the report."
+        check: "each missing fact has a visible bracketed placeholder on the page and a line in the report, or a sent question"
         needs: [brief-read]
         optional: true
         report_skip_reason: true
@@ -147,9 +147,9 @@ scenes:
       - id: write-copy
         when: "the page pattern is chosen"
         do: "Load references/copy.md and write every visible string before styling."
-        check: "the copy self-audit in copy.md passes, zero invented numbers, names or logos remain without a TODO marker, and every factual or numeric claim has a named source or is marked as an unverified goal"
+        check: "the copy self-audit in copy.md passes, every invented number, name or logo is cut or is a marked placeholder, and every factual or numeric claim has a named source or is marked as an unverified goal"
         needs: [page-pattern]
-        source: {file: references/copy.md, section: 8. Copy self-audit (do this before styling and again before handoff)}
+        source: {file: references/copy.md, section: 8. Copy self-audit (do this before styling and again before the report)}
       - id: direct-hero
         when: "the copy is written"
         do: "Load references/hero.md, pick a hero paradigm and a real visual (supplied asset, generated image, real product UI or a labeled placeholder slot with the exact aspect ratio)."
@@ -188,7 +188,7 @@ scenes:
     type: VERIFY
     goal: "Prove the page passes the rubric with screenshots and measured budgets."
     entry_conditions: ["a built page or an existing page to review exists"]
-    exit_conditions: ["no rubric item fails, or the remaining failures are reported after 3 rounds"]
+    exit_conditions: ["the pass rule in review-loop.md section 3 holds, or the remaining failures are reported after 3 rounds"]
     steps:
       - id: capture-screenshots
         when: "a page exists to review"
@@ -199,7 +199,7 @@ scenes:
       - id: score-and-fix
         when: "the screenshots exist"
         do: "Critique the screenshots against the direction note, score the rubric, fix the cause of each failure and repeat for at most 3 rounds."
-        check: "the final screenshots and the scored rubric exist, and no item fails or the remaining items are listed"
+        check: "the final screenshots and the scored rubric exist, and the pass rule holds or the remaining items are listed"
         needs: [capture-screenshots, direction-note]
         report_skip_reason: true
         source: {file: references/review-loop.md, section: 3. Rubric}
@@ -217,8 +217,8 @@ scenes:
     steps:
       - id: request-critic
         when: "the page is high stakes, 2 rounds did not pass, or the brief asks for an independent review"
-        do: "Send the QUESTION with horch tell orchestrator naming the page path, the screenshot folder and the rubric file; start no subagent or nested agent CLI; continue independent work."
-        check: "the horch tell command exits 0 and the next round treats each critic finding as a rubric item"
+        do: "Ask whoever gave the task, once (in a horch fleet: the QUESTION with horch tell orchestrator), naming the page path, the screenshot folder and the rubric file; start no subagent or nested agent CLI; continue independent work; with nobody to ask, put the request in the report."
+        check: "the request is sent or recorded in the report, and the next round treats each critic finding as a rubric item"
         needs: [score-and-fix]
         optional: true
         report_skip_reason: true
@@ -231,8 +231,8 @@ scenes:
     steps:
       - id: report
         when: "the review loop ended"
-        do: "Give the file paths, the screenshot paths, the rubric result, the measured budgets, and the list of placeholders and facts the owner must supply."
-        check: "the report holds all 5 items"
+        do: "Give the file paths, the screenshot paths, the rubric result, the measured budgets, the list of placeholders and facts the owner must supply, each default departed from with its reason, and any open question."
+        check: "the report holds all 7 items"
         needs: [score-and-fix, measure-budgets]
         source: {file: SKILL.md, section: Workflow}
 findings: []

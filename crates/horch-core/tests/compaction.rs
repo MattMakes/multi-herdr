@@ -21,6 +21,7 @@ use horch_core::compaction::window::{
 use horch_core::execution::legacy::HistoryEntry;
 use horch_core::harness::HarnessKind;
 use horch_core::heartbeat::{self, Heartbeat, Liveness, HEARTBEAT_FILE, STALE_AFTER};
+use horch_core::runtime::{MapEnv, RuntimeContext};
 use horch_core::telemetry::context::{CompactionMark, Reading};
 use horch_core::telemetry::readers::Unreadable;
 
@@ -109,10 +110,7 @@ fn ctx_07_native_trigger_per_rule() {
         ),
         Some(183_616)
     );
-    assert_eq!(
-        native(HarnessKind::Pi, "ollama/qwen3.8", None, None),
-        Some(245_760)
-    );
+    assert_eq!(native(HarnessKind::Pi, "ollama/qwen3.8", None, None), None);
     assert_eq!(
         native(HarnessKind::OpenCode, "opencode/big-pickle", None, None),
         Some(140_000)
@@ -174,6 +172,30 @@ fn ctx_07_native_trigger_per_rule() {
         (None, WindowSource::Harness, false)
     );
     assert_eq!(d.detail, "harness default");
+}
+
+#[test]
+fn ctx_07_pi_native_trigger_uses_the_configured_window() {
+    let home = tempfile::tempdir().unwrap();
+    let agent = home.path().join(".pi/agent");
+    std::fs::create_dir_all(&agent).unwrap();
+    std::fs::write(
+        agent.join("models.json"),
+        r#"{"providers":{"test":{"models":[{"id":"work","contextWindow":120000}]}}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        agent.join("settings.json"),
+        r#"{"defaultProvider":"test","defaultModel":"work","compaction":{"reserveTokens":20000}}"#,
+    )
+    .unwrap();
+    let env = MapEnv::new(home.path()).with("HOME", home.path().to_str().unwrap());
+    let ctx = RuntimeContext::from_env(&env).unwrap();
+    let pi = HarnessKind::Pi.adapter();
+    let model = pi.resolve_default_model(&ctx).unwrap();
+    let spec = pi.model_context_spec(&ctx, &model).unwrap();
+    assert_eq!(model, "test/work");
+    assert_eq!(spec.native_trigger, 100_000);
 }
 
 type RowCase = (

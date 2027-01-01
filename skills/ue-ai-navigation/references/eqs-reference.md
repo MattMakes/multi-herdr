@@ -16,7 +16,7 @@ UEnvQuery (data asset)
 | Type | Role |
 |---|---|
 | `UEnvQuery` | the query asset |
-| `UEnvQueryManager` | AI subsystem (`UAISubsystem`, `EnvQueryManager.h:207`) that runs queries (`GetCurrent`, `RunQuery`, `RunInstantQuery`, `RunEQSQuery`) |
+| `UEnvQueryManager` | AI subsystem (`UAISubsystem`, `EnvQueryManager.h`) that runs queries (`GetCurrent`, `RunQuery`, `RunInstantQuery`, `RunEQSQuery`) |
 | `FEnvQueryRequest` | one request: template + owner + named params |
 | `FEnvQueryResult` | `Items`, `GetItemAsLocation(int32)`, `GetItemAsActor(int32)`, `GetItemScore(int32)`, `IsSuccessful()`, `IsAborted()` |
 | `UEnvQueryContext_Querier` | built-in context: the querier |
@@ -51,7 +51,7 @@ Concentric rings (an annulus), optionally restricted to an arc.
 | `Center` | Context class | Ring centre |
 | `InnerRadius` / `OuterRadius` | Float providers | Annulus bounds |
 | `NumberOfRings` | Int provider | Rings between inner and outer |
-| `PointsPerRing` | Int provider | Points on each ring when `PointOnRingSpacingMethod` is `ByNumberOfPoints` (the default); `BySpaceBetween` uses `SpaceBetweenPoints` instead (`EnvQueryGenerator_Donut.h:32-40`) |
+| `PointsPerRing` | Int provider | Points on each ring when `PointOnRingSpacingMethod` is `ByNumberOfPoints` (the default); `BySpaceBetween` uses `SpaceBetweenPoints` instead (`EnvQueryGenerator_Donut.h`) |
 | `bDefineArc` | bool | Restrict to an arc |
 | `ArcDirection` | `FEnvDirection` | Arc forward direction (`LineFrom`/`LineTo` or `Rotation` + `DirMode`) |
 | `ArcAngle` | Float provider | Arc width in degrees |
@@ -173,7 +173,7 @@ Flanking: score `InverseLinear` on the absolute dot between the enemy's facing a
 
 ### `UEnvQueryTest_GameplayTags`
 
-`TagQueryToMatch` is an `FGameplayTagQuery`; items are cast to `IGameplayTagAssetInterface` and tested against it. Author it in the query asset: `SetTagQueryToMatch(FGameplayTagQuery&)` exists but is not exported (`MinimalAPI` class, no `AIMODULE_API`, `EnvQueryTest_GameplayTags.h:29`), so calling it from a game module fails to link, and it has no effect once the query has been cached.
+`TagQueryToMatch` is an `FGameplayTagQuery`; items are cast to `IGameplayTagAssetInterface` and tested against it. Author it in the query asset: `SetTagQueryToMatch(FGameplayTagQuery&)` exists but is not exported (`MinimalAPI` class, no `AIMODULE_API`, `EnvQueryTest_GameplayTags.h`), so calling it from a game module fails to link, and it has no effect once the query has been cached.
 
 ### `UEnvQueryTest_Volume`, `UEnvQueryTest_Project`, `UEnvQueryTest_Random`
 
@@ -290,7 +290,7 @@ void UMyEQSContext_Enemy::ProvideContext(FEnvQueryInstance& QueryInstance, FEnvQ
 }
 ```
 
-`QueryInstance.Owner` is a `TWeakObjectPtr<UObject>` — the querier passed to `FEnvQueryRequest`. `UBTTask_RunEQSQuery` and `UBTService_RunEQS` swap the controller for its pawn (`BTTask_RunEQSQuery.cpp:43-47`), but a query you run with a controller as querier passes the controller, so handle both. Prefer the pawn as querier: `UEnvQueryContext_Querier` uses the owner actor's location and warns when it is a controller (`EnvQueryContext_Querier.cpp:19-21`). For point contexts use `UEnvQueryItemType_Point::SetContextHelper(ContextData, Location)`.
+`QueryInstance.Owner` is a `TWeakObjectPtr<UObject>` - the querier passed to `FEnvQueryRequest`. `UBTTask_RunEQSQuery` and `UBTService_RunEQS` swap the controller for its pawn (`BTTask_RunEQSQuery.cpp`), but a query you run with a controller as querier passes the controller, so handle both. Prefer the pawn as querier: `UEnvQueryContext_Querier` uses the owner actor's location and warns when it is a controller (`EnvQueryContext_Querier.cpp`). For point contexts use `UEnvQueryItemType_Point::SetContextHelper(ContextData, Location)`.
 
 Blueprint contexts derive from `UEnvQueryContext_BlueprintBase` and implement `ProvideSingleActor`, `ProvideSingleLocation`, `ProvideActorsSet` or `ProvideLocationsSet`.
 
@@ -298,39 +298,18 @@ Blueprint contexts derive from `UEnvQueryContext_BlueprintBase` and implement `P
 
 ## Running queries from C++
 
+The basic request and its handler (`RunCoverQuery`, `HandleCoverQueryFinished`, with the null checks) are in SKILL.md, section EQS Environment Query System. When the run mode is `AllMatching`, the same handler reads the ranked list after its validity check:
+
 ```cpp
-#include "EnvironmentQuery/EnvQueryManager.h"
-#include "EnvironmentQuery/EnvQueryTypes.h"
-
-void AMyAIController::FindCover()
+for (int32 Index = 0; Index < Result->Items.Num(); ++Index)
 {
-    if (!CoverQuery) { return; }
-
-    FEnvQueryRequest Request(CoverQuery, GetPawn()); // pawn as querier; the delegate still binds to this controller
-    Request.SetFloatParam(TEXT("SearchRadius"), 1200.f);
-    Request.Execute(EEnvQueryRunMode::SingleResult, this, &AMyAIController::HandleCoverQueryFinished);
-}
-
-void AMyAIController::HandleCoverQueryFinished(TSharedPtr<FEnvQueryResult> Result)
-{
-    if (!Result.IsValid() || !Result->IsSuccessful())
-    {
-        return;
-    }
-
-    GetBlackboardComponent()->SetValueAsVector(TEXT("CoverLocation"), Result->GetItemAsLocation(0));
-
-    // Ranked list, when RunMode is AllMatching:
-    for (int32 Index = 0; Index < Result->Items.Num(); ++Index)
-    {
-        const FVector ItemLocation = Result->GetItemAsLocation(Index);
-        const float ItemScore = Result->GetItemScore(Index);
-        UE_LOG(LogMyGame, VeryVerbose, TEXT("Item %d at %s scored %f"), Index, *ItemLocation.ToString(), ItemScore);
-    }
+    const FVector ItemLocation = Result->GetItemAsLocation(Index);
+    const float ItemScore = Result->GetItemScore(Index);
+    UE_LOG(LogMyGame, VeryVerbose, TEXT("Item %d at %s scored %f"), Index, *ItemLocation.ToString(), ItemScore);
 }
 ```
 
-`FEnvQueryRequest::Execute` has a `(EEnvQueryRunMode::Type, UserClass*, TMethodPtr)` overload as used above and a `(EEnvQueryRunMode::Type, const FQueryFinishedSignature&)` overload; both return an `int32` query id. Cancel with `UEnvQueryManager::GetCurrent(this)->AbortQuery(QueryID)`. `RunInstantQuery(Request, RunMode)` runs synchronously and returns a `TSharedPtr<FEnvQueryResult>` — it bypasses the frame-time budget, so keep it out of per-frame code.
+`FEnvQueryRequest::Execute` has a `(EEnvQueryRunMode::Type, UserClass*, TMethodPtr)` overload as used there and a `(EEnvQueryRunMode::Type, const FQueryFinishedSignature&)` overload; both return an `int32` query id. Cancel with `UEnvQueryManager::GetCurrent(this)->AbortQuery(QueryID)`. `UEnvQueryManager::GetCurrent(WorldContextObject)->RunQuery(Request, RunMode, FinishDelegate)` also returns the query id; `UEnvQueryManager::RunEQSQuery(WorldContextObject, QueryTemplate, Querier, RunMode, WrapperClass)` is the Blueprint wrapper. `RunInstantQuery(Request, RunMode)` runs synchronously and returns a `TSharedPtr<FEnvQueryResult>` - it bypasses the frame-time budget, so keep it out of per-frame code.
 
 Name the parameters you pass with `SetFloatParam` / `SetIntParam` / `SetBoolParam` exactly as the asset's data providers name them, otherwise the constant in the asset is used silently.
 
@@ -342,9 +321,9 @@ Name the parameters you pass with `SetFloatParam` / `SetIntParam` / `SetBoolPara
 
 ## Debugging
 
-Open the Gameplay Debugger (default key `'`) with an AI selected and switch to the EQS category to see per-item scores and which test rejected each item. `ai.debug.EQS.RefreshInterval` sets how often that panel refreshes.
+In the Gameplay Debugger (how to open it: SKILL.md, Verify) the EQS category shows per-item scores and which test rejected each item. `ai.debug.EQS.RefreshInterval` sets how often that panel refreshes.
 
-Place an `AEQSTestingPawn` (`EnvironmentQuery/EQSTestingPawn.h`) in the level, set `QueryTemplate` and optionally `QueryConfig`, and the editor previews the scored item cloud without entering PIE. `TimeLimitPerStep` > 0 runs one step per execution instead of the whole query, and `StepToDebugDraw` picks which recorded step is drawn (`EQSTestingPawn.cpp:244-248`). `AEQSTestingPawn::RunEQSQuery()` re-runs it on demand.
+Place an `AEQSTestingPawn` (`EnvironmentQuery/EQSTestingPawn.h`) in the level, set `QueryTemplate` and optionally `QueryConfig`, and the editor previews the scored item cloud without entering Play In Editor (PIE). `TimeLimitPerStep` > 0 runs one step per execution instead of the whole query, and `StepToDebugDraw` picks which recorded step is drawn (`EQSTestingPawn.cpp`). `AEQSTestingPawn::RunEQSQuery()` re-runs it on demand.
 
 ---
 
@@ -356,5 +335,5 @@ Place an `AEQSTestingPawn` (`EnvironmentQuery/EQSTestingPawn.h`) in the level, s
 | Frequent queries | Run from `UBTService_RunEQS` with a 0.5 s or longer interval and cache the result in a blackboard key |
 | Expensive trace tests | Put a distance filter before every trace so fewer items reach it |
 | Pathfinding tests | Prefer `PathExist` over `PathLength`, use `PathfindingBatch`, and keep them last in the test list |
-| Many concurrent AI | `UEnvQueryManager` time-slices queries across frames; its `UPROPERTY(config)` members (`config=Game`, `EnvQueryManager.h:340-367`) are `MaxAllowedTestingTime`, `bTestQueriesUsingBreadth`, `QueryCountWarningThreshold` and the `*TimeWarningSeconds` thresholds; at runtime pass an `FEnvQueryManagerConfig` to `Configure()` |
+| Many concurrent AI | `UEnvQueryManager` time-slices queries across frames; its `UPROPERTY(config)` members (`config=Game`, `EnvQueryManager.h`) are `MaxAllowedTestingTime`, `bTestQueriesUsingBreadth`, `QueryCountWarningThreshold` and the `*TimeWarningSeconds` thresholds; at runtime pass an `FEnvQueryManagerConfig` to `Configure()` |
 | `AllMatching` mode | Only when you need the ranked list; `SingleResult` stops as soon as a winner is known |

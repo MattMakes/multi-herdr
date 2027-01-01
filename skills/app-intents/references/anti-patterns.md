@@ -1,6 +1,6 @@
 # Anti-patterns: common App Intents mistakes
 
-App Intents has evolved quickly across iOS 16, 17, and 18. Most LLM training data predates the modern shape of the framework, so models often generate code from older patterns (SiriKit, pre-Swift-6 SwiftData, NSUserActivity). These are the mistakes to catch.
+Each section shows the mistake, why it fails, and the fix. Scan the headings for the one that matches your error.
 
 ## SwiftData `@Model` conforming to `AppEntity`
 

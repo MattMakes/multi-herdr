@@ -1,38 +1,59 @@
 import { esc } from '../../format.js';
+import { plural } from './cards.js';
 import { suggestionGroups } from './links.js';
 import { skillColor, skillsOfTeammate } from './parts.js';
 
 const EDGE = 8;
 const SEARCH_WAIT_MS = 120;
-const ALL_LIMIT = 40;
+const START_LIMIT = 10;
 
 const SIDE_WORDS = { in: 'before', out: 'after' };
-export const pickerLabel = near => near ? `Add a skill ${SIDE_WORDS[near.side]} ${near.skill}` : 'Add a skill';
-const shellMarkup = near => `<label for="wf-search">${esc(pickerLabel(near))}<input id="wf-search" type="search" role="combobox" aria-expanded="true" aria-controls="wf-options" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="What should be done?"></label><div id="wf-options" role="listbox" aria-label="Skills"></div><p class="note" id="wf-count" role="status"></p>`;
+export const pickerLabel = near => near ? `Add ${SIDE_WORDS[near.side]} ${near.name}` : 'Add to the workflow';
+const KINDS = [
+  { kind: 'orchestrator', id: 'Orchestrator', text: 'Reads the reports and decides, with your prompt.', words: 'orchestrator decide decision hub prompt', place: null },
+  { kind: 'team', id: 'Team', text: 'Several teammates work on 1 goal at the same time.', words: 'team swarm fan out fan-out parallel group crew', place: null }
+];
+const hasWord = ({ words }) => word => words.includes(word);
+export const fixedRows = text => KINDS.filter(row => text.toLowerCase().split(/\s+/).every(hasWord(row)));
+const WANTED = { true: 'Skill, orchestrator or team', false: 'What should be done?' };
+const shellMarkup = (label, hasKinds) => `<label for="wf-search">${esc(label)}<input id="wf-search" type="search" role="combobox" aria-expanded="true" aria-controls="wf-options" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="${WANTED[hasKinds]}"></label><div id="wf-options" role="listbox" aria-label="Results"></div><p class="note" id="wf-count" role="status"></p>`;
 
 const describedRow = skill => ({ kind: 'skill', id: skill.id, text: skill.description, place: null });
 export const hitRow = hit => ({ kind: hit.kind, id: hit.id, text: hit.description, tip: hit.why, place: null });
+const startNote = ({ length }) => length > START_LIMIT ? `Type to search all ${length} skills, and the teammates.` : '';
+const kindGroup = hasKinds => hasKinds ? [{ title: 'Orchestrator and team', rows: KINDS }] : [];
+export function startOf({ parts: { skills }, known }, near, hasKinds = false) {
+  const suggested = near ? suggestionGroups(known.get(near.skill), near.side) : [];
+  return { groups: [...kindGroup(hasKinds), ...suggested, { title: 'Skills', rows: skills.slice(0, START_LIMIT).map(describedRow) }], note: startNote(skills) };
+}
 const clampInside = (value, size, limit) => Math.max(EDGE, Math.min(value, limit - size - EDGE));
 
 const failedSearch = error => ({ hits: [], error: error.message });
-const noteOf = answer => answer.error ?? (answer.hits.length ? '' : 'No skill or teammate matches.');
+const countOf = hits => hits.length ? plural(hits.length, 'result') : 'No skill or teammate matches.';
+export const noteOf = answer => answer.error ?? countOf(answer.hits);
 const rowsOf = group => group.rows;
+export const rowId = ({ kind, place, id }) => `wf-option-${place ?? kind}-${id}`;
+const isFirstOf = (row, index, all) => all.findIndex(other => rowId(other) === rowId(row)) === index;
+const onlyRowsIn = kept => ({ title, rows }) => ({ title, rows: rows.filter(kept.has, kept) });
+const hasRows = ({ rows }) => rows.length > 0;
+export const withoutRepeats = groups => groups.map(onlyRowsIn(new Set(groups.flatMap(rowsOf).filter(isFirstOf)))).filter(hasRows);
 
-const colorOf = (parts, row) => row.kind === 'skill' ? skillColor(parts, row.id) : 'cv-plain';
+const ROW_COLORS = { skill: skillColor, orchestrator: () => 'cv-color-orchestrator', team: () => 'cv-color-team', teammate: () => 'cv-plain' };
+const colorOf = (parts, row) => ROW_COLORS[row.kind](parts, row.id);
 const kindBadge = row => row.kind === 'teammate' ? '<span class="badge">teammate</span>' : '';
 const tipOf = row => row.tip ? ` data-tip="${esc(row.tip)}"` : '';
 export const optionMarkup = (picker, row, number) =>
-  `<div role="option" class="wf-option ${colorOf(picker.store.parts, row)}" id="wf-option-${number}" aria-selected="${number === picker.index}" data-pick="${number}"${tipOf(row)}><strong>${esc(row.id)}</strong>${kindBadge(row)}<span class="wf-option-text">${esc(row.text)}</span></div>`;
+  `<div role="option" class="wf-option ${colorOf(picker.store.parts, row)}" id="${esc(rowId(row))}" aria-selected="${number === picker.index}" data-pick="${number}"${tipOf(row)}><strong>${esc(row.id)}</strong>${kindBadge(row)}<span class="wf-option-text">${esc(row.text)}</span></div>`;
 const optionsOf = (picker, rows) => rows.map(row => optionMarkup(picker, row, picker.rows.indexOf(row))).join('');
 const groupMarkup = picker => ({ title, rows }, number) =>
   `<div role="group" aria-labelledby="wf-group-${number}"><h3 id="wf-group-${number}">${esc(title)}</h3>${optionsOf(picker, rows)}</div>`;
 
 export class SkillPicker {
-  constructor(canvas, { store, point, spot, near, onPick }) {
-    Object.assign(this, { store, spot, near, onPick, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [], isFinding: false, isPickWanted: false });
+  constructor(canvas, { store, point, spot, near, label, onPick, hasKinds = false }) {
+    Object.assign(this, { store, spot, near, onPick, hasKinds, stage: canvas.stage, teammate: '', index: 0, turn: 0, groups: [], isFinding: false, isPickWanted: false });
     this.box = this.stage.ownerDocument.createElement('div');
     this.box.className = 'wf-picker';
-    this.box.innerHTML = shellMarkup(near);
+    this.box.innerHTML = shellMarkup(label, hasKinds);
     this.stage.append(this.box);
     this.input = this.box.querySelector('input');
     this.showStart();
@@ -42,10 +63,8 @@ export class SkillPicker {
   }
 
   showStart() {
-    const { skills } = this.store.parts;
-    const suggested = this.near ? suggestionGroups(this.store.known.get(this.near.skill), this.near.side) : [];
-    const rest = { title: 'All skills', rows: skills.slice(0, ALL_LIMIT).map(describedRow) };
-    this.show([...suggested, rest], skills.length > ALL_LIMIT ? 'Type to search all skills and teammates.' : '');
+    const { groups, note } = startOf(this.store, this.near, this.hasKinds);
+    this.show(groups, note);
   }
 
   isUntouched() {
@@ -56,18 +75,19 @@ export class SkillPicker {
     return this.isUntouched() && this.showStart();
   }
 
-  show(groups, note) {
+  show(all, note) {
+    const groups = withoutRepeats(all);
     Object.assign(this, { groups, index: 0, rows: groups.flatMap(rowsOf) });
     this.box.querySelector('#wf-count').textContent = note;
     this.box.querySelector('#wf-options').innerHTML = groups.map(groupMarkup(this)).join('');
-    this.input.setAttribute('aria-activedescendant', this.rows.length ? `wf-option-${this.index}` : '');
+    this.input.setAttribute('aria-activedescendant', this.rows.length ? rowId(this.rows[0]) : '');
   }
 
   step(by) {
     if (!this.rows.length) return;
     this.index = (this.index + by + this.rows.length) % this.rows.length;
     this.box.querySelector('[aria-selected="true"]').setAttribute('aria-selected', 'false');
-    const chosen = this.box.querySelector(`#wf-option-${this.index}`);
+    const chosen = this.box.querySelector(`[data-pick="${this.index}"]`);
     chosen.setAttribute('aria-selected', 'true');
     chosen.scrollIntoView({ block: 'nearest' });
     this.input.setAttribute('aria-activedescendant', chosen.id);
@@ -86,17 +106,19 @@ export class SkillPicker {
   }
 
   findLater(text, turn) {
+    this.box.querySelector('#wf-count').textContent = 'Searching…';
     this.timer = setTimeout(this.find.bind(this), SEARCH_WAIT_MS, text, turn);
   }
 
   async find(text, turn) {
     const answer = await this.store.ctx.api.searchParts({ q: text }).catch(failedSearch);
-    return turn === this.turn && this.showAnswer(answer);
+    return turn === this.turn && this.showAnswer(answer, this.hasKinds ? fixedRows(text) : []);
   }
 
-  showAnswer(answer) {
+  showAnswer(answer, kinds) {
     this.isFinding = false;
-    this.show([{ title: 'Results', rows: answer.hits.map(hitRow) }], noteOf(answer));
+    const hits = [...kinds, ...answer.hits.map(hitRow)];
+    this.show([{ title: 'Results', rows: hits }], noteOf({ ...answer, hits }));
     return this.isPickWanted && this.pick();
   }
 

@@ -1,11 +1,8 @@
 # Controllers and Input
 
-Reference for `skills/godot-xr-development/SKILL.md` — `XRController3D` setup, common OpenXR button mappings, thumbstick locomotion.
+`XRController3D` setup, common OpenXR button mappings, smooth thumbstick locomotion (GDScript only: port it for a C# project).
 
 > ← Back to [SKILL.md](../SKILL.md)
-
----
-## 2. Controllers and Input
 
 ### XRController3D
 
@@ -74,7 +71,7 @@ public partial class XRControllerHandler : XRController3D
 
 ### Common Controller Buttons (OpenXR)
 
-These are the action names of Godot's default OpenXR action map (Godot 4.7.2). A project that edits the action map can rename them.
+These are the action names of Godot's default OpenXR action map as of Godot 4.7.2. A project can rename them, and another engine version can ship other defaults: read the names the project uses from `res://openxr_action_map.tres` or **Project Settings → XR → OpenXR**.
 
 | Action name | Type | Physical input |
 |-------------|------|----------------|
@@ -90,7 +87,7 @@ These are the action names of Godot's default OpenXR action map (Godot 4.7.2). A
 
 ### Thumbstick Locomotion
 
-Snap turn and the comfort options are in [comfort-and-locomotion.md](comfort-and-locomotion.md).
+Smooth movement is an option the player turns on, not the default. The defaults (teleport, snap turn) and the comfort options are in [comfort-and-locomotion.md](comfort-and-locomotion.md): read it first. `move_speed` is a starting point to tune in a play test.
 
 ```gdscript
 extends XROrigin3D

@@ -1,6 +1,6 @@
 schema_version: 1
 skill: godot-optimization
-source_digest: "sha256:ed4b72a039c3969dabecefef76cb1966eda4d35d0d86cac6c45c83586500b68b"
+source_digest: "sha256:4be7f99c71c14fdf1be9f9238de8da6652e8e8b69b8763b47a23210f1dce1cbd"
 kind: reference
 category: godot
 intent: >-
@@ -112,10 +112,10 @@ topics:
     summary: "Open Debugger > Profiler for a demanding scene; high Self time marks a hotspot, high Calls marks a cheap function called too often, and Monitors give live engine counts."
     source: {file: SKILL.md, section: 1. Using the Profiler}
   - id: confirm-each-fix
-    title: "Confirm each fix"
+    title: "Workflow: measure, fix, confirm"
     triggers: ["did the fix help", "rerun the same scenario", "prove a performance gain"]
-    summary: "Record the scenario before a fix, rerun it after, and prove the gain with release-export frame-time percentiles with V-Sync off and no frame cap."
-    source: {file: SKILL.md, section: Confirm each fix}
+    summary: "Get the target, record a baseline, find the largest cost, apply the one matching fix, rerun the scenario and prove the gain with release-export frame-time percentiles with V-Sync off and no frame cap; keep a fix only when the number improves, stop when the target is met, and report what was measured."
+    source: {file: SKILL.md, section: "Workflow: measure, fix, confirm"}
   - id: draw-calls
     title: "Draw call reduction"
     triggers: ["Total Draw Calls", "texture atlas", "unique materials"]
@@ -152,9 +152,9 @@ topics:
     summary: "Maps eight symptoms to a diagnosis tool and a fix, including draw calls, _process script cost, signals, TileMap, textures, physics bodies, strings and instantiate."
     source: {file: SKILL.md, section: 6. Common Bottlenecks}
   - id: anti-patterns
-    title: "Top anti-patterns and checklist"
+    title: "Checklist"
     triggers: ["performance review", "ready to ship", "performance complaint"]
-    summary: "Five anti-patterns plus a checklist over profiler, draw calls, physics, GDScript, memory and pooling to run before shipping."
+    summary: "Checks the measurement and the profiler run, then lists where to look (draw calls, physics, script hot paths, memory, entity count) for a cost that was measured."
     source: {file: SKILL.md, section: 8. Checklist}
   - id: measure-correctly
     title: "Measure in release without caps"
@@ -194,7 +194,7 @@ topics:
   - id: time-slicing
     title: "Job queue and staggered updates"
     triggers: ["budget_usec", "repath_frames", "agent id offset"]
-    summary: "Run queued Callables within a per-frame microsecond budget, and offset each agent's repath by its id so updates do not land on one frame."
+    summary: "Run queued Callables within a per-frame microsecond budget, and offset each agent's repath by its id so updates do not land on one physics tick."
     source: {file: references/scaling-techniques.md, section: 4. Spread Work over Frames}
   - id: worker-threads
     title: "WorkerThreadPool batch jobs"

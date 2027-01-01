@@ -1,5 +1,7 @@
 # Using modern SwiftUI API
 
+A rule here names the replacement and, in most cases, not its minimum OS. Before you flag one, confirm in Apple's documentation that the replacement is available at the project's deployment target (see step 1 of the review process in `SKILL.md`).
+
 - Always use `foregroundStyle()` instead of `foregroundColor()`.
 - Always use `clipShape(.rect(cornerRadius:))` instead of `cornerRadius()`.
 - Always use the `Tab` API instead of `tabItem()`.

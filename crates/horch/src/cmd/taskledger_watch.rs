@@ -14,15 +14,14 @@ use horch_core::fsx::FileAtPath;
 use horch_core::ids::WorkspaceId;
 use horch_core::messaging::mailbox::Mailbox;
 use horch_core::review::store::active_reviews;
-use horch_core::roster::Roster;
 use horch_core::routing::policy::Policy;
-use horch_core::routing::quota::pool_for;
 use horch_core::routing::snapshot::{self, QuotaEnv};
 use horch_core::runtime::process::{self, PANE_IDENTITY_ENV};
 use horch_core::runtime::{machine, Backend, RuntimeContext};
 use horch_core::taskledger::auto_spawn::{
     self, AutoSpawnPass, Capacity, SpawnOutcome, SpawnRequest, Spawner, TaskRefusal,
 };
+use horch_core::taskledger::background::{self, BackgroundProgram};
 use horch_core::taskledger::evidence;
 use horch_core::taskledger::finish::cleanup;
 use horch_core::taskledger::gates;
@@ -121,6 +120,11 @@ impl Observer for Live<'_> {
             transcript_mtime,
             screen: screen.and_then(Result::ok),
             no_answer,
+            background_programs: if agent_alive {
+                background_programs(w)
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -130,6 +134,17 @@ fn agent_alive(w: &Worker) -> bool {
         (Some(p), Some(s)) => horch_core::procid::is_same(p as u32, s as u64),
         _ => false,
     }
+}
+
+fn background_programs(w: &Worker) -> Vec<BackgroundProgram> {
+    let agent = w.agent_pid.and_then(|pid| u32::try_from(pid).ok());
+    let (Some(agent), Some(claimed_at)) = (agent, w.claimed_at.as_deref()) else {
+        return Vec::new();
+    };
+    background::programs_of(agent, claimed_at).unwrap_or_else(|e| {
+        eprintln!("horch ledger watch: the background programs of a worker were not read: {e:#}");
+        Vec::new()
+    })
 }
 
 fn transcript_facts(w: &Worker) -> (Option<i64>, Option<String>) {
@@ -318,10 +333,7 @@ fn auto_spawn_at(
         quota: &quota,
         roster: &roster,
     };
-    let spawner = CliSpawn {
-        ctx,
-        roster: &roster,
-    };
+    let spawner = CliSpawn { ctx };
     auto_spawn::reconcile_spawns(store, &run.run_id, &capacity, &spawner)
 }
 
@@ -369,7 +381,6 @@ fn reconcile_spans(
 
 struct CliSpawn<'a> {
     ctx: &'a RuntimeContext,
-    roster: &'a Roster,
 }
 
 fn output_within(
@@ -431,7 +442,7 @@ impl Spawner for CliSpawn<'_> {
                         reason: format!("reading the spawned worker: {e:#}"),
                     })
             }
-            ReviewSpawn::Refused(line) => self.refused(request.persona, &line),
+            ReviewSpawn::Refused(line) => refused(request.pool, &line),
             ReviewSpawn::Failed(reason) => failed_launch(self.ctx, request.run, reason),
         }
     }
@@ -470,19 +481,16 @@ impl CliSpawn<'_> {
             substituted_from: worker.substituted_from,
         })
     }
+}
 
-    fn refused(&self, persona: &str, line: &str) -> SpawnOutcome {
-        let pool = self.roster.get(persona).map_or("unknown", |t| {
-            pool_for(t.agent.as_str(), t.model.as_deref().unwrap_or_default())
-        });
-        let pools = line
-            .split_once("cannot start. ")
-            .and_then(|(_, rest)| rest.split_once(" Options:"))
-            .map_or(line, |(pools, _)| pools);
-        SpawnOutcome::Refused {
-            pool: pool.into(),
-            reason: pools.into(),
-        }
+fn refused(pool: &str, line: &str) -> SpawnOutcome {
+    let pools = line
+        .split_once("cannot start. ")
+        .and_then(|(_, rest)| rest.split_once(" Options:"))
+        .map_or(line, |(pools, _)| pools);
+    SpawnOutcome::Refused {
+        pool: pool.into(),
+        reason: pools.into(),
     }
 }
 
@@ -927,12 +935,24 @@ pub fn restart_if_stale(ctx: &RuntimeContext, installed: &Path) {
     let want = exe_identity(installed);
     for run in all {
         if let Some(h) = watchdog::holder(&lock_dir(ctx), &run.run_id) {
-            if h.runs_other_binary(want.as_ref()) {
+            if is_stale(ctx, &h, want.as_ref()) {
                 let root = PathBuf::from(&run.project_root);
                 replace(ctx, &store, &run, &root, &h, installed, false);
             }
         }
     }
+}
+
+fn is_stale(
+    ctx: &RuntimeContext,
+    h: &watchdog::LockHolder,
+    installed: Option<&horch_core::exeid::ExeIdentity>,
+) -> bool {
+    let is_kept = h
+        .exe
+        .as_ref()
+        .is_some_and(|exe| super::versions::holds(ctx, Path::new(&exe.path)));
+    !is_kept && h.runs_other_binary(installed)
 }
 
 fn replace(
@@ -1363,6 +1383,7 @@ mod reconcile_tests {
     fn stalled(verdict: &str) -> watchdog::Checked {
         watchdog::Checked {
             verdict: verdict.into(),
+            round: 1,
             note: "no signal moved".into(),
             first_stall: true,
             permission: None,
@@ -1378,6 +1399,7 @@ mod reconcile_tests {
             rows(&store, &run, "held"),
             [
                 "[horch] NOTE: rust-developer-3 on T-11 shows no progress (no signal moved). \
+                 The watchdog reaps it in about 20 min if nothing moves. \
                  Ask it for an update: horch tell rust-developer-3 \
                  \"[orchestrator] QUESTION: What is your status?\""
             ]
@@ -1409,6 +1431,7 @@ mod reconcile_tests {
             run: &run,
             task_id: &task.task_id,
             persona: "dev",
+            pool: "claude",
         };
         let command = spawn_command(&ctx, Path::new("/horch"), &request);
         let argv: Vec<_> = command.get_args().collect();
@@ -1475,16 +1498,10 @@ mod reconcile_tests {
     }
 
     #[test]
-    fn a_refused_spawn_names_the_pool_of_the_persona_and_its_state() {
-        let (_dir, ctx, _store, _run) = world();
-        let roster = Roster::builtin().unwrap();
-        let spawner = CliSpawn {
-            ctx: &ctx,
-            roster: &roster,
-        };
+    fn a_refused_spawn_names_the_pool_of_its_request_and_its_state() {
         let line = "REFUSED: opus cannot start. claude exhausted (7d 100%). Options: wait, --force, or choose a teammate yourself.";
         assert_eq!(
-            spawner.refused("opus", line),
+            refused("claude", line),
             SpawnOutcome::Refused {
                 pool: "claude".into(),
                 reason: "claude exhausted (7d 100%).".into()
@@ -1496,15 +1513,12 @@ mod reconcile_tests {
     fn a_spawn_without_a_worker_row_for_the_task_is_an_error() {
         let (_dir, ctx, store, run) = world();
         let task = tasks::resolve(store.conn(), &run.run_id, "T-1").unwrap();
-        let roster = Roster::default();
-        let spawner = CliSpawn {
-            ctx: &ctx,
-            roster: &roster,
-        };
+        let spawner = CliSpawn { ctx: &ctx };
         let request = SpawnRequest {
             run: &run,
             task_id: &task.task_id,
             persona: "dev",
+            pool: "claude",
         };
         let e = spawner.recorded(&request, "dev-1".into()).unwrap_err();
         assert!(e.to_string().contains("no worker for the task"), "{e:#}");
@@ -2630,5 +2644,35 @@ mod child_tests {
             .unwrap();
         }
         assert_couriers_are_reaped(dir.path(), 2);
+    }
+
+    #[test]
+    fn an_install_restarts_a_watchdog_on_another_build_but_not_one_on_a_kept_copy() {
+        use horch_core::exeid::ExeIdentity;
+        let dir = tempfile::tempdir().unwrap();
+        let (ctx, _store, _run) = world(dir.path());
+        let kept = super::super::versions::root(&ctx).join("0.0.1-0/horch");
+        let holder = |path: &Path| watchdog::LockHolder {
+            pid: 1,
+            started: Some(1),
+            exe: Some(ExeIdentity {
+                path: path.to_string_lossy().into_owned(),
+                len: 1,
+                mtime_ns: 1,
+            }),
+            recent: true,
+        };
+        let installed = ExeIdentity {
+            path: dir.path().join("bin/horch").to_string_lossy().into_owned(),
+            len: 2,
+            mtime_ns: 2,
+        };
+
+        assert!(is_stale(
+            &ctx,
+            &holder(&dir.path().join("bin/horch")),
+            Some(&installed)
+        ));
+        assert!(!is_stale(&ctx, &holder(&kept), Some(&installed)));
     }
 }

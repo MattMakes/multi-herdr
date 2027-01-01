@@ -1,12 +1,12 @@
 # Inspector Plugins & Custom Resource Editors
 
-Reference for `skills/godot-addon-development/SKILL.md` — `EditorInspectorPlugin` for custom property widgets, `EditorResourcePicker` for typed resource pickers, and `EditorResourcePreviewGenerator` for custom thumbnails. GDScript first; **C# parity added in v1.7.0 Tasks 17 and 18**.
+Reference for `skills/godot-addon-development/SKILL.md` - `EditorInspectorPlugin` for custom property widgets, `EditorResourcePicker` for typed resource pickers, and `EditorResourcePreviewGenerator` for custom thumbnails. GDScript first, then C#.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ---
 
-## 4. Custom Inspector Plugin
+## Custom Inspector Plugin
 
 `EditorInspectorPlugin` lets you replace or augment how specific node or resource types appear in the Inspector. Register it from your `EditorPlugin` and unregister on exit.
 
@@ -58,7 +58,7 @@ func _parse_property(
     return false  # use default editor for all other properties
 ```
 
-Register and unregister the plugin in your main `EditorPlugin`:
+Register and unregister the plugin in your main `EditorPlugin`. The null-check stops a second registration, which would make the inspector plugin fire twice per property:
 
 ```gdscript
 # plugin.gd
@@ -69,12 +69,15 @@ var _inspector_plugin: EditorInspectorPlugin
 
 
 func _enter_tree() -> void:
-    _inspector_plugin = preload("res://addons/my_plugin/my_inspector_plugin.gd").new()
-    add_inspector_plugin(_inspector_plugin)
+    if _inspector_plugin == null:
+        _inspector_plugin = preload("res://addons/my_plugin/my_inspector_plugin.gd").new()
+        add_inspector_plugin(_inspector_plugin)
 
 
 func _exit_tree() -> void:
-    remove_inspector_plugin(_inspector_plugin)
+    if _inspector_plugin:
+        remove_inspector_plugin(_inspector_plugin)
+        _inspector_plugin = null
 ```
 
 **EditorInspectorPlugin method summary:**
@@ -82,10 +85,10 @@ func _exit_tree() -> void:
 | Method | When called | Return value |
 |---|---|---|
 | `_can_handle(object)` | On Inspector selection | `true` to claim the object |
-| `_parse_begin(object)` | Before first property | — |
-| `_parse_end(object)` | After last property | — |
-| `_parse_category(object, category)` | At each category header | — |
-| `_parse_group(object, group)` | At each group header | — |
+| `_parse_begin(object)` | Before first property | - |
+| `_parse_end(object)` | After last property | - |
+| `_parse_category(object, category)` | At each category header | - |
+| `_parse_group(object, group)` | At each group header | - |
 | `_parse_property(...)` | Per property | `true` to hide default editor |
 
 ### C#
@@ -117,7 +120,7 @@ public partial class MyInspectorPlugin : EditorInspectorPlugin
         if (name == "icon")
         {
             AddPropertyEditor(name, new IconPreviewProperty());
-            return true; // we handled this property — skip default rendering
+            return true; // we handled this property - skip default rendering
         }
         return false;
     }
@@ -156,13 +159,16 @@ public partial class IconPreviewProperty : EditorProperty
 //
 //     public override void _EnterTree()
 //     {
+//         if (_inspector != null) return;
 //         _inspector = new MyInspectorPlugin();
 //         AddInspectorPlugin(_inspector);
 //     }
 //
 //     public override void _ExitTree()
 //     {
+//         if (_inspector == null) return;
 //         RemoveInspectorPlugin(_inspector);
+//         _inspector = null;
 //     }
 // }
 // #endif
@@ -170,7 +176,9 @@ public partial class IconPreviewProperty : EditorProperty
 
 ### Embedding a Default Inspector (Godot 4.7+)
 
-The static `EditorInspector.create_default_inspector(filter_line_edit: LineEdit = null)` creates an inspector with the same configuration as the one used in the editor's Inspector dock — no manual setup of categories, plugins, or property editors. When you pass a `LineEdit` into `filter_line_edit`, the inspector filters its properties based on `LineEdit.text` whenever `text_changed` is emitted. Useful for dock panels or tool dialogs that need a full inspector for an arbitrary object.
+The static `EditorInspector.create_default_inspector(filter_line_edit: LineEdit = null)` creates an inspector with the same configuration as the one used in the editor's Inspector dock - no manual setup of categories, plugins, or property editors. When you pass a `LineEdit` into `filter_line_edit`, the inspector filters its properties based on `LineEdit.text` whenever `text_changed` is emitted. Useful for dock panels or tool dialogs that need a full inspector for an arbitrary object. Use it only when the project is on 4.7 or later, and confirm the call in that version's class reference.
+
+Also from 4.7: `EditorContextMenuPlugin` gains `CONTEXT_SLOT_INSPECTOR_PROPERTY` in `ContextMenuSlot`, so context-menu plugins can extend the inspector property right-click menu: `_popup_menu()` receives `[object ID, property name]` and the option callback receives the `EditorProperty` directly.
 
 ```gdscript
 # Inside a dock or editor tool scene
@@ -226,11 +234,11 @@ public partial class EmbeddedInspectorPanel : VBoxContainer
 
 ---
 
-## 6. Custom Resource Editors
+## Custom Resource Editors
 
 ### EditorResourcePicker
 
-`EditorResourcePicker` is the drop-down widget used in the Inspector for `Resource`-typed properties. This is an **editor-only** widget for building custom tooling — it cannot be used in runtime UI. You can embed it in your dock or inspector plugin to let users assign resources interactively.
+`EditorResourcePicker` is the drop-down widget used in the Inspector for `Resource`-typed properties. This is an **editor-only** widget for building custom tooling - it cannot be used in runtime UI. You can embed it in your dock or inspector plugin to let users assign resources interactively.
 
 ```gdscript
 # Inside a dock or editor tool scene
@@ -280,7 +288,7 @@ func _generate(resource: Resource, size: Vector2i, metadata: Dictionary) -> Text
     return ImageTexture.create_from_image(img)
 
 
-# Optional — generate from a path instead of a loaded resource.
+# Optional - generate from a path instead of a loaded resource.
 # Return null to fall back to _generate.
 func _generate_from_path(path: String, size: Vector2i, metadata: Dictionary) -> Texture2D:
     return null
@@ -296,7 +304,9 @@ func _enter_tree() -> void:
     EditorInterface.get_resource_previewer().add_preview_generator(_preview_gen)
 
 func _exit_tree() -> void:
-    EditorInterface.get_resource_previewer().remove_preview_generator(_preview_gen)
+    if _preview_gen:
+        EditorInterface.get_resource_previewer().remove_preview_generator(_preview_gen)
+        _preview_gen = null
 ```
 
 ### C#
@@ -353,7 +363,9 @@ public partial class ItemPreviewGenerator : EditorResourcePreviewGenerator
 //
 // public override void _ExitTree()
 // {
+//     if (_previewGen == null) return;
 //     EditorInterface.Singleton.GetResourcePreviewer().RemovePreviewGenerator(_previewGen);
+//     _previewGen = null;
 // }
 // #endif
 ```

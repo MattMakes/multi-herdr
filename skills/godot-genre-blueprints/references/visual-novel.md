@@ -27,7 +27,7 @@ Pick one runner. A dialogue addon (for example Dialogue Manager, covered by
 `godot-dialogue-manager`) owns the script; do not also write your own story
 manager.
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Novel (Node)

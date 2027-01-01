@@ -384,20 +384,3 @@ A runtime module depends on `UnrealEd` (or another editor-only module) outside `
 ### Blueprint references a stripped module
 
 Blueprint graphs that call `UFUNCTION`s from an `Editor`-type module fail to load in cooked builds. Move the functions to a `Runtime` module, or put Blueprint-editor-only nodes (K2Node classes) in an `UncookedOnly` module so the editor compiles them but the cook excludes them.
-
----
-
-## Quick Reference
-
-| Error type | First thing to check |
-|---|---|
-| LNK2019 / LNK2001 | Missing dependency or missing `MYGAME_API` |
-| C1083 | Missing dependency or path not relative to the module `Public/` root |
-| C4996 | `UE_DEPRECATED` replacement named in the message |
-| UHT `.generated.h` / `GENERATED_BODY()` | Last include; first statement in the body; `#pragma once` |
-| Could not find definition for module | `Build.cs` class name and dependency spelling |
-| Circular dependency | Extract interface module or `DynamicallyLoadedModuleNames` |
-| Missing precompiled manifest | Installed engine; remove dependency or use a source build |
-| Module not found at runtime | `.uproject`/`.uplugin` `Modules`, `ExtraModuleNames`, `LoadingPhase` |
-| Cooking failure | Editor-only code or module on a runtime path |
-| Live Coding crash | Structural `UObject` change; restart and rebuild |

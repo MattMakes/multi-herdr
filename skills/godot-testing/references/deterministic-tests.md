@@ -18,7 +18,7 @@ gdUnit4 tests alike. Call them from a test method with `await`.
 | Several peers talking | Network test in one process (see [budgets-leaks-and-network-tests.md](budgets-leaks-and-network-tests.md)) | Yes |
 | The whole game boots | Smoke run: `gd --quit-after 120` and grep the log | Yes |
 
-`gd` runs Godot through `godot-build-verify`'s wrapper; see its `references/commands.md`, Common setup.
+`gd` is defined in [SKILL.md](../SKILL.md), "Running Tests".
 
 Most tests belong in the first two rows. A failure in a large scene test
 says "something broke"; a failure in a unit test says what.
@@ -27,7 +27,7 @@ says "something broke"; a failure in a unit test says what.
 
 A test that waits wall-clock time (`OS.delay_msec`, timers of N seconds)
 passes on a fast machine and fails on a loaded CI runner. Wait for a
-number of frames instead. Physics behaviour advances on physics frames,
+number of frames instead, or for a signal or a condition with a bound. Physics behaviour advances on physics frames,
 not process frames.
 
 ```gdscript
@@ -91,7 +91,7 @@ hangs), and `get_viewport().get_texture().get_image()` returns `null`.
 
 So:
 - Never await `frame_post_draw` in a test.
-- Do not write screenshot comparison tests for the headless gate. Test the
+- Do not write screenshot comparison tests for a headless test run. Test the
   data that drives the visuals (SKILL.md, "What NOT to Test"), and use the
   state goldens in [golden-state-tests.md](golden-state-tests.md).
 

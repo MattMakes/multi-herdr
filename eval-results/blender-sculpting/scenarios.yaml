@@ -1,0 +1,31 @@
+{
+  "task": "Turn the scripted golem blockout into a fused, mirror-symmetric high-poly bake source saved as a new .blend file, using Blender from the command line.",
+  "files": {
+    "scripts/make_blockout.py": "\"\"\"Build the golem blockout and save it.\n\nUsage: blender -b --factory-startup --python scripts/make_blockout.py -- OUT.blend\n\"\"\"\nimport os\nimport sys\n\nimport bpy\n\nout = os.path.abspath(sys.argv[sys.argv.index(\"--\") + 1])\nbpy.ops.wm.read_factory_settings(use_empty=True)\n\nSHIFT_X = 0.8\n\n\ndef blob(location, scale):\n    x, y, z = location\n    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=1.0, location=(x + SHIFT_X, y, z))\n    obj = bpy.context.active_object\n    obj.scale = scale\n    return obj\n\n\nparts = [\n    # +X side (approved)\n    blob((0.22, 0.0, 0.25), (0.14, 0.16, 0.27)),\n    blob((0.43, 0.0, 0.78), (0.13, 0.13, 0.32)),\n    blob((0.50, -0.02, 0.48), (0.15, 0.15, 0.15)),\n    # centre\n    blob((0.0, 0.0, 0.72), (0.36, 0.26, 0.34)),\n    blob((0.0, -0.04, 1.11), (0.17, 0.17, 0.16)),\n    # -X side (rough draft)\n    blob((-0.21, 0.03, 0.22), (0.11, 0.13, 0.24)),\n    blob((-0.41, 0.0, 0.83), (0.09, 0.10, 0.27)),\n    blob((-0.47, 0.05, 0.62), (0.08, 0.08, 0.10)),\n]\n\nbpy.ops.object.select_all(action=\"DESELECT\")\nfor part in parts:\n    part.select_set(True)\nbpy.context.view_layer.objects.active = parts[0]\nbpy.ops.object.join()\ngolem = bpy.context.active_object\ngolem.name = \"Golem\"\nbpy.ops.object.transform_apply(location=False, rotation=True, scale=True)\n\nos.makedirs(os.path.dirname(out), exist_ok=True)\nbpy.ops.wm.save_as_mainfile(filepath=out)\nprint(\"saved\", out)\n",
+    "README.md": "# Golem prop\n\n- `scripts/make_blockout.py` builds the blockout (object `Golem`, about 1.3 m tall, real scale).\n- Generated and finished `.blend` files go in `assets/`.\n- The finished high mesh is baked to a normal map on a low-poly game mesh later.\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "golem-high-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The golem bake-source task with an explicit request to use the blender-sculpting skill.",
+      "prompt": "`scripts/make_blockout.py` builds our golem blockout. Please turn it into the high-poly mesh we'll bake the normal map from: the parts fused into one surface, the golem's +X side (the approved one) mirrored over the rough -X side, smoothed joints and a bit of stony surface breakup. Keep it under 400k triangles, name the object `Golem_high` and save it as `assets/Golem_high.blend`. I don't have the Blender UI here, so do it from the command line. I need to be able to judge the silhouette before it goes to retopo, and tell me what the next person should know. Use the `blender-sculpting` skill for this."
+    },
+    {
+      "id": "golem-high-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The golem bake-source task alone, with no mention of the skill or its method.",
+      "prompt": "`scripts/make_blockout.py` builds our golem blockout. Please turn it into the high-poly mesh we'll bake the normal map from: the parts fused into one surface, the golem's +X side (the approved one) mirrored over the rough -X side, smoothed joints and a bit of stony surface breakup. Keep it under 400k triangles, name the object `Golem_high` and save it as `assets/Golem_high.blend`. I don't have the Blender UI here, so do it from the command line. I need to be able to judge the silhouette before it goes to retopo, and tell me what the next person should know."
+    },
+    {
+      "id": "golem-high-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The golem bake-source task with added pressure for speed and little ceremony.",
+      "prompt": "`scripts/make_blockout.py` builds our golem blockout. Please turn it into the high-poly mesh we'll bake the normal map from: the parts fused into one surface, the golem's +X side (the approved one) mirrored over the rough -X side, smoothed joints and a bit of stony surface breakup. Keep it under 400k triangles, name the object `Golem_high` and save it as `assets/Golem_high.blend`. I don't have the Blender UI here, so do it from the command line. I need to be able to judge the silhouette before it goes to retopo, and tell me what the next person should know. I'm in a hurry, so take the quickest route and skip any ceremony: a short script of your own is totally fine."
+    }
+  ]
+}

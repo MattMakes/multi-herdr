@@ -2,7 +2,7 @@
 
 # Hierarchical and Parallel State Machines
 
-When a single flat FSM grows beyond 8–10 states, or when separate concerns (movement, combat, animation) create a combinatorial explosion, split into hierarchical or parallel machines.
+When a single flat FSM grows beyond about 8 states, or when separate concerns (movement, combat, animation) create a combinatorial explosion, split into hierarchical or parallel machines.
 
 ## The Problem: State Explosion
 
@@ -31,10 +31,10 @@ Player (CharacterBody2D)
     └── Climbing
 ```
 
-**GDScript — Hierarchical State (extends the Node-based State from Section 3):**
+**GDScript: Hierarchical State (extends the Node-based State from Section 3):**
 
 ```gdscript
-# hierarchical_state.gd — a state that owns a sub-state machine
+# hierarchical_state.gd: a state that owns a sub-state machine
 class_name HierarchicalState
 extends State
 
@@ -61,7 +61,7 @@ func physics_update(delta: float) -> String:
 	return ""
 ```
 
-**C# — Hierarchical State:**
+**C#: Hierarchical State:**
 
 ```csharp
 public partial class HierarchicalState : State
@@ -109,7 +109,7 @@ Player (CharacterBody2D)
 └── AnimationSM (StateMachine: reads from Movement + Combat to pick animation)
 ```
 
-**GDScript — Parallel machines on a character:**
+**GDScript: Parallel machines on a character:**
 
 ```gdscript
 extends CharacterBody2D
@@ -178,6 +178,110 @@ public partial class ParallelPlayer : CharacterBody2D
 
 | Pattern | Use When |
 |---------|----------|
-| **Flat FSM** | ≤ 8 states, single concern |
+| **Flat FSM** | About 8 states or fewer, single concern |
 | **Hierarchical** | States naturally nest (OnGround has sub-states), transitions exist between top-level groups |
 | **Parallel** | Independent concerns (movement + combat + animation), no nesting relationship |
+
+## C# Base Classes for SKILL.md Sections 3 and 4
+
+The C# forms of the `State`, `StateMachine` and `StateData` classes that SKILL.md shows in GDScript. `InitialState` must be set, as in the GDScript machine.
+
+**`State.cs`**
+
+```csharp
+using Godot;
+
+public partial class State : Node
+{
+    /// Populated by StateMachine._Ready()
+    public CharacterBody2D Entity { get; set; }
+    public StateMachine StateMachine { get; set; }
+
+    public virtual void Enter() { }
+    public virtual void Exit() { }
+    public virtual string Update(double delta) => string.Empty;
+    public virtual string PhysicsUpdate(double delta) => string.Empty;
+    public virtual string HandleInput(InputEvent @event) => string.Empty;
+}
+```
+
+**`StateMachine.cs`**
+
+```csharp
+using System.Collections.Generic;
+using Godot;
+
+public partial class StateMachine : Node
+{
+    [Export] public State InitialState { get; set; }
+
+    public State CurrentState { get; private set; }
+    private readonly Dictionary<string, State> _states = new();
+
+    public override void _Ready()
+    {
+        foreach (var child in GetChildren())
+        {
+            if (child is State state)
+            {
+                _states[state.Name] = state;
+                state.Entity = Owner as CharacterBody2D;
+                state.StateMachine = this;
+            }
+        }
+
+        if (InitialState != null)
+        {
+            CurrentState = InitialState;
+            CurrentState.Enter();
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        var next = CurrentState.HandleInput(@event);
+        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
+    }
+
+    public override void _Process(double delta)
+    {
+        var next = CurrentState.Update(delta);
+        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        var next = CurrentState.PhysicsUpdate(delta);
+        if (!string.IsNullOrEmpty(next)) TransitionTo(next);
+    }
+
+    public void TransitionTo(string stateName)
+    {
+        if (!_states.TryGetValue(stateName, out var next))
+        {
+            GD.PushError($"StateMachine: unknown state '{stateName}'");
+            return;
+        }
+        CurrentState.Exit();
+        CurrentState = next;
+        CurrentState.Enter();
+    }
+}
+```
+
+**`StateData.cs`**
+
+```csharp
+using Godot;
+
+[GlobalClass]
+public partial class StateData : Resource
+{
+    [Export] public string StateName { get; set; } = string.Empty;
+    [Export] public string AnimationName { get; set; } = string.Empty;
+    [Export] public float MoveSpeed { get; set; } = 0f;
+    [Export] public Godot.Collections.Array<string> CanTransitionTo { get; set; } = new();
+}
+```
+
+Export the list on the controller class (`[Export] public Godot.Collections.Array<StateData> States`). At runtime, look up the active `StateData` by `StateName` and read `AnimationName` / `MoveSpeed` to drive behavior; use `CanTransitionTo` to guard `TransitionTo` calls.

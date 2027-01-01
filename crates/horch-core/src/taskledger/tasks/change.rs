@@ -1,9 +1,12 @@
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection};
 
-use super::expand::refuse_requeue;
+use super::approval::Approval;
+use super::claim::reservations;
+use super::expand::{as_member, refuse_requeue};
 use super::{get, ticket_sha, GateAnswer, Task, ONE_OFF_TICKET};
 use crate::skills::SkillCatalog;
 use crate::taskledger::finish;
@@ -17,6 +20,7 @@ use crate::taskledger::runs;
 use crate::taskledger::safeguard;
 use crate::taskledger::sql_words::{self, word};
 use crate::taskledger::store::optional;
+use crate::taskledger::teams;
 use crate::taskledger::util::{self, About};
 use crate::taskledger::workers::{self, Worker};
 
@@ -27,7 +31,29 @@ const TRIES_WITH_THE_SAME_PERSONA: usize = 2;
 const REFRESHED_FROM: &str = "ticket refreshed by horch ledger refresh: sha256 ";
 
 pub fn fallback(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
-    move_to_fallback(conn, task, reason, Actor::Orchestrator)
+    let moved = move_to_fallback(conn, task, reason, Actor::Orchestrator)?;
+    refuse_change_during_a_start(conn, task, &moved)?;
+    Ok(moved)
+}
+
+fn refuse_change_during_a_start(conn: &Connection, old: &Task, new: &Task) -> Result<()> {
+    if old.run_choice() == new.run_choice() && old.claimable_by == new.claimable_by {
+        return Ok(());
+    }
+    let started = reservations(conn, &old.run_id, None)?
+        .into_iter()
+        .find(|(_, task)| *task == old.task_id);
+    let Some((worker, _)) = started else {
+        return Ok(());
+    };
+    let worker = workers::get(conn, &worker)?;
+    bail!(
+        "{task} has the worker {name} on its way, which started with the present teammate, \
+         harness, model and effort of {task}. Nothing changed. Wait until it claims {task}, or stop it with horch \
+         ledger stop {name} \"<reason>\", and run this command again",
+        task = old.short(),
+        name = worker.label()
+    )
 }
 
 fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> Result<Task> {
@@ -61,6 +87,14 @@ fn move_to_fallback(conn: &Connection, task: &Task, reason: &str, by: Actor) -> 
 
 pub fn cancel(conn: &Connection, task: &Task, reason: &str) -> Result<Task> {
     cancel_by(conn, task, reason, Actor::Orchestrator)
+}
+
+pub(in crate::taskledger) fn cancel_for_team(
+    conn: &Connection,
+    member: &Task,
+    reason: &str,
+) -> Result<Task> {
+    cancel_by(conn, member, reason, Actor::Horch)
 }
 
 impl Task {
@@ -250,11 +284,30 @@ fn require_ticket_format(
 }
 
 fn claimable_after(task: &Task, primary: &str, fallback: Option<&str>) -> String {
-    let on_fallback = task.claimable_by.is_some() && task.claimable_by == task.fallback_persona;
-    match fallback.filter(|_| on_fallback) {
+    match fallback.filter(|_| task.is_on_fallback()) {
         Some(f) => f.to_string(),
         None => primary.to_string(),
     }
+}
+
+fn still_in_its_team(conn: &Connection, task: &Task, text: &str) -> Result<String> {
+    let Some(placeholder) = teams::placeholder_of(conn, task)? else {
+        return Ok(text.to_string());
+    };
+    let team = teams::team_of(&placeholder)?
+        .with_context(|| format!("{} has no Member line", placeholder.short()))?;
+    let facts = map::ticket_facts(text);
+    let persona = facts.primary.unwrap_or_default();
+    let approved = Approval::all_of(&placeholder);
+    let own = Approval::all_in(Some(text), Some(&persona), facts.fallback.as_deref());
+    if let Some(approval) = own.iter().find(|a| !approved.contains(a)) {
+        bail!(
+            "the ticket of {t} {approval}, and its team {} does not. Ask the operator. After a yes, cancel {t} and queue the work as a new ticket with horch ledger add",
+            placeholder.short(),
+            t = task.short()
+        );
+    }
+    as_member(text, &persona, &placeholder, &team)
 }
 
 fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
@@ -299,11 +352,14 @@ fn store_ticket(conn: &Connection, task: &Task, text: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
+pub fn ticket_text(conn: &Connection, task: &Task) -> Result<String> {
     require_refreshable(task)?;
     let path = ticket_path(conn, task)?;
-    let text =
-        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
+}
+
+pub fn refresh(conn: &Connection, task: &Task, catalog: &SkillCatalog) -> Result<Task> {
+    let text = ticket_text(conn, task)?;
     let root = runs::get(conn, &task.run_id)?.project_root;
     task.refresh_with(conn, catalog, &text, Path::new(&root))
 }
@@ -318,8 +374,9 @@ impl Task {
     ) -> Result<Task> {
         require_refreshable(self)?;
         require_ticket_format(self, text, catalog, root)?;
-        store_ticket(conn, self, text)?;
+        store_ticket(conn, self, &still_in_its_team(conn, self, text)?)?;
         let new = get(conn, &self.task_id)?;
+        refuse_change_during_a_start(conn, self, &new)?;
         orchestrator_note(
             conn,
             self,
@@ -427,7 +484,12 @@ pub fn requeue(conn: &Connection, task_id: &str, why: &str) -> Result<Requeue> {
     }
     let max = runs::get(conn, &task.run_id)?.max_attempts;
     let failed = failed_attempts(conn, &task)?;
-    match next_try(&task, &failed, max) {
+    let claimed = claimed_after_the_move(conn, &task)?;
+    let is_of_this_try = |w: &Worker| {
+        w.persona == task.claimable_by && (!task.is_on_fallback() || claimed.contains(&w.worker_id))
+    };
+    let of_this_try: Vec<&Worker> = failed.iter().filter(|w| is_of_this_try(w)).collect();
+    match next_try(&task, failed.len(), &of_this_try, max) {
         NextTry::None => {
             hold_after_failures(conn, &task, &failed)?;
             return Ok(Requeue::Held);
@@ -447,28 +509,39 @@ enum NextTry {
     None,
 }
 
-fn next_try(task: &Task, failed: &[Worker], max_attempts: i64) -> NextTry {
-    if failed.len() as i64 >= max_attempts {
+fn next_try(task: &Task, failed: usize, of_this_try: &[&Worker], max_attempts: i64) -> NextTry {
+    if failed as i64 >= max_attempts {
         return NextTry::None;
     }
-    let of_persona: Vec<&Worker> = failed
-        .iter()
-        .filter(|w| w.persona == task.claimable_by)
-        .collect();
-    if of_persona.len() < TRIES_WITH_THE_SAME_PERSONA {
+    if of_this_try.len() < TRIES_WITH_THE_SAME_PERSONA {
         return NextTry::SamePersona;
     }
-    if task.fallback_persona.is_none() || task.fallback_persona == task.claimable_by {
+    if !task.has_unused_fallback() {
         return NextTry::None;
     }
     NextTry::Fallback {
         reason: format!(
             "{} attempts of {} failed: {}",
-            of_persona.len(),
+            of_this_try.len(),
             task.claimable_by.as_deref().unwrap_or("?"),
-            ends_of(of_persona).join("; ")
+            ends_of(of_this_try.iter().copied()).join("; ")
         ),
     }
+}
+
+fn claimed_after_the_move(conn: &Connection, task: &Task) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT worker_id FROM events
+         WHERE task_id = ?1 AND kind = {claimed} AND worker_id IS NOT NULL
+           AND event_id > (SELECT min(event_id) FROM events
+                           WHERE task_id = ?1 AND kind = {fallback})",
+        claimed = word(EventKind::Claimed),
+        fallback = word(EventKind::Fallback)
+    ))?;
+    let workers = stmt
+        .query_map([&task.task_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(workers)
 }
 
 fn failed_attempts(conn: &Connection, task: &Task) -> Result<Vec<Worker>> {
@@ -597,7 +670,9 @@ fn changed_since_last_attempt(conn: &Connection, task: &Task) -> Result<bool> {
     let Some(last) = attempts.last() else {
         return Ok(true);
     };
-    if last.persona != task.claimable_by {
+    let moved_since =
+        task.is_on_fallback() && !claimed_after_the_move(conn, task)?.contains(&last.worker_id);
+    if moved_since || last.persona != task.claimable_by {
         return Ok(true);
     }
     let sha_then = ticket_sha_before_refreshes(conn, task, last)?;
@@ -637,7 +712,7 @@ fn needs_a_change(task: &Task, reads_run_branch: bool) -> String {
     let fallback = task
         .fallback_persona
         .as_deref()
-        .filter(|f| task.claimable_by.as_deref() != Some(f));
+        .filter(|_| task.has_unused_fallback());
     let choices = [
         Some("find the cause: horch ledger add --file <ticket> --primary researcher".to_string()),
         ticket.map(|file| {

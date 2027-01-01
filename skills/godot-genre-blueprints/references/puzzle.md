@@ -21,7 +21,7 @@ if wrong → solve → the next puzzle adds one new rule.
 | Hints and solvers | path search on the grid | `godot-ai-navigation` (`AStarGrid2D`) |
 | Progress | solved levels, best move counts | `godot-save-load` |
 
-## Scene tree (4.7)
+## Scene tree
 
 ```text
 Puzzle (Node2D)

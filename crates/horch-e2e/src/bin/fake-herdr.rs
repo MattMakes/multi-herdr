@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use horch_e2e::{say, scenario_has, Call};
+use horch_e2e::{launched_command, say, scenario_has, Call};
 use serde_json::{json, Value};
 
 const COMMANDS: [&str; 15] = [
@@ -432,7 +432,12 @@ fn run_in_pane(call: &mut Call, state: &mut Value, pane: &str, command: &str) ->
         eprintln!("fake-herdr: pane run refused (scenario fail_run)");
         return 1;
     }
-    call.extra.insert("ran".into(), json!(command));
+    let ran = launched_command(command);
+    if let Some(recorded) = call.argv.last_mut() {
+        recorded.clone_from(&ran);
+    }
+    call.extra.insert("typed".into(), json!(command));
+    call.extra.insert("ran".into(), json!(ran));
     if scenario_has("fleet_probe_ack") {
         if let Some(target) = find_pane_mut(state, pane) {
             target["agent"] = json!("claude");

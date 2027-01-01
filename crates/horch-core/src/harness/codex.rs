@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-#[cfg(test)]
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
@@ -60,28 +59,17 @@ pub(crate) fn write_v1_catalog(codex_bin: &Path, state_root: &Path) -> Result<Pa
 }
 
 pub(crate) fn model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
-    #[cfg(not(test))]
-    {
-        static CATALOG: OnceLock<Result<serde_json::Value, String>> = OnceLock::new();
-        CATALOG
-            .get_or_init(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")))
-            .clone()
-            .map_err(anyhow::Error::msg)
-    }
-    #[cfg(test)]
-    {
-        static CATALOGS: OnceLock<
-            Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
-        > = OnceLock::new();
-        let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
-        let mut catalogs = catalogs
-            .lock()
-            .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
-        let result = catalogs
-            .entry(codex_bin.to_path_buf())
-            .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
-        result.clone().map_err(anyhow::Error::msg)
-    }
+    static CATALOGS: OnceLock<
+        Mutex<std::collections::BTreeMap<PathBuf, Result<serde_json::Value, String>>>,
+    > = OnceLock::new();
+    let catalogs = CATALOGS.get_or_init(|| Mutex::new(std::collections::BTreeMap::new()));
+    let mut catalogs = catalogs
+        .lock()
+        .map_err(|_| anyhow::anyhow!("codex model catalog cache is poisoned"))?;
+    let result = catalogs
+        .entry(codex_bin.to_path_buf())
+        .or_insert_with(|| read_model_catalog(codex_bin).map_err(|e| format!("{e:#}")));
+    result.clone().map_err(anyhow::Error::msg)
 }
 
 fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
@@ -100,6 +88,10 @@ fn read_model_catalog(codex_bin: &Path) -> Result<serde_json::Value> {
 
     serde_json::from_slice(&output.stdout)
         .with_context(|| format!("parsing {} debug models output", codex_bin.display()))
+}
+
+pub(crate) fn listed_models(codex_bin: &Path) -> Result<Vec<String>> {
+    model_catalog(codex_bin).map(|catalog| crate::roster::models::listed_slugs(&catalog))
 }
 
 fn pin_multi_agent_v1(models: &mut [serde_json::Value]) {
@@ -677,7 +669,17 @@ impl Harness for Codex {
         launch_sandbox_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         cargo_home_args(ctx, req, sandbox.as_deref(), &mut prepared)?;
         shell_env_args(req.shell_env, &mut prepared)?;
-        let own = horch_hooks(&ctx.bins.horch_exe, req.hook_spec);
+        let identity = super::claude::hook_identity(req.role, req.shell_env);
+        let journal = super::hooks::HookCall {
+            horch: &ctx.bins.horch_exe,
+            extra: &super::claude::hook_args(&identity, Some(&ctx.paths.state_root)),
+        };
+        let own = horch_hooks(
+            req.hook_spec,
+            &journal,
+            super::launch::child_env_value(req.shell_env, "HORCH_WORKER_ID"),
+            super::launch::child_env_value(req.shell_env, "HORCH_RECORD_ID"),
+        );
         prepared.extra_args.extend(own.args);
         let launch = HookLaunch {
             codex_bin: &ctx.bins.harness.codex,
@@ -1759,6 +1761,19 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn a_codex_that_lists_no_models_gives_its_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken = fake_codex(
+            tmp.path(),
+            "codex-broken",
+            "echo 'not logged in' >&2; exit 3",
+        );
+        let why = format!("{:#}", listed_models(&broken).unwrap_err());
+        assert!(why.contains("not logged in"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn nw_01_catalog_forces_v1() {
         use std::os::unix::fs::PermissionsExt;
 
@@ -2572,7 +2587,19 @@ mod tests {
     #[cfg(unix)]
     fn codex_without_hooks(dir: &Path) -> PathBuf {
         let answer = r#"echo '{"id":2,"result":{"data":[{"hooks":[]}]}}'; cat"#;
-        fake_codex(dir, "codex", answer)
+        fake_codex(dir, "codex", &codex_with_empty_config(answer))
+    }
+
+    #[cfg(unix)]
+    fn codex_with_empty_config(hooks: &str) -> String {
+        format!(
+            r#"question=$(head -n 3)
+case "$question" in
+*config/read*) echo '{{"id":2,"result":{{"layers":[]}}}}'; cat ;;
+*) {hooks}
+;;
+esac"#
+        )
     }
 
     #[cfg(unix)]
@@ -2688,7 +2715,7 @@ mod tests {
         }
 
         fn launch(&self, codex: &str) -> Vec<String> {
-            let prepared = self.prepare(codex).unwrap();
+            let prepared = self.prepare(&codex_with_empty_config(codex)).unwrap();
             let mut teammate = Self::teammate();
             teammate.args.extend(prepared.extra_args.clone());
             let session = Session::Resume("thread-1");
@@ -2732,25 +2759,46 @@ mod tests {
             "base": {"turn_end": [{"use": "turn-gate"}]}, "teammate": {},
         }));
         let command = &pane.commands()[0];
+        let session_start = crate::hooks::adapter::session_start_command(
+            &pane.context().bins.horch_exe,
+            Some("w-1"),
+            None,
+        );
         let args = pane.launch(&codex_that_lists(serde_json::json!([
             session_hook("ours", command),
             session_hook("changed", &format!("{command}; touch /tmp/x")),
+            session_hook("session", &session_start),
         ])));
         let trust = |runs| format!("{{trusted_hash=\"sha256:now\",enabled={runs}}}");
-        assert_eq!(
-            hook_pairs(&args),
-            [
-                format!(
-                    "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}}]",
-                    toml_string(command)
-                ),
-                format!(
-                    "hooks.state={{\"ours\"={},\"changed\"={}}}",
-                    trust(true),
-                    trust(false)
-                ),
-            ]
+        let pairs = hook_pairs(&args);
+        let stop = format!(
+            "hooks.Stop=[{{hooks=[{{type=\"command\",command={},timeout=15}}]}},",
+            toml_string(command)
         );
+        assert!(
+            pairs.iter().any(|pair| pair.starts_with(&stop)),
+            "{pairs:?}"
+        );
+        let starts: Vec<_> = pairs
+            .iter()
+            .filter(|pair| pair.starts_with("hooks.SessionStart="))
+            .collect();
+        assert_eq!(starts.len(), 1, "{pairs:?}");
+        assert!(
+            starts[0].contains(&toml_string(&session_start)),
+            "{starts:?}"
+        );
+        assert!(
+            starts[0].contains(" hook record --harness codex --event session_start "),
+            "{starts:?}"
+        );
+        let state = format!(
+            "hooks.state={{\"ours\"={},\"changed\"={},\"session\"={}}}",
+            trust(true),
+            trust(false),
+            trust(true)
+        );
+        assert_eq!(pairs.last().copied(), Some(state.as_str()));
         let place = |found: &dyn Fn(&str) -> bool| args.iter().position(|arg| found(arg)).unwrap();
         let own = place(&|arg| arg == "mine=1");
         let hook = place(&|arg| arg.starts_with("hooks.Stop="));
@@ -2760,7 +2808,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_launch_adds_only_the_events_that_the_hooks_of_the_pane_declare() {
+    fn a_launch_adds_session_start_and_the_events_declared_by_the_pane() {
         let gate = serde_json::json!({"turn_end": [{"use": "turn-gate"}]});
         let guard = serde_json::json!([{"id": "guard", "run": ["/bin/true"]}]);
         let both = serde_json::json!({"pre_tool": guard, "post_tool": guard});
@@ -2770,17 +2818,24 @@ mod tests {
             (
                 gate,
                 both,
-                vec!["hooks.PreToolUse", "hooks.PostToolUse", "hooks.Stop"],
+                vec!["hooks.PostToolUse", "hooks.PreToolUse", "hooks.Stop"],
             ),
             (ledger_only, serde_json::json!({}), vec![]),
         ] {
             let pane = HookedPane::new(serde_json::json!({"base": base, "teammate": teammate}));
             let args = pane.launch(&codex_that_lists(serde_json::json!([])));
-            let events: Vec<&str> = hook_pairs(&args)
+            let pairs = hook_pairs(&args);
+            let events: Vec<&str> = pairs
                 .iter()
+                .filter(|pair| pair.contains(" hook run --spec "))
                 .map(|pair| pair.split_once('=').unwrap().0)
                 .collect();
             assert_eq!(events, expected);
+            assert!(pairs
+                .iter()
+                .any(|pair| pair.starts_with("hooks.SessionStart=")
+                    && pair.contains(" hook session-start ")
+                    && pair.contains(" hook record --harness codex --event session_start ")));
         }
     }
 
@@ -2852,11 +2907,43 @@ cat"#
 
     #[cfg(unix)]
     #[test]
-    fn a_spec_that_horch_cannot_read_starts_the_pane_without_horch_hooks() {
+    fn a_spec_that_horch_cannot_read_keeps_resume_and_journal_hooks() {
         let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
         std::fs::write(&pane.spec, "{").unwrap();
         let args = pane.launch(&codex_that_lists(serde_json::json!([])));
-        assert!(hook_pairs(&args).is_empty(), "{args:?}");
+        let runs = |pair: &&str| pair.contains(" hook run --spec ");
+        assert!(!hook_pairs(&args).iter().any(runs), "{args:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launch_trusts_its_own_journal_hooks_and_no_changed_one() {
+        let pane = HookedPane::new(serde_json::json!({"base": {}, "teammate": {}}));
+        let args = pane.launch(&codex_that_lists(serde_json::json!([])));
+        let start = hook_pairs(&args)
+            .into_iter()
+            .find_map(|pair| pair.strip_prefix("hooks.SessionStart="))
+            .unwrap();
+        let quoted = start
+            .split("command=")
+            .find(|part| part.contains(" hook record --harness codex --event session_start "))
+            .unwrap();
+        let command = quoted.rsplit_once(",async=true").unwrap().0;
+        let command: String = serde_json::from_str(command).unwrap();
+        assert!(command.contains(" hook record --harness codex --event session_start "));
+        let args = pane.launch(&codex_that_lists(serde_json::json!([
+            session_hook("ours", &command),
+            session_hook("changed", &format!("{command}; touch /tmp/x")),
+        ])));
+        let state = hook_pairs(&args).pop().unwrap().to_string();
+        assert!(
+            state.contains("\"ours\"={trusted_hash=\"sha256:now\",enabled=true}"),
+            "{state}"
+        );
+        assert!(
+            state.contains("\"changed\"={trusted_hash=\"sha256:now\",enabled=false}"),
+            "{state}"
+        );
     }
 
     #[cfg(unix)]
@@ -2919,8 +3006,12 @@ cat"#
         let teammate = Teammate::default();
         let (ctx, prepared) = prepare_in(tmp.path(), &teammate);
         assert_eq!(ctx.paths.state_root, tmp.path().join("state"));
+        let hooks_at = prepared
+            .extra_args
+            .iter()
+            .position(|arg| arg.starts_with("hooks."));
         assert_eq!(
-            prepared.extra_args,
+            prepared.extra_args[..hooks_at.unwrap() - 1],
             [
                 "--add-dir",
                 tmp.path().join("state").to_str().unwrap(),
@@ -3030,6 +3121,7 @@ cat"#
             .windows(2)
             .filter(|w| w[0] == "-c")
             .map(|w| w[1].clone())
+            .filter(|pair| !pair.starts_with("hooks."))
             .collect();
         (ctx.paths.state_root.to_string_lossy().into_owned(), pairs)
     }

@@ -242,13 +242,14 @@ fn a_task_that_is_not_landing_lands_nothing() {
         seq: 1,
         default_check: None,
         part: finish::group::Part::Alone,
+        passed_check: &Default::default(),
     };
     let o = land::land(&mut w.store, &cx).unwrap();
     assert_eq!(o.verdict.as_deref(), Some("not landed"));
     assert_eq!(o.evidence, None);
     assert_eq!(
         o.note,
-        "T-1 is running: nothing landed. Stop work, then run horch done"
+        "T-1 is no longer this worker's (running); stop work and end your turn"
     );
     assert_eq!(w.worktree().status, "open");
     assert_eq!(w.rev(RUN_BRANCH), w.base);

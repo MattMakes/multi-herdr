@@ -1,6 +1,6 @@
 schema_version: 1
 skill: ue-game-features
-source_digest: "sha256:de95557c15f28cc728837e27fa369b09d73c39caaa33b5d73d1e3f3793407e07"
+source_digest: "sha256:01c85b59a63079379ab9095a9e2cb2f3d764568c0568a49ec626e383f741faee"
 kind: reference
 category: unreal
 intent: >-
@@ -9,6 +9,7 @@ intent: >-
   UGameFeaturesSubsystem calls, custom and engine-provided UGameFeatureAction
   classes, component injection with UGameFrameworkComponentManager, the init
   state system, modular component bases, project policies and observers, plus
+  a build path with a check per step and a symptom table for when blocked,
   a deprecated-API table and common mistakes. Deep branches in
   references/game-feature-patterns.md cover full templates for async
   deactivation, init-state components and policies subclasses. Deep branches
@@ -31,6 +32,14 @@ triggers:
     when: "a feature must be loaded, activated or unloaded at runtime"
     depth: 1
     source: {file: SKILL.md, section: Plugin States and the Subsystem}
+  - phrase: "build a feature end to end and prove it works"
+    when: "the task creates a feature plugin and must show it activates and deactivates cleanly"
+    depth: 1
+    source: {file: SKILL.md, section: Build Path}
+  - phrase: "feature not discovered, does nothing or stuck in Deactivating"
+    when: "a Game Feature plugin fails and the cause is not yet known"
+    depth: 1
+    source: {file: SKILL.md, section: When Blocked}
   - phrase: "BuiltInInitialFeatureState or ExplicitlyLoaded in a .uplugin"
     when: "the task edits the descriptor of a feature plugin"
     depth: 1
@@ -46,7 +55,7 @@ triggers:
   - phrase: "feature plugin deprecated Type GameFeature key"
     when: "code or a descriptor uses an old Game Feature form"
     depth: 1
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    source: {file: SKILL.md, section: Deprecated forms}
   - phrase: "Lyra-style experience system or experience definition"
     when: "a game mode is composed from a list of feature plugins"
     depth: 2
@@ -99,6 +108,21 @@ skill_links:
     when: ["a feature adds World Partition content bundles or data layers"]
     reason: "ue-world-level-streaming covers World Partition content added by feature actions."
 topics:
+  - id: design-intent
+    title: "What good looks like"
+    triggers: ["should this be a Game Feature", "how to split features", "optional and reversible"]
+    summary: "A feature is optional and reversible, hosts opt in, cross-feature ordering goes through init states, and a Game Feature is used only when content must turn on and off at runtime."
+    source: {file: SKILL.md, section: What Good Looks Like}
+  - id: build-path
+    title: "Build path"
+    triggers: ["end to end feature", "add a component to a character from a feature", "done criteria", "prove the feature works"]
+    summary: "Eight ordered steps, each with its check: plugin folder and descriptor, UGameFeatureData asset, action, receiver registration, build, discover, activate, deactivate. Done when the checks of steps 5 to 8 were observed."
+    source: {file: SKILL.md, section: Build Path}
+  - id: when-blocked
+    title: "When blocked"
+    triggers: ["plugin not discovered", "no component on the actor", "stuck in Deactivating", "error state", "symbol missing on this engine"]
+    summary: "A symptom table with the check for each; after two failed attempts at one symptom, stop and report the symptom, the plugin state, the error text and what was tried to whoever gave the task."
+    source: {file: SKILL.md, section: When Blocked}
   - id: plugin-layout
     title: "Plugin layout and descriptor"
     triggers: ["Plugins/GameFeatures", "ExplicitlyLoaded", "BuiltInInitialFeatureState", "no plugin Type key"]
@@ -107,7 +131,7 @@ topics:
   - id: feature-data
     title: "UGameFeatureData"
     triggers: ["UGameFeatureData", "GetActions", "PrimaryAssetTypesToScan"]
-    summary: "The primary data asset named after the plugin holds an instanced action list; read it through GetActions and GetPrimaryAssetTypesToScan."
+    summary: "The primary data asset named after the plugin holds an instanced action list; read it through GetActions and GetPrimaryAssetTypesToScan. It is created in the editor or by editor scripting; without an editor the step is reported as not done."
     source: {file: SKILL.md, section: UGameFeatureData}
   - id: plugin-states
     title: "Plugin states and subsystem calls"
@@ -147,12 +171,12 @@ topics:
   - id: deprecated-api
     title: "Deprecated forms"
     triggers: ["BuiltInAutoActivate", "AddObserver without mode", "GetGameFeaturePluginState", "Lyra classes"]
-    summary: "A table maps each old or invented form to its 5.8 replacement, including the Lyra-only classes that are not engine API."
-    source: {file: SKILL.md, section: Deprecated — do not use}
+    summary: "A table maps each old or invented form to its 5.8 replacement, including the Lyra-only classes that are not engine API; on an engine older than a row's deprecation version the old form is correct."
+    source: {file: SKILL.md, section: Deprecated forms}
   - id: common-mistakes
     title: "Common mistakes"
-    triggers: ["receiver never registered", "dropped request handle", "BeginPlay cross-component setup", "double activation override"]
-    summary: "Eight mistakes with fixes: invented plugin Type, unregistered receiver, discarded handle, wrong subsystem type, unresumed deactivation, BeginPlay setup, double override, Lyra as engine."
+    triggers: ["receiver never registered", "dropped request handle", "BeginPlay cross-component setup", "unresumed deactivation"]
+    summary: "Four failures with no build error, as Avoid and Prefer pairs: unregistered receiver, discarded handle, unresumed deactivation, BeginPlay setup. Every other rule has its home in its own section."
     source: {file: SKILL.md, section: Common Mistakes}
   - id: experience-definition
     title: "Experience definition and manager"
@@ -167,5 +191,5 @@ topics:
   - id: pattern-templates
     title: "Full templates"
     triggers: ["SpawnManagers action", "actor receiver setup", "init-state component", "SaveProgress async deactivation", "policies subclass"]
-    summary: "Complete code for a .uplugin file, a custom action with world tracking, receiver setup, request handles, an init-state component, async deactivation and a policies subclass."
+    summary: "Complete code for a .uplugin file, a custom action with world tracking, receiver teardown order, request handles, an init-state component, async deactivation and a policies subclass."
     source: {file: references/game-feature-patterns.md, section: Custom UGameFeatureAction}

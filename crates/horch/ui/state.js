@@ -6,6 +6,7 @@ const MIN_SELECTION = 15 * MINUTE;
 
 export const VIEWS = [
   ['overview', 'Overview', 'o'],
+  ['journal', 'Journal', 'j'],
   ['agents', 'Agents', 'a'],
   ['runs', 'Runs', 'r'],
   ['pools', 'Pools', 'p'],
@@ -40,7 +41,7 @@ const DIVE_KINDS = new Set(['task', 'file', 'chain', 'group']);
 const BOARD_KEY = 'horch.telemetry.runBoard.view';
 const RUN_DEFAULTS = Object.freeze({ run: '', mode: '', board: '', scope: '', as_of: '', lanes: '', chain: false, unfold: [], dive: [] });
 
-export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS, runs: RUN_DEFAULTS });
+export const DEFAULTS = Object.freeze({ view: 'overview', range: '30d', custom: null, filters: [], ...SETTINGS, runs: RUN_DEFAULTS, workflow: '' });
 
 const utcMidnight = now => Math.floor(now / DAY) * DAY;
 const RANGE_STARTS = {
@@ -101,6 +102,8 @@ const runTextParams = params => Object.fromEntries(RUN_TEXT_KEYS.map(key => [key
 const runParams = params => ({ ...runTextParams(params), chain: params.get('chain') === '1', unfold: params.getAll('unfold'), dive: params.getAll('dive') });
 const readRuns = (params, view) => view === 'runs' ? cleanRuns(runParams(params)) : RUN_DEFAULTS;
 
+const readWorkflow = (params, view) => view === 'workflows' ? params.get('workflow') ?? '' : '';
+
 export function decode(search) {
   const params = new URLSearchParams(search);
   const view = pick(params.get('view'), VIEW_IDS, DEFAULTS.view);
@@ -110,7 +113,8 @@ export function decode(search) {
     custom: readCustom(params),
     filters: readFilters(params),
     ...readSettings(params, view),
-    runs: readRuns(params, view)
+    runs: readRuns(params, view),
+    workflow: readWorkflow(params, view)
   };
 }
 
@@ -125,7 +129,7 @@ const allRunEntries = runs => [...runTextEntries(runs), ...chainEntries(runs), .
 const runEntries = value => value.view === 'runs' ? allRunEntries(value.runs) : [];
 
 export function encode(value) {
-  const entries = [['view', value.view], ...timeEntries(value), ...value.filters.map(filterEntry), ...settingEntries(value), ...runEntries(value)];
+  const entries = [['view', value.view], ...timeEntries(value), ...value.filters.map(filterEntry), ...settingEntries(value), ...runEntries(value), ['workflow', value.workflow]];
   const query = new URLSearchParams(entries.filter(isChanged)).toString();
   return query ? `?${query}` : '';
 }
@@ -147,11 +151,12 @@ export const clearNewest = value => value.filters.length ? dropNewest(value) : d
 
 export const setRange = (value, range) => RANGE_IDS.has(range) ? { ...value, range, custom: null } : value;
 export const setCustom = (value, custom) => custom ? { ...value, custom } : value;
-const LEAVE_RESETS = { 'skill-graph': GRAPH_SETTINGS, runs: { runs: RUN_DEFAULTS } };
+const LEAVE_RESETS = { 'skill-graph': GRAPH_SETTINGS, runs: { runs: RUN_DEFAULTS }, workflows: { workflow: '' } };
 const switchView = (value, view) => ({ ...value, ...LEAVE_RESETS[value.view], view });
 export const setView = (value, view) => VIEW_IDS.has(view) && view !== value.view ? switchView(value, view) : value;
 export const setSetting = (value, key, text) => SETTING_KEYS.includes(key) ? { ...value, [key]: validSetting(key, text) } : value;
 
+export const setWorkflow = (value, workflow) => value.view === 'workflows' && workflow !== value.workflow ? { ...value, workflow } : value;
 export const setRuns = (value, patch) => ({ ...value, runs: cleanRuns({ ...value.runs, ...patch }) });
 const withDive = (value, entry) => ({ ...value, runs: { ...value.runs, dive: [...value.runs.dive, entry] } });
 export const pushDive = (value, entry) => isDive(entry) ? withDive(value, entry) : value;

@@ -65,6 +65,7 @@ func _enemies() -> void:
 		_make_player_untouchable()
 		for enemy: Node in get_nodes_in_group("enemy"):
 			seen[enemy.scene_file_path] = true
+			enemy.queue_free()
 		await physics_frame
 	print("PROBE enemies %s" % " ".join(seen.keys()))
 

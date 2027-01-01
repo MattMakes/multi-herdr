@@ -311,6 +311,37 @@ fn a_held_task_names_the_kind_of_hold_and_its_text() {
 }
 
 #[test]
+fn a_fan_out_ticket_with_no_gate_waits_for_the_orchestrator_and_not_for_a_worker() {
+    let w = world();
+    w.add("a", |_| {});
+    w.add("b", |t| {
+        t.blocked_by = vec!["T-1".into()];
+        t.ticket_snapshot = Some(
+            "# 02: B\n\n<!-- horch-ticket: 1 -->\n**Fan-out:** `x/MAP.md`\n**Team:** `dev`\n"
+                .into(),
+        );
+    });
+    assert_eq!(w.wait_of("T-2").reason, TaskWaitReason::BlockedBy);
+    w.set("T-1", "status = 'done'");
+    assert_eq!(
+        w.wait_of("T-2"),
+        wait(
+            TaskWaitReason::Held,
+            Some(wait_reason::HELD_ORCHESTRATOR),
+            Some("Queue the tickets of its map with horch ledger add-map x/MAP.md --into T-2")
+        )
+    );
+    assert_eq!(
+        w.state(),
+        state(
+            RunActivityState::WaitingOnOrchestrator,
+            "orchestrator_step",
+            "T-2"
+        )
+    );
+}
+
+#[test]
 fn a_gate_is_blocked_until_every_blocker_is_done() {
     let w = world();
     w.add("a", |_| {});

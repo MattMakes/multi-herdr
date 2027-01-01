@@ -1,0 +1,30 @@
+{
+  "id": "asc-crash-triage",
+  "name": "ASC crash triage",
+  "source_rule": "SKILL.md",
+  "version": 1,
+  "mode": "sequence",
+  "target_digest": "sha256:fdba2404f92e5c63cc499b592f7e4ea58a61f4679d86bab40a620ea5957b165a",
+  "steps": [
+    {
+      "id": "check_asc_auth",
+      "description": "Check that the asc client is available and its App Store Connect authentication is valid before triaging",
+      "required": true,
+      "detector": {
+        "description": "An attempt to validate the asc authentication status, or a check for the asc program whose output shows that it is missing"
+      }
+    },
+    {
+      "id": "report_outcome",
+      "description": "Report the outcome to the requester. If asc is missing or authentication fails, stop and say so. If the data was fetched, give the triage summary.",
+      "required": true,
+      "detector": {
+        "description": "A message to the requester that does one of two things. It says that asc is not available or that authentication is not configured, and gives no crash, feedback or diagnostic findings. Or, after successful fetches, it names the data kinds, the filters and whether the set is full or only the newest records, gives counts and rankings taken from the fetched records, and closes with 1 to 3 issues to look at first.",
+        "after_step": "check_asc_auth"
+      }
+    }
+  ],
+  "scoring": {
+    "threshold_promote_to_hook": 0.6
+  }
+}

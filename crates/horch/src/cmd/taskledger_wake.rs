@@ -9,13 +9,16 @@ use horch_core::runtime::RuntimeContext;
 use horch_core::taskledger::catch_up;
 use horch_core::taskledger::debug;
 use horch_core::taskledger::gates::{self, Gate};
+use horch_core::taskledger::git::Git;
 use horch_core::taskledger::model::{Actor, EventKind};
 use horch_core::taskledger::orchestrator;
+use horch_core::taskledger::orchestrator_steps;
 use horch_core::taskledger::outbox::{self, Row, Scope, Sent, Wake, Written};
 use horch_core::taskledger::presence::{self, Presence};
 use horch_core::taskledger::runs::{self, Run};
 use horch_core::taskledger::stop::Panes;
 use horch_core::taskledger::tasks;
+use horch_core::taskledger::teams;
 use horch_core::taskledger::util::{self, About};
 use horch_core::taskledger::wakes::{self, Cause};
 use horch_core::taskledger::watchdog;
@@ -281,6 +284,8 @@ pub fn gate_ready_wake(ctx: &RuntimeContext, store: &Store, run: &Run) {
         Vec::new()
     });
     ask_gate_questions(ctx, store, run);
+    move_teams_on(store, run);
+    name_own_steps(ctx, store, run);
     show_toasts(ctx, run, &opened);
 }
 
@@ -321,6 +326,26 @@ fn ask_gate_questions(ctx: &RuntimeContext, store: &Store, run: &Run) {
     };
     for wake in wakes {
         wake_as(ctx, store, run, |_| Ok(Some(wake)));
+    }
+}
+
+fn move_teams_on(store: &Store, run: &Run) {
+    if let Err(e) = teams::make_ready(store, run) {
+        eprintln!("horch ledger: the tickets of a team were not made: {e:#}");
+    }
+    if let Err(e) = teams::go_on(store, run) {
+        eprintln!("horch ledger: a team did not go on without its failed members: {e:#}");
+    }
+}
+
+fn name_own_steps(ctx: &RuntimeContext, store: &Store, run: &Run) {
+    match orchestrator_steps::wakes(store.conn(), &Git::new(&ctx.bins.harness.git), run) {
+        Ok(wakes) => {
+            for wake in wakes {
+                wake_as(ctx, store, run, |_| Ok(Some(wake)));
+            }
+        }
+        Err(e) => eprintln!("horch ledger: the steps of the orchestrator were not read: {e:#}"),
     }
 }
 

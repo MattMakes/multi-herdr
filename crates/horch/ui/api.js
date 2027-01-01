@@ -9,9 +9,10 @@ const prefixed = text => text ? `?${text}` : '';
 export const query = (params = {}) => prefixed(new URLSearchParams(Object.entries(params).flatMap(paramPairs)).toString());
 
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, problems = []) {
     super(message);
     this.status = status;
+    this.problems = problems;
   }
 }
 
@@ -19,13 +20,16 @@ const parse = text => Promise.resolve(text).then(JSON.parse).catch(() => undefin
 const errorText = (body, response) => typeof body?.error === 'string' ? body.error : `HTTP ${response.status} ${response.statusText}`;
 
 const fail = (body, response) => {
-  throw new ApiError(errorText(body, response), response.status);
+  throw new ApiError(errorText(body, response), response.status, body?.problems);
 };
 
 const checked = response => body => response.ok ? body : fail(body, response);
 const read = response => response.text().then(parse).then(checked(response));
 
 const getter = fetch => (path, params, signal) => fetch(`/api/${path}${query(params)}`, { method: 'GET', signal }).then(read);
+const fileName = response => /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition'))?.[1];
+const readFile = async response => response.ok ? { name: fileName(response), text: await response.text() } : read(response);
+const fileGetter = fetch => (path, signal) => fetch(`/api/${path}`, { method: 'GET', signal }).then(readFile);
 const FORBIDDEN = 403;
 const READ_ONLY = "this page only reads now. Run 'horch telemetry open' to open it for writing";
 const postHeaders = token => ({ 'Content-Type': 'application/json', 'X-Horch-Token': token });
@@ -44,7 +48,7 @@ async function unlock(fetch, auth, key) {
   auth.token = token;
 }
 
-const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history']];
+const LIST_ROUTES = [['series', 'series'], ['breakdown', 'breakdown'], ['invocations', 'invocations'], ['sessions', 'sessions'], ['quotaHistory', 'quota/history'], ['journal', 'journal']];
 const listRoute = get => ([name, path]) => [name, (params, signal) => get(path, params, signal)];
 const listRoutes = get => Object.fromEntries(LIST_ROUTES.map(listRoute(get)));
 const snapshotRoute = get => signal => get('snapshot', {}, signal);
@@ -73,17 +77,23 @@ const runRoutes = get => ({
   runFile: runQuery(get, 'file')
 });
 
-const workflowRoutes = (get, post) => ({
+const workflowRoutes = (get, post, getFile) => ({
   workflows: signal => get('workflows', {}, signal),
   workflow: (id, signal) => get(`workflows/${encodeURIComponent(id)}`, {}, signal),
   workflowParts: signal => get('workflow-parts', {}, signal),
+  workflowChoices: (teammate, signal) => get('workflow-parts/choices', { teammate }, signal),
   searchParts: (params, signal) => get('workflow-parts/search', params, signal),
+  searchWorkflows: (params, signal) => get('workflow-search', params, signal),
+  exportWorkflow: (id, signal) => getFile(`workflows/${encodeURIComponent(id)}/export`, signal),
+  forkWorkflow: postRoute(post, 'workflows/fork'),
+  checkImport: postRoute(post, 'workflows/import/check'),
+  importWorkflow: postRoute(post, 'workflows/import'),
   saveWorkflow: postRoute(post, 'workflows/save'),
   deleteWorkflow: postRoute(post, 'workflows/delete')
 });
 
-const routes = (get, post) => ({
-  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), ...workflowRoutes(get, post), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
+const routes = (get, post, getFile) => ({
+  ...listRoutes(get), ...graphRoutes(get), ...runRoutes(get), ...workflowRoutes(get, post, getFile), snapshot: snapshotRoute(get), agents: agentsRoute(get), session: sessionRoute(get),
   override: postRoute(post, 'quota/override'), refresh: postRoute(post, 'refresh'), focus: postRoute(post, 'focus')
 });
 
@@ -91,7 +101,7 @@ const hasToken = auth => auth.token !== '';
 
 export function createApi({ fetch, token = '' }) {
   const auth = { token };
-  return { ...routes(getter(fetch), post.bind(null, fetch, auth)), unlock: unlock.bind(null, fetch, auth), canWrite: hasToken.bind(null, auth) };
+  return { ...routes(getter(fetch), post.bind(null, fetch, auth), fileGetter(fetch)), unlock: unlock.bind(null, fetch, auth), canWrite: hasToken.bind(null, auth) };
 }
 
 const delayFor = attempts => RECONNECT_DELAYS[Math.min(attempts, RECONNECT_DELAYS.length) - 1];

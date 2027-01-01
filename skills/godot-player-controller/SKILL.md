@@ -5,7 +5,13 @@ description: Use when implementing player movement — CharacterBody2D/3D patter
 
 # Player Controllers in Godot 4.3+
 
-The examples in this file target Godot 4.3+ with no deprecated APIs. The fleet references at the end target Godot 4.7, because they use 4.7 APIs such as `one_way_collision_direction`. GDScript is shown first, then C#.
+**Goal:** a player character that moves the way the game's genre needs and passes the checklist in section 7.
+
+- **Choose:** top-down: section 2. Side-view platformer: section 3. First-person 3D: section 4. Nothing fits (for example 3D third-person): apply the movement loop of section 1 and take the nearest controller as the model.
+- **Language:** the one the project's scripts use. The C# versions of the controllers are in [references/common-movement-recipes.md](references/common-movement-recipes.md). C# differs in 3 ways: PascalCase names, `Velocity` is copied, changed and assigned back, and `(float)delta`.
+- **Engine version:** check the project's version first (`project.godot`). This file is for Godot 4.3+. The references were written against 4.7; the one line that needs 4.7 says so. On an older project, look up each API you take from a reference in that version's class reference.
+- **Input actions:** this file uses the built-in `ui_*` actions so a controller runs in a new project; that is for a prototype. A real game defines its own actions in the Input Map. The references read `move_left`, `move_right`, `move_up`, `move_down`, `jump` and `dash` (common-movement-recipes.md: `ui_*` and `dash`): create them first or rename them to the project's actions (**godot-input-handling**). One controller uses one set of names.
+- **Questions:** ask whoever gave you the task, once, with your recommendation. With nobody to ask, record the question in your result and continue.
 
 > **Related skills:** **godot-physics-system** for RigidBody, Area, raycasting, and collision shapes, **godot-2d-essentials** for TileMaps, parallax, and 2D lighting, **godot-3d-essentials** for CharacterBody3D and 3D movement setup, **godot-state-machine** for movement state management, **godot-camera-system** for camera follow and shake, **godot-component-system** for hitbox/hurtbox integration, **godot-animation-system** for animation driven by movement state, **godot-input-handling** for InputMap actions and controller support, **godot-ai-navigation** for enemy movement and pathfinding.
 
@@ -15,14 +21,10 @@ The examples in this file target Godot 4.3+ with no deprecated APIs. The fleet r
 
 ### CharacterBody vs RigidBody
 
-| Body Type         | Use For                        | Physics Control | Notes                                                   |
-|-------------------|--------------------------------|-----------------|----------------------------------------------------------|
-| `CharacterBody2D/3D` | Player, enemies, NPCs       | Manual (full)   | You control velocity; `move_and_slide()` handles collisions |
-| `RigidBody2D/3D`  | Projectiles, props, debris     | Engine-driven   | Physics engine applies forces; harder to control precisely  |
-| `RigidBody2D/3D`  | Projectiles with bouncing      | Engine-driven   | Set `linear_velocity` once; let physics resolve bounces  |
-| `CharacterBody2D` | Platformers, top-down, FPS    | Manual (full)   | Reliable and predictable; best for responsive game feel  |
-
-**Rule of thumb:** Use `CharacterBody` when you need tight, responsive control. Use `RigidBody` when you want realistic physics simulation.
+| Body Type            | Use For                    | Physics Control | Notes                                                       |
+|----------------------|----------------------------|-----------------|-------------------------------------------------------------|
+| `CharacterBody2D/3D` | Player, enemies, NPCs      | Manual (full)   | You control velocity; `move_and_slide()` handles collisions |
+| `RigidBody2D/3D`     | Projectiles, props, debris | Engine-driven   | Physics engine applies forces; harder to control precisely  |
 
 ### The Movement Loop
 
@@ -38,11 +40,29 @@ Every physics frame follows this order:
 
 Always put this loop in `_physics_process(delta)`, never `_process(delta)`.
 
+### Gravity
+
+Gravity comes from the engine, never from a hard-coded number. Use one source per controller:
+
+- The `ProjectSettings` value, as sections 3 and 4 use it: a size without a direction. Add it to `velocity.y` in 2D, subtract it in 3D.
+- `get_gravity()`, as most reference recipes use it: a vector that includes `Area2D` gravity zones (`velocity += get_gravity() * delta`). Take it when the level has gravity zones or when you merge a reference recipe, if the project's engine has it.
+
+### Combining recipes
+
+Each reference recipe is a complete script so that it reads alone. A body has one `_physics_process`: merge the recipe's parts into the controller, in this order:
+
+1. Count down the timers (coyote, buffer, cooldown, input lock, drop-through).
+2. Overrides that replace `velocity` (dash). While one is active, skip step 3.
+3. Gravity, jump and input. An input lock (wall jump) skips only the horizontal input.
+4. Terms added on top (knockback).
+5. Pre-move tests (step-up), then `move_and_slide()`.
+6. Post-move checks (ceiling bonk, slide-collision loop, floor snap after a step-up).
+
+Replace a recipe's own gravity, run speed and literals such as `1400.0 * delta` with the controller's gravity source and exported values.
+
 ---
 
 ## 2. 2D Top-Down Controller
-
-### GDScript
 
 ```gdscript
 extends CharacterBody2D
@@ -65,39 +85,9 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
 ```
 
-### C#
-
-```csharp
-using Godot;
-
-public partial class TopDownPlayer : CharacterBody2D
-{
-    [Export] public float Speed { get; set; } = 200.0f;
-    [Export] public float Acceleration { get; set; } = 1500.0f;
-    [Export] public float Friction { get; set; } = 1200.0f;
-
-    public override void _PhysicsProcess(double delta)
-    {
-        // 1. Read input (normalized 4-directional vector)
-        Vector2 inputDir = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
-
-        // 2 & 3. Apply acceleration or friction
-        if (inputDir != Vector2.Zero)
-            Velocity = Velocity.MoveToward(inputDir * Speed, Acceleration * (float)delta);
-        else
-            Velocity = Velocity.MoveToward(Vector2.Zero, Friction * (float)delta);
-
-        // 4. Move and resolve collisions
-        MoveAndSlide();
-    }
-}
-```
-
 ---
 
 ## 3. 2D Platformer Controller
-
-### GDScript
 
 ```gdscript
 extends CharacterBody2D
@@ -155,85 +145,9 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
 ```
 
-### C#
-
-```csharp
-using Godot;
-
-public partial class PlatformerPlayer : CharacterBody2D
-{
-    [Export] public float Speed { get; set; } = 200.0f;
-    [Export] public float JumpVelocity { get; set; } = -400.0f;
-    [Export] public float Acceleration { get; set; } = 1200.0f;
-    [Export] public float Deceleration { get; set; } = 900.0f;
-    [Export] public float CoyoteTime { get; set; } = 0.12f;
-    [Export] public float JumpBufferTime { get; set; } = 0.12f;
-
-    private float _gravity = ProjectSettings.GetSetting("physics/2d/default_gravity").AsSingle();
-    private float _coyoteTimer;
-    private float _jumpBufferTimer;
-
-    public override void _PhysicsProcess(double delta)
-    {
-        float dt = (float)delta;
-
-        // Coyote time
-        if (IsOnFloor())
-            _coyoteTimer = CoyoteTime;
-        else
-            _coyoteTimer -= dt;
-
-        // Jump buffer
-        if (Input.IsActionJustPressed("ui_accept"))
-            _jumpBufferTimer = JumpBufferTime;
-        else
-            _jumpBufferTimer -= dt;
-
-        // Gravity
-        if (!IsOnFloor())
-        {
-            Vector2 vel = Velocity;
-            vel.Y += _gravity * dt;
-            Velocity = vel;
-        }
-
-        // Jump
-        if (_jumpBufferTimer > 0f && _coyoteTimer > 0f)
-        {
-            Vector2 vel = Velocity;
-            vel.Y = JumpVelocity;
-            Velocity = vel;
-            _coyoteTimer = 0f;
-            _jumpBufferTimer = 0f;
-        }
-
-        // Variable jump height
-        if (Input.IsActionJustReleased("ui_accept") && Velocity.Y < 0f)
-        {
-            Vector2 vel = Velocity;
-            vel.Y *= 0.5f;
-            Velocity = vel;
-        }
-
-        // Horizontal movement
-        float inputX = Input.GetAxis("ui_left", "ui_right");
-        Vector2 velocity = Velocity;
-        if (inputX != 0f)
-            velocity.X = Mathf.MoveToward(velocity.X, inputX * Speed, Acceleration * dt);
-        else
-            velocity.X = Mathf.MoveToward(velocity.X, 0f, Deceleration * dt);
-
-        Velocity = velocity;
-        MoveAndSlide();
-    }
-}
-```
-
 ---
 
 ## 4. 3D First-Person Controller
-
-### GDScript
 
 ```gdscript
 extends CharacterBody3D
@@ -283,87 +197,20 @@ func _physics_process(delta: float) -> void:
     move_and_slide()
 ```
 
-### C#
-
-```csharp
-using Godot;
-
-public partial class FPSController : CharacterBody3D
-{
-    [Export] public float MoveSpeed { get; set; } = 5.0f;
-    [Export] public float JumpVelocity { get; set; } = 5.0f;
-    [Export] public float MouseSensitivity { get; set; } = 0.002f;
-
-    private float _gravity = ProjectSettings.GetSetting("physics/3d/default_gravity").AsSingle();
-    private Node3D _head;
-
-    public override void _Ready()
-    {
-        _head = GetNode<Node3D>("Head");
-        Input.MouseMode = Input.MouseModeEnum.Captured;
-    }
-
-    public override void _UnhandledInput(InputEvent @event)
-    {
-        if (@event is InputEventMouseMotion motion
-            && Input.MouseMode == Input.MouseModeEnum.Captured)
-        {
-            // Horizontal look (yaw on body)
-            RotateY(-motion.Relative.X * MouseSensitivity);
-            // Vertical look (pitch on head), clamped to ±90°
-            _head.RotateX(-motion.Relative.Y * MouseSensitivity);
-            Vector3 rot = _head.Rotation;
-            rot.X = Mathf.Clamp(rot.X, -Mathf.Pi / 2f, Mathf.Pi / 2f);
-            _head.Rotation = rot;
-        }
-
-        if (@event.IsActionPressed("ui_cancel"))
-            Input.MouseMode = Input.MouseModeEnum.Visible;
-    }
-
-    public override void _PhysicsProcess(double delta)
-    {
-        float dt = (float)delta;
-        Vector3 vel = Velocity;
-
-        // Gravity
-        if (!IsOnFloor())
-            vel.Y -= _gravity * dt;
-
-        // Jump
-        if (Input.IsActionJustPressed("ui_accept") && IsOnFloor())
-            vel.Y = JumpVelocity;
-
-        // Movement relative to facing direction
-        Vector2 inputDir = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
-        Vector3 direction = (Transform.Basis * new Vector3(inputDir.X, 0, inputDir.Y)).Normalized();
-
-        if (direction != Vector3.Zero)
-        {
-            vel.X = direction.X * MoveSpeed;
-            vel.Z = direction.Z * MoveSpeed;
-        }
-        else
-        {
-            vel.X = Mathf.MoveToward(vel.X, 0f, MoveSpeed);
-            vel.Z = Mathf.MoveToward(vel.Z, 0f, MoveSpeed);
-        }
-
-        Velocity = vel;
-        MoveAndSlide();
-    }
-}
-```
-
 ---
 
 ## 5. Common Movement Recipes
 
-Beyond the basic locomotion patterns above, two recipes come up so often that they deserve their own block: **Dash** (timer-based velocity override for a short burst, with a cooldown and one dash per airtime) and **Wall Jump** (vertical wall slide + bounce off `GetWallNormal()` when jump is pressed). Both apply to a `CharacterBody2D` and slot into the standard `_physics_process` loop alongside gravity and horizontal movement.
+- **Dash** and **Wall Jump**, in GDScript and C#: [references/common-movement-recipes.md](references/common-movement-recipes.md).
+- A dash during which a hurtbox ignores damage, and a wall slide that still allows a jump just after the wall: "Dash with invulnerability" and "Wall slide and wall-coyote window" in [references/platformer-feel.md](references/platformer-feel.md).
 
-See [references/common-movement-recipes.md](references/common-movement-recipes.md) for full GDScript and C# implementations of both recipes.
+### Tuning the feel
 
-Two variants live in [references/platformer-feel.md](references/platformer-feel.md). When a hurtbox must ignore damage during the dash, use its "Dash with invulnerability" recipe, which emits a signal at the start and the end of the dash. When the player must slide down a wall and still jump just after leaving it, add its "Wall slide and wall-coyote window" recipe to the wall jump.
+The code is given; the feel is yours to tune. Every exported number in this skill (`speed = 200.0`, `coyote_time = 0.12`, the `0.5` jump cut) is a starting value that gives a playable character, not a target. The goal: the character does what the player meant, and a missed jump reads as the player's mistake, not the controller's.
+
+- The requester decides the kind of feel (tight, floaty, heavy) and any gap or height the jump must clear. You decide the values. With no feel stated, choose one that fits the genre and say which.
+- The levers and what each does: "Tuning levers" in [references/platformer-feel.md](references/platformer-feel.md). Change one at a time and watch the path with its "Jump-arc debug view".
+- Only a human play test proves feel. If you cannot play the scene, report the values you chose and "feel: not play-tested".
 
 ---
 
@@ -383,24 +230,35 @@ Two variants live in [references/platformer-feel.md](references/platformer-feel.
 
 ## 7. Implementation Checklist
 
+Done when every line that applies to the controller is checked, and the report says how.
+
+**Check by reading the code:**
+
 - [ ] All movement logic is inside `_physics_process(delta)`, not `_process`
 - [ ] Input action names match exactly what is defined in **Project > Project Settings > Input Map**
-- [ ] Gravity value is read from `ProjectSettings` (`physics/2d/default_gravity` or `physics/3d/default_gravity`), not hard-coded
-- [ ] `move_and_slide()` is called after all velocity modifications each frame
-- [ ] Platformers implement coyote time and jump buffering for responsive feel
+- [ ] Gravity comes from the engine (`get_gravity()` or the `ProjectSettings` value, see section 1), not a hard-coded number
+- [ ] `move_and_slide()` is called once, after all velocity modifications each frame
+- [ ] Platformers implement coyote time and jump buffering, and variable jump height via early-release velocity reduction
 - [ ] FPS controllers capture mouse in `_ready()` and release on escape
-- [ ] Variable jump height is handled via early-release velocity reduction
+- [ ] Pixel snapping: only the drawn position is rounded, and `global_position` stays unrounded in `_physics_process`
 
-For each fleet addition the controller uses:
+**Check by running the scene**, for each recipe the controller uses: play it, or run a script that steps the physics and asserts position and velocity, with the project's own run or test command.
 
+- [ ] Base controller: the character moves, stops and jumps on its actions, with no error in the output
+- [ ] Air control and ceiling bonk: a turn in the air is slower than on the floor, and the body starts to fall on the tick it hits a ceiling
+- [ ] Dash: no second dash before the cooldown ends (basic dash: also none in the same airtime); with invulnerability, `dash_started` and `dash_ended` each emit once per dash
 - [ ] Wall-coyote: a wall jump still works for the length of the window after the body leaves the wall, and not after it
 - [ ] Knockback: the push fades to zero in the same time at 60 and at 120 physics ticks per second
 - [ ] One-way platforms: the player lands from above, passes from below, and drops through on the drop input
 - [ ] Moving platforms: the player rides the platform without sliding and without double speed
-- [ ] Pixel snapping: only the drawn position is rounded, and `global_position` stays unrounded in `_physics_process`
+- [ ] Step-up: the body climbs a ledge up to `max_step` high and stops at a higher one
+- [ ] Tank controls: left and right turn the body, forward and back move it along its facing
+- [ ] Off-screen bodies: a body stops when it leaves the screen and resumes when it returns
 
-## Fleet additions
+**When blocked:** if you cannot run the project, report each run item as "not run" with the reason, never as passed. If a run item still fails after 3 fix attempts, stop and report the item, what you tried and what you saw to whoever gave you the task.
 
-- [references/platformer-feel.md](references/platformer-feel.md) — air control, ceiling bonk, wall slide and wall-coyote window, decaying knockback, dash with invulnerability signals, jump-arc debug view.
-- [references/collision-and-platforms.md](references/collision-and-platforms.md) — slide-collision loop, floor properties, one-way platforms and drop-through, moving platforms, 2D step-up.
-- [references/top-down-pixel-and-crowds.md](references/top-down-pixel-and-crowds.md) — tank controls, pixel-art display without jitter, disabling off-screen bodies.
+## More recipes
+
+- [references/platformer-feel.md](references/platformer-feel.md): air control, ceiling bonk, wall slide and wall-coyote window, decaying knockback, dash with invulnerability signals, jump-arc debug view.
+- [references/collision-and-platforms.md](references/collision-and-platforms.md): slide-collision loop, floor properties, one-way platforms and drop-through, moving platforms, 2D step-up.
+- [references/top-down-pixel-and-crowds.md](references/top-down-pixel-and-crowds.md): tank controls, pixel-art display without jitter, disabling off-screen bodies.

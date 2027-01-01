@@ -8,8 +8,10 @@ alternate channels 1/2 so each crossfade (channel 3) overlaps the previous clip 
 A clip may be a movie file, a single image (held --still-seconds), a folder of frames, or a
 frame pattern with # (render_####.png).
 After a video render it decodes the file back: ok is false unless the frame count and size match.
+PNG output is not checked: count the frames in the folder against frame_end.
+A path that starts with // is relative to the open .blend: open one, or pass absolute paths.
 Usage:
-  blender -b -P vse_edit.py -- --clips intro.mp4 //shots/sh010/ //logo.png [--fps 30]
+  blender -b [file.blend] -P vse_edit.py -- --clips intro.mp4 //shots/sh010/ //logo.png [--fps 30]
       [--resolution 1920 1080] [--crossfade 12] [--still-seconds 3] [--title "My Film"]
       [--title-seconds 3] [--audio music.wav] [--audio-fade 1.0] [--out //edit.mp4] [--render]
       [--scene Edit] [--save out.blend]

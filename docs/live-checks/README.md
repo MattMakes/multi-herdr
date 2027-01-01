@@ -42,7 +42,7 @@ grants it, and it costs a paid run. No other live check starts one.
 
 | family | script | result | proves | needs |
 |---|---|---|---|---|
-| unreal | `scripts/live/unreal.sh` | [unreal.md](unreal.md) | the `ue-build-verify` and `ue-editor-scripting` commands on the installed UE 5.8: a blank C++ project builds, 1 automation test and 1 Python commandlet run | Unreal Engine 5.8, Xcode; a full build can take up to 60 minutes |
+| unreal | `scripts/live/unreal.sh` | [unreal.md](unreal.md) | the `ue-build-verify` and `ue-editor-scripting` commands on the installed UE 5.9: a blank C++ project builds, 1 automation test and 1 Python commandlet run | Unreal Engine 5.9, Xcode; a full build can take up to 60 minutes |
 | blender | `scripts/live/blender.sh` | [blender.md](blender.md) | the Blender skill helpers, the pinned Blender MCP server and 1 small asset end to end on the installed Blender | `/Applications/Blender.app`; the asset step uses a blender-artist worker (paid) |
 | blender-mcp | `scripts/live/blender-mcp.sh` | [blender-mcp.md](blender-mcp.md) | the pinned ahujasid server of `blender-builder`, `blender-qa` and `blender-3d-printer`: the dependency set, telemetry off, and the denied tool names in `tools/list` | `uv`/`uvx`, `git`, network for the first download; no Blender, no model session |
 | blender-3d-print | `scripts/live/blender-3d-print.sh` | [blender-3d-print.md](blender-3d-print.md) | the `blender-3d-print` scripts on fixture meshes built in Blender: each fixture fails its check, and the fix makes it pass | `/Applications/Blender.app`, `python3`; no network, no model session |
@@ -106,6 +106,9 @@ scripts/live/workflow.sh --self-test
   text in the `## Context` or `## Evidence` section of its ticket, or a
   `## Goal` that names the task, the phase or the finding behind it (`T-11`,
   `phase 06`, `F2`). The Run table lists each one with its reason. It never stands in for a phase.
+  A task queued with `--phase research`, `plan`, `implementation` or
+  `validation` names no workflow and is such a task. Each other `--phase` value
+  that is no phase of the workflow fails rule 1.
 - Before the tasks are queued, the script gives the intake answers only for a
   question that names an intake input: it quotes the question of that input, or
   writes its id. An id without `_` counts only as `` `id` ``, `(id)` or `id=`.

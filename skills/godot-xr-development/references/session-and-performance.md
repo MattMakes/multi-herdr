@@ -2,15 +2,15 @@ Adds the OpenXR session lifecycle (focus, visibility, recenter, loss) and the fr
 
 # OpenXR session lifecycle and frame time
 
-> proof: not run (needs an XR headset with an OpenXR runtime). The session events, foveation, refresh rates and frame times need the device.
+> Not run on a device: the session events, foveation, refresh rates and frame times need an XR headset with an OpenXR runtime. GDScript only: port it for a C# project.
 
 > ← Back to [SKILL.md](../SKILL.md)
 
 ## Start the interface
 
-SKILL.md section 1 checks `is_initialized()`. On some setups the
-interface is found but not started yet; call `initialize()` once before
-you give up.
+This is the start recipe of SKILL.md (XR Setup: `is_initialized() or
+initialize()`, fall back on failure) with vsync set in code and the
+session signals connected.
 
 ```gdscript
 # xr_boot.gd - on the main scene root
@@ -68,9 +68,9 @@ Session states, in the order a normal run sees them:
 | `session_loss_pending` | The runtime is losing the session (device lost) | Save, show a message on the desktop window |
 | `instance_exiting` | The OpenXR instance shuts down | Quit cleanly |
 
-Godot 4.7 adds `user_presence_changed` for headset-on detection (SKILL.md
-section 10). Use the focus signals above as well: presence is not
-supported on every runtime.
+Godot 4.7 adds `user_presence_changed` for headset-on detection
+([godot-4-5-features.md](godot-4-5-features.md)). Use the focus signals
+above as well: presence is not supported on every runtime.
 
 ## Frame time levers, in order of cost
 
@@ -81,8 +81,16 @@ supported on every runtime.
    `Viewport.vrs_mode` set to `VRS_XR`; standalone headsets use the Mobile
    or Compatibility renderer). `foveation_level` is 0 (off) to 3 (high);
    `foveation_dynamic = true` lets the runtime raise it under load. Check
-   `is_foveation_supported()` first. The Godot 4.7 eye-tracked foveation
-   settings are in SKILL.md section 7.
+   `is_foveation_supported()` first. Changed in Godot 4.7: the project
+   settings `xr/openxr/foveation_eye_tracked` and
+   `xr/openxr/foveation_with_subsampled_images` both default to `true`.
+   When the foveation level is not "Disabled", eye-tracked foveation is
+   used where the headset supports it, and subsampled images are used on
+   Vulkan for a bigger win. Subsampled images do not work with many
+   screen-space effects (FXAA, glow): if one is on, the engine turns
+   subsampled images off and logs a warning. Set either setting to
+   `false` to opt out
+   ([GH-117868](https://github.com/godotengine/godot/pull/117868)).
 3. **Render scale.** `render_target_size_multiplier` scales the eye
    buffers (1.0 is the runtime's recommended size). Set it before
    `initialize()`; the eye buffers are created with the session. For a
@@ -127,7 +135,7 @@ func set_render_scale_before_init(xr: OpenXRInterface, scale: float) -> void:
 
 ## Measure on the headset
 
-Desktop frame times say little about a standalone headset. A `DONE:` for
+Desktop frame times say little about a standalone headset. A report on
 XR performance work names the headset, the refresh rate, and the frame
 time measured on it (the runtime's performance overlay or the Godot
 profiler over a remote debug session). If no headset was available, say so

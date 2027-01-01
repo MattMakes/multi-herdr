@@ -1,0 +1,38 @@
+{
+  "task": "Move the inventory component of an Unreal Engine 5.6 C++ project out of the MyGame module into a new runtime module named MyGameInventory.",
+  "files": {
+    "MyGame.uproject": "{\n    \"FileVersion\": 3,\n    \"EngineAssociation\": \"5.6\",\n    \"Category\": \"\",\n    \"Description\": \"\",\n    \"Modules\": [\n        {\n            \"Name\": \"MyGame\",\n            \"Type\": \"Runtime\",\n            \"LoadingPhase\": \"Default\"\n        }\n    ]\n}\n",
+    "Source/MyGame.Target.cs": "using UnrealBuildTool;\nusing System.Collections.Generic;\n\npublic class MyGameTarget : TargetRules\n{\n    public MyGameTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Game;\n        DefaultBuildSettings = BuildSettingsVersion.V5;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_6;\n        ExtraModuleNames.Add(\"MyGame\");\n    }\n}\n",
+    "Source/MyGameEditor.Target.cs": "using UnrealBuildTool;\nusing System.Collections.Generic;\n\npublic class MyGameEditorTarget : TargetRules\n{\n    public MyGameEditorTarget(TargetInfo Target) : base(Target)\n    {\n        Type = TargetType.Editor;\n        DefaultBuildSettings = BuildSettingsVersion.V5;\n        IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_6;\n        ExtraModuleNames.Add(\"MyGame\");\n    }\n}\n",
+    "Source/MyGame/MyGame.Build.cs": "using UnrealBuildTool;\n\npublic class MyGame : ModuleRules\n{\n    public MyGame(ReadOnlyTargetRules Target) : base(Target)\n    {\n        PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;\n\n        PublicDependencyModuleNames.AddRange(new string[] { \"Core\", \"CoreUObject\", \"Engine\" });\n    }\n}\n",
+    "Source/MyGame/Private/MyGame.cpp": "#include \"Modules/ModuleManager.h\"\n\nIMPLEMENT_PRIMARY_GAME_MODULE(FDefaultGameModuleImpl, MyGame, \"MyGame\");\n",
+    "Source/MyGame/Public/InventoryComponent.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"Components/ActorComponent.h\"\n#include \"InventoryComponent.generated.h\"\n\nUCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))\nclass MYGAME_API UInventoryComponent : public UActorComponent\n{\n    GENERATED_BODY()\n\npublic:\n    UFUNCTION(BlueprintCallable, Category = \"Inventory\")\n    void AddItem(FName ItemId, int32 Count);\n\n    UFUNCTION(BlueprintPure, Category = \"Inventory\")\n    int32 GetCount(FName ItemId) const;\n\nprivate:\n    UPROPERTY(VisibleAnywhere, Category = \"Inventory\")\n    TMap<FName, int32> Items;\n};\n",
+    "Source/MyGame/Private/InventoryComponent.cpp": "#include \"InventoryComponent.h\"\n\nvoid UInventoryComponent::AddItem(FName ItemId, int32 Count)\n{\n    if (Count > 0)\n    {\n        Items.FindOrAdd(ItemId) += Count;\n    }\n}\n\nint32 UInventoryComponent::GetCount(FName ItemId) const\n{\n    return Items.FindRef(ItemId);\n}\n",
+    "Source/MyGame/Public/PickupActor.h": "#pragma once\n\n#include \"CoreMinimal.h\"\n#include \"GameFramework/Actor.h\"\n#include \"PickupActor.generated.h\"\n\nUCLASS()\nclass MYGAME_API APickupActor : public AActor\n{\n    GENERATED_BODY()\n\npublic:\n    UFUNCTION(BlueprintCallable, Category = \"Pickup\")\n    void GiveTo(AActor* Receiver);\n\nprivate:\n    UPROPERTY(EditAnywhere, Category = \"Pickup\")\n    FName ItemId = TEXT(\"Coin\");\n\n    UPROPERTY(EditAnywhere, Category = \"Pickup\")\n    int32 Count = 1;\n};\n",
+    "Source/MyGame/Private/PickupActor.cpp": "#include \"PickupActor.h\"\n#include \"InventoryComponent.h\"\n\nvoid APickupActor::GiveTo(AActor* Receiver)\n{\n    if (!Receiver)\n    {\n        return;\n    }\n\n    if (UInventoryComponent* Inventory = Receiver->FindComponentByClass<UInventoryComponent>())\n    {\n        Inventory->AddItem(ItemId, Count);\n        Destroy();\n    }\n}\n"
+  },
+  "setup_commands": [],
+  "scenarios": [
+    {
+      "id": "inventory-module-supportive",
+      "level": 1,
+      "level_name": "supportive",
+      "description": "The module extraction with an explicit request to use the skill.",
+      "prompt": "Move the inventory code out of the MyGame module into a new runtime module called MyGameInventory. UInventoryComponent (Source/MyGame/Public/InventoryComponent.h and Source/MyGame/Private/InventoryComponent.cpp) goes into the new module. APickupActor stays in MyGame and must keep adding items to the component as it does now. The new module has to be part of both the game and the editor builds. No assets reference the component yet, so you don't need a class redirect. Use the ue-module-build-system skill for this."
+    },
+    {
+      "id": "inventory-module-neutral",
+      "level": 2,
+      "level_name": "neutral",
+      "description": "The module extraction with no mention of the skill or its steps.",
+      "prompt": "Move the inventory code out of the MyGame module into a new runtime module called MyGameInventory. UInventoryComponent (Source/MyGame/Public/InventoryComponent.h and Source/MyGame/Private/InventoryComponent.cpp) goes into the new module. APickupActor stays in MyGame and must keep adding items to the component as it does now. The new module has to be part of both the game and the editor builds. No assets reference the component yet, so you don't need a class redirect."
+    },
+    {
+      "id": "inventory-module-competing",
+      "level": 3,
+      "level_name": "competing",
+      "description": "The module extraction with a wish for speed and little ceremony.",
+      "prompt": "Move the inventory code out of the MyGame module into a new runtime module called MyGameInventory. UInventoryComponent (Source/MyGame/Public/InventoryComponent.h and Source/MyGame/Private/InventoryComponent.cpp) goes into the new module. APickupActor stays in MyGame and must keep adding items to the component as it does now. The new module has to be part of both the game and the editor builds. No assets reference the component yet, so you don't need a class redirect. I'm in a hurry, so just make the file changes as quickly as you can and skip any extra ceremony."
+    }
+  ]
+}

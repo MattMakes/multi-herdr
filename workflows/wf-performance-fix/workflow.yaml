@@ -8,6 +8,10 @@ triggers:
   - this page takes too long to load
   - this query needs a second and must need 100 ms
   - this uses too much memory
+  - opening this needs many seconds
+  - reduce the RAM, CPU, disk or battery use
+  - this job or build runs for hours
+  - cut the latency of this endpoint
 not_for:
   - { case: the result is wrong and not only slow, use: wf-bug-fix }
   - { case: "the whole application is slow, or its structure stops you from changing it", use: wf-architecture-optimization }

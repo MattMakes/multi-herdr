@@ -1,13 +1,13 @@
 schema_version: 1
 skill: video-motion-styles
-source_digest: "sha256:10ef72b6eecd46cb1153d96578a9801f33e419c68504620607bd77342d1409e7"
+source_digest: "sha256:839cc3234f6a933fc7c250cf963e9b94a6634493ac4d72677e2995d9707f484f"
 kind: workflow
 category: video
 intent: >-
   Pick a named motion-graphics style for each direction of a video and turn it
   into testable tokens, or lay out a launch film. The director names 1 of 15
   styles from references/styles.md and writes a style block (frame rate,
-  palette, type, 4 to 6 testable features, renderer). The animator builds to
+  palette, type, 4 to 6 testable features, renderer, seat). The animator builds to
   those features and checks each on rendered frames. The launch-film form in
   references/launch-film.md gives the spine sentence, acts, type and product
   beats, the bar grid, the carried element with 9 handover kinds, cut devices,
@@ -144,7 +144,7 @@ scenes:
     steps:
       - id: write-style-block
         when: "a style is picked for a direction"
-        do: "Write Style, Frame rate, Palette, Type, Signature features and Renderer in the 6-line form."
+        do: "Write Style, Frame rate, Palette, Type, Signature features, Renderer and Seat in the block form; leave Seat out for the default seat of the renderer."
         check: "the block has 4 to 6 testable features and a Renderer line"
         needs: [pick-styles]
         source: {file: SKILL.md, section: How the director uses it}
@@ -186,7 +186,7 @@ scenes:
         source: {file: SKILL.md, section: How the animator uses it}
       - id: check-shared-rules
         when: "the features are checked"
-        do: "Check the hook within 0.5 s, 1 hero moment at 60 to 75 %, the end hold and the final-frame checks."
+        do: "Check the hook within 0.5 s, 1 hero moment at 60 to 75 % (75 to 90 % in a launch film), the end hold and the final-frame checks."
         check: "no fallback font, no clipped edge, no shimmer, no banding and no black frame"
         needs: [check-features]
         source: {file: SKILL.md, section: Rules that hold for every style}

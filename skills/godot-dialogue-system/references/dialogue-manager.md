@@ -102,15 +102,15 @@ func _visible_choices(choices: Array) -> Array:
     )
 
 
-# Evaluates a condition string against the current game state.
-# See references/branching-and-conditions.md for a full condition evaluator example.
+# Evaluates a condition string in the one format of SKILL.md section 5:
+# an Expression in which only the name GameState is bound (to the autoload).
 func _evaluate_condition(expression: String) -> bool:
     var expr := Expression.new()
-    var err   := expr.parse(expression)
+    var err   := expr.parse(expression, ["GameState"])
     if err != OK:
-        push_error("DialogueManager: bad condition '%s' — %s" % [expression, expr.get_error_text()])
+        push_error("DialogueManager: bad condition '%s' - %s" % [expression, expr.get_error_text()])
         return false
-    var result = expr.execute([], self)
+    var result = expr.execute([get_node("/root/GameState")])
     if expr.has_execute_failed():
         push_error("DialogueManager: condition execute failed for '%s'" % expression)
         return false
@@ -230,16 +230,19 @@ public partial class DialogueManager : Node
         return result;
     }
 
+    // Same format as GDScript: only the name GameState is bound. Check first that Expression
+    // can call your C# GameState; if not, use the prefix evaluator of
+    // branching-and-conditions.md instead of this method (SKILL.md section 5).
     private bool EvaluateCondition(string expression)
     {
         var expr = new Expression();
-        var err  = expr.Parse(expression);
+        var err  = expr.Parse(expression, new[] { "GameState" });
         if (err != Error.Ok)
         {
-            GD.PushError($"DialogueManager: bad condition '{expression}' — {expr.GetErrorText()}");
+            GD.PushError($"DialogueManager: bad condition '{expression}' - {expr.GetErrorText()}");
             return false;
         }
-        var result = expr.Execute(new Godot.Collections.Array(System.Array.Empty<Variant>()), this);
+        var result = expr.Execute(new Godot.Collections.Array { GetNode("/root/GameState") });
         if (expr.HasExecuteFailed())
         {
             GD.PushError($"DialogueManager: condition execute failed for '{expression}'");
