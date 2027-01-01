@@ -276,7 +276,7 @@ class GateTest(SmallRepository):
     def setUp(self) -> None:
         super().setUp()
         self.write("scripts/phase-gate.sh", (ROOT / "scripts/phase-gate.sh").read_text())
-        self.write("rust-toolchain.toml", 'channel = "1.0.0"\n')
+        self.write("rust-toolchain.toml", (ROOT / "rust-toolchain.toml").read_text())
         self.write("skills/godot-a/SKILL.md", "a\n")
         for name in self.STUBS:
             self.write(f"scripts/{name}", "")
